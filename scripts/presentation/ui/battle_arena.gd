@@ -17,6 +17,16 @@ extends Control
 const AssetLibrary = preload("res://scripts/presentation/ui/asset_library.gd")
 
 const SPRITE_ASPECT := 96.0 / 128.0
+# Высота спрайта: 55% высоты арены, но не шире шага переднего ряда
+# (0.11 ширины арены на 3 бойца) — так соседние спрайты не перекрываются
+# в широком диапазоне размеров (1280×720, 1040×720, 800×450).
+const SPRITE_HEIGHT_FACTOR := 0.55
+const SPRITE_WIDTH_FACTOR := 0.1467
+const SPRITE_HEIGHT_MIN := 46.0
+const SPRITE_HEIGHT_MAX := 92.0
+const NAME_BASE_FONT_SIZE_WIDE := 11
+const NAME_BASE_FONT_SIZE_COMPACT := 9
+const NAME_MIN_FONT_SIZE := 8
 const DEFAULT_BACKGROUND_COLOR := Color("0b1220")
 
 const LUNGE_TIME := 0.28
@@ -64,6 +74,13 @@ var _anim_time := 0.0
 var _status := "idle"
 var _last_summary: Dictionary = {}
 var _event_count := 0
+var paused := false
+var time_scale := 1.0
+var _layout_size := Vector2.ZERO
+var _layout_hero_count := -1
+var _layout_enemy_count := -1
+var _cached_hero_slots: Array[Dictionary] = []
+var _cached_enemy_slots: Array[Dictionary] = []
 
 func _init() -> void:
 	assets = AssetLibrary.new()
@@ -86,8 +103,34 @@ func set_assets(library: AssetLibrary) -> void:
 		enemy["sprite"] = assets.battle_enemy_texture(String(enemy.get("name", "")))
 
 func _process(delta: float) -> void:
-	if delta > 0.0:
-		advance(delta)
+	if paused or not is_visible_in_tree() or not is_finite(delta) or delta <= 0.0:
+		return
+	# В покое (без активных анимаций/эффектов/переливки HP) кадры не тратятся.
+	if not _needs_frame():
+		return
+	advance(delta * maxf(0.0, time_scale))
+
+## Пауза визуальных таймеров арены (синхронизируется с паузой боя).
+func set_paused(value: bool) -> void:
+	paused = value
+
+## Масштаб времени визуальных эффектов (1.0 / 2.0 — как скорость боя).
+func set_time_scale(value: float) -> void:
+	if is_finite(value) and value > 0.0:
+		time_scale = value
+
+func _needs_frame() -> bool:
+	for effect in _effects:
+		if not bool(effect.get("persistent", false)) and float(effect.get("dur", 0.0)) > 0.0:
+			return true
+	for unit in _heroes:
+		if _unit_animating(unit):
+			return true
+	for unit in _enemies:
+		if _unit_animating(unit):
+			return true
+	# Лёгкое «дыхание» живых бойцов — только в активном бою.
+	return _status == "battle"
 
 # --- Публичный контракт ------------------------------------------------------
 
@@ -107,10 +150,10 @@ static func layout_slots(rect: Rect2, side: String, count: int) -> Array[Diction
 			front_indices.append(i)
 		else:
 			back_indices.append(i)
-	var front_x0 := 0.24 if is_heroes else 0.54
-	var front_x1 := 0.46 if is_heroes else 0.76
-	var back_x0 := 0.16 if is_heroes else 0.62
-	var back_x1 := 0.38 if is_heroes else 0.84
+	var front_x0 := 0.21 if is_heroes else 0.57
+	var front_x1 := 0.43 if is_heroes else 0.79
+	var back_x0 := 0.10 if is_heroes else 0.64
+	var back_x1 := 0.36 if is_heroes else 0.90
 	var y_front := 0.86
 	var y_back := 0.70
 	var slots: Dictionary = {}
@@ -151,11 +194,13 @@ func set_roster(heroes: Array, enemies: Array, floor_number: int = 1) -> void:
 	var signature := _signature(normalized_heroes, normalized_enemies, new_floor)
 	if signature == _roster_signature:
 		_apply_states(normalized_heroes, normalized_enemies)
+		queue_redraw()
 		return
 	_heroes = normalized_heroes
 	_enemies = normalized_enemies
 	_floor = new_floor
 	_roster_signature = signature
+	_invalidate_layout()
 	_effects.clear()
 	_last_summary = {}
 	_status = "idle"
@@ -170,12 +215,29 @@ func set_roster(heroes: Array, enemies: Array, floor_number: int = 1) -> void:
 	queue_redraw()
 
 ## Мягкая синхронизация HP/живости без сброса эффектов и без новых VFX.
+## Применяется только к тому же составу (совпадение id или имени); при
+## несовпадении состава состояние не трогается.
 func sync_state(heroes: Array, enemies: Array) -> void:
-	if heroes.size() == _heroes.size():
-		_apply_states_to(_heroes, _normalize_units(heroes, "hero"))
-	if enemies.size() == _enemies.size():
-		_apply_states_to(_enemies, _normalize_units(enemies, "enemy"))
+	var fresh_heroes := _normalize_units(heroes, "hero")
+	var fresh_enemies := _normalize_units(enemies, "enemy")
+	if _roster_matches(_heroes, fresh_heroes):
+		_apply_states_to(_heroes, fresh_heroes)
+	if _roster_matches(_enemies, fresh_enemies):
+		_apply_states_to(_enemies, fresh_enemies)
 	queue_redraw()
+
+func _roster_matches(current: Array[Dictionary], fresh: Array[Dictionary]) -> bool:
+	if current.size() != fresh.size():
+		return false
+	for i in range(current.size()):
+		var cur_id := String(current[i].get("id", "")).strip_edges()
+		var new_id := String(fresh[i].get("id", "")).strip_edges()
+		if not cur_id.is_empty() or not new_id.is_empty():
+			if cur_id != new_id:
+				return false
+		elif String(current[i].get("name", "")) != String(fresh[i].get("name", "")):
+			return false
+	return true
 
 ## Проигрывает визуальный эффект для события боя. Возвращает краткую сводку
 ## выполненного визуального действия (или `{}` для неизвестных событий).
@@ -225,11 +287,15 @@ func play_event(event: Dictionary) -> Dictionary:
 	return summary
 
 ## Баннер результата боя (победа/поражение); держится до следующего боя.
-func show_result(victory: bool) -> void:
+## `completed_floor` — фактически пройденный этаж (если > 0): после победы
+## `_floor` уже указывает на следующий этаж, а подзаголовок должен называть
+## завершённый.
+func show_result(victory: bool, completed_floor: int = 0) -> void:
 	_remove_persistent_banners()
+	var floor_for_subtitle := completed_floor if completed_floor > 0 else _floor
 	if victory:
 		_status = "victory"
-		_add_banner("ПОБЕДА", "Этаж %d пройден" % _floor, COLOR_GOLD, 0.0, true)
+		_add_banner("ПОБЕДА", "Этаж %d пройден" % floor_for_subtitle, COLOR_GOLD, 0.0, true)
 	else:
 		_status = "defeat"
 		_add_banner("ПОРАЖЕНИЕ", "Отряд отступает", COLOR_DANGER, 0.0, true)
@@ -243,6 +309,7 @@ func reset() -> void:
 	_enemies.clear()
 	_effects.clear()
 	_roster_signature = ""
+	_invalidate_layout()
 	_floor = 1
 	_status = "idle"
 	_last_summary = {}
@@ -253,7 +320,7 @@ func reset() -> void:
 ## Продвигает анимацию на `delta` секунд (детерминированно, без реального
 ## времени). Вызывается из `_process`; тесты могут вызывать напрямую.
 func advance(delta: float) -> void:
-	if delta <= 0.0:
+	if not is_finite(delta) or delta <= 0.0:
 		return
 	_anim_time += delta
 	for unit in _heroes:
@@ -296,9 +363,11 @@ func effect_count() -> int:
 func event_count() -> int:
 	return _event_count
 
+## Идёт ли временная анимация (постоянные баннеры результата не считаются).
 func is_animating() -> bool:
-	if not _effects.is_empty():
-		return true
+	for effect in _effects:
+		if not bool(effect.get("persistent", false)) and float(effect.get("dur", 0.0)) > 0.0:
+			return true
 	for unit in _heroes:
 		if _unit_animating(unit):
 			return true
@@ -314,10 +383,54 @@ func unit_slot(side: String, index: int) -> Dictionary:
 		return {}
 	return slots[index].duplicate(true)
 
-func sprite_height() -> float:
-	if size.y <= 1.0:
+## Высота спрайта для размера арены: ограничена и высотой, и шириной
+## (шаг переднего ряда из 3 бойцов), чтобы спрайты не наезжали друг на друга.
+static func sprite_height_for(arena_size: Vector2) -> float:
+	if arena_size.x <= 1.0 or arena_size.y <= 1.0:
 		return 0.0
-	return clampf(size.y * 0.60, 54.0, 98.0)
+	return clampf(minf(arena_size.y * SPRITE_HEIGHT_FACTOR, arena_size.x * SPRITE_WIDTH_FACTOR), SPRITE_HEIGHT_MIN, SPRITE_HEIGHT_MAX)
+
+## Размер спрайта с учётом масштаба ряда (передний 1.0 / задний 0.86).
+static func sprite_size_for(arena_size: Vector2, row_scale: float = 1.0) -> Vector2:
+	var h := sprite_height_for(arena_size) * clampf(row_scale, 0.1, 1.0)
+	return Vector2(h * SPRITE_ASPECT, h)
+
+func sprite_height() -> float:
+	return sprite_height_for(size)
+
+## Ширина полосы HP: не шире спрайта и не шире шага соседей ряда.
+static func bar_width_for(sprite_width: float, neighbor_gap: float) -> float:
+	var base := clampf(sprite_width * 0.86, 32.0, 68.0)
+	return minf(base, maxf(28.0, neighbor_gap * 0.92))
+
+## Подгонка подписи под ширину слота: уменьшение кегля до `min_size`, затем
+## обрезка с многоточием. Возвращает `{text, size}`; `max_width` — в px.
+static func fit_label_text(font: Font, text: String, max_width: float, base_size: int, min_size: int = NAME_MIN_FONT_SIZE) -> Dictionary:
+	var result := {"text": text, "size": base_size}
+	if font == null or max_width <= 0.0:
+		result["size"] = maxi(1, min_size)
+		result["text"] = ""
+		return result
+	var source := text
+	var chosen_size := maxi(1, min_size)
+	var chosen_text := source
+	var size_found := false
+	for candidate in range(maxi(min_size, base_size), min_size - 1, -1):
+		if font.get_string_size(source, HORIZONTAL_ALIGNMENT_LEFT, -1, candidate).x <= max_width:
+			chosen_size = candidate
+			chosen_text = source
+			size_found = true
+			break
+	if not size_found:
+		chosen_size = maxi(min_size, 1)
+		chosen_text = source
+		while chosen_text.length() > 1 and font.get_string_size(chosen_text + "…", HORIZONTAL_ALIGNMENT_LEFT, -1, chosen_size).x > max_width:
+			chosen_text = chosen_text.substr(0, chosen_text.length() - 1)
+		if chosen_text.length() < source.length():
+			chosen_text = chosen_text.strip_edges() + "…"
+	result["text"] = chosen_text
+	result["size"] = chosen_size
+	return result
 
 # --- Нормализация данных -----------------------------------------------------
 
@@ -330,10 +443,12 @@ func _normalize_units(source: Array, kind: String) -> Array[Dictionary]:
 		var index := result.size()
 		var name_default := "Герой" if kind == "hero" else "Противник"
 		var unit_name := _safe_text(item.get("name", ""), name_default)
-		var max_hp := _safe_int(item.get("max_hp", item.get("hp", 1)), 1)
+		var hp_raw := _safe_int(item.get("hp", null), -1)
+		var max_hp_raw := _safe_int(item.get("max_hp", null), 0)
+		var max_hp := max_hp_raw
 		if max_hp < 1:
-			max_hp = 1
-		var hp := clampi(_safe_int(item.get("hp", max_hp), max_hp), 0, max_hp)
+			max_hp = hp_raw if hp_raw >= 1 else 1
+		var hp := clampi(hp_raw if hp_raw >= 0 else max_hp, 0, max_hp)
 		var alive := hp > 0
 		if typeof(item.get("alive")) == TYPE_BOOL:
 			alive = bool(item.get("alive")) and hp > 0
@@ -480,9 +595,11 @@ func _play_hero_attack(event: Dictionary) -> Dictionary:
 
 func _play_enemy_attack(event: Dictionary) -> Dictionary:
 	var actor_name := _safe_text(event.get("actor", ""), "")
+	var actor_id := _safe_text(event.get("actor_id", ""), "")
 	var target_name := _safe_text(event.get("target", ""), "")
-	var actor_idx := _find_unit(_enemies, actor_name, "")
-	var target_idx := _find_unit(_heroes, target_name, "")
+	var target_id := _safe_text(event.get("target_id", ""), "")
+	var actor_idx := _find_unit(_enemies, actor_name, actor_id)
+	var target_idx := _find_unit(_heroes, target_name, target_id)
 	var miss := _safe_bool(event.get("miss", false), false)
 	var damage := maxi(0, _safe_int(event.get("damage", 0), 0))
 	if actor_idx >= 0:
@@ -519,7 +636,8 @@ func _play_enemy_attack(event: Dictionary) -> Dictionary:
 
 func _play_enemy_defeated(event: Dictionary) -> Dictionary:
 	var target_name := _safe_text(event.get("target", ""), "")
-	var idx := _find_unit(_enemies, target_name, _safe_text(event.get("target_id", ""), ""))
+	var target_id := _safe_text(event.get("target_id", ""), "")
+	var idx := _find_unit(_enemies, target_name, target_id)
 	if idx >= 0:
 		_enemies[idx]["hp"] = 0
 		_enemies[idx]["alive"] = false
@@ -533,7 +651,8 @@ func _play_enemy_defeated(event: Dictionary) -> Dictionary:
 
 func _play_hero_defeated(event: Dictionary) -> Dictionary:
 	var target_name := _safe_text(event.get("target", ""), "")
-	var idx := _find_unit(_heroes, target_name, "")
+	var target_id := _safe_text(event.get("target_id", ""), "")
+	var idx := _find_unit(_heroes, target_name, target_id)
 	if idx >= 0:
 		_heroes[idx]["hp"] = 0
 		_heroes[idx]["alive"] = false
@@ -642,10 +761,11 @@ func _play_consumable_used(event: Dictionary) -> Dictionary:
 
 func _play_condition_applied(event: Dictionary) -> Dictionary:
 	var target_name := _safe_text(event.get("target", ""), "")
-	var hero_idx := _find_unit(_heroes, target_name, "")
+	var target_id := _safe_text(event.get("target_id", ""), "")
+	var hero_idx := _find_unit(_heroes, target_name, target_id)
 	var enemy_idx := -1
 	if hero_idx < 0:
-		enemy_idx = _find_unit(_enemies, target_name, "")
+		enemy_idx = _find_unit(_enemies, target_name, target_id)
 	var condition_name := _safe_text(event.get("condition_name", ""), _safe_text(event.get("condition_id", "состояние"), "состояние"))
 	if hero_idx >= 0:
 		_add_floater_at("hero", hero_idx, "«%s»" % condition_name, COLOR_PURPLE, 11)
@@ -757,13 +877,41 @@ func _safe_bool(value: Variant, fallback: bool) -> bool:
 
 # --- Геометрия и отрисовка ---------------------------------------------------
 
-func _slots_for(side: String) -> Array[Dictionary]:
+func _invalidate_layout() -> void:
+	_layout_size = Vector2.ZERO
+	_layout_hero_count = -1
+	_layout_enemy_count = -1
+	_cached_hero_slots = []
+	_cached_enemy_slots = []
+
+func _ensure_layout() -> void:
 	if size.x <= 1.0 or size.y <= 1.0:
-		return []
+		_cached_hero_slots = []
+		_cached_enemy_slots = []
+		_layout_size = size
+		_layout_hero_count = _heroes.size()
+		_layout_enemy_count = _enemies.size()
+		return
+	if _layout_size.is_equal_approx(size) and _layout_hero_count == _heroes.size() and _layout_enemy_count == _enemies.size():
+		return
+	_layout_size = size
+	_layout_hero_count = _heroes.size()
+	_layout_enemy_count = _enemies.size()
 	var rect := Rect2(Vector2.ZERO, size)
+	_cached_hero_slots = layout_slots(rect, "heroes", _heroes.size())
+	_cached_enemy_slots = layout_slots(rect, "enemies", _enemies.size())
+
+func _slots_for(side: String) -> Array[Dictionary]:
+	_ensure_layout()
 	if side == "enemies":
-		return layout_slots(rect, "enemies", _enemies.size())
-	return layout_slots(rect, "heroes", _heroes.size())
+		return _cached_enemy_slots
+	return _cached_hero_slots
+
+func _unit_row_scale(side: String, index: int) -> float:
+	var slots := _slots_for(side)
+	if index < 0 or index >= slots.size():
+		return 0.0
+	return float(slots[index].get("scale", 1.0))
 
 func _unit_feet(side: String, index: int) -> Vector2:
 	var units: Array[Dictionary] = _enemies if side == "enemies" else _heroes
@@ -787,7 +935,7 @@ func _unit_feet(side: String, index: int) -> Vector2:
 		var shake_progress := 1.0 - shake_t / SHAKE_TIME
 		shake_x = sin(shake_progress * PI * 6.0) * 3.2 * (1.0 - shake_progress * 0.5)
 	var bob := 0.0
-	if bool(unit.get("alive", false)) and float(unit.get("defeat_t", 0.0)) <= 0.0:
+	if _status == "battle" and bool(unit.get("alive", false)) and float(unit.get("defeat_t", 0.0)) <= 0.0:
 		bob = sin(_anim_time * 2.1 + float(index) * 1.3) * 1.4 * scale_factor
 	return feet + Vector2(lunge_offset + shake_x, bob)
 
@@ -795,12 +943,12 @@ func _unit_sprite_size(side: String, index: int) -> Vector2:
 	var slots := _slots_for(side)
 	if index < 0 or index >= slots.size():
 		return Vector2.ZERO
-	var h := sprite_height() * float(slots[index].get("scale", 1.0))
-	return Vector2(h * SPRITE_ASPECT, h)
+	return sprite_size_for(size, float(slots[index].get("scale", 1.0)))
 
 func _draw() -> void:
 	if size.x <= 1.0 or size.y <= 1.0:
 		return
+	_ensure_layout()
 	_draw_background()
 	_draw_units()
 	_draw_unit_labels()
@@ -877,8 +1025,34 @@ func _draw_units() -> void:
 		draw_texture_rect(texture, Rect2(-sprite_size.x * 0.5, -sprite_size.y, sprite_size.x, sprite_size.y), false, modulate)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
+## Минимальное расстояние между центрами соседей того же ряда (px) — чтобы
+## полосы HP и подписи не наезжали друг на друга. Для одинокого бойца ряда —
+## безопасный предел по ширине арены.
+func _row_slot_gap(side: String, index: int) -> float:
+	var slots := _slots_for(side)
+	if index < 0 or index >= slots.size():
+		return 120.0
+	var row := String(slots[index].get("row", "front"))
+	var x := (slots[index].get("position", Vector2.ZERO) as Vector2).x
+	var min_gap := 120.0
+	var found_neighbor := false
+	for i in range(slots.size()):
+		if i == index:
+			continue
+		if String(slots[i].get("row", "front")) != row:
+			continue
+		var other_x := (slots[i].get("position", Vector2.ZERO) as Vector2).x
+		var gap := absf(other_x - x)
+		if gap > 0.5:
+			min_gap = minf(min_gap, gap)
+			found_neighbor = true
+	if not found_neighbor:
+		min_gap = clampf(size.x * 0.24, 60.0, 140.0)
+	return min_gap
+
 func _draw_unit_labels() -> void:
 	var font: Font = ThemeDB.fallback_font
+	var base_font_size := NAME_BASE_FONT_SIZE_WIDE if size.y >= 150.0 else NAME_BASE_FONT_SIZE_COMPACT
 	for side in ["heroes", "enemies"]:
 		var units: Array[Dictionary] = _enemies if side == "enemies" else _heroes
 		for i in range(units.size()):
@@ -889,7 +1063,8 @@ func _draw_unit_labels() -> void:
 			var feet := _unit_feet(side, i)
 			var max_hp := maxi(1, int(unit.get("max_hp", 1)))
 			var ratio := clampf(float(unit.get("display_hp", 0.0)) / float(max_hp), 0.0, 1.0)
-			var bar_w := clampf(sprite_size.x * 0.86, 40.0, 76.0)
+			var gap := _row_slot_gap(side, i)
+			var bar_w := bar_width_for(sprite_size.x, gap)
 			var bar_h := 6.0
 			var bar_x := clampf(feet.x - bar_w * 0.5, 2.0, maxf(2.0, size.x - bar_w - 2.0))
 			var bar_y := clampf(feet.y - sprite_size.y - 11.0, 4.0, maxf(4.0, size.y - 16.0))
@@ -908,11 +1083,12 @@ func _draw_unit_labels() -> void:
 				var name_color := COLOR_TEXT if alive else Color(COLOR_MUTED, 0.7)
 				if side == "enemies" and alive:
 					name_color = Color("ffd4d4")
-				var font_size := 11 if size.y >= 150.0 else 9
-				var text_w := 116.0
+				var max_text_w := clampf(gap * 0.96, 32.0, 140.0)
+				var fitted := fit_label_text(font, String(unit.get("name", "")), max_text_w, base_font_size)
+				var text_w := max_text_w
 				var text_x := clampf(feet.x - text_w * 0.5, 0.0, maxf(0.0, size.x - text_w))
 				var text_y := clampf(feet.y + 13.0, 12.0, size.y - 4.0)
-				_draw_text(font, Vector2(text_x, text_y), String(unit.get("name", "")), text_w, font_size, name_color)
+				_draw_text(font, Vector2(text_x, text_y), String(fitted.get("text", "")), text_w, int(fitted.get("size", base_font_size)), name_color)
 
 func _draw_effects() -> void:
 	for effect in _effects:
@@ -1079,13 +1255,13 @@ func _draw_floater_effect(effect: Dictionary, t: float, dur: float) -> void:
 func _draw_floor_badge() -> void:
 	var font: Font = ThemeDB.fallback_font
 	var chip_w := 58.0
-	var chip_h := 20.0
+	var chip_h := 18.0
 	var x := 8.0
-	var y := 8.0
+	var y := 4.0
 	draw_rect(Rect2(x, y, chip_w, chip_h), Color(0.04, 0.06, 0.11, 0.78))
 	draw_rect(Rect2(x, y, chip_w, chip_h), Color(COLOR_ACCENT, 0.55), false, 1.0)
 	if font != null:
-		_draw_text(font, Vector2(x, y + 14.0), "ЭТАЖ %d" % _floor, chip_w, 10, COLOR_TEXT)
+		_draw_text(font, Vector2(x, y + 13.0), "ЭТАЖ %d" % _floor, chip_w, 10, COLOR_TEXT)
 
 func _draw_empty_hint() -> void:
 	if not _enemies.is_empty():

@@ -43,7 +43,7 @@
 | `scripts/presentation/ui/procedural_art.gd` | Детерминированный генератор `Image` (портреты героев/врагов, фон Башни, иконки), список спецификаций `asset_specs()`, `render_spec()` |
 | `scripts/presentation/ui/asset_library.gd` | Загрузка PNG из `assets/generated/` + fallback в памяти + кеш; единственная точка файловых операций для ассетов |
 | `tools/build_placeholder_assets.gd` | Офлайн-генератор PNG и `manifest.json`, режим `--check` |
-| `assets/generated/manifest.json` | Манифест 36 ассетов: пути, размеры, `sha256` файла и `pixel_sha256` пикселей |
+| `assets/generated/manifest.json` | Манифест 49 ассетов: пути, размеры, `sha256` файла и `pixel_sha256` пикселей |
 | `assets/generated/portraits/heroes/*.png` | 9 портретов героев (96×96) |
 | `assets/generated/portraits/enemies/*.png` | 3 портрета врагов (96×96) |
 | `assets/generated/backgrounds/tower_banner.png` | Фон Башни для баннера (1024×72) |
@@ -52,10 +52,10 @@
 | `assets/generated/arena/enemies/*.png` | 3 боевых спрайта врагов 96×128 (прозрачный фон, этап 33) |
 | `assets/generated/arena/arena_background.png` | Фон боевой арены 720×240 (этап 33) |
 | `scripts/presentation/ui/battle_arena.gd` | `BattleArena`: отрисовка арены и эффектов событий боя (Presentation) |
-| `tests/test_battle_arena.gd` | 381 проверка: боевые спрайты/фон, `AssetLibrary`, раскладка, события/эффекты/детерминизм, UI wide/compact и бой |
+| `tests/test_battle_arena.gd` | 493 проверки: боевые спрайты/фон, `AssetLibrary`, раскладка/геометрия, события/эффекты/детерминизм, UI wide/compact и бой |
 | `scripts/presentation/ui/game_view.gd` | Баннер с фоном, портреты в карточках/панели героя, строки врагов с портретами, иконки кнопок/вкладок/статуса |
 | `scripts/core/game.gd` | Передача id/класса/редкости выбранного героя в `view.set_hero_detail` |
-| `tests/test_procedural_assets.gd` | 1045 проверок: контракт генератора, детерминизм/различимость, манифест и файлы, синхронизация с данными, границы слоёв, `AssetLibrary`/fallback, подключение в UI (wide/compact/бой) |
+| `tests/test_procedural_assets.gd` | 1253 проверки: контракт генератора (49 спецификаций), детерминизм/различимость, манифест и файлы, синхронизация с данными, границы слоёв, `AssetLibrary`/fallback, подключение в UI (wide/compact/бой) |
 
 ## 3. Запуск и пересборка
 
@@ -95,7 +95,7 @@ Runtime на `tools/` не ссылается; `tools/*` и `tests/*` исклю
 - `tests/test_procedural_assets.gd`: **1253 проверки, 0 failed** (без WARNING/ERROR в выводе; после этапа 33 добавлены 13 боевых ассетов — 49 спецификаций):
   - контракт генератора: 49 спецификаций (9 героев + 3 врага + 1 фон + 23 иконки + 9 боевых героев + 3 боевых врага + 1 фон арены), уникальные пути под `res://assets/generated/`, размеры/формат RGBA8, `safe_slug` и защита путей;
   - детерминизм и вариативность: одинаковые входы → идентичные пиксели; 9 портретов героев попарно различны, 6 классов дают разные силуэты, редкость меняет рамку; 3 врага различны, неизвестные враги различаются по имени; фон детерминирован; 23 иконки уникальны, не пустые и с прозрачным фоном; у всех портретов героев ≥16 цветов и полная непрозрачность;
-  - манифест/файлы: 36 записей, `sha256`/`pixel_sha256`/размеры/`kind` совпадают, PNG побайтно равен буферу генератора и декодируется в те же пиксели;
+  - манифест/файлы: 49 записей, `sha256`/`pixel_sha256`/размеры/`kind` совпадают, PNG побайтно равен буферу генератора и декодируется в те же пиксели;
   - синхронизация с `data/heroes.json`, `data/gacha_heroes.json`, `data/battle_rules.json`;
   - границы слоёв: `procedural_art.gd` без файлов/сцены/игровой логики/времени/ГПСЧ/сети, `asset_library.gd` без игровой логики, `game_view.gd` без `FileAccess`/`Image.load_from_file`/`ImageTexture.create_from_image`;
   - фон: аспект 1024×72 согласован с баннером (при `KEEP_ASPECT_COVERED` видно ≥90% высоты в wide 1232×84 и compact 772×52), луна/центральная башня/верхняя полоса со звёздами присутствуют в видимой зоне;

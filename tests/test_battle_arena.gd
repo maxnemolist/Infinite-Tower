@@ -6,6 +6,7 @@ extends SceneTree
 const ProceduralArt = preload("res://scripts/presentation/ui/procedural_art.gd")
 const AssetLibrary = preload("res://scripts/presentation/ui/asset_library.gd")
 const BattleArena = preload("res://scripts/presentation/ui/battle_arena.gd")
+const BattleManager = preload("res://scripts/combat/battle_manager.gd")
 
 const SAVE_DIR := "user://battle_arena_tests"
 const SAVE_PATH := "user://battle_arena_tests/battle_arena_save.json"
@@ -28,12 +29,16 @@ func _run() -> void:
 		return
 	_cleanup()
 	_test_layout_rules()
+	_test_geometry_fit()
 	_test_sprites_and_background()
 	_test_asset_library_battle()
 	_test_arena_events()
+	_test_duplicate_enemy_names()
+	_test_battle_manager_event_ids()
 	_test_arena_determinism_and_robustness()
 	_test_layer_boundaries_and_originality()
 	await _test_ui_integration_wide()
+	await _test_ui_integration_six_enemies_fit()
 	await _test_ui_integration_compact()
 	_cleanup()
 	print("\nBattleArena tests: %d passed, %d failed" % [_passed, _failed])
@@ -110,6 +115,61 @@ func _test_layout_rules() -> void:
 			back_y = (slot["position"] as Vector2).y
 	_check(front_y > back_y, "layout: front row lower on floor than back row")
 
+# --- 1b. Геометрия: спрайты/полосы/подписи не наезжают друг на друга ---------
+
+func _test_geometry_fit() -> void:
+	for size_data in [[Vector2(600, 160), "wide 1280"], [Vector2(424, 160), "wide 1040"], [Vector2(744, 132), "compact 800x450"]]:
+		var arena_size: Vector2 = size_data[0]
+		var label := String(size_data[1])
+		var rect := Rect2(Vector2.ZERO, arena_size)
+		var sprite := BattleArena.sprite_size_for(arena_size)
+		_check(sprite.x > 20.0 and sprite.x / sprite.y < 0.76 and sprite.x / sprite.y > 0.74, "geometry %s: sprite aspect 96:128 (%s)" % [label, str(sprite)])
+		for side in ["heroes", "enemies"]:
+			var slots: Array[Dictionary] = BattleArena.layout_slots(rect, side, 6)
+			var front: Array[Dictionary] = []
+			for slot in slots:
+				if String(slot["row"]) == "front":
+					front.append(slot)
+			front.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return (a["position"] as Vector2).x < (b["position"] as Vector2).x)
+			for i in range(front.size() - 1):
+				var gap := (front[i + 1]["position"] as Vector2).x - (front[i]["position"] as Vector2).x
+				_check(gap + 0.25 >= sprite.x, "geometry %s %s: front sprites do not overlap (gap %.2f >= width %.2f)" % [label, side, gap, sprite.x])
+				var bar_w := BattleArena.bar_width_for(sprite.x, gap)
+				_check(bar_w > 20.0 and bar_w <= gap * 0.92 + 0.01, "geometry %s %s: HP bars fit neighbour gap (bar %.2f <= %.2f)" % [label, side, bar_w, gap * 0.92])
+				_check(gap >= bar_w + 1.0, "geometry %s %s: HP bars do not overlap (gap %.2f vs bar %.2f)" % [label, side, gap, bar_w])
+		# Зазор между передними рядами героев и врагов больше ширины спрайта.
+		var hero_front: Array[Dictionary] = BattleArena.layout_slots(rect, "heroes", 5)
+		var enemy_front: Array[Dictionary] = BattleArena.layout_slots(rect, "enemies", 5)
+		var hero_max_x := 0.0
+		for slot in hero_front:
+			if String(slot["row"]) == "front":
+				hero_max_x = maxf(hero_max_x, (slot["position"] as Vector2).x)
+		var enemy_min_x := arena_size.x
+		for slot in enemy_front:
+			if String(slot["row"]) == "front":
+				enemy_min_x = minf(enemy_min_x, (slot["position"] as Vector2).x)
+		_check(enemy_min_x - hero_max_x >= sprite.x - 0.25, "geometry %s: centre gap >= sprite width (%.2f vs %.2f)" % [label, enemy_min_x - hero_max_x, sprite.x])
+		_check(hero_max_x + sprite.x * 0.5 < arena_size.x * 0.5, "geometry %s: front heroes stay left of centre" % label)
+		_check(enemy_min_x - sprite.x * 0.5 > arena_size.x * 0.5, "geometry %s: front enemies stay right of centre" % label)
+	# Подгонка длинных имён под ширину слота.
+	var font: Font = ThemeDB.fallback_font
+	_check(font != null, "geometry: fallback font available")
+	if font != null:
+		var fitted := BattleArena.fit_label_text(font, "Теневой охотник", 60.0, 11)
+		var fitted_w := font.get_string_size(String(fitted["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(fitted["size"])).x
+		_check(fitted_w <= 60.0 + 0.01, "geometry: long enemy name fits 60px slot (w=%.1f, size=%d)" % [fitted_w, int(fitted["size"])])
+		_check(int(fitted["size"]) >= 8 and not String(fitted["text"]).is_empty(), "geometry: fitted label readable")
+		var narrow := BattleArena.fit_label_text(font, "Теневой охотник", 34.0, 11, 9)
+		var narrow_w := font.get_string_size(String(narrow["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(narrow["size"])).x
+		_check(String(narrow["text"]).ends_with("…") and narrow_w <= 34.0 + 0.01, "geometry: ultra-narrow label truncated with ellipsis (w=%.1f, '%s')" % [narrow_w, String(narrow["text"])])
+		var short_fit := BattleArena.fit_label_text(font, "Рейн", 80.0, 11)
+		_check(String(short_fit["text"]) == "Рейн" and int(short_fit["size"]) == 11, "geometry: short name keeps base size")
+	# Высота спрайта масштабируется и по ширине арены.
+	_check(absf(BattleArena.sprite_height_for(Vector2(600, 160)) - 88.0) < 0.01, "geometry: wide 600x160 sprite height 88")
+	_check(absf(BattleArena.sprite_height_for(Vector2(744, 132)) - 72.6) < 0.01, "geometry: compact 744x132 sprite height 72.6")
+	_check(absf(BattleArena.sprite_height_for(Vector2(424, 160)) - 62.2008) < 0.05, "geometry: narrow 424x160 sprite height limited by width")
+	_check(BattleArena.sprite_height_for(Vector2.ZERO) == 0.0, "geometry: zero arena -> zero sprite height")
+
 # --- 2. Спрайты и фон -------------------------------------------------------
 
 func _test_sprites_and_background() -> void:
@@ -158,26 +218,38 @@ func _test_sprites_and_background() -> void:
 	_check(bg.get_data() == ProceduralArt.arena_background().get_data(), "arena bg: deterministic")
 	_check(_opaque_pixels(bg) == 720 * 240, "arena bg: fully opaque")
 	_check(_distinct_colors(bg) >= 24, "arena bg: detailed gradient/scene (%d colors)" % _distinct_colors(bg))
-	# Луна (светлые пиксели около 588,44), тёплый огонь чаш (y 130..150), тёмный пол (y > 160).
+	# Луна (светлые пиксели около 588,74), тёплый огонь чаш (y 104..132), тёмный пол (y 150..238).
 	var moon_px := 0
-	for y in range(28, 62):
+	for y in range(58, 92):
 		for x in range(570, 606):
 			if bg.get_pixel(x, y).v > 0.8:
 				moon_px += 1
 	_check(moon_px > 40, "arena bg: moon present (%d bright px)" % moon_px)
 	var warm_px := 0
-	for y in range(120, 156):
+	for y in range(102, 134):
 		for x in range(0, 720, 2):
 			var c := bg.get_pixel(x, y)
 			if c.r > 0.65 and c.g > 0.42 and c.b < 0.55:
 				warm_px += 1
 	_check(warm_px > 30, "arena bg: brazier glow present (%d warm px)" % warm_px)
 	var floor_px := 0
-	for y in range(170, 238, 2):
+	for y in range(150, 238, 2):
 		for x in range(0, 720, 4):
 			if bg.get_pixel(x, y).v < 0.35:
 				floor_px += 1
 	_check(floor_px > 500, "arena bg: dark stone floor present (%d px)" % floor_px)
+	# Видимая полоса фона при cover-отрисовке: в wide 600×160 и compact 744×132
+	# одновременно видны луна (57..91), верхушки шпилей (с 64) и линия пола (128).
+	for target in [[Vector2(600, 160), "wide 600x160"], [Vector2(744, 132), "compact 744x132"], [Vector2(424, 160), "narrow 424x160"]]:
+		var target_size: Vector2 = target[0]
+		var target_label := String(target[1])
+		var scale_factor := maxf(target_size.x / 720.0, target_size.y / 240.0)
+		var visible_h_src := target_size.y / scale_factor
+		var y0 := (240.0 - visible_h_src) * 0.5
+		var y1 := y0 + visible_h_src
+		_check(y0 <= 57.0 and y1 >= 91.0, "arena bg %s: moon fully visible (src y %.1f..%.1f)" % [target_label, y0, y1])
+		_check(y0 <= 64.0, "arena bg %s: tower tops visible (src top %.1f)" % [target_label, y0])
+		_check(y1 >= 150.0 and y0 <= 128.0, "arena bg %s: floor line and arena floor visible (src %.1f..%.1f)" % [target_label, y0, y1])
 
 # --- 3. AssetLibrary: боевые ассеты -----------------------------------------
 
@@ -475,19 +547,25 @@ func _test_arena_events() -> void:
 	arena.advance(0.1)
 	_check(float(((arena.get_units()["heroes"] as Array)[0] as Dictionary).get("display_hp", 40.0)) > 10.0, "arena: sync_state drains display hp gradually")
 
-	# Результат боя: постоянный баннер, переживает advance и тот же состав.
+	# Результат боя: постоянный баннер (с фактически пройденным этажом),
+	# переживает advance и тот же состав; постоянный баннер — не анимация.
 	arena.show_result(true)
 	effects = arena.get_effects()
 	var result_banner := _find_effect(effects, "banner")
 	_check(not result_banner.is_empty() and String(result_banner.get("text", "")) == "ПОБЕДА" and bool(result_banner.get("persistent", false)), "arena: victory banner persistent")
+	_check(String(result_banner.get("subtitle", "")) == "Этаж 3 пройден", "arena: victory subtitle uses own floor (got '%s')" % String(result_banner.get("subtitle", "")))
 	_check(String(arena.get_units()["status"]) == "victory", "arena: status victory")
 	arena.advance(10.0)
 	_check(not _find_effect(arena.get_effects(), "banner").is_empty(), "arena: persistent banner survives advance")
+	_check(not arena.is_animating(), "arena: persistent banner is not an animation")
 	arena.set_roster(roster["heroes"], roster["enemies"], 3)
 	_check(not _find_effect(arena.get_effects(), "banner").is_empty(), "arena: same roster keeps result banner")
+	arena.show_result(true, 5)
+	result_banner = _find_effect(arena.get_effects(), "banner")
+	_check(String(result_banner.get("subtitle", "")) == "Этаж 5 пройден", "arena: completed_floor override for victory subtitle")
 	arena.show_result(false)
 	result_banner = _find_effect(arena.get_effects(), "banner")
-	_check(String(result_banner.get("text", "")) == "ПОРАЖЕНИЕ" and String(arena.get_units()["status"]) == "defeat", "arena: defeat replaces victory banner")
+	_check(String(result_banner.get("text", "")) == "ПОРАЖЕНИЕ" and String(result_banner.get("subtitle", "")) == "Отряд отступает" and String(arena.get_units()["status"]) == "defeat", "arena: defeat replaces victory banner")
 	# Смена состава сбрасывает эффекты (новый бой / выход из боя).
 	arena.set_roster(roster["heroes"], [], 3)
 	_check(arena.effect_count() == 0, "arena: roster change clears effects")
@@ -495,6 +573,95 @@ func _test_arena_events() -> void:
 	arena.reset()
 	_check((arena.get_units()["heroes"] as Array).is_empty(), "arena: reset clears units")
 	arena.queue_free()
+
+# --- 4b. Одинаковые имена врагов: привязка по id -----------------------------
+
+func _test_duplicate_enemy_names() -> void:
+	var arena := _make_arena()
+	var heroes: Array = [
+		{"id": "h001", "name": "Рейн", "class": "Воин", "rarity": "R", "hp": 40, "max_hp": 40},
+		{"id": "h002", "name": "Лира", "class": "Лучник", "rarity": "R", "hp": 30, "max_hp": 30},
+	]
+	# Как на этаже 3+: e0 и e2 — один и тот же «Пещерный зверь».
+	var enemies: Array = [
+		{"id": "e0", "name": "Пещерный зверь", "hp": 30, "max_hp": 30},
+		{"id": "e1", "name": "Теневой охотник", "hp": 24, "max_hp": 24},
+		{"id": "e2", "name": "Пещерный зверь", "hp": 30, "max_hp": 30},
+	]
+	arena.set_roster(heroes, enemies, 3)
+	# Удар по e2 (по target_id), затем enemy_defeated с target_id e2.
+	var summary := arena.play_event({"type": "hero_attack", "actor": "Рейн", "target": "Пещерный зверь", "target_id": "e2", "damage": 30, "target_hp": 0})
+	_check(int(summary.get("target_index", -1)) == 2, "dupes: hero_attack targets e2 by id")
+	summary = arena.play_event({"type": "enemy_defeated", "target": "Пещерный зверь", "target_id": "e2"})
+	_check(int(summary.get("target_index", -1)) == 2, "dupes: enemy_defeated marks e2 by id")
+	var units := arena.get_units()
+	var e0: Dictionary = (units["enemies"] as Array)[0]
+	var e2: Dictionary = (units["enemies"] as Array)[2]
+	_check(bool(e0.get("alive", false)) and int(e0.get("hp", -1)) == 30, "dupes: e0 stays alive with full hp")
+	_check(not bool(e2.get("alive", true)) and float(e2.get("defeat_t", 0.0)) > 0.0, "dupes: e2 is defeated with animation timer")
+	arena.advance(2.0)
+	units = arena.get_units()
+	_check(bool((units["enemies"] as Array)[0].get("alive", false)) and not bool((units["enemies"] as Array)[2].get("alive", true)), "dupes: after advance e0 alive, e2 dead")
+	# Атака врага e2 (по actor_id) бьёт именно по e2, а не по e0.
+	summary = arena.play_event({"type": "enemy_attack", "actor": "Пещерный зверь", "actor_id": "e2", "target": "Лира", "target_id": "h002", "damage": 5, "target_hp": 25})
+	_check(int(summary.get("actor_index", -1)) == 2, "dupes: enemy_attack maps actor by actor_id")
+	_check(int(((arena.get_units()["heroes"] as Array)[1] as Dictionary).get("hp", -1)) == 25, "dupes: enemy_attack updates hero hp")
+	_check(not bool(((arena.get_units()["enemies"] as Array)[2] as Dictionary).get("alive", true)), "dupes: dead e2 stays dead after its attack event")
+	# Состояние на e2 (по target_id) — эффект на e2, не на e0.
+	summary = arena.play_event({"type": "condition_applied", "condition_id": "condition_helped", "condition_name": "Наведённая цель", "target": "Пещерный зверь", "target_id": "e2"})
+	_check(int(summary.get("enemy_index", -1)) == 2 and int(summary.get("hero_index", -2)) == -1, "dupes: condition maps enemy by target_id")
+	# Без id — прежний fallback по имени (первый живой).
+	summary = arena.play_event({"type": "enemy_attack", "actor": "Пещерный зверь", "target": "Рейн", "damage": 3, "target_hp": 37})
+	_check(int(summary.get("actor_index", -1)) == 0, "dupes: fallback by name picks first live (e0)")
+	# sync_state не ломает соответствие id: e2 остаётся мёртвым, e0 жив.
+	arena.sync_state(heroes, [
+		{"id": "e0", "name": "Пещерный зверь", "hp": 30, "max_hp": 30, "alive": true},
+		{"id": "e1", "name": "Теневой охотник", "hp": 24, "max_hp": 24, "alive": true},
+		{"id": "e2", "name": "Пещерный зверь", "hp": 0, "max_hp": 30, "alive": false},
+	])
+	units = arena.get_units()
+	_check(bool((units["enemies"] as Array)[0].get("alive", false)) and not bool((units["enemies"] as Array)[2].get("alive", true)), "dupes: sync_state keeps per-id alive state")
+	arena.queue_free()
+
+# --- 4c. BattleManager: id в событиях врагов --------------------------------
+
+func _test_battle_manager_event_ids() -> void:
+	var battle := BattleManager.new(7)
+	var party: Array[Dictionary] = []
+	for i in range(5):
+		party.append({"id": "h%03d" % (i + 1), "name": "Боец %d" % (i + 1), "attack": 60, "defense": 10, "hp": 500, "max_hp": 500})
+	battle.setup(party, 3, {}, {})
+	var events: Array = []
+	battle.battle_event.connect(func(event: Dictionary) -> void: events.append(event))
+	battle.start()
+	var guard := 0
+	while not battle.finished and guard < 100:
+		battle.advance(0.9)
+		guard += 1
+	_check(battle.finished, "manager ids: floor 3 battle finishes")
+	_check(battle.enemies.size() == 4, "manager ids: floor 3 has 4 enemies (got %d)" % battle.enemies.size())
+	var defeated_ids: Dictionary = {}
+	var defeated_names: Dictionary = {}
+	var enemy_attacks := 0
+	var attacks_with_actor_id := 0
+	var attacks_with_target_id := 0
+	for event in events:
+		if typeof(event) != TYPE_DICTIONARY:
+			continue
+		var event_type := String(event.get("type", ""))
+		if event_type == "enemy_defeated":
+			defeated_ids[String(event.get("target_id", ""))] = true
+			defeated_names[String(event.get("target", ""))] = true
+		elif event_type == "enemy_attack":
+			enemy_attacks += 1
+			if not String(event.get("actor_id", "")).is_empty():
+				attacks_with_actor_id += 1
+			if not String(event.get("target_id", "")).is_empty():
+				attacks_with_target_id += 1
+	_check(defeated_ids.size() == 4 and defeated_ids.has("e0") and defeated_ids.has("e1") and defeated_ids.has("e2") and defeated_ids.has("e3"), "manager ids: enemy_defeated carry unique target_id (got %s)" % str(defeated_ids.keys()))
+	_check(defeated_names.size() < 4, "manager ids: floor 3 has duplicate enemy names (%d unique names)" % defeated_names.size())
+	_check(enemy_attacks > 0, "manager ids: enemy_attack events observed (%d)" % enemy_attacks)
+	_check(attacks_with_actor_id == enemy_attacks and attacks_with_target_id == enemy_attacks, "manager ids: every enemy_attack carries actor_id and target_id")
 
 # --- 5. Детерминизм и устойчивость ------------------------------------------
 
@@ -518,8 +685,24 @@ func _test_arena_determinism_and_robustness() -> void:
 	_check(not bool(((units["enemies"] as Array)[0] as Dictionary).get("alive", true)), "robust: hp 0 unit is not alive")
 	arena.advance(0.0)
 	arena.advance(-1.0)
+	# NaN/INF не отравляют состояние арены.
+	var before_nan := str(arena.get_units()) + "|" + str(arena.get_effects())
+	arena.advance(NAN)
+	arena.advance(INF)
+	arena.advance(-INF)
+	_check(str(arena.get_units()) + "|" + str(arena.get_effects()) == before_nan, "robust: NaN/INF delta ignored")
 	_check(arena.play_event({"type": "hero_attack", "actor": "Нет такого", "target": "Нет такого", "damage": 5, "target_hp": 0}).get("actor_index", -2) == -1, "robust: unknown actor maps to -1")
 	_check(arena.play_event({"type": "hero_attack", "actor": 42, "target": null, "damage": "x"}).has("effect"), "robust: malformed fields do not crash")
+	# max_hp null/невалидный — fallback на hp, а не потеря HP.
+	arena.set_roster([{"id": "h001", "name": "Рейн", "hp": 40, "max_hp": null}], [], 1)
+	var fallback_unit: Dictionary = (arena.get_units()["heroes"] as Array)[0]
+	_check(int(fallback_unit.get("hp", -1)) == 40 and int(fallback_unit.get("max_hp", -1)) == 40, "robust: invalid max_hp falls back to hp (hp=%d max=%d)" % [int(fallback_unit.get("hp", -1)), int(fallback_unit.get("max_hp", -1))])
+	# sync_state с тем же размером, но другим составом — игнорируется.
+	arena.play_event({"type": "enemy_attack", "actor": "Противник", "target": "Рейн", "damage": 10, "target_hp": 30})
+	var hp_before_sync := int(((arena.get_units()["heroes"] as Array)[0] as Dictionary).get("hp", -1))
+	arena.sync_state([{"id": "h999", "name": "Чужой", "hp": 1, "max_hp": 99}], [])
+	_check(int(((arena.get_units()["heroes"] as Array)[0] as Dictionary).get("hp", -1)) == hp_before_sync, "robust: sync_state ignores different roster with same size")
+	_check(int((arena.get_units()["heroes"] as Array)[0].get("max_hp", -1)) == 40, "robust: sync_state does not apply alien max_hp")
 	arena.queue_free()
 
 	# Детерминизм: две арены с одинаковым сценарием идентичны по состоянию.
@@ -610,6 +793,7 @@ func _test_ui_integration_wide() -> void:
 		return
 	_check(arena.get_parent() != null and view.center_scroll.is_ancestor_of(arena), "%s: arena lives inside battle panel" % label)
 	_check(int(arena.custom_minimum_size.y) == 160, "%s: wide arena height 160" % label)
+	_check(view.enemy_scroll != null and int(view.enemy_scroll.custom_minimum_size.y) == 136 and view.enemy_scroll.is_ancestor_of(game.enemy_container), "%s: wide enemy list height 136 in scroll" % label)
 	_check(arena.size.x > 400.0 and arena.size.y >= 159.0, "%s: arena laid out (%.1f x %.1f)" % [label, arena.size.x, arena.size.y])
 	_check(is_same(arena.assets, view.assets), "%s: arena shares AssetLibrary with view" % label)
 	var bg_tex: Texture2D = arena.assets.arena_background()
@@ -642,33 +826,98 @@ func _test_ui_integration_wide() -> void:
 	_check(String(units["status"]) == "battle", "%s: arena status battle" % label)
 	var banner := _find_effect(arena.get_effects(), "banner")
 	_check(String(banner.get("text", "")) == "ЭТАЖ %d" % game.floor_number, "%s: battle_started banner shown" % label)
+	# Пауза и скорость боя синхронизируются с визуальными таймерами арены.
+	game.pause_button.pressed.emit()
+	_check(game.battle.paused and arena.paused, "%s: pause reaches arena" % label)
+	game.pause_button.pressed.emit()
+	_check(not game.battle.paused and not arena.paused, "%s: resume reaches arena" % label)
+	game.speed_button.pressed.emit()
+	_check(is_equal_approx(float(arena.time_scale), 2.0), "%s: battle speed reaches arena (%.1f)" % [label, float(arena.time_scale)])
+	game.speed_button.pressed.emit()
+	_check(is_equal_approx(float(arena.time_scale), 1.0), "%s: battle speed back to x1" % label)
 	var events_before: int = int(arena.event_count())
+	var heroes_hp_before: Array = []
+	for unit in (arena.get_units()["heroes"] as Array):
+		heroes_hp_before.append(int((unit as Dictionary).get("hp", -1)))
 	game.battle.advance(0.9)
 	_check(arena.event_count() > events_before, "%s: battle events reach arena (%d -> %d)" % [label, events_before, arena.event_count()])
-	# Арена анимируется по времени (advance через _process) и обновляет HP.
-	var hp_changed := false
+	# Арена синхронизирует HP всего отряда с боевой копией; хотя бы один герой
+	# реально потерял HP за первый раунд (seed 1).
 	var expected_heroes: Array = game._arena_heroes(game.battle.party)
+	var hp_all_match := true
+	var hp_damage_seen := false
 	for i in range(expected_heroes.size()):
 		var expected_hp := int((expected_heroes[i] as Dictionary).get("hp", -1))
 		var state: Dictionary = (arena.get_units()["heroes"] as Array)[i]
-		if int(state.get("hp", -1)) == expected_hp:
-			hp_changed = true
-	_check(hp_changed, "%s: arena hp synced with battle party" % label)
+		if int(state.get("hp", -1)) != expected_hp:
+			hp_all_match = false
+		if i < heroes_hp_before.size() and expected_hp < int(heroes_hp_before[i]):
+			hp_damage_seen = true
+	_check(hp_all_match, "%s: arena hp of every hero matches battle party" % label)
+	_check(hp_damage_seen, "%s: at least one hero lost hp during first round (seed 1)" % label)
 	# Доводим бой до конца тем же детерминированным seed, что и test_game_flow.
+	var floor_before_finish := int(game.floor_number)
 	var guard := 0
 	while not game.battle.finished and guard < 200:
 		game.battle.advance(0.9)
 		guard += 1
 	_check(game.battle.finished and not game.battle_running, "%s: battle finished" % label)
-	await process_frame
 	units = arena.get_units()
 	_check(String(units["status"]) == "victory", "%s: arena status victory after win" % label)
-	_check((units["enemies"] as Array).is_empty() and (units["heroes"] as Array).size() == 5, "%s: idle preview restored after battle" % label)
-	var result_banner := _find_effect(arena.get_effects(), "banner")
+	# Финальный кадр удерживается: враги (поверженные) и эффекты последнего
+	# удара остаются под баннером победы до следующего действия игрока.
+	_check((units["enemies"] as Array).size() == game.battle.enemies.size() and (units["enemies"] as Array).size() >= 1, "%s: final battle roster held after win" % label)
+	var dead_enemies := 0
+	for enemy_unit in (units["enemies"] as Array):
+		if not bool((enemy_unit as Dictionary).get("alive", true)):
+			dead_enemies += 1
+	_check(dead_enemies == (units["enemies"] as Array).size(), "%s: all enemies shown defeated in final frame" % label)
+	var final_effects: Array = arena.get_effects()
+	var had_last_hit_fx := not _find_effect(final_effects, "floater").is_empty() or not _find_effect(final_effects, "slash").is_empty()
+	_check(had_last_hit_fx, "%s: last hit effects kept on final frame" % label)
+	var result_banner := _find_effect(final_effects, "banner")
 	_check(String(result_banner.get("text", "")) == "ПОБЕДА" and bool(result_banner.get("persistent", false)), "%s: persistent victory banner shown" % label)
-	_check(not arena.is_animating() or arena.effect_count() >= 1, "%s: arena animation state consistent after battle" % label)
+	_check(String(result_banner.get("subtitle", "")) == "Этаж %d пройден" % floor_before_finish, "%s: banner names completed floor, not next (got '%s')" % [label, String(result_banner.get("subtitle", ""))])
+	_check(int(game.floor_number) == floor_before_finish + 1, "%s: session advanced to next floor" % label)
 	arena.advance(10.0)
+	_check(not arena.is_animating(), "%s: transient animation settled under persistent banner" % label)
 	_check(not _find_effect(arena.get_effects(), "banner").is_empty(), "%s: victory banner persists" % label)
+	_check((arena.get_units()["enemies"] as Array).size() >= 1, "%s: result frame still held after settle" % label)
+	# Следующее действие игрока (сохранение) снимает удержание и возвращает
+	# предпросмотр отряда.
+	game.save_button.pressed.emit()
+	await process_frame
+	units = arena.get_units()
+	_check((units["enemies"] as Array).is_empty() and (units["heroes"] as Array).size() == 5, "%s: idle preview restored on next action" % label)
+	_check(arena.effect_count() == 0, "%s: result banner cleared on next action" % label)
+	viewport.queue_free()
+	await process_frame
+	await process_frame
+
+func _test_ui_integration_six_enemies_fit() -> void:
+	var spawned := _spawn_game(Vector2i(1280, 720))
+	var viewport: SubViewport = spawned["viewport"]
+	var game = spawned["game"]
+	await process_frame
+	await process_frame
+	var label := "1280x720 6 enemies"
+	var view = game.view
+	var arena = view.battle_arena
+	_check(view.enemy_scroll != null and view.enemy_scroll.is_ancestor_of(game.enemy_container), "%s: enemy list wrapped in scroll" % label)
+	# Этаж 9: 3 + 9/3 = 6 врагов (имена дублируются: e0/e3, e1/e4, e2/e5).
+	game.floor_number = 9
+	game.battle_seed = 1
+	game.start_button.pressed.emit()
+	await process_frame
+	_check(game.battle_running and game.battle != null and game.battle.enemies.size() == 6, "%s: floor 9 has 6 enemies (%d)" % [label, 0 if game.battle == null else game.battle.enemies.size()])
+	_check(game.enemy_container.get_child_count() == 6, "%s: six enemy rows rendered" % label)
+	_check((arena.get_units()["enemies"] as Array).size() == 6, "%s: arena has six enemy units" % label)
+	_check(view.enemy_scroll.get_v_scroll_bar().max_value > view.enemy_scroll.size.y, "%s: enemy list scrolls internally (%.1f > %.1f)" % [label, view.enemy_scroll.get_v_scroll_bar().max_value, view.enemy_scroll.size.y])
+	_check(view.center_scroll.get_v_scroll_bar().max_value <= view.center_scroll.size.y + 1.0, "%s: battle panel fits without page scroll (%.1f vs %.1f)" % [label, view.center_scroll.get_v_scroll_bar().max_value, view.center_scroll.size.y])
+	_check(view.log_box.size.y > 96.0, "%s: battle log expands with six enemies (%0.1f)" % [label, view.log_box.size.y])
+	game.battle.advance(0.9)
+	await process_frame
+	_check(view.center_scroll.get_v_scroll_bar().max_value <= view.center_scroll.size.y + 1.0, "%s: still fits after first round" % label)
 	viewport.queue_free()
 	await process_frame
 	await process_frame
@@ -689,6 +938,7 @@ func _test_ui_integration_compact() -> void:
 		await process_frame
 		return
 	_check(int(arena.custom_minimum_size.y) == 132, "%s: compact arena height 132" % label)
+	_check(view.enemy_scroll != null and int(view.enemy_scroll.custom_minimum_size.y) == 120, "%s: compact enemy list height 120" % label)
 	_check(arena.size.x > 500.0 and arena.size.y >= 131.0, "%s: compact arena laid out (%.1f x %.1f)" % [label, arena.size.x, arena.size.y])
 	_check(view.center_panel.visible and view.center_panel.global_position.y + view.center_panel.size.y <= 450 - 10 + 1, "%s: battle panel inside bottom margin" % label)
 	_check(view.log_box.size.y >= 60.0, "%s: battle log usable height" % label)

@@ -32,6 +32,11 @@ const TAB_ICONS := {"party": "party", "battle": "battle", "controls": "controls"
 const BATTLE_ARENA_HEIGHT_WIDE := 160
 const BATTLE_ARENA_HEIGHT_COMPACT := 132
 const MISSION_SCROLL_HEIGHT_WIDE := 64
+# Список врагов ограничен по высоте (3 строки) и прокручивается внутри:
+# при 4–6 врагах (этаж 3+) центральная панель по-прежнему помещается без
+# общей прокрутки на 1280×720.
+const ENEMY_SCROLL_HEIGHT_WIDE := 136
+const ENEMY_SCROLL_HEIGHT_COMPACT := 120
 
 signal hero_selected(hero_id: String)
 
@@ -68,6 +73,7 @@ var collection_summary_label: Label
 var collection_container: VBoxContainer
 var center_scroll: ScrollContainer
 var battle_arena: BattleArena
+var enemy_scroll: ScrollContainer
 var enemy_container: VBoxContainer
 var mission_scroll: ScrollContainer
 var mission_label: Label
@@ -337,9 +343,15 @@ func _build_columns() -> void:
 	battle_arena.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	battle_arena.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center_list.add_child(battle_arena)
+	enemy_scroll = ScrollContainer.new()
+	enemy_scroll.custom_minimum_size.y = ENEMY_SCROLL_HEIGHT_WIDE
+	enemy_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	enemy_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	center_list.add_child(enemy_scroll)
 	enemy_container = VBoxContainer.new()
 	enemy_container.add_theme_constant_override("separation", 8)
-	center_list.add_child(enemy_container)
+	enemy_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	enemy_scroll.add_child(enemy_container)
 	var mission_heading := _make_heading("ЗАДАНИЯ ГИЛЬДИИ")
 	center_list.add_child(mission_heading)
 	mission_scroll = ScrollContainer.new()
@@ -535,6 +547,8 @@ func _apply_layout_mode(viewport_size: Vector2) -> void:
 		log_box.custom_minimum_size.y = 84
 		if battle_arena != null:
 			battle_arena.custom_minimum_size.y = BATTLE_ARENA_HEIGHT_COMPACT
+		if enemy_scroll != null:
+			enemy_scroll.custom_minimum_size.y = ENEMY_SCROLL_HEIGHT_COMPACT
 		party_panel.custom_minimum_size.x = 0
 		controls_panel.custom_minimum_size.x = 0
 		center_panel.custom_minimum_size.x = 0
@@ -550,6 +564,8 @@ func _apply_layout_mode(viewport_size: Vector2) -> void:
 	log_box.custom_minimum_size.y = 96
 	if battle_arena != null:
 		battle_arena.custom_minimum_size.y = BATTLE_ARENA_HEIGHT_WIDE
+	if enemy_scroll != null:
+		enemy_scroll.custom_minimum_size.y = ENEMY_SCROLL_HEIGHT_WIDE
 	var widths := UiLayout.wide_column_widths(viewport_size.x)
 	party_panel.custom_minimum_size.x = int(widths["party"])
 	controls_panel.custom_minimum_size.x = int(widths["controls"])
@@ -773,10 +789,20 @@ func play_arena_event(event: Dictionary) -> Dictionary:
 		return {}
 	return battle_arena.play_event(event)
 
-## Баннер результата боя (победа/поражение).
-func show_arena_result(victory: bool) -> void:
+## Баннер результата боя (победа/поражение); `completed_floor` — пройденный
+## этаж для подзаголовка (после победы этаж в сессии уже следующий).
+func show_arena_result(victory: bool, completed_floor: int = 0) -> void:
 	if battle_arena != null:
-		battle_arena.show_result(victory)
+		battle_arena.show_result(victory, completed_floor)
+
+## Пауза/скорость визуальных эффектов арены (синхронизация с боем).
+func set_arena_paused(paused: bool) -> void:
+	if battle_arena != null:
+		battle_arena.set_paused(paused)
+
+func set_arena_time_scale(scale: float) -> void:
+	if battle_arena != null:
+		battle_arena.set_time_scale(scale)
 
 func render_enemies(enemies: Array) -> void:
 	if enemy_container == null:

@@ -1888,71 +1888,77 @@ static func _draw_arena_brazier(c: Canvas, x: float, y: float, phase: int) -> vo
 ## Фон боевой арены 720×240 (полностью непрозрачный): ночной двор Башни —
 ## небо, луна, дальние шпили, руины с арками, чаши с огнём и каменный пол
 ## с перспективной сеткой и рунным кругом. Оригинальная процедурная графика.
+##
+## Композиция собрана в центральной вертикальной полосе (горизонт/пол на
+## y=128 из 240, луна y≈74, шпили с y≈64, руины с y≈73): при `cover`-кадрах
+## широкой арены (600×160 ≈ 3.75:1, видимая полоса источника ≈ y 24..216) и
+## компактной (≈744×132 ≈ 5.6:1, видимая полоса ≈ y 56..184) одновременно
+## видны луна, шпили, руины, огонь и каменный пол.
 static func arena_background() -> Image:
 	var w := ARENA_BACKGROUND_SIZE.x
 	var h := ARENA_BACKGROUND_SIZE.y
 	var c := Canvas.new(w, h, 1.0)
 	var hh := stable_hash("infinite-tower-arena")
 	# Небо и тёплое свечение у горизонта.
-	c.gradient_rect(0, 0, w, 112, Color("060a13"), Color("17294a"))
-	c.gradient_rect(0, 112, w, 38, Color("17294a"), Color("31456f"))
-	c.radial_glow(360, 150, 190, Color(0.55, 0.72, 0.95, 0.10))
+	c.gradient_rect(0, 0, w, 96, Color("060a13"), Color("17294a"))
+	c.gradient_rect(0, 96, w, 32, Color("17294a"), Color("31456f"))
+	c.radial_glow(360, 128, 190, Color(0.55, 0.72, 0.95, 0.10))
 	# Звёзды.
 	for i in range(72):
 		var sx := _unit(hh, 100 + i) * float(w)
-		var sy := _unit(hh, 200 + i) * 108.0
+		var sy := 18.0 + _unit(hh, 200 + i) * 96.0
 		var sr := 0.6 + _unit(hh, 300 + i) * 1.3
 		c.circle(sx, sy, sr, _with_alpha(Color("dfe9f5"), 0.35 + _unit(hh, 400 + i) * 0.55))
-	# Луна.
-	c.radial_glow(588, 44, 48, Color(0.75, 0.89, 1.0, 0.16))
-	c.circle(588, 44, 17, Color("dfe9f5"))
-	c.circle(582, 38, 5, Color("f9fdff"))
-	c.circle(595, 51, 3.2, Color(0.72, 0.8, 0.9, 0.6))
-	# Дальние горы.
-	c.polygon([Vector2(0, 150), Vector2(0, 124), Vector2(70, 102), Vector2(150, 128), Vector2(230, 106), Vector2(310, 132), Vector2(410, 100), Vector2(500, 128), Vector2(590, 108), Vector2(670, 130), Vector2(720, 118), Vector2(720, 150)], Color("101b31"))
-	c.polygon([Vector2(0, 150), Vector2(0, 136), Vector2(110, 118), Vector2(210, 140), Vector2(330, 122), Vector2(450, 142), Vector2(570, 124), Vector2(660, 142), Vector2(720, 132), Vector2(720, 150)], Color("15233c"))
-	# Дальние шпили Башни.
-	_draw_arena_tower(c, 360, 150, 34, 104, Color("0d1729"), Color("263c60"), hh, 1)
-	_draw_arena_tower(c, 300, 150, 18, 56, Color("0f1b2f"), Color("223554"), hh, 2)
-	_draw_arena_tower(c, 424, 150, 20, 64, Color("0f1b2f"), Color("223554"), hh, 3)
-	_draw_arena_tower(c, 240, 150, 14, 40, Color("111f35"), Color("1e304c"), hh, 4)
-	_draw_arena_tower(c, 486, 150, 15, 44, Color("111f35"), Color("1e304c"), hh, 5)
-	c.radial_glow(360, 70, 30, Color(0.49, 0.85, 0.91, 0.16))
-	c.ring(360, 68, 14, 14, 2.0, Color(0.49, 0.85, 0.91, 0.5))
+	# Луна в центральной видимой полосе.
+	c.radial_glow(588, 74, 46, Color(0.75, 0.89, 1.0, 0.16))
+	c.circle(588, 74, 17, Color("dfe9f5"))
+	c.circle(582, 68, 5, Color("f9fdff"))
+	c.circle(595, 81, 3.2, Color(0.72, 0.8, 0.9, 0.6))
+	# Дальние горы (горизонт на y=128).
+	c.polygon([Vector2(0, 128), Vector2(0, 108), Vector2(70, 92), Vector2(150, 112), Vector2(230, 96), Vector2(310, 114), Vector2(410, 90), Vector2(500, 112), Vector2(590, 98), Vector2(670, 114), Vector2(720, 104), Vector2(720, 128)], Color("101b31"))
+	c.polygon([Vector2(0, 128), Vector2(0, 118), Vector2(110, 104), Vector2(210, 120), Vector2(330, 108), Vector2(450, 122), Vector2(570, 110), Vector2(660, 122), Vector2(720, 114), Vector2(720, 128)], Color("15233c"))
+	# Дальние шпили Башни (верхушки в видимой полосе).
+	_draw_arena_tower(c, 360, 128, 34, 64, Color("0d1729"), Color("263c60"), hh, 1)
+	_draw_arena_tower(c, 300, 128, 18, 44, Color("0f1b2f"), Color("223554"), hh, 2)
+	_draw_arena_tower(c, 424, 128, 20, 50, Color("0f1b2f"), Color("223554"), hh, 3)
+	_draw_arena_tower(c, 240, 128, 14, 34, Color("111f35"), Color("1e304c"), hh, 4)
+	_draw_arena_tower(c, 486, 128, 15, 36, Color("111f35"), Color("1e304c"), hh, 5)
+	c.radial_glow(360, 84, 26, Color(0.49, 0.85, 0.91, 0.16))
+	c.ring(360, 82, 12, 12, 2.0, Color(0.49, 0.85, 0.91, 0.5))
 	# Руины по краям: колонны и арки.
 	for side in [0, 1]:
 		var base_x := 18.0 if side == 0 else 702.0
 		var col_x := base_x if side == 0 else base_x - 26.0
-		c.rect(col_x, 86, 26, 64, Color("131f34"))
-		c.rect(col_x - 4, 80, 34, 8, Color("1b2b45"))
-		c.rect(col_x + 4, 96, 18, 44, Color("0c1626"))
-		c.line(Vector2(col_x + 4, 96), Vector2(col_x + 4, 140), 1.2, Color("2c4266"))
+		c.rect(col_x, 78, 26, 50, Color("131f34"))
+		c.rect(col_x - 4, 73, 34, 7, Color("1b2b45"))
+		c.rect(col_x + 4, 86, 18, 36, Color("0c1626"))
+		c.line(Vector2(col_x + 4, 86), Vector2(col_x + 4, 120), 1.2, Color("2c4266"))
 		# Арка к центру.
 		var arch_x := 86.0 if side == 0 else 634.0
-		c.rect(arch_x, 112, 18, 38, Color("101c30"))
-		c.rect(arch_x - 3, 108, 24, 6, Color("1a2a43"))
-		c.polygon([Vector2(arch_x - 4 if side == 0 else arch_x + 22, 112), Vector2(arch_x + 9, 94), Vector2(arch_x + 22 if side == 0 else arch_x - 4, 112)], Color("101c30"))
-	# Чаши с огнём на заднем плане.
+		c.rect(arch_x, 98, 18, 30, Color("101c30"))
+		c.rect(arch_x - 3, 94, 24, 6, Color("1a2a43"))
+		c.polygon([Vector2(arch_x - 4 if side == 0 else arch_x + 22, 98), Vector2(arch_x + 9, 82), Vector2(arch_x + 22 if side == 0 else arch_x - 4, 98)], Color("101c30"))
+	# Чаши с огнём на заднем плане (на линии пола).
 	for i in range(4):
 		var bx := 56.0 + i * 202.6667
-		_draw_arena_brazier(c, bx, 150.0, i)
+		_draw_arena_brazier(c, bx, 128.0, i)
 	# Каменный пол: градиент, перспективные плиты и рунный круг.
-	c.gradient_rect(0, 150, w, 90, Color("202f4c"), Color("0a101c"))
-	c.rect(0, 149, w, 2, Color(0.49, 0.85, 0.91, 0.28))
+	c.gradient_rect(0, 128, w, 112, Color("202f4c"), Color("0a101c"))
+	c.rect(0, 127, w, 2, Color(0.49, 0.85, 0.91, 0.28))
 	for row in range(5):
-		var ly := 160.0 + row * 17.0
-		c.line(Vector2(0, ly), Vector2(w, ly), 1.0, Color(0.62, 0.74, 0.92, 0.14 - row * 0.018))
+		var ly := 140.0 + row * 19.0
+		c.line(Vector2(0, ly), Vector2(w, ly), 1.0, Color(0.62, 0.74, 0.92, 0.15 - row * 0.018))
 	var bottom_xs := [-160.0, -40.0, 80.0, 190.0, 290.0, 360.0, 430.0, 530.0, 640.0, 760.0, 880.0]
 	for bx in bottom_xs:
-		c.line(Vector2(360, 150), Vector2(bx, 240), 1.1, Color(0.62, 0.74, 0.92, 0.10))
-	# Рунический круг в центре арены.
-	c.ring(360, 200, 150, 22, 2.0, Color(0.49, 0.85, 0.91, 0.20))
-	c.ring(360, 200, 112, 16, 1.4, Color(0.49, 0.85, 0.91, 0.16))
-	c.ring(360, 200, 54, 8, 1.2, Color(0.95, 0.77, 0.43, 0.18))
+		c.line(Vector2(360, 128), Vector2(bx, 240), 1.1, Color(0.62, 0.74, 0.92, 0.10))
+	# Рунический круг в центре пола (виден в обоих режимах).
+	c.ring(360, 178, 150, 20, 2.0, Color(0.49, 0.85, 0.91, 0.20))
+	c.ring(360, 178, 112, 15, 1.4, Color(0.49, 0.85, 0.91, 0.16))
+	c.ring(360, 178, 54, 8, 1.2, Color(0.95, 0.77, 0.43, 0.18))
 	for i in range(8):
 		var angle := float(i) * PI / 4.0
 		var rx := 360.0 + cos(angle) * 132.0
-		var ry := 200.0 + sin(angle) * 19.0
+		var ry := 178.0 + sin(angle) * 18.0
 		c.circle(rx, ry, 2.0, Color(0.49, 0.85, 0.91, 0.34))
 	# Тёмные передние углы (рамка сцены).
 	c.polygon([Vector2(0, 214), Vector2(0, 240), Vector2(120, 240), Vector2(70, 222)], Color(0.02, 0.03, 0.06, 0.55))

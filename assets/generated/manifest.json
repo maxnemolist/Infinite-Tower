@@ -9,8 +9,8 @@
       "kind": "arena_background",
       "width": 720,
       "height": 240,
-      "sha256": "7528a81483728fde4fc3d6e30fbcb7267b16affce7c746881034ebe49b98063a",
-      "pixel_sha256": "bd28f46b0baecdcaff7cd4b864257de533cf300019d2e9ea3e17cf15af8c7a48"
+      "sha256": "edaed01d30b3b8bc0780e2fe9e84b74797934f46138bae896b665db1287806f8",
+      "pixel_sha256": "51867fa021904bdd3bff37f965e42265f8df1d8207c84448e189d581d977d235"
     },
     {
       "path": "res://assets/generated/arena/enemies/enemy_cave_beast.png",

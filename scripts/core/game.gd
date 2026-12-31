@@ -28,6 +28,9 @@ var battle_speed := 1.0
 # Seed боя: 0 — случайный (обычная игра), ненулевой — детерминированный (тесты/реплеи).
 var battle_seed := 0
 var selected_hero_id := ""
+# Арена удерживает финальный кадр боя (поверженные враги, последний удар,
+# баннер результата), пока игрок не начнёт следующее действие/бой.
+var _arena_hold_result := false
 
 var save_manager: SaveManager:
 	get:
@@ -198,6 +201,7 @@ func _on_command_requested(command: String, _payload: Dictionary = {}) -> void:
 		InputAdapter.CMD_REST:
 			_on_commander_action("rest")
 		InputAdapter.CMD_SAVE:
+			_release_arena_result_hold()
 			_on_save()
 
 func _refresh_ui() -> void:
@@ -212,7 +216,8 @@ func _refresh_ui() -> void:
 	else:
 		_refresh_hero_cards(heroes)
 		_update_enemies([])
-		_refresh_arena_roster(heroes, [])
+		if not _arena_hold_result:
+			_refresh_arena_roster(heroes, [])
 	_refresh_hero_detail()
 	_refresh_collection()
 	_refresh_missions()
@@ -267,6 +272,7 @@ func _select_hero(hero_id: String) -> void:
 	var normalized_id := hero_id.strip_edges()
 	if normalized_id.is_empty():
 		return
+	_release_arena_result_hold()
 	selected_hero_id = normalized_id
 	_refresh_hero_detail()
 	_apply_hero_selection_highlight()
@@ -366,6 +372,14 @@ func _refresh_arena_roster(source_heroes: Array, source_enemies: Array) -> void:
 		return
 	view.sync_arena_roster(_arena_heroes(source_heroes), _arena_enemies(source_enemies), floor_number)
 
+# Снимает удержание финального кадра боя и возвращает предпросмотр отряда.
+func _release_arena_result_hold() -> void:
+	if not _arena_hold_result:
+		return
+	_arena_hold_result = false
+	if view != null and not battle_running:
+		_refresh_arena_roster(heroes, [])
+
 func _arena_heroes(source: Array) -> Array:
 	var result: Array = []
 	for item in source:
@@ -412,6 +426,7 @@ func _arena_enemies(source: Array) -> Array:
 func _on_start_battle() -> void:
 	if battle_running:
 		return
+	_arena_hold_result = false
 	battle = Battle.new(battle_seed)
 	battle.setup(heroes, floor_number, battle_rules, session.get_rpg_catalogs())
 	battle.battle_event.connect(_on_battle_event)
@@ -421,6 +436,9 @@ func _on_start_battle() -> void:
 	focus_button.text = "Тактический приказ"
 	pause_button.text = "Пауза"
 	view.clear_log()
+	if view != null:
+		view.set_arena_paused(false)
+		view.set_arena_time_scale(battle_speed)
 	# Состав арены выставляется до старта: событие `battle_started` играет
 	# баннер уже на боевом составе, а `_refresh_ui` его не сбрасывает.
 	_refresh_arena_roster(battle.party, battle.enemies)
@@ -436,10 +454,14 @@ func _on_pause() -> void:
 		return
 	battle.paused = not battle.paused
 	pause_button.text = "Продолжить" if battle.paused else "Пауза"
+	if view != null:
+		view.set_arena_paused(battle.paused)
 
 func _on_speed() -> void:
 	battle_speed = 2.0 if is_equal_approx(battle_speed, 1.0) else 1.0
 	speed_button.text = "Скорость: x%d" % int(battle_speed)
+	if view != null:
+		view.set_arena_time_scale(battle_speed)
 
 func _on_focus_order() -> void:
 	if battle == null or not battle_running:
@@ -467,6 +489,12 @@ func _on_battle_state_changed() -> void:
 
 func _on_battle_finished(victory: bool) -> void:
 	battle_running = false
+	var cleared_floor := maxi(1, floor_number)
+	# Финальный кадр боя (последний удар, поверженные враги, эффекты) остаётся
+	# на арене под баннером результата до следующего действия игрока.
+	_arena_hold_result = true
+	if view != null:
+		view.set_arena_paused(false)
 	var consumable_usage: Dictionary = {}
 	if battle != null:
 		consumable_usage = battle.get_rpg_consumable_usage()
@@ -555,11 +583,12 @@ func _on_battle_finished(victory: bool) -> void:
 	_on_save()
 	_refresh_ui()
 	if view != null:
-		view.show_arena_result(victory)
+		view.show_arena_result(victory, cleared_floor)
 
 func _on_guild_day() -> void:
 	if battle_running:
 		return
+	_release_arena_result_hold()
 	var report: Dictionary = session.simulate_guild_cycle(1)
 	if not bool(report.get("ok", false)):
 		_append_log("[color=#ff9d9d]Не удалось прожить день в гильдии: %s[/color]" % _guild_failure_label(String(report.get("reason", ""))))
@@ -602,6 +631,7 @@ func _summon_button_caption(multi: bool) -> String:
 func _on_summon(multi: bool) -> void:
 	if battle_running:
 		return
+	_release_arena_result_hold()
 	var result: Dictionary = session.summon_heroes("", multi)
 	if not bool(result.get("ok", false)):
 		_append_log("[color=#ff9d9d]Призыв не удался: %s[/color]" % event_log_formatter.gacha_failure_label(String(result.get("reason", ""))))
@@ -651,6 +681,7 @@ func _log_mission_events(raw_report: Variant) -> void:
 func _on_claim_missions() -> void:
 	if battle_running:
 		return
+	_release_arena_result_hold()
 	var result: Dictionary = session.claim_completed_missions()
 	if not bool(result.get("ok", false)):
 		_append_log("[color=#ff9d9d]Не удалось получить награды: %s[/color]" % mission_formatter.failure_label(String(result.get("reason", ""))))
@@ -664,6 +695,7 @@ func _on_claim_missions() -> void:
 func _on_buy_item() -> void:
 	if battle_running or not _selected_hero_in_party():
 		return
+	_release_arena_result_hold()
 	var selected := _selected_hero()
 	if selected.is_empty():
 		return
@@ -678,6 +710,7 @@ func _on_buy_item() -> void:
 func _on_sell_item() -> void:
 	if battle_running or not _selected_hero_in_party():
 		return
+	_release_arena_result_hold()
 	var selected := _selected_hero()
 	if selected.is_empty():
 		return
@@ -692,6 +725,7 @@ func _on_sell_item() -> void:
 func _on_transfer_item() -> void:
 	if battle_running or not _selected_hero_in_party():
 		return
+	_release_arena_result_hold()
 	var selected := _selected_hero()
 	if selected.is_empty():
 		return
@@ -740,6 +774,7 @@ func _next_transfer_target_id(from_id: String) -> String:
 func _on_promote_reserve() -> void:
 	if battle_running:
 		return
+	_release_arena_result_hold()
 	var selected := _selected_hero()
 	if selected.is_empty():
 		return
@@ -762,6 +797,7 @@ func _on_promote_reserve() -> void:
 func _on_demote_party() -> void:
 	if battle_running:
 		return
+	_release_arena_result_hold()
 	var selected := _selected_hero()
 	if selected.is_empty():
 		return
@@ -782,6 +818,7 @@ func _on_demote_party() -> void:
 func _on_commander_action(action: String) -> void:
 	if battle_running or not _selected_hero_in_party():
 		return
+	_release_arena_result_hold()
 	var selected := _selected_hero()
 	if selected.is_empty():
 		return
