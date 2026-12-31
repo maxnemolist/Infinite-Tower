@@ -265,7 +265,12 @@ func _refresh_hero_detail() -> void:
 		context["initiative"] = initiative
 	var life_detail := _format_hero_life(hero, context)
 	var rpg_detail := rpg_profile_formatter.format(hero, session.get_rpg_catalogs())
-	view.set_hero_detail("%s\n\n%s" % [life_detail, rpg_detail])
+	view.set_hero_detail(
+		"%s\n\n%s" % [life_detail, rpg_detail],
+		String(hero.get("id", "")),
+		String(hero.get("class", "")),
+		String(hero.get("rarity", ""))
+	)
 
 func _selected_hero_initiative() -> Dictionary:
 	if selected_hero_id.is_empty():

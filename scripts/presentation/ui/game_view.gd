@@ -11,19 +11,39 @@ extends RefCounted
 const InputAdapter = preload("res://scripts/input/input_adapter.gd")
 const UiTheme = preload("res://scripts/presentation/ui/ui_theme.gd")
 const UiLayout = preload("res://scripts/presentation/ui/ui_layout.gd")
+const AssetLibrary = preload("res://scripts/presentation/ui/asset_library.gd")
 
 const HERO_CARD_SELECTED_COLOR := Color(0.85, 1.0, 0.95)
 const HERO_CARD_DEFAULT_COLOR := Color(1, 1, 1)
+
+# Оригинальные процедурные плейсхолдер-ассеты (портреты/фон/иконки):
+# размеры в логических px, согласованы с touch-целями и плотностью UI.
+const BANNER_HEIGHT_WIDE := 84
+const BANNER_HEIGHT_COMPACT := 52
+const CARD_PORTRAIT_MAX_WIDTH := 40
+const ENEMY_PORTRAIT_SIZE := 40
+const HERO_DETAIL_PORTRAIT_SIZE := 72
+const STATUS_ICON_SIZE := 20
+const BUTTON_ICON_MAX_WIDTH := 20
+const TAB_ICON_MAX_WIDTH := 18
+const TAB_ICONS := {"party": "party", "battle": "battle", "controls": "controls"}
 
 signal hero_selected(hero_id: String)
 
 var host: Control
 var input_adapter
+var assets = AssetLibrary.new()
 
 var margin: MarginContainer
 var root_box: VBoxContainer
+var banner: Control
+var banner_background: TextureRect
 var header: HBoxContainer
 var title_label: Label
+var status_icons: HBoxContainer
+var status_floor_icon: TextureRect
+var status_gold_icon: TextureRect
+var status_guild_icon: TextureRect
 var status_label: Label
 var subtitle_label: Label
 var compact_tab_bar: HBoxContainer
@@ -37,6 +57,7 @@ var center_content: VBoxContainer
 var controls_content: VBoxContainer
 var hero_scroll: ScrollContainer
 var hero_container: VBoxContainer
+var hero_detail_portrait: TextureRect
 var hero_detail_label: Label
 var center_scroll: ScrollContainer
 var enemy_container: VBoxContainer
@@ -142,37 +163,90 @@ func _build_margin_and_header() -> void:
 	root_box.add_theme_constant_override("separation", 10)
 	margin.add_child(root_box)
 
+	# Верхний баннер: фон Башни (оригинальная процедурная графика) под
+	# заголовком и строкой статуса. Высота фиксирована по режиму раскладки,
+	# чтобы не ломать достижимость компактных панелей.
+	banner = Control.new()
+	banner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	banner.custom_minimum_size.y = BANNER_HEIGHT_WIDE
+	banner.clip_contents = true
+	root_box.add_child(banner)
+	banner_background = TextureRect.new()
+	banner_background.texture = assets.tower_background()
+	banner_background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	banner_background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	banner_background.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	banner_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	banner.add_child(banner_background)
+	var banner_margin := MarginContainer.new()
+	banner_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	banner_margin.add_theme_constant_override("margin_left", 10)
+	banner_margin.add_theme_constant_override("margin_right", 10)
+	banner_margin.add_theme_constant_override("margin_top", 6)
+	banner_margin.add_theme_constant_override("margin_bottom", 6)
+	banner.add_child(banner_margin)
+	var banner_box := VBoxContainer.new()
+	banner_box.add_theme_constant_override("separation", 4)
+	banner_margin.add_child(banner_box)
+
 	header = HBoxContainer.new()
 	header.add_theme_constant_override("separation", 12)
-	root_box.add_child(header)
+	banner_box.add_child(header)
 	title_label = Label.new()
 	title_label.text = "INFINITE TOWER  /  SUMMONER'S PATH"
 	title_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_TITLE)
 	title_label.add_theme_color_override("font_color", UiTheme.COLOR_TEXT)
+	title_label.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.06, 0.85))
+	title_label.add_theme_constant_override("outline_size", 4)
 	title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_label.clip_text = true
 	header.add_child(title_label)
+	status_icons = HBoxContainer.new()
+	status_icons.add_theme_constant_override("separation", 4)
+	status_icons.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(status_icons)
+	status_floor_icon = _make_status_icon("floor")
+	status_gold_icon = _make_status_icon("gold")
+	status_guild_icon = _make_status_icon("guild")
+	status_icons.add_child(status_floor_icon)
+	status_icons.add_child(status_gold_icon)
+	status_icons.add_child(status_guild_icon)
 	status_label = Label.new()
 	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	status_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	status_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	status_label.add_theme_color_override("font_color", UiTheme.COLOR_GOLD)
+	status_label.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.06, 0.85))
+	status_label.add_theme_constant_override("outline_size", 3)
 	header.add_child(status_label)
 
 	subtitle_label = Label.new()
 	subtitle_label.text = "ПЕРВЫЙ ПРОТОТИП  •  ОТРЯД ПРИЗЫВАТЕЛЯ"
 	subtitle_label.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
+	subtitle_label.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.06, 0.8))
+	subtitle_label.add_theme_constant_override("outline_size", 3)
 	subtitle_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
-	root_box.add_child(subtitle_label)
+	banner_box.add_child(subtitle_label)
 
 	compact_tab_bar = HBoxContainer.new()
 	compact_tab_bar.add_theme_constant_override("separation", 8)
 	compact_tab_bar.visible = false
 	root_box.add_child(compact_tab_bar)
 	for tab_id in UiLayout.COMPACT_TABS:
-		var tab_button := _make_tab_button(String(UiLayout.COMPACT_TAB_LABELS.get(tab_id, tab_id)))
-		tab_button.pressed.connect(_on_compact_tab_pressed.bind(String(tab_id)))
+		var tab_id_text := String(tab_id)
+		var tab_button := _make_tab_button(String(UiLayout.COMPACT_TAB_LABELS.get(tab_id_text, tab_id_text)), String(TAB_ICONS.get(tab_id_text, "")))
+		tab_button.pressed.connect(_on_compact_tab_pressed.bind(tab_id_text))
 		compact_tab_bar.add_child(tab_button)
-		compact_tab_buttons[String(tab_id)] = tab_button
+		compact_tab_buttons[tab_id_text] = tab_button
+
+func _make_status_icon(icon_name: String) -> TextureRect:
+	var icon := TextureRect.new()
+	icon.texture = assets.icon_texture(icon_name)
+	icon.custom_minimum_size = Vector2(STATUS_ICON_SIZE, STATUS_ICON_SIZE)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return icon
 
 func _build_columns() -> void:
 	columns = HBoxContainer.new()
@@ -199,6 +273,14 @@ func _build_columns() -> void:
 	party_scroll_content.add_child(hero_container)
 	var detail_heading := _make_heading("ПАНЕЛЬ ГЕРОЯ")
 	party_scroll_content.add_child(detail_heading)
+	hero_detail_portrait = TextureRect.new()
+	hero_detail_portrait.custom_minimum_size = Vector2(HERO_DETAIL_PORTRAIT_SIZE, HERO_DETAIL_PORTRAIT_SIZE)
+	hero_detail_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	hero_detail_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	hero_detail_portrait.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	hero_detail_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hero_detail_portrait.visible = false
+	party_scroll_content.add_child(hero_detail_portrait)
 	hero_detail_label = Label.new()
 	hero_detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hero_detail_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -265,37 +347,37 @@ func _build_columns() -> void:
 	controls_list.add_theme_constant_override("separation", 8)
 	controls_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	controls_scroll.add_child(controls_list)
-	start_button = _make_button("Начать бой", InputAdapter.CMD_START_BATTLE)
+	start_button = _make_button("Начать бой", InputAdapter.CMD_START_BATTLE, "start")
 	controls_list.add_child(start_button)
-	pause_button = _make_button("Пауза", InputAdapter.CMD_TOGGLE_PAUSE)
+	pause_button = _make_button("Пауза", InputAdapter.CMD_TOGGLE_PAUSE, "pause")
 	controls_list.add_child(pause_button)
-	speed_button = _make_button("Скорость: x1", InputAdapter.CMD_TOGGLE_SPEED)
+	speed_button = _make_button("Скорость: x1", InputAdapter.CMD_TOGGLE_SPEED, "speed")
 	controls_list.add_child(speed_button)
-	focus_button = _make_button("Тактический приказ", InputAdapter.CMD_FOCUS_TARGET)
+	focus_button = _make_button("Тактический приказ", InputAdapter.CMD_FOCUS_TARGET, "focus")
 	controls_list.add_child(focus_button)
-	guild_day_button = _make_button("День в гильдии", InputAdapter.CMD_GUILD_DAY)
+	guild_day_button = _make_button("День в гильдии", InputAdapter.CMD_GUILD_DAY, "guild_day")
 	controls_list.add_child(guild_day_button)
-	summon_button = _make_button("Призыв", InputAdapter.CMD_SUMMON)
+	summon_button = _make_button("Призыв", InputAdapter.CMD_SUMMON, "summon")
 	controls_list.add_child(summon_button)
-	summon_multi_button = _make_button("Призыв ×10", InputAdapter.CMD_SUMMON_MULTI)
+	summon_multi_button = _make_button("Призыв ×10", InputAdapter.CMD_SUMMON_MULTI, "summon_multi")
 	controls_list.add_child(summon_multi_button)
-	claim_missions_button = _make_button("Забрать награды", InputAdapter.CMD_CLAIM_MISSIONS)
+	claim_missions_button = _make_button("Забрать награды", InputAdapter.CMD_CLAIM_MISSIONS, "missions")
 	controls_list.add_child(claim_missions_button)
-	buy_button = _make_button("Купить настой", InputAdapter.CMD_BUY_ITEM)
+	buy_button = _make_button("Купить настой", InputAdapter.CMD_BUY_ITEM, "buy")
 	controls_list.add_child(buy_button)
-	sell_button = _make_button("Продать настой", InputAdapter.CMD_SELL_ITEM)
+	sell_button = _make_button("Продать настой", InputAdapter.CMD_SELL_ITEM, "sell")
 	controls_list.add_child(sell_button)
-	transfer_button = _make_button("Передать настой", InputAdapter.CMD_TRANSFER_ITEM)
+	transfer_button = _make_button("Передать настой", InputAdapter.CMD_TRANSFER_ITEM, "transfer")
 	controls_list.add_child(transfer_button)
 	var commander_heading := _make_heading("Влияние командира")
 	controls_list.add_child(commander_heading)
-	praise_button = _make_button("Похвалить", InputAdapter.CMD_PRAISE)
+	praise_button = _make_button("Похвалить", InputAdapter.CMD_PRAISE, "praise")
 	controls_list.add_child(praise_button)
-	reprimand_button = _make_button("Порицание", InputAdapter.CMD_REPRIMAND)
+	reprimand_button = _make_button("Порицание", InputAdapter.CMD_REPRIMAND, "reprimand")
 	controls_list.add_child(reprimand_button)
-	rest_button = _make_button("Дать отдых", InputAdapter.CMD_REST)
+	rest_button = _make_button("Дать отдых", InputAdapter.CMD_REST, "rest")
 	controls_list.add_child(rest_button)
-	save_button = _make_button("Сохранить", InputAdapter.CMD_SAVE)
+	save_button = _make_button("Сохранить", InputAdapter.CMD_SAVE, "save")
 	controls_list.add_child(save_button)
 
 func _make_panel(panel_title: String) -> Dictionary:
@@ -314,7 +396,7 @@ func _make_heading(caption: String) -> Label:
 	heading.add_theme_color_override("font_color", UiTheme.COLOR_ACCENT)
 	return heading
 
-func _make_button(caption: String, command: String) -> Button:
+func _make_button(caption: String, command: String, icon_name: String = "") -> Button:
 	var button := Button.new()
 	button.text = caption
 	button.custom_minimum_size.y = UiTheme.MIN_TOUCH_TARGET
@@ -322,17 +404,26 @@ func _make_button(caption: String, command: String) -> Button:
 	# Действия не должны удерживать клавиатурный фокус: иначе Space/Enter
 	# повторно нажимают последнюю кнопку вместо горячих клавиш.
 	button.focus_mode = Control.FOCUS_NONE
+	_apply_button_icon(button, icon_name, BUTTON_ICON_MAX_WIDTH)
 	input_adapter.bind_button(button, command)
 	return button
 
-func _make_tab_button(caption: String) -> Button:
+func _make_tab_button(caption: String, icon_name: String = "") -> Button:
 	var button := Button.new()
 	button.text = caption
 	button.custom_minimum_size.y = UiTheme.MIN_TOUCH_TARGET
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.focus_mode = Control.FOCUS_NONE
 	button.toggle_mode = true
+	_apply_button_icon(button, icon_name, TAB_ICON_MAX_WIDTH)
 	return button
+
+func _apply_button_icon(button: Button, icon_name: String, max_width: int) -> void:
+	if icon_name.is_empty() or button == null:
+		return
+	button.icon = assets.icon_texture(icon_name)
+	button.expand_icon = false
+	button.add_theme_constant_override("icon_max_width", max_width)
 
 func _on_compact_tab_pressed(tab_id: String) -> void:
 	set_compact_tab(tab_id)
@@ -400,6 +491,8 @@ func _apply_layout_mode(viewport_size: Vector2) -> void:
 		return
 	var compact := layout_mode == "compact"
 	compact_tab_bar.visible = compact
+	if banner != null:
+		banner.custom_minimum_size.y = BANNER_HEIGHT_COMPACT if compact else BANNER_HEIGHT_WIDE
 	if compact:
 		title_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_TITLE_COMPACT)
 		status_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_STATUS_COMPACT)
@@ -468,9 +561,17 @@ func set_mission_text(text: String) -> void:
 	if mission_label != null:
 		mission_label.text = text
 
-func set_hero_detail(text: String) -> void:
+func set_hero_detail(text: String, hero_id: String = "", hero_class: String = "", rarity: String = "") -> void:
 	if hero_detail_label != null:
 		hero_detail_label.text = text
+	if hero_detail_portrait == null:
+		return
+	if hero_id.strip_edges().is_empty():
+		hero_detail_portrait.texture = null
+		hero_detail_portrait.visible = false
+		return
+	hero_detail_portrait.texture = assets.hero_texture(hero_id, hero_class, rarity)
+	hero_detail_portrait.visible = true
 
 func append_log(message: String) -> void:
 	if log_box != null:
@@ -496,6 +597,9 @@ func render_hero_cards(display_heroes: Array, selected_id: String) -> void:
 		card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		card.text = _hero_card_text(hero)
 		var hero_id := String(hero.get("id", ""))
+		card.icon = assets.hero_texture(hero_id, String(hero.get("class", "")), String(hero.get("rarity", "")))
+		card.expand_icon = false
+		card.add_theme_constant_override("icon_max_width", CARD_PORTRAIT_MAX_WIDTH)
 		card.pressed.connect(_on_hero_card_pressed.bind(hero_id))
 		card.modulate = HERO_CARD_SELECTED_COLOR if hero_id == selected_id else HERO_CARD_DEFAULT_COLOR
 		hero_container.add_child(card)
@@ -548,15 +652,31 @@ func render_enemies(enemies: Array) -> void:
 		if typeof(enemy_variant) != TYPE_DICTIONARY:
 			continue
 		var enemy: Dictionary = enemy_variant
+		var enemy_name := String(enemy.get("name", "Противник"))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		var portrait := TextureRect.new()
+		portrait.texture = assets.enemy_texture(enemy_name)
+		portrait.custom_minimum_size = Vector2(ENEMY_PORTRAIT_SIZE, ENEMY_PORTRAIT_SIZE)
+		portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(portrait)
 		var line := Label.new()
 		line.text = "%s   HP %d/%d   ATK %d" % [
-			String(enemy.get("name", "Противник")),
+			enemy_name,
 			maxi(0, int(enemy.get("hp", 0))),
 			int(enemy.get("max_hp", 0)),
 			int(enemy.get("attack", 0)),
 		]
 		line.add_theme_color_override("font_color", UiTheme.COLOR_DANGER)
-		enemy_container.add_child(line)
+		line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(line)
+		# Поверженный противник приглушается (как и в журнале боя).
+		if int(enemy.get("hp", 0)) <= 0:
+			row.modulate = Color(1, 1, 1, 0.5)
+		enemy_container.add_child(row)
 
 func _clear_children(container: Container) -> void:
 	for child in container.get_children():
