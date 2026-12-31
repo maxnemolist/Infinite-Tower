@@ -1,0 +1,110 @@
+extends SceneTree
+
+const GameSession = preload("res://scripts/application/game_session.gd")
+
+const TEST_DIR := "user://save_manager_tests"
+const TEST_PATH := "user://save_manager_tests/session_test.json"
+
+var _passed := 0
+var _failed := 0
+
+func _init() -> void:
+	var dir_error := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(TEST_DIR))
+	if dir_error != OK and DirAccess.open(TEST_DIR) == null:
+		printerr("FAIL: unable to create test directory %s (error %d)" % [TEST_DIR, dir_error])
+		quit(1)
+		return
+	_cleanup()
+	_run_tests()
+	_cleanup()
+	print("\nGameSession tests: %d passed, %d failed" % [_passed, _failed])
+	quit(1 if _failed > 0 else 0)
+
+func _run_tests() -> void:
+	_test_new_session_from_content()
+	_test_battle_results_and_save()
+	_test_reload_from_disk()
+	_test_corrupt_save_falls_back_to_new_game()
+
+func _check(condition: bool, message: String) -> void:
+	if condition:
+		_passed += 1
+	else:
+		_failed += 1
+		printerr("FAIL: " + message)
+
+func _cleanup() -> void:
+	var dir := DirAccess.open(TEST_DIR)
+	if dir == null:
+		return
+	for file_name in dir.get_files():
+		if file_name.begins_with("session_test.json"):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_DIR + "/" + file_name))
+
+func _all_heroes_full(heroes: Array) -> bool:
+	for hero in heroes:
+		if int(hero.get("hp", -1)) != int(hero.get("max_hp", -2)):
+			return false
+		if not bool(hero.get("alive", false)):
+			return false
+	return true
+
+func _test_new_session_from_content() -> void:
+	_cleanup()
+	var session = GameSession.new(TEST_PATH)
+	session.load_or_create()
+	_check(session.heroes.size() == 5, "new session: 5 heroes loaded")
+	_check(session.floor_number == 1 and session.gold == 100, "new session: default floor and gold")
+	_check(session.load_notice.is_empty(), "new session: no notice")
+	if session.heroes.size() == 5:
+		_check(String(session.heroes[0].get("id", "")) == "h001", "new session: first hero from data")
+		_check(String(session.heroes[0].get("rarity", "")) == "R", "new session: rarity from data")
+		_check(int(session.heroes[0].get("max_hp", 0)) == 145, "new session: normalized max_hp")
+
+func _test_battle_results_and_save() -> void:
+	_cleanup()
+	var session = GameSession.new(TEST_PATH)
+	session.load_or_create()
+	session.heroes[0]["hp"] = 1
+	session.heroes[0]["alive"] = false
+	var victory: Dictionary = session.apply_battle_result(true)
+	_check(int(victory.get("gold_reward", 0)) == 35, "result: victory reward")
+	_check(session.floor_number == 2 and session.gold == 135, "result: victory progress")
+	_check(_all_heroes_full(session.heroes), "result: heroes restored after victory")
+	session.heroes[0]["hp"] = 0
+	session.heroes[0]["alive"] = false
+	var defeat: Dictionary = session.apply_battle_result(false)
+	_check(int(defeat.get("gold_reward", -1)) == 0, "result: defeat has no reward")
+	_check(session.floor_number == 2 and session.gold == 135, "result: defeat keeps progress")
+	_check(_all_heroes_full(session.heroes), "result: heroes restored after defeat")
+	_check(session.save_progress(), "save: session saves progress")
+	_check(session.save_manager.revision == 1, "save: revision starts at 1")
+
+func _test_reload_from_disk() -> void:
+	_cleanup()
+	var first = GameSession.new(TEST_PATH)
+	first.load_or_create()
+	first.apply_battle_result(true)
+	_check(first.save_progress(), "reload: first session saves")
+	var second = GameSession.new(TEST_PATH)
+	second.load_or_create()
+	_check(second.floor_number == 2 and second.gold == 135, "reload: floor and gold restored")
+	_check(second.heroes.size() == 5 and _all_heroes_full(second.heroes), "reload: heroes restored")
+	_check(second.load_notice.is_empty(), "reload: no warning notice")
+	_check(second.save_manager.revision == 1, "reload: metadata revision loaded")
+
+func _test_corrupt_save_falls_back_to_new_game() -> void:
+	_cleanup()
+	var file := FileAccess.open(TEST_PATH, FileAccess.WRITE)
+	if file == null:
+		_failed += 1
+		printerr("FAIL: unable to write corrupt session save")
+		return
+	file.store_string("{ broken")
+	file.close()
+	var session = GameSession.new(TEST_PATH)
+	session.load_or_create()
+	_check(session.heroes.size() == 5, "corrupt: starting party created")
+	_check(session.floor_number == 1 and session.gold == 100, "corrupt: defaults restored")
+	_check(not session.load_notice.is_empty(), "corrupt: notice prepared for UI")
+	_check(session.save_manager.last_load_status == session.save_manager.LOAD_CORRUPT, "corrupt: corrupt status reported")

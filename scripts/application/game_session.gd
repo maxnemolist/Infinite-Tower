@@ -1,0 +1,84 @@
+extends RefCounted
+
+const BattleResultService = preload("res://scripts/application/battle_result_service.gd")
+const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
+const SaveManager = preload("res://scripts/core/save_manager.gd")
+
+var save_manager: SaveManager
+var battle_result_service := BattleResultService.new()
+var hero_content_loader := HeroContentLoader.new()
+var heroes: Array[Dictionary] = []
+var floor_number := 1
+var gold := 100
+var load_notice := ""
+
+func _init(save_path: String = "") -> void:
+	if save_path.is_empty():
+		save_manager = SaveManager.new()
+	else:
+		save_manager = SaveManager.new(save_path)
+
+func load_or_create() -> void:
+	load_notice = ""
+	var saved: Dictionary = save_manager.load_game()
+	if saved.is_empty():
+		_create_starting_party()
+		load_notice = _build_load_notice()
+		return
+	heroes.clear()
+	var loaded_heroes: Variant = saved.get("heroes", [])
+	if typeof(loaded_heroes) == TYPE_ARRAY:
+		for hero_data in loaded_heroes:
+			if typeof(hero_data) == TYPE_DICTIONARY:
+				var hero: Dictionary = hero_data
+				heroes.append(hero)
+	if heroes.is_empty():
+		_create_starting_party()
+		load_notice = _build_load_notice()
+		return
+	floor_number = maxi(1, int(saved.get("floor", 1)))
+	gold = maxi(0, int(saved.get("gold", 100)))
+	if save_manager.last_load_status == SaveManager.LOAD_RECOVERED_FROM_BACKUP:
+		load_notice = _build_load_notice()
+
+func save_progress() -> bool:
+	return save_manager.save_game({"heroes": heroes, "floor": floor_number, "gold": gold})
+
+func apply_battle_result(victory: bool, rules: Dictionary = {}) -> Dictionary:
+	var result: Dictionary = battle_result_service.apply_battle_result(heroes, floor_number, gold, victory, rules)
+	floor_number = int(result.get("floor", floor_number))
+	gold = int(result.get("gold", gold))
+	return result
+
+func _create_starting_party() -> void:
+	var loaded_heroes: Array[Dictionary] = hero_content_loader.load_starting_party()
+	if not loaded_heroes.is_empty():
+		heroes = loaded_heroes
+		return
+	push_warning("Hero content failed (%s); using built-in fallback party." % hero_content_loader.last_error)
+	heroes = [
+		_make_hero("h001", "Рейн", "Воин", 145, 22, 8),
+		_make_hero("h002", "Лира", "Лучник", 95, 27, 3),
+		_make_hero("h003", "Элвин", "Маг", 82, 31, 2),
+		_make_hero("h004", "Мира", "Поддержка", 105, 12, 4),
+		_make_hero("h005", "Бран", "Страж", 190, 15, 13)
+	]
+
+func _build_load_notice() -> String:
+	match save_manager.last_load_status:
+		SaveManager.LOAD_RECOVERED_FROM_BACKUP:
+			return "[color=#f6cf83]Основное сохранение отсутствует или повреждено — загружена резервная копия.[/color]"
+		SaveManager.LOAD_CORRUPT, SaveManager.LOAD_INVALID_STRUCTURE:
+			if save_manager.last_archived_path != "":
+				return "[color=#ff9d9d]Сохранение повреждено и не может быть загружено. Копия файла сохранена: %s. Начата новая игра.[/color]" % save_manager.last_archived_path
+			return "[color=#ff9d9d]Сохранение повреждено и не может быть загружено. Начата новая игра.[/color]"
+		SaveManager.LOAD_UNSUPPORTED_VERSION:
+			if save_manager.last_archived_path != "":
+				return "[color=#f6cf83]Версия сохранения %d не поддерживается. Копия файла сохранена: %s. Начата новая игра.[/color]" % [save_manager.last_found_version, save_manager.last_archived_path]
+			return "[color=#f6cf83]Версия сохранения %d не поддерживается. Начата новая игра.[/color]" % save_manager.last_found_version
+		SaveManager.LOAD_READ_ERROR:
+			return "[color=#ff9d9d]Не удалось прочитать сохранение. Начата новая игра.[/color]"
+	return ""
+
+func _make_hero(id: String, hero_name: String, hero_class: String, hp: int, attack: int, defense: int) -> Dictionary:
+	return {"id": id, "name": hero_name, "class": hero_class, "level": 1, "hp": hp, "max_hp": hp, "attack": attack, "defense": defense, "alive": true, "xp": 0}

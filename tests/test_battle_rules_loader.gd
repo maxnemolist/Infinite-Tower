@@ -1,0 +1,163 @@
+extends SceneTree
+
+const BattleRulesLoader = preload("res://scripts/infrastructure/battle_rules_loader.gd")
+
+const TEST_DIR := "user://content_tests"
+const TEST_PATH := "user://content_tests/battle_rules_case.json"
+
+var _passed := 0
+var _failed := 0
+
+func _init() -> void:
+	var dir_error := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(TEST_DIR))
+	if dir_error != OK and DirAccess.open(TEST_DIR) == null:
+		printerr("FAIL: unable to create test directory %s (error %d)" % [TEST_DIR, dir_error])
+		quit(1)
+		return
+	_run_tests()
+	_cleanup()
+	print("\nBattleRulesLoader tests: %d passed, %d failed" % [_passed, _failed])
+	quit(1 if _failed > 0 else 0)
+
+func _run_tests() -> void:
+	_test_real_rules_file()
+	_test_missing_file()
+	_test_invalid_cases()
+	_test_custom_rules_are_normalized()
+
+func _check(condition: bool, message: String) -> void:
+	if condition:
+		_passed += 1
+	else:
+		_failed += 1
+		printerr("FAIL: " + message)
+
+func _cleanup() -> void:
+	var dir := DirAccess.open(TEST_DIR)
+	if dir == null:
+		return
+	for file_name in dir.get_files():
+		if file_name.begins_with("battle_rules_case.json"):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_DIR + "/" + file_name))
+
+func _write_case(payload: Variant) -> bool:
+	_cleanup()
+	var file := FileAccess.open(TEST_PATH, FileAccess.WRITE)
+	if file == null:
+		_failed += 1
+		printerr("FAIL: unable to write battle rules test file")
+		return false
+	file.store_string(JSON.stringify(payload))
+	file.close()
+	return true
+
+func _valid_rules() -> Dictionary:
+	return {
+		"schema_version": 1,
+		"turn_interval": 0.85,
+		"max_advance_delta": 1.0,
+		"max_rounds_per_advance": 4,
+		"hero_damage_spread": 3,
+		"enemy_damage_spread": 2,
+		"enemy_count_base": 3,
+		"enemy_count_floor_divisor": 3,
+		"enemy_count_max": 6,
+		"enemy_hp_base": 55,
+		"enemy_hp_per_floor": 12,
+		"enemy_hp_per_index": 8,
+		"enemy_attack_base": 9,
+		"enemy_attack_per_floor": 2,
+		"enemy_defense_base": 2,
+		"enemy_defense_per_floor": 1,
+		"enemy_names": ["Пещерный зверь", "Теневой охотник", "Страж руин"],
+		"reward_base_gold": 30,
+		"reward_gold_per_floor": 5
+	}
+
+func _test_real_rules_file() -> void:
+	var loader = BattleRulesLoader.new()
+	var rules: Dictionary = loader.load_rules()
+	_check(not rules.is_empty(), "real rules: loaded")
+	_check(loader.last_error.is_empty(), "real rules: no error")
+	_check(int(rules.get("schema_version", 0)) == 1, "real rules: schema version 1")
+	_check(is_equal_approx(float(rules.get("turn_interval", 0.0)), 0.85), "real rules: turn_interval")
+	_check(int(rules.get("enemy_count_base", 0)) == 3, "real rules: enemy count base")
+	_check(int(rules.get("reward_base_gold", 0)) == 30, "real rules: reward base gold")
+	_check(int(rules.get("reward_gold_per_floor", 0)) == 5, "real rules: reward per floor")
+	var names: Variant = rules.get("enemy_names", [])
+	_check(typeof(names) == TYPE_ARRAY and (names as Array).size() == 3, "real rules: three enemy names")
+	if typeof(names) == TYPE_ARRAY and (names as Array).size() == 3:
+		_check(String((names as Array)[0]) == "Пещерный зверь", "real rules: first enemy name")
+
+func _test_missing_file() -> void:
+	var loader = BattleRulesLoader.new()
+	var rules: Dictionary = loader.load_rules("user://content_tests/missing_rules.json")
+	_check(rules.is_empty(), "missing: empty result")
+	_check(not loader.last_error.is_empty(), "missing: error reported")
+
+func _test_invalid_cases() -> void:
+	var loader = BattleRulesLoader.new()
+	var cases: Array[Dictionary] = []
+	cases.append({"name": "root array", "payload": [_valid_rules()]})
+	var wrong_version := _valid_rules()
+	wrong_version["schema_version"] = 2
+	cases.append({"name": "unsupported version", "payload": wrong_version})
+	var no_version := _valid_rules()
+	no_version.erase("schema_version")
+	cases.append({"name": "missing version", "payload": no_version})
+	var no_turn_interval := _valid_rules()
+	no_turn_interval.erase("turn_interval")
+	cases.append({"name": "missing turn_interval", "payload": no_turn_interval})
+	var zero_turn_interval := _valid_rules()
+	zero_turn_interval["turn_interval"] = 0
+	cases.append({"name": "zero turn_interval", "payload": zero_turn_interval})
+	var zero_rounds := _valid_rules()
+	zero_rounds["max_rounds_per_advance"] = 0
+	cases.append({"name": "zero max rounds", "payload": zero_rounds})
+	var string_count := _valid_rules()
+	string_count["enemy_count_base"] = "3"
+	cases.append({"name": "string enemy count", "payload": string_count})
+	var zero_hp := _valid_rules()
+	zero_hp["enemy_hp_base"] = 0
+	cases.append({"name": "zero hp base", "payload": zero_hp})
+	var zero_defense_scale := _valid_rules()
+	zero_defense_scale["enemy_defense_per_floor"] = 0
+	cases.append({"name": "zero defense scale", "payload": zero_defense_scale})
+	var negative_reward := _valid_rules()
+	negative_reward["reward_base_gold"] = -1
+	cases.append({"name": "negative reward", "payload": negative_reward})
+	var no_names := _valid_rules()
+	no_names.erase("enemy_names")
+	cases.append({"name": "missing enemy names", "payload": no_names})
+	var empty_names := _valid_rules()
+	empty_names["enemy_names"] = []
+	cases.append({"name": "empty enemy names", "payload": empty_names})
+	var blank_name := _valid_rules()
+	blank_name["enemy_names"] = ["Враг", "  "]
+	cases.append({"name": "blank enemy name", "payload": blank_name})
+	var wrong_names := _valid_rules()
+	wrong_names["enemy_names"] = "Враг"
+	cases.append({"name": "enemy names not array", "payload": wrong_names})
+	for test_case in cases:
+		if not _write_case(test_case["payload"]):
+			continue
+		var rules: Dictionary = loader.load_rules(TEST_PATH)
+		var case_name := String(test_case["name"])
+		_check(rules.is_empty(), "invalid (%s): empty result" % case_name)
+		_check(not loader.last_error.is_empty(), "invalid (%s): error reported" % case_name)
+
+func _test_custom_rules_are_normalized() -> void:
+	var payload := _valid_rules()
+	payload["turn_interval"] = 0.5
+	payload["max_rounds_per_advance"] = 1.0
+	payload["enemy_names"] = [" Тестовый враг "]
+	if not _write_case(payload):
+		return
+	var loader = BattleRulesLoader.new()
+	var rules: Dictionary = loader.load_rules(TEST_PATH)
+	_check(not rules.is_empty(), "custom: loaded")
+	_check(loader.last_error.is_empty(), "custom: no error")
+	_check(is_equal_approx(float(rules.get("turn_interval", 0.0)), 0.5), "custom: float rule")
+	_check(typeof(rules.get("max_rounds_per_advance")) == TYPE_INT and int(rules.get("max_rounds_per_advance", 0)) == 1, "custom: integral float normalized")
+	var names: Variant = rules.get("enemy_names", [])
+	_check(typeof(names) == TYPE_ARRAY and (names as Array).size() == 1 and String((names as Array)[0]) == "Тестовый враг", "custom: enemy name trimmed")

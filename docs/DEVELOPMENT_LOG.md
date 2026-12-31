@@ -1,0 +1,117 @@
+# DEVELOPMENT_LOG — журнал этапов INFINITE TOWER
+
+Формат записи: дата, ветка/PR, что сделано, что проверено, что осталось, следующий этап.
+
+---
+
+## 2026-12-31 — Bootstrap репозитория
+
+- **Ветка/PR:** `feature/project-bootstrap`, PR #1.
+- **Сделано:** локальная Git-идентичность; `.gitignore` (Godot exe, `.godot/`, временные файлы и сохранения; `.uid` и `export_presets.cfg` отслеживаются); коммиты P0.1/P0.1.1 (`SaveManager`, загрузка в `game.gd`), тесты `SaveManager` + `faulty_save_manager.gd`, отчёты аудита/review/runtime, `AGENTS.md`, `docs/DEVELOPMENT_WORKFLOW.md`, `docs/GITHUB_BOOTSTRAP_REPORT.md`.
+- **Проверено:** `SaveManager tests: 154 passed, 0 failed` (exit 0); headless-загрузка сцены exit 0; сканирование на секреты — чисто.
+- **Осталось:** технический долг из `docs/TECHNICAL_DEBT.md` (BUG-01, 05–20, 23–27).
+- **Следующий этап:** боевое ядро — изоляция боевого состояния от профиля и автотесты.
+
+---
+
+## 2026-12-31 — Этап 1: боевое ядро и разделение профиля
+
+- **Ветка/PR:** `feature/project-bootstrap`, PR #1 (продолжение).
+- **Сделано:** `battle_manager.gd` работает с глубокой копией отряда (`duplicate(true)`), профиль больше не мутирует во время боя (BUG-05/06); полный сброс состояния в `setup`/`start` (BUG-14); внедряемый `RandomNumberGenerator` с seed (BUG-15); ограничение `delta` и числа раундов за кадр (BUG-13); тактический приказ сохраняется до конца боя (BUG-12); BBCode удалён из домена — структурированные события `battle_event`, форматирование перенесено в `game.gd` (BUG-08). Добавлены `tests/test_battle_manager.gd` (9 групп проверок).
+- **Проверено:** `BattleManager tests: 112 passed, 0 failed` (exit 0); `SaveManager tests: 154 passed, 0 failed` (exit 0); синтаксис `game.gd`, `battle_manager.gd`, теста — exit 0; headless-загрузка сцены — exit 0.
+- **Осталось:** TD-09–TD-28 (см. `docs/TECHNICAL_DEBT.md`).
+- **Следующий этап:** выделение результатов боя/наград из `game.gd`, smoke-тест игрового потока и UI-обновления по сигналам.
+
+---
+
+## 2026-12-31 — Этап 2: результаты боя, UI по сигналам и smoke-тест потока
+
+- **Ветка/PR:** `feature/project-bootstrap`, PR #1 (продолжение).
+- **Сделано:** награда и восстановление героев вынесены в `scripts/application/battle_result_service.gd` (BUG-27 частично); `game.gd` обновляет UI только по событиям/состоянию, а не каждый кадр (BUG-10); карточки героев показывают боевое состояние из `battle.party` и обновляются на `state_changed` (BUG-11); корневой `MarginContainer` вместо неработающих margin-констант (BUG-09); кнопки 48 dp, `ScrollContainer` для отряда; `focus_button` переименован, показывает «Приказ активен», кнопки паузы/скорости/приказа корректно disabled вне боя (BUG-12). Добавлен `tests/test_game_flow.gd`: старт → бой → урон → сохранение посреди боя (профиль не повреждён) → победа → награда → сохранение → перезагрузка.
+- **Проверено:** `BattleResultService tests: 14 passed, 0 failed`; `BattleManager tests: 112 passed, 0 failed`; `SaveManager tests: 154 passed, 0 failed`; `GameFlow tests: 38 passed, 0 failed` (все exit 0); синтаксис и headless-сцена — exit 0; headless import — exit 0.
+- **Осталось:** TD-09 (UI/профиль/сохранение всё ещё в `game.gd`), TD-14 (safe area/адаптивность), TD-15–TD-28.
+- **Следующий этап:** платформенные настройки (`orientation=0`, `stretch/aspect="expand"`), UI-адаптивность и дальнейшее разгружение `game.gd`.
+
+---
+
+## 2026-12-31 — Этап 2.1: платформенные настройки Android/UI
+
+- **Ветка/PR:** `feature/project-bootstrap`, PR #1 (продолжение).
+- **Сделано:** в `project.godot` исправлена ориентация Android `window/handheld/orientation=0` (Landscape, BUG-01) и добавлен `window/stretch/aspect="expand"` (BUG-20 частично). Добавлен `tests/test_project_settings.gd` (5 проверок: ориентация, stretch mode/aspect, main scene).
+- **Проверено:** `ProjectSettings tests: 5 passed, 0 failed`; `BattleManager tests: 112 passed, 0 failed`; `BattleResultService tests: 14 passed, 0 failed`; `SaveManager tests: 154 passed, 0 failed`; `GameFlow tests: 38 passed, 0 failed`; headless-сцена exit 0.
+- **Осталось:** TD-14 (safe area/адаптивные колонки), TD-16–TD-28.
+- **Следующий этап:** data-driven контент героев из `data/heroes.json` с валидацией (BUG-07, BUG-16).
+
+---
+
+## 2026-12-31 — Этап 3.1: data-driven герои из `data/heroes.json`
+
+- **Ветка/PR:** `feature/project-bootstrap`, PR #1 (продолжение).
+- **Сделано:** добавлен `scripts/infrastructure/hero_content_loader.gd`: читает `data/heroes.json`, проверяет `schema_version=1`, массив `heroes` (1–5), обязательные строковые/числовые поля, `hp >= 1`, неотрицательные атаку/защиту, уникальные `id`, нормализует `level/max_hp/alive/xp` и числовые типы. `game.gd` формирует стартовый отряд через загрузчик; при ошибке данных использует встроенный fallback с предупреждением. Добавлен `tests/test_hero_content_loader.gd` (46 проверок: реальный файл, отсутствие файла, 15+ невалидных случаев, нормализация float и пробелов).
+- **Проверено:** `HeroContentLoader tests: 46 passed, 0 failed`; `GameFlow tests: 38 passed, 0 failed`; `BattleManager tests: 112 passed, 0 failed`; `SaveManager tests: 154 passed, 0 failed`; `ProjectSettings tests: 5 passed, 0 failed`; headless-сцена exit 0.
+- **Осталось:** враги/награды/формулы всё ещё в коде (BUG-07), доменная DTO-модель (BUG-16), TD-18–TD-28.
+- **Следующий этап:** вынести правила боя (враги, награды, формулы) в данные или заняться метаданными/миграциями сохранения (BUG-24).
+
+---
+
+## 2026-12-31 — Этап 3.2: data-driven правила боя
+
+- **Ветка/PR:** `feature/project-bootstrap`, PR #1 (продолжение).
+- **Сделано:** добавлен `data/battle_rules.json` (интервал хода, лимиты шага/раундов, разбросы урона, параметры и имена врагов, награда) и `scripts/infrastructure/battle_rules_loader.gd` с валидацией schema_version, типов, минимумов и непустых имён. `BattleManager.setup()` принимает правила и сбрасывает их к дефолтам при следующем вызове без правил; `BattleResultService` принимает правила для награды; `game.gd` загружает правила один раз и передаёт в бой/награды. Дефолтные константы сохранены как fallback. Добавлен `tests/test_battle_rules_loader.gd` (44 проверки), расширены тесты боя (122) и сервиса (18) на кастомные правила и отсутствие утечки состояния между боями.
+- **Проверено:** `BattleRulesLoader tests: 44 passed, 0 failed`; `BattleManager tests: 122 passed, 0 failed`; `BattleResultService tests: 18 passed, 0 failed`; `HeroContentLoader tests: 46 passed, 0 failed`; `SaveManager tests: 154 passed, 0 failed`; `GameFlow tests: 38 passed, 0 failed`; `ProjectSettings tests: 5 passed, 0 failed`; синтаксис и headless-сцена exit 0.
+- **Осталось:** TD-16 (формулы/fallback в коде), TD-17–TD-28.
+- **Следующий этап:** метаданные и миграции сохранений (BUG-24, TD-18) либо разгрузка `game.gd` (TD-09).
+
+---
+
+## 2026-12-31 — Этап 4.1: метаданные и ревизии сохранения
+
+- **Ветка/PR:** `feature/project-bootstrap`, PR #1 (продолжение).
+- **Сделано:** `SaveManager` сохраняет `schema_version`, `profile_id`, `revision`, `base_revision`, `client_id`, `operation_id`, `updated_at`; ревизия увеличивается на 1 при каждом успешном сохранении (в том числе после перезагрузки), `operation_id` уникален, `client_id` задаётся конструктором. Метаданные валидируются; legacy-сейвы v1 без метаданных загружаются с дефолтами и при следующем сохранении получают метаданные. Формат `version=1` сохранён для обратной совместимости. Добавлен `tests/test_save_metadata.gd` (69 проверок: новые поля, ревизии, backup, reload, явные metadata из state, legacy-миграция, 9 невалидных случаев).
+- **Проверено:** `SaveMetadata tests: 69 passed, 0 failed`; `SaveManager tests: 154 passed, 0 failed`; headless-сцена exit 0.
+- **Осталось:** TD-18 (интерфейс `SaveRepository`, миграции будущих версий), TD-20–TD-28.
+- **Следующий этап:** автосохранение при сворачивании/закрытии/Back (BUG-18) и подготовка платформенных пресетов.
+
+---
+
+## 2026-12-31 — Этап 4.2: автосохранение жизненного цикла
+
+- **Ветка/PR:** `feature/project-bootstrap`, PR #1 (продолжение).
+- **Сделано:** `game.gd` обрабатывает `NOTIFICATION_WM_CLOSE_REQUEST`, `NOTIFICATION_APPLICATION_PAUSED`, `NOTIFICATION_WM_GO_BACK_REQUEST` и сохраняет постоянный профиль (без UI-логов/отрисовки до готовности и при пустом отряде — guard). В `test_game_flow.gd` добавлена проверка автосохранения по `NOTIFICATION_APPLICATION_PAUSED` (39 проверок).
+- **Проверено:** `GameFlow tests: 39 passed, 0 failed`; синтаксис `game.gd` и теста — exit 0.
+- **Осталось:** TD-20 (реальная проверка на Android-устройстве), TD-21–TD-28.
+- **Следующий этап:** экспортные пресеты Windows/Android (BUG-22) или дальнейшая разгрузка `game.gd` / UI-адаптивность.
+
+---
+
+## 2026-12-31 — Этап 5: игровая сессия и разгрузка `game.gd`
+
+- **Ветка/PR:** `feature/project-bootstrap`, PR #1 (продолжение).
+- **Сделано:** добавлен `scripts/application/game_session.gd`: загрузка/создание профиля, стартовый отряд через контент-загрузчик, сохранение, применение результата боя; уведомления о повреждённом/восстановленном сейве перенесены туда же. `game.gd` стал тоньше: только UI, боевой цикл-контроллер и форматирование событий; для совместимости тестов оставлены property-геттеры `save_manager`, `heroes`, `floor_number`, `gold`. Добавлен `tests/test_game_session.gd` (23 проверки: старт из данных, победа/поражение, сохранение/загрузка, повреждённый сейв). Обновлены README (структура и команды проверок), техдолг и roadmap.
+- **Проверено:** `GameSession tests: 23 passed, 0 failed`; `GameFlow tests: 39 passed, 0 failed`; headless-сцена exit 0; синтаксис `game_session.gd`, `game.gd`, теста — exit 0.
+- **Осталось:** TD-09 (UI/контроллер в `game.gd`), TD-14 (safe area/адаптивные колонки), TD-19 (`SaveRepository`, `InputAdapter`), TD-21–TD-28.
+- **Следующий этап:** `InputAdapter` и команды ввода (BUG-26) или `export_presets.cfg` (BUG-22) в зависимости от доступности шаблонов экспорта.
+
+---
+
+## 2026-12-31 — Этап 6: слой команд ввода (`InputAdapter`)
+
+- **Ветка/PR:** `feature/project-bootstrap`, PR #1 (продолжение).
+- **Сделано:** добавлен `scripts/input/input_adapter.gd` с командами `start_battle`, `toggle_pause`, `toggle_speed`, `focus_target`, `save`; кнопки `game.gd` подключаются через `bind_button`, UI-контроллер маршрутизирует команды `_on_command_requested` (BUG-26 частично). `test_game_flow.gd` теперь запускает бой и приказ через `pressed.emit()` кнопок. Добавлен `tests/test_input_adapter.gd` (9 проверок). Актуализированы покрытие и состояние в `docs/DEVELOPMENT_WORKFLOW.md`.
+- **Проверено:** `InputAdapter tests: 9 passed, 0 failed`; `GameFlow tests: 39 passed, 0 failed`; headless-сцена exit 0; синтаксис — exit 0.
+- **Осталось:** TD-14 (safe area/адаптивные колонки), TD-19 (`SaveRepository`, presentation, клавиатура/жесты), TD-21–TD-28.
+- **Следующий этап:** платформенные export presets (если доступны шаблоны) либо UI-адаптивность/разгрузка оставшегося UI-контроллера.
+
+---
+
+## Шаблон записи
+
+```markdown
+## YYYY-MM-DD — <название этапа>
+
+- **Ветка/PR:**
+- **Сделано:**
+- **Проверено:**
+- **Осталось:**
+- **Следующий этап:**
+```

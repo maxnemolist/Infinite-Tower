@@ -1,18 +1,36 @@
-# Godot generated files
+# Godot generated cache and editor data
 .godot/
 .import/
 .export/
-export.cfg
-export_presets.cfg
+
+# Local Godot binaries (never commit the editor or exported builds)
+/Godot*.exe
+/Godot*.pck
+*.exe
 
 # IDE/editor
 .vscode/
 .idea/
+
+# Temporary files, backups and logs
 *.tmp
 *.bak
+*.old
+*.log
 
-# Local saves and secrets
+# Local saves and runtime data
+*.save
+*.sav
+save_v1.json*
+saves/
+user_data/
+
+# Local configuration and secrets
 *.local
 .env
 .env.*
 !.env.example
+
+# export_presets.cfg is tracked project configuration; keep signing keys,
+# keystore passwords and credentials outside the repository.
+# Godot 4.4+ .uid files are part of project resources and are tracked.
