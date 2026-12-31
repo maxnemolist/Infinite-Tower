@@ -49,6 +49,7 @@ func _run_tests() -> void:
 	_test_consumables()
 	_test_consumable_usage()
 	_test_critical_hits()
+	_test_spells()
 	_test_forged_rpg_abilities_rejected()
 
 func _check(condition: bool, message: String) -> void:
@@ -140,7 +141,8 @@ func _combat_rules(overrides: Dictionary = {}) -> Dictionary:
 		"rpg_abilities_enabled": true,
 		"rpg_equipment_enabled": false,
 		"rpg_consumables_enabled": false,
-		"rpg_critical_enabled": false
+		"rpg_critical_enabled": false,
+		"rpg_spells_enabled": false
 	}
 	for key in overrides.keys():
 		rules[key] = overrides[key]
@@ -1744,6 +1746,444 @@ func _test_critical_hits() -> void:
 	_check(crit_line.contains("44 урона") and crit_line.contains("Крит!"), "formatter critical: crit marker shown")
 	var normal_line: String = _formatter.format_battle_event({"type": "hero_attack", "actor": "Рейн", "target": "Враг", "damage": 22})
 	_check(not normal_line.contains("Крит!"), "formatter critical: normal attack has no crit marker")
+
+func _test_spells() -> void:
+	# --- spell_state ---
+	var mage := _clone_hero("h003")
+	var mage_state: Dictionary = _combat.spell_state(mage, _catalogs)
+	var mage_spells: Dictionary = mage_state.get("spells", {})
+	_check(mage_spells.has("spell_ember_bolt") and mage_spells.has("spell_cinder_fan") and not mage_spells.has("spell_warding_veil"), "spells state: mage has ember bolt and cinder fan")
+	_check(int((mage_state.get("slots_remaining", {}) as Dictionary).get("1", 0)) == 2 and int((mage_state.get("slots_max", {}) as Dictionary).get("1", 0)) == 2, "spells state: level 1 slots 2")
+	_check(String(mage_state.get("casting_ability", "")) == "INT" and int(mage_state.get("casting_modifier", 0)) == 2, "spells state: mage casting INT +2")
+	_check(String((mage_spells.get("spell_ember_bolt", {}) as Dictionary).get("damage_dice", "")) == "1d10" and int((mage_spells.get("spell_ember_bolt", {}) as Dictionary).get("level", -1)) == 0, "spells state: ember bolt cantrip data")
+	_check(String((mage_spells.get("spell_cinder_fan", {}) as Dictionary).get("damage_dice", "")) == "3d6" and int((mage_spells.get("spell_cinder_fan", {}) as Dictionary).get("level", -1)) == 1, "spells state: cinder fan data")
+	var support := _clone_hero("h004")
+	var support_state: Dictionary = _combat.spell_state(support, _catalogs)
+	var support_spells: Dictionary = support_state.get("spells", {})
+	_check(support_spells.size() == 1 and support_spells.has("spell_mending_light"), "spells state: support knows mending light only")
+	_check(String(support_state.get("casting_ability", "")) == "WIS" and int(support_state.get("casting_modifier", 0)) == 3, "spells state: support casting WIS +3")
+	_check(String((support_spells.get("spell_mending_light", {}) as Dictionary).get("healing_dice", "")) == "1d8", "spells state: mending light healing dice")
+	_check(_combat.spell_state(_clone_hero("h001"), _catalogs).is_empty(), "spells state: warrior non-caster empty")
+	var invalid_mage := _clone_hero("h003")
+	(invalid_mage["rpg"] as Dictionary).erase("race_id")
+	_check(_combat.spell_state(invalid_mage, _catalogs).is_empty(), "spells state: invalid rpg empty")
+	_check(_combat.spell_state(mage, {}).is_empty(), "spells state: empty catalogs empty")
+	var bad_dice_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (bad_dice_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_ember_bolt":
+			(entry as Dictionary)["damage_dice"] = "bad"
+	var bad_dice_state: Dictionary = _combat.spell_state(mage, bad_dice_catalog)
+	_check(not (bad_dice_state.get("spells", {}) as Dictionary).has("spell_ember_bolt") and (bad_dice_state.get("spells", {}) as Dictionary).has("spell_cinder_fan"), "spells state: invalid dice spell skipped")
+	var state_snapshot := JSON.stringify(mage_state)
+	_check(JSON.stringify(_combat.spell_state(mage, _catalogs)) == state_snapshot and JSON.stringify(mage_state) == state_snapshot, "spells state: independent per call")
+
+	# --- choose_rpg_spell ---
+	var enemy_one: Dictionary = {"id": "e0", "name": "Манекен", "hp": 100, "max_hp": 100, "attack": 5, "defense": 0, "alive": true}
+	var enemies_one: Array[Dictionary] = [enemy_one]
+	var enemies_two: Array[Dictionary] = [enemy_one.duplicate(true), {"id": "e1", "name": "Манекен 2", "hp": 100, "max_hp": 100, "attack": 5, "defense": 0, "alive": true}]
+	mage["hp"] = 82
+	mage["max_hp"] = 82
+	mage["alive"] = true
+	var mage_choice: Dictionary = _decision.choose_rpg_spell(mage, [], enemies_one, {"spells": mage_state})
+	_check(String(mage_choice.get("action", "")) == "spell" and String(mage_choice.get("spell_id", "")) == "spell_ember_bolt" and String(mage_choice.get("category", "")) == "damage" and not bool(mage_choice.get("area", true)), "spell decision: mage uses ember bolt on single enemy")
+	_check(String(mage_choice.get("reason", "")) == "spell_attack" and String(mage_choice.get("explanation", "")).contains("Уголёк"), "spell decision: ember bolt reason and explanation")
+	var mage_area: Dictionary = _decision.choose_rpg_spell(mage, [], enemies_two, {"spells": mage_state})
+	_check(String(mage_area.get("spell_id", "")) == "spell_cinder_fan" and bool(mage_area.get("area", false)) and int(mage_area.get("spell_level", -1)) == 1, "spell decision: mage uses cinder fan on two enemies")
+	_check(String(mage_area.get("reason", "")) == "area_advantage" and String(mage_area.get("explanation", "")).contains("2"), "spell decision: cinder fan reason")
+	var no_slots_state: Dictionary = mage_state.duplicate(true)
+	no_slots_state["slots_remaining"] = {}
+	_check(String(_decision.choose_rpg_spell(mage, [], enemies_two, {"spells": no_slots_state}).get("spell_id", "")) == "spell_ember_bolt", "spell decision: no slots falls back to cantrip")
+	var only_cinder_state: Dictionary = mage_state.duplicate(true)
+	(only_cinder_state["spells"] as Dictionary).erase("spell_ember_bolt")
+	_check(String(_decision.choose_rpg_spell(mage, [], enemies_one, {"spells": only_cinder_state}).get("spell_id", "")) == "spell_cinder_fan", "spell decision: cinder fan fallback for single enemy")
+	_check(String(_decision.choose_rpg_spell(mage, [], [], {"spells": mage_state}).get("action", "")) == "none", "spell decision: no enemies does nothing")
+	var dead_mage := mage.duplicate(true)
+	dead_mage["alive"] = false
+	_check(String(_decision.choose_rpg_spell(dead_mage, [], enemies_one, {"spells": mage_state}).get("action", "")) == "none", "spell decision: dead actor does nothing")
+	var empty_spell_choice: Dictionary = _decision.choose_rpg_spell(mage, [], enemies_one, {})
+	_check(String(empty_spell_choice.get("action", "")) == "none" and String(empty_spell_choice.get("reason", "")) == "no_spell", "spell decision: empty result shape")
+
+	support["hp"] = 40
+	support["max_hp"] = 105
+	support["alive"] = true
+	var support_choice: Dictionary = _decision.choose_rpg_spell(support, [], enemies_one, {"spells": support_state})
+	_check(String(support_choice.get("action", "")) == "spell" and String(support_choice.get("spell_id", "")) == "spell_mending_light" and String(support_choice.get("category", "")) == "heal", "spell decision: wounded support heals")
+	_check(String(support_choice.get("reason", "")) == "wounded_self" and String(support_choice.get("explanation", "")) == "Здоровье 38% не выше порога 50%.", "spell decision: mending light explanation")
+	support["hp"] = 53
+	_check(String(_decision.choose_rpg_spell(support, [], enemies_one, {"spells": support_state}).get("action", "")) == "none", "spell decision: support above threshold does nothing")
+	support["hp"] = 40
+	var support_override: Dictionary = _decision.choose_rpg_spell(support, [], enemies_one, {"spells": support_state, "spell_heal_threshold": 0.3})
+	_check(String(support_override.get("action", "")) == "none", "spell decision: spell heal threshold override")
+	var support_no_slots: Dictionary = support_state.duplicate(true)
+	support_no_slots["slots_remaining"] = {}
+	_check(String(_decision.choose_rpg_spell(support, [], enemies_one, {"spells": support_no_slots}).get("action", "")) == "none", "spell decision: support without slots does nothing")
+
+	# --- Battle: mage ember bolt (cantrip, no slot) ---
+	var spell_rules := _combat_rules({"rpg_spells_enabled": true})
+	var mage_hero := _clone_hero("h003")
+	mage_hero["hp"] = 82
+	mage_hero["max_hp"] = 82
+	mage_hero["alive"] = true
+	var bolt_data := _setup_battle([mage_hero], spell_rules, 141, true)
+	var bolt_battle = bolt_data["battle"]
+	bolt_battle.start()
+	bolt_battle.advance(0.85)
+	var bolt_events := _events_of_type(bolt_data["events"], "spell_cast")
+	_check(bolt_events.size() == 1, "battle spell: one ember bolt cast")
+	if bolt_events.size() == 1:
+		var bolt_event: Dictionary = bolt_events[0]
+		_check(String(bolt_event.get("spell_id", "")) == "spell_ember_bolt" and String(bolt_event.get("category", "")) == "damage", "battle spell: ember bolt id/category")
+		_check(String(bolt_event.get("actor", "")) == "Элвин", "battle spell: mage actor name")
+		var bolt_damage := int(bolt_event.get("damage", 0))
+		_check(bolt_damage >= 32 and bolt_damage <= 41, "battle spell: ember bolt damage base+1d10")
+		_check(int(bolt_event.get("target_hp", -1)) == 1000 - bolt_damage, "battle spell: target hp reduced")
+		_check(int(bolt_event.get("slot_remaining", 0)) == -1, "battle spell: cantrip uses no slot")
+		_check(not String(bolt_event.get("explanation", "")).is_empty(), "battle spell: explanation present")
+	_check(_events_of_type(bolt_data["events"], "hero_attack").is_empty(), "battle spell: spell replaces normal attack")
+	_check(int(bolt_battle.party[0]["rpg_spells"]["slots_remaining"]["1"]) == 2, "battle spell: cantrip keeps slots")
+	_check(not mage_hero.has("rpg_spells"), "battle spell: source hero unaffected")
+	bolt_battle.advance(0.85)
+	_check(_events_of_type(bolt_data["events"], "spell_cast").size() == 2, "battle spell: cantrip repeats next round")
+	_check(int(bolt_battle.party[0]["rpg_spells"]["slots_remaining"]["1"]) == 2, "battle spell: cantrip repeats without slots")
+
+	# --- Battle: mage cinder fan (area, consumes slot, then cantrip when depleted) ---
+	var aoe_rules := _combat_rules({
+		"rpg_spells_enabled": true,
+		"enemy_count_base": 2,
+		"enemy_count_max": 2,
+		"enemy_hp_base": 1000,
+		"enemy_names": ["Цель A", "Цель B"]
+	})
+	var mage_aoe := _clone_hero("h003")
+	mage_aoe["hp"] = 82
+	mage_aoe["max_hp"] = 82
+	mage_aoe["alive"] = true
+	var aoe_data := _setup_battle([mage_aoe], aoe_rules, 143, true)
+	var aoe_battle = aoe_data["battle"]
+	aoe_battle.start()
+	aoe_battle.advance(0.85)
+	var aoe_events := _events_of_type(aoe_data["events"], "spell_cast")
+	_check(aoe_events.size() == 2, "battle spell: cinder fan hits both enemies")
+	if aoe_events.size() == 2:
+		var first_hit: Dictionary = aoe_events[0]
+		var second_hit: Dictionary = aoe_events[1]
+		_check(String(first_hit.get("spell_id", "")) == "spell_cinder_fan" and bool(first_hit.get("area", false)) and bool(second_hit.get("area", false)), "battle spell: cinder fan area flags")
+		_check(String(first_hit.get("target_id", "")) != String(second_hit.get("target_id", "")), "battle spell: cinder fan targets differ")
+		var first_damage := int(first_hit.get("damage", 0))
+		var second_damage := int(second_hit.get("damage", 0))
+		_check(first_damage >= 34 and first_damage <= 49 and second_damage >= 34 and second_damage <= 49, "battle spell: cinder fan damage base+3d6")
+		_check(first_damage == second_damage, "battle spell: cinder fan rolls damage dice once")
+		_check(int(first_hit.get("slot_remaining", -1)) == 1 and int(second_hit.get("slot_remaining", -1)) == 1, "battle spell: cinder fan consumes one slot")
+	_check(int(aoe_battle.party[0]["rpg_spells"]["slots_remaining"]["1"]) == 1, "battle spell: cinder fan slot remaining 1")
+	aoe_battle.advance(0.85)
+	_check(_events_of_type(aoe_data["events"], "spell_cast").size() == 4, "battle spell: cinder fan cast again with second slot")
+	_check(int(aoe_battle.party[0]["rpg_spells"]["slots_remaining"]["1"]) == 0, "battle spell: cinder fan slots depleted")
+	aoe_battle.advance(0.85)
+	var after_aoe_events := _events_of_type(aoe_data["events"], "spell_cast")
+	_check(after_aoe_events.size() == 5 and String((after_aoe_events[4] as Dictionary).get("spell_id", "")) == "spell_ember_bolt", "battle spell: no slots falls back to ember bolt")
+
+	# --- Battle: support healing spell after mending prayer uses depleted ---
+	var support_battle_hero := _clone_hero("h004")
+	support_battle_hero["hp"] = 40
+	support_battle_hero["max_hp"] = 105
+	support_battle_hero["alive"] = true
+	var support_spell_data := _setup_battle([support_battle_hero], spell_rules, 147, true)
+	var support_spell_battle = support_spell_data["battle"]
+	support_spell_battle.start()
+	for _round in range(6):
+		support_spell_battle.advance(0.85)
+	_check(_events_of_type(support_spell_data["events"], "ability_used").size() == 2, "battle spell: mending prayer used first twice")
+	var heal_spells := _events_of_type(support_spell_data["events"], "spell_cast")
+	_check(heal_spells.size() >= 1 and heal_spells.size() <= 2, "battle spell: support casts mending light after prayer depleted")
+	var all_heals_valid := true
+	for heal_spell in heal_spells:
+		var heal_event: Dictionary = heal_spell
+		var heal_value := int(heal_event.get("heal", 0))
+		if String(heal_event.get("spell_id", "")) != "spell_mending_light" or String(heal_event.get("category", "")) != "heal" or heal_value < 4 or heal_value > 11:
+			all_heals_valid = false
+	_check(all_heals_valid, "battle spell: mending light id/category and heal 1d8+3")
+	if heal_spells.size() >= 1:
+		_check(int((heal_spells[0] as Dictionary).get("slot_remaining", -1)) == 1, "battle spell: mending light consumes slot")
+	var support_attacks := _events_of_type(support_spell_data["events"], "hero_attack").size()
+	_check(support_attacks == 6 - 2 - heal_spells.size(), "battle spell: support attacks on rounds without actions")
+	_check(int(support_spell_battle.party[0]["rpg_spells"]["slots_remaining"]["1"]) == 2 - heal_spells.size(), "battle spell: support slots decremented per heal")
+
+	# --- Rollback / missing key / independence from abilities rule ---
+	var disabled_mage := _clone_hero("h003")
+	disabled_mage["alive"] = true
+	var disabled_data := _setup_battle([disabled_mage], _combat_rules({"rpg_spells_enabled": false}), 151, true)
+	var disabled_battle = disabled_data["battle"]
+	_check(not (disabled_battle.party[0] as Dictionary).has("rpg_spells"), "battle spell rollback: no spell state")
+	disabled_battle.start()
+	disabled_battle.advance(0.85)
+	_check(_events_of_type(disabled_data["events"], "spell_cast").is_empty(), "battle spell rollback: no spell events")
+	_check(_events_of_type(disabled_data["events"], "hero_attack").size() == 1, "battle spell rollback: normal attack")
+	var missing_rules := _combat_rules()
+	missing_rules.erase("rpg_spells_enabled")
+	var missing_mage := _clone_hero("h003")
+	missing_mage["alive"] = true
+	var missing_data := _setup_battle([missing_mage], missing_rules, 151, true)
+	_check(not (missing_data["battle"].party[0] as Dictionary).has("rpg_spells"), "battle spell: missing rule key defaults to disabled")
+	var abilities_off_mage := _clone_hero("h003")
+	abilities_off_mage["alive"] = true
+	var abilities_off_data := _setup_battle([abilities_off_mage], _combat_rules({"rpg_spells_enabled": true, "rpg_abilities_enabled": false}), 151, true)
+	abilities_off_data["battle"].start()
+	abilities_off_data["battle"].advance(0.85)
+	_check(_events_of_type(abilities_off_data["events"], "spell_cast").size() == 1, "battle spell: works independently of abilities rule")
+	var no_cat_mage := _clone_hero("h003")
+	no_cat_mage["alive"] = true
+	var no_cat_data := _setup_battle([no_cat_mage], spell_rules, 151, false)
+	_check(not (no_cat_data["battle"].party[0] as Dictionary).has("rpg_spells"), "battle spell no catalogs: no spell state")
+
+	# --- Forged spell state is cleared/replaced ---
+	var forged_state := {
+		"spells": {
+			"spell_ember_bolt": {"id": "spell_ember_bolt", "name": "Подделка", "level": 0, "damage_dice": "99d99"},
+			"spell_forbidden": {"id": "spell_forbidden", "name": "Подделка", "level": 0, "damage_dice": "99d99"}
+		},
+		"slots_remaining": {"1": 99},
+		"casting_modifier": 99
+	}
+	var forged_mage := _clone_hero("h003")
+	forged_mage["alive"] = true
+	forged_mage["rpg_spells"] = forged_state
+	var forged_data := _setup_battle([forged_mage], spell_rules, 153, true)
+	var forged_battle = forged_data["battle"]
+	var derived_spells: Dictionary = (forged_battle.party[0] as Dictionary).get("rpg_spells", {})
+	_check(String(((derived_spells.get("spells", {}) as Dictionary).get("spell_ember_bolt", {}) as Dictionary).get("name", "")) == "Уголёк", "battle spell forged: state replaced by catalog")
+	_check(int((derived_spells.get("slots_remaining", {}) as Dictionary).get("1", -1)) == 2 and int(derived_spells.get("casting_modifier", -1)) == 2, "battle spell forged: slots and modifier from catalog")
+	forged_battle.start()
+	forged_battle.advance(0.85)
+	var forged_spell_events := _events_of_type(forged_data["events"], "spell_cast")
+	_check(forged_spell_events.size() == 1 and int((forged_spell_events[0] as Dictionary).get("damage", 0)) >= 32 and int((forged_spell_events[0] as Dictionary).get("damage", 0)) <= 41 and String((forged_spell_events[0] as Dictionary).get("spell_id", "")) == "spell_ember_bolt", "battle spell forged: only catalog spell used with bounded damage")
+	var forged_warrior := _clone_hero("h001")
+	forged_warrior["alive"] = true
+	forged_warrior["hp"] = 145
+	forged_warrior["rpg_spells"] = forged_state
+	var forged_warrior_data := _setup_battle([forged_warrior], spell_rules, 153, true)
+	_check(not (forged_warrior_data["battle"].party[0] as Dictionary).has("rpg_spells"), "battle spell forged: non-caster forged state cleared")
+	forged_warrior_data["battle"].start()
+	forged_warrior_data["battle"].advance(0.85)
+	_check(_events_of_type(forged_warrior_data["events"], "spell_cast").is_empty(), "battle spell forged: non-caster casts nothing")
+
+	# --- Victory by spell ---
+	var lethal_rules := _combat_rules({"rpg_spells_enabled": true, "enemy_hp_base": 10})
+	var lethal_mage := _clone_hero("h003")
+	lethal_mage["alive"] = true
+	var lethal_data := _setup_battle([lethal_mage], lethal_rules, 157, true)
+	var lethal_battle = lethal_data["battle"]
+	var finishes: Array = []
+	lethal_battle.battle_finished.connect(func(victory: bool) -> void:
+		finishes.append(victory)
+	)
+	lethal_battle.start()
+	lethal_battle.advance(0.85)
+	_check(_events_of_type(lethal_data["events"], "spell_cast").size() == 1, "battle spell kill: spell cast once")
+	_check(_events_of_type(lethal_data["events"], "enemy_defeated").size() == 1, "battle spell kill: enemy defeated once")
+	_check(bool(lethal_battle.finished) and finishes == [true], "battle spell kill: victory emitted once")
+	_check(_events_of_type(lethal_data["events"], "enemy_attack").is_empty(), "battle spell kill: no enemy phase after last enemy dies")
+
+	# --- Determinism and formatter ---
+	var det_a := _clone_hero("h003")
+	det_a["alive"] = true
+	var det_b := _clone_hero("h003")
+	det_b["alive"] = true
+	var run_a := _setup_battle([det_a], aoe_rules, 159, true)
+	var run_b := _setup_battle([det_b], aoe_rules, 159, true)
+	(run_a["battle"] as Object).start()
+	(run_b["battle"] as Object).start()
+	(run_a["battle"] as Object).advance(0.85)
+	(run_b["battle"] as Object).advance(0.85)
+	(run_a["battle"] as Object).advance(0.85)
+	(run_b["battle"] as Object).advance(0.85)
+	_check(JSON.stringify(run_a["events"]) == JSON.stringify(run_b["events"]), "battle spell: deterministic events")
+	var damage_line: String = _formatter.format_battle_event({"type": "spell_cast", "actor": "Элвин", "spell_name": "Уголёк", "category": "damage", "target": "Манекен", "damage": 35, "explanation": "Есть живые противники — заклинание «Уголёк»."})
+	_check(damage_line.contains("Элвин") and damage_line.contains("Уголёк") and damage_line.contains("Манекен") and damage_line.contains("35 урона"), "formatter spell: damage line")
+	var heal_line: String = _formatter.format_battle_event({"type": "spell_cast", "actor": "Мира", "spell_name": "Тёплый свет", "category": "heal", "heal": 8, "explanation": "Здоровье 38% не выше порога 50%."})
+	_check(heal_line.contains("Мира") and heal_line.contains("Тёплый свет") and heal_line.contains("Восстановлено HP: 8"), "formatter spell: heal line")
+	var fallback_line: String = _formatter.format_battle_event({"type": "spell_cast"})
+	_check(fallback_line.contains("Герой") and fallback_line.contains("Заклинание"), "formatter spell: fallback")
+
+	# --- Audit follow-ups ---
+	# Малформленные записи заклинаний в контексте решения игнорируются.
+	var malformed_choice: Dictionary = _decision.choose_rpg_spell(mage, [], enemies_one, {"spells": {"spells": {"spell_ember_bolt": "x", "spell_cinder_fan": 5, "spell_mending_light": []}}})
+	_check(String(malformed_choice.get("action", "")) == "none", "spell decision: malformed spell entries ignored")
+	# Нет мутаций актора/состояния в choose_rpg_spell.
+	var immut_actor: Dictionary = _clone_hero("h003")
+	immut_actor["hp"] = 70
+	immut_actor["max_hp"] = 82
+	immut_actor["alive"] = true
+	var immut_state: Dictionary = _combat.spell_state(immut_actor, _catalogs)
+	var immut_actor_before := JSON.stringify(immut_actor)
+	var immut_state_before := JSON.stringify(immut_state)
+	var _immut_choice: Dictionary = _decision.choose_rpg_spell(immut_actor, [], enemies_two, {"spells": immut_state})
+	_check(JSON.stringify(immut_actor) == immut_actor_before and JSON.stringify(immut_state) == immut_state_before, "spell decision: actor/state not mutated")
+	# slots_max независим от расхода slots_remaining; записи заклинаний — новые словари.
+	var slot_state: Dictionary = _combat.spell_state(mage, _catalogs)
+	(slot_state["slots_remaining"] as Dictionary)["1"] = 0
+	_check(int((slot_state["slots_max"] as Dictionary).get("1", 0)) == 2, "spells state: slots_max independent from remaining mutation")
+	_check(int((_combat.spell_state(mage, _catalogs).get("slots_remaining", {}) as Dictionary).get("1", 0)) == 2, "spells state: fresh slots per call")
+	# Валидация метаданных каталога: level, casting_time, requires_attack_roll, пустое имя.
+	var bad_meta_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (bad_meta_catalog["spells"] as Array):
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue
+		var meta_entry: Dictionary = entry
+		match String(meta_entry.get("id", "")):
+			"spell_cinder_fan":
+				meta_entry["casting_time"] = "bonus_action"
+			"spell_mending_light":
+				meta_entry["level"] = "1"
+			"spell_ember_bolt":
+				meta_entry["name"] = ""
+				meta_entry["requires_attack_roll"] = "yes"
+			"spell_warding_veil":
+				meta_entry["level"] = -1
+	var bad_meta_mage_spells: Dictionary = _combat.spell_state(mage, bad_meta_catalog).get("spells", {})
+	_check(not bad_meta_mage_spells.has("spell_cinder_fan"), "spells state: non-action casting time skipped")
+	_check(bad_meta_mage_spells.has("spell_ember_bolt") and String((bad_meta_mage_spells["spell_ember_bolt"] as Dictionary).get("name", "")) == "spell_ember_bolt", "spells state: empty name falls back to id")
+	_check(not bool((bad_meta_mage_spells["spell_ember_bolt"] as Dictionary).get("requires_attack_roll", true)), "spells state: non-bool requires_attack_roll is false")
+	_check(_combat.spell_state(support, bad_meta_catalog).is_empty(), "spells state: non-integral level skipped")
+	var bad_level_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (bad_level_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_cinder_fan":
+			(entry as Dictionary)["level"] = 10
+	var bad_level_spells: Dictionary = _combat.spell_state(mage, bad_level_catalog).get("spells", {})
+	_check(not bad_level_spells.has("spell_cinder_fan") and bad_level_spells.has("spell_ember_bolt"), "spells state: out-of-range level skipped")
+	# Заклинания не критуют и не получают пассивный бонус даже при включённых критах.
+	var crit_spell_rules := _combat_rules({"rpg_spells_enabled": true, "rpg_critical_enabled": true})
+	var crit_mage := _clone_hero("h003")
+	crit_mage["alive"] = true
+	var crit_data := _setup_battle([crit_mage], crit_spell_rules, 161, true)
+	var crit_battle = crit_data["battle"]
+	crit_battle.start()
+	for _round in range(12):
+		crit_battle.advance(0.85)
+	var crit_spells := _events_of_type(crit_data["events"], "spell_cast")
+	var no_crit_on_spells := crit_spells.size() == 12
+	if no_crit_on_spells:
+		for crit_spell in crit_spells:
+			var crit_event: Dictionary = crit_spell
+			if crit_event.has("critical") or crit_event.has("critical_roll") or crit_event.has("critical_threshold") or crit_event.has("passive_bonus"):
+				no_crit_on_spells = false
+			var crit_damage := int(crit_event.get("damage", 0))
+			if crit_damage < 32 or crit_damage > 41:
+				no_crit_on_spells = false
+	_check(no_crit_on_spells, "battle spell crit: spells never crit and keep bounded damage")
+	_check(_events_of_type(crit_data["events"], "hero_attack").is_empty(), "battle spell crit: mage keeps casting instead of attacking")
+	# Нулевой/отрицательный бросок урона: заклинание не применяется, слот не тратится, обычная атака.
+	var zero_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (zero_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_ember_bolt":
+			(entry as Dictionary)["damage_dice"] = "1d1-5"
+	var zero_mage := _clone_hero("h003")
+	zero_mage["alive"] = true
+	var zero_battle = BattleManager.new(163)
+	zero_battle.setup([zero_mage], 1, spell_rules, zero_catalog)
+	var zero_events: Array = []
+	zero_battle.battle_event.connect(func(event: Dictionary) -> void: zero_events.append(event.duplicate(true)))
+	zero_battle.start()
+	zero_battle.advance(0.85)
+	_check(_events_of_type(zero_events, "spell_cast").is_empty(), "battle spell: zero damage roll casts nothing")
+	_check(_events_of_type(zero_events, "hero_attack").size() == 1, "battle spell: zero damage roll falls back to normal attack")
+	# Нулевое/отрицательное лечение (1d1-5 + модификатор < 0): слот сохраняется, цепочка продолжается.
+	var zero_heal_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (zero_heal_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_mending_light":
+			(entry as Dictionary)["healing_dice"] = "1d1-5"
+	var zero_heal_rules := _combat_rules({"rpg_spells_enabled": true, "rpg_abilities_enabled": false})
+	var zero_support := _clone_hero("h004")
+	zero_support["hp"] = 40
+	zero_support["max_hp"] = 105
+	zero_support["alive"] = true
+	var zero_heal_battle = BattleManager.new(165)
+	zero_heal_battle.setup([zero_support], 1, zero_heal_rules, zero_heal_catalog)
+	var zero_heal_events: Array = []
+	zero_heal_battle.battle_event.connect(func(event: Dictionary) -> void: zero_heal_events.append(event.duplicate(true)))
+	zero_heal_battle.start()
+	zero_heal_battle.advance(0.85)
+	_check(_events_of_type(zero_heal_events, "spell_cast").is_empty(), "battle spell: zero heal roll casts nothing")
+	_check(_events_of_type(zero_heal_events, "hero_attack").size() == 1, "battle spell: zero heal roll falls back to normal attack")
+	_check(int(zero_heal_battle.party[0]["rpg_spells"]["slots_remaining"]["1"]) == 2, "battle spell: failed heal keeps slot")
+	# Лечение mending_light ограничено max_hp (actual_heal в событии).
+	var cap_support := _clone_hero("h004")
+	cap_support["hp"] = 2
+	cap_support["max_hp"] = 4
+	cap_support["alive"] = true
+	var cap_data := _setup_battle([cap_support], zero_heal_rules, 167, true)
+	cap_data["battle"].start()
+	cap_data["battle"].advance(0.85)
+	var cap_events := _events_of_type(cap_data["events"], "spell_cast")
+	_check(cap_events.size() == 1 and int((cap_events[0] as Dictionary).get("heal", 0)) == 2 and int((cap_events[0] as Dictionary).get("hp", 0)) == 4, "battle spell: mending light capped at max hp")
+	_check(int(cap_data["battle"].party[0]["rpg_spells"]["slots_remaining"]["1"]) == 1, "battle spell: capped heal consumes slot")
+	# Приоритет: лечащее заклинание важнее расходника (расходник был бы выбран по порогу 40%).
+	var priority_rules := _combat_rules({"rpg_spells_enabled": true, "rpg_abilities_enabled": false, "rpg_consumables_enabled": true})
+	var priority_support := _clone_hero("h004")
+	priority_support["hp"] = 40
+	priority_support["max_hp"] = 105
+	priority_support["alive"] = true
+	var priority_data := _setup_battle([priority_support], priority_rules, 169, true)
+	priority_data["battle"].start()
+	priority_data["battle"].advance(0.85)
+	_check(_events_of_type(priority_data["events"], "spell_cast").size() == 1, "battle spell priority: heal spell before consumable")
+	_check(_events_of_type(priority_data["events"], "consumable_used").is_empty(), "battle spell priority: consumable not used when heal spell applies")
+	_check(int(priority_data["battle"].party[0]["rpg_spells"]["slots_remaining"]["1"]) == 1, "battle spell priority: heal spell consumed slot")
+	# Forged rpg_spells очищается и при выключенном правиле, и при невалидном rpg.
+	var forged_disabled_mage := _clone_hero("h003")
+	forged_disabled_mage["alive"] = true
+	forged_disabled_mage["rpg_spells"] = forged_state
+	var forged_disabled_data := _setup_battle([forged_disabled_mage], _combat_rules({"rpg_spells_enabled": false}), 151, true)
+	_check(not (forged_disabled_data["battle"].party[0] as Dictionary).has("rpg_spells"), "battle spell forged: disabled rule still clears forged state")
+	var forged_invalid_mage := _clone_hero("h003")
+	forged_invalid_mage["alive"] = true
+	(forged_invalid_mage["rpg"] as Dictionary).erase("race_id")
+	forged_invalid_mage["rpg_spells"] = forged_state
+	var forged_invalid_data := _setup_battle([forged_invalid_mage], spell_rules, 151, true)
+	_check(not (forged_invalid_data["battle"].party[0] as Dictionary).has("rpg_spells"), "battle spell forged: invalid rpg clears forged state")
+	# Победа заклинанием по площади: две цели, два enemy_defeated, одна победа, без фазы врагов.
+	var area_lethal_rules := _combat_rules({
+		"rpg_spells_enabled": true,
+		"enemy_count_base": 2,
+		"enemy_count_max": 2,
+		"enemy_names": ["Цель A", "Цель B"],
+		"enemy_hp_base": 10
+	})
+	var area_lethal_mage := _clone_hero("h003")
+	area_lethal_mage["alive"] = true
+	var area_lethal_data := _setup_battle([area_lethal_mage], area_lethal_rules, 171, true)
+	var area_lethal_battle = area_lethal_data["battle"]
+	var area_finishes: Array = []
+	area_lethal_battle.battle_finished.connect(func(victory: bool) -> void: area_finishes.append(victory))
+	area_lethal_battle.start()
+	area_lethal_battle.advance(0.85)
+	_check(_events_of_type(area_lethal_data["events"], "spell_cast").size() == 2, "battle spell area kill: two spell events")
+	_check(_events_of_type(area_lethal_data["events"], "enemy_defeated").size() == 2, "battle spell area kill: two enemies defeated")
+	_check(bool(area_lethal_battle.finished) and area_finishes == [true], "battle spell area kill: victory emitted once")
+	_check(_events_of_type(area_lethal_data["events"], "enemy_attack").is_empty(), "battle spell area kill: no enemy phase")
+	# Фокус-приказ: ember_bolt по одному врагу следует приказу (e0 вместо добивания e1).
+	var bolt_focus_rules := _combat_rules({
+		"rpg_spells_enabled": true,
+		"enemy_count_base": 2,
+		"enemy_count_max": 2,
+		"enemy_names": ["Цель A", "Цель B"],
+		"enemy_hp_base": 100,
+		"enemy_hp_per_index": -90
+	})
+	var bolt_focus_mage := _clone_hero("h003")
+	bolt_focus_mage["alive"] = true
+	(bolt_focus_mage["rpg"] as Dictionary)["known_spells"] = ["spell_ember_bolt"]
+	var bolt_focus_data := _setup_battle([bolt_focus_mage], bolt_focus_rules, 173, true)
+	var bolt_focus_battle = bolt_focus_data["battle"]
+	bolt_focus_battle.start()
+	bolt_focus_battle.issue_focus_order()
+	bolt_focus_battle.advance(0.85)
+	var bolt_focus_events := _events_of_type(bolt_focus_data["events"], "spell_cast")
+	_check(bolt_focus_events.size() == 1 and String((bolt_focus_events[0] as Dictionary).get("target_id", "")) == "e0", "battle spell focus: ember bolt follows focus order")
+	# Форматтер: пустые actor/target подменяются, heal без category форматируется как лечение.
+	var empty_actor_line: String = _formatter.format_battle_event({"type": "spell_cast", "category": "damage", "damage": 5})
+	_check(empty_actor_line.contains("Герой") and empty_actor_line.contains("Цель получает 5"), "formatter spell: empty actor/target fallbacks")
+	var heal_only_line: String = _formatter.format_battle_event({"type": "spell_cast", "actor": "Мира", "spell_name": "Тёплый свет", "heal": 7})
+	_check(heal_only_line.contains("Восстановлено HP: 7"), "formatter spell: heal without category uses heal format")
 
 func _test_forged_rpg_abilities_rejected() -> void:
 	# Rule disabled: forged state must be cleared and never used.
