@@ -243,6 +243,7 @@ func _process_round() -> void:
 			hero["rpg_passive_round"] = {"slayer_used": false}
 		else:
 			hero.erase("rpg_passive_round")
+		_process_rpg_arcane_recovery(hero)
 		var ability_decision: Dictionary = _choose_ability_decision(hero)
 		var spell_decision: Dictionary = _choose_spell_decision(hero)
 		var consumable_decision: Dictionary = _choose_consumable_decision(hero)
@@ -388,6 +389,106 @@ func _party_index_of(target: Dictionary) -> int:
 		if is_same(party[index], target):
 			return index
 	return -1
+
+# Магическое восстановление (Маг; адаптация rest-способности `ability_arcane_recovery`
+# из каталога: `resource_grant` `spell_slot` 1, 1 применение). В начале хода героя,
+# если все ячейки заклинаний исчерпаны и способность ещё не использована,
+# восстанавливает 1 ячейку минимального доступного уровня (не выше `slots_max`) и
+# расходует применение. Действие не тратит; работает только при включённых
+# способностях (`rpg_abilities_enabled`) и заклинаниях (`rpg_spells_enabled`).
+# Количество восстанавливаемых ячеек — 1 (осознанное упрощение по каталогу:
+# `resource_grant` `spell_slot` amount = 1, как и жёсткая 1 доп. атака у
+# `ability_action_surge`); при изменении каталога нужна правка здесь.
+func _process_rpg_arcane_recovery(hero: Dictionary) -> void:
+	if not rpg_abilities_enabled or not rpg_spells_enabled:
+		return
+	if not hero.has("rpg_abilities") or not hero.has("rpg_spells"):
+		return
+	var abilities_value: Variant = hero.get("rpg_abilities", {})
+	if typeof(abilities_value) != TYPE_DICTIONARY:
+		return
+	var abilities: Dictionary = abilities_value
+	if not abilities.has("ability_arcane_recovery") or typeof(abilities["ability_arcane_recovery"]) != TYPE_DICTIONARY:
+		return
+	var ability: Dictionary = abilities["ability_arcane_recovery"]
+	if int(ability.get("uses_remaining", 0)) <= 0:
+		return
+	var state_value: Variant = hero.get("rpg_spells", {})
+	if typeof(state_value) != TYPE_DICTIONARY:
+		return
+	var state: Dictionary = state_value
+	var slots_max_value: Variant = state.get("slots_max", {})
+	var slots_remaining_value: Variant = state.get("slots_remaining", {})
+	if typeof(slots_max_value) != TYPE_DICTIONARY or typeof(slots_remaining_value) != TYPE_DICTIONARY:
+		return
+	var slots_max: Dictionary = slots_max_value
+	var slots_remaining: Dictionary = slots_remaining_value
+	var target_key: Variant = null
+	var target_level := 0
+	var target_max := 0
+	for key_value in slots_max.keys():
+		var key_text := str(key_value).strip_edges()
+		if not key_text.is_valid_int():
+			continue
+		var level := int(key_text)
+		if level <= 0:
+			continue
+		var max_value: Variant = slots_max[key_value]
+		if typeof(max_value) != TYPE_INT or int(max_value) <= 0:
+			continue
+		# Ключ остатка: канонический строковый, иначе исходный ключ `slots_max`.
+		var write_key: Variant = key_text
+		var current := 0
+		if slots_remaining.has(key_text):
+			write_key = key_text
+			current = _rpg_slot_amount(slots_remaining[key_text])
+		elif slots_remaining.has(key_value):
+			write_key = key_value
+			current = _rpg_slot_amount(slots_remaining[key_value])
+		if current > 0:
+			return
+		if target_level == 0 or level < target_level:
+			target_level = level
+			target_key = write_key
+			target_max = int(max_value)
+	if target_level == 0 or target_key == null:
+		return
+	var current_target := 0
+	if slots_remaining.has(target_key):
+		current_target = _rpg_slot_amount(slots_remaining[target_key])
+	var restored := mini(target_max, current_target + 1)
+	if restored <= current_target:
+		return
+	slots_remaining[target_key] = restored
+	state["slots_remaining"] = slots_remaining
+	ability["uses_remaining"] = int(ability["uses_remaining"]) - 1
+	var actor_name := String(hero.get("name", ""))
+	battle_event.emit({
+		"type": "ability_used",
+		"ability_id": "ability_arcane_recovery",
+		"ability_name": String(ability.get("name", "Магическое восстановление")),
+		"actor": actor_name,
+		"target": actor_name,
+		"heal": 0,
+		"hp": int(hero.get("hp", 0)),
+		"uses_remaining": int(ability["uses_remaining"]),
+		"slot_restored": restored - current_target,
+		"slot_level": target_level,
+		"slot_remaining": restored,
+		"decision_reason": "arcane_recovery",
+		"explanation": "Ячейки заклинаний исчерпаны."
+	})
+
+# Значение остатка ячейки как неотрицательное целое (int или целочисленный float;
+# нечисловые/отрицательные/NaN/INF → 0) — безопасно к малформленному state.
+func _rpg_slot_amount(value: Variant) -> int:
+	if typeof(value) == TYPE_INT:
+		return maxi(0, int(value))
+	if typeof(value) == TYPE_FLOAT:
+		var number := float(value)
+		if is_finite(number) and number == floor(number):
+			return maxi(0, int(number))
+	return 0
 
 func _choose_ability_decision(hero: Dictionary) -> Dictionary:
 	if not rpg_abilities_enabled or not hero.has("rpg_abilities"):

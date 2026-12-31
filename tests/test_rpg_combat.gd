@@ -51,6 +51,7 @@ func _run_tests() -> void:
 	_test_critical_hits()
 	_test_spells()
 	_test_warding_veil()
+	_test_arcane_recovery()
 	_test_forged_rpg_abilities_rejected()
 
 func _check(condition: bool, message: String) -> void:
@@ -201,7 +202,13 @@ func _test_ability_state() -> void:
 		_check(String(lay_on_hands.get("name", "")) == "Возложение рук", "state: lay on hands name")
 		_check(int(lay_on_hands.get("uses_per_rest", 0)) == 1 and int(lay_on_hands.get("uses_remaining", 0)) == 1, "state: lay on hands uses 1")
 		_check(String(lay_on_hands.get("activation", "")) == "action", "state: lay on hands activation copied")
-	_check(_combat.ability_state(_clone_hero("h003"), _catalogs).is_empty(), "state: mage unsupported abilities empty")
+	var mage_abilities: Dictionary = _combat.ability_state(_clone_hero("h003"), _catalogs)
+	_check(mage_abilities.size() == 1 and mage_abilities.has("ability_arcane_recovery"), "state: mage has arcane recovery only")
+	if mage_abilities.has("ability_arcane_recovery"):
+		var arcane: Dictionary = mage_abilities["ability_arcane_recovery"]
+		_check(String(arcane.get("name", "")) == "Магическое восстановление" and String(arcane.get("activation", "")) == "rest", "state: arcane recovery name and rest activation")
+		_check(int(arcane.get("uses_per_rest", 0)) == 1 and int(arcane.get("uses_remaining", 0)) == 1, "state: arcane recovery uses 1")
+	_check(_combat.ability_state(_clone_hero("h002"), _catalogs).is_empty(), "state: archer unsupported abilities empty")
 	var bad_effects_catalogs: Dictionary = _catalogs.duplicate(true)
 	for entry in (bad_effects_catalogs["class_abilities"] as Array):
 		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "ability_mending_prayer":
@@ -1851,8 +1858,10 @@ func _test_spells() -> void:
 	_check(int(bolt_battle.party[0]["rpg_spells"]["slots_remaining"]["1"]) == 2, "battle spell: cantrip repeats without slots")
 
 	# --- Battle: mage cinder fan (area, consumes slot, then cantrip when depleted) ---
+	# Способности отключены: проверяется именно исчерпание ячеек без «Магического восстановления».
 	var aoe_rules := _combat_rules({
 		"rpg_spells_enabled": true,
+		"rpg_abilities_enabled": false,
 		"enemy_count_base": 2,
 		"enemy_count_max": 2,
 		"enemy_hp_base": 1000,
@@ -2055,7 +2064,7 @@ func _test_spells() -> void:
 	var bad_level_spells: Dictionary = _combat.spell_state(mage, bad_level_catalog).get("spells", {})
 	_check(not bad_level_spells.has("spell_cinder_fan") and bad_level_spells.has("spell_ember_bolt"), "spells state: out-of-range level skipped")
 	# Заклинания не критуют и не получают пассивный бонус даже при включённых критах.
-	var crit_spell_rules := _combat_rules({"rpg_spells_enabled": true, "rpg_critical_enabled": true})
+	var crit_spell_rules := _combat_rules({"rpg_spells_enabled": true, "rpg_critical_enabled": true, "rpg_abilities_enabled": false})
 	var crit_mage := _clone_hero("h003")
 	crit_mage["alive"] = true
 	var crit_data := _setup_battle([crit_mage], crit_spell_rules, 161, true)
@@ -2147,6 +2156,7 @@ func _test_spells() -> void:
 	# Победа заклинанием по площади: две цели, два enemy_defeated, одна победа, без фазы врагов.
 	var area_lethal_rules := _combat_rules({
 		"rpg_spells_enabled": true,
+		"rpg_abilities_enabled": false,
 		"enemy_count_base": 2,
 		"enemy_count_max": 2,
 		"enemy_names": ["Цель A", "Цель B"],
@@ -2167,6 +2177,7 @@ func _test_spells() -> void:
 	# Фокус-приказ: ember_bolt по одному врагу следует приказу (e0 вместо добивания e1).
 	var bolt_focus_rules := _combat_rules({
 		"rpg_spells_enabled": true,
+		"rpg_abilities_enabled": false,
 		"enemy_count_base": 2,
 		"enemy_count_max": 2,
 		"enemy_names": ["Цель A", "Цель B"],
@@ -2202,7 +2213,8 @@ func _test_warding_veil() -> void:
 	_check(String(veil_choice.get("action", "")) == "none", "warding veil decision: reaction is never chosen as action")
 
 	# --- Реакция в бою: Маг, 1 враг attack 25, defense 2 ---
-	var veil_rules := _combat_rules({"rpg_spells_enabled": true, "enemy_attack_base": 25})
+	# Способности отключены: проверяется реакция завесы без «Магического восстановления».
+	var veil_rules := _combat_rules({"rpg_spells_enabled": true, "rpg_abilities_enabled": false, "enemy_attack_base": 25})
 	var battle_mage := _clone_hero("h003")
 	battle_mage["hp"] = 82
 	battle_mage["max_hp"] = 82
@@ -2240,6 +2252,7 @@ func _test_warding_veil() -> void:
 	# --- Два врага в фазе: одна завеса на раунд, бонус на обе атаки ---
 	var two_enemy_rules := _combat_rules({
 		"rpg_spells_enabled": true,
+		"rpg_abilities_enabled": false,
 		"enemy_count_base": 2,
 		"enemy_count_max": 2,
 		"enemy_names": ["Цель A", "Цель B"],
@@ -2267,7 +2280,7 @@ func _test_warding_veil() -> void:
 	_check(int(two_data["battle"].party[0]["hp"]) == 82 - 36, "warding veil two enemies: hp reduced by warded damage")
 
 	# --- Слабая атака (attack <= defense) не тратит ячейку ---
-	var weak_rules := _combat_rules({"rpg_spells_enabled": true, "enemy_attack_base": 2})
+	var weak_rules := _combat_rules({"rpg_spells_enabled": true, "rpg_abilities_enabled": false, "enemy_attack_base": 2})
 	var weak_mage := _clone_hero("h003")
 	weak_mage["hp"] = 82
 	weak_mage["max_hp"] = 82
@@ -2549,7 +2562,7 @@ func _test_warding_veil() -> void:
 	_check(reuse_battle.rpg_warding_active.is_empty(), "warding veil reuse: setup clears active warding")
 	_check(int(reuse_battle.party[0]["rpg_spells"]["slots_remaining"]["1"]) == 2, "warding veil reuse: slots refreshed in setup")
 	# Летальная атака: завеса спасает героя (hp 5, attack 10, defense 2 -> урон 3 вместо 8).
-	var lethal_veil_rules := _combat_rules({"rpg_spells_enabled": true, "enemy_attack_base": 10})
+	var lethal_veil_rules := _combat_rules({"rpg_spells_enabled": true, "rpg_abilities_enabled": false, "enemy_attack_base": 10})
 	var lethal_veil_mage := _clone_hero("h003")
 	lethal_veil_mage["hp"] = 5
 	lethal_veil_mage["max_hp"] = 82
@@ -2574,6 +2587,239 @@ func _test_warding_veil() -> void:
 	(run_a["battle"] as Object).advance(0.85)
 	(run_b["battle"] as Object).advance(0.85)
 	_check(JSON.stringify(run_a["events"]) == JSON.stringify(run_b["events"]), "warding veil: deterministic events")
+
+func _test_arcane_recovery() -> void:
+	# --- ability_state / choose_rpg_ability ---
+	var arcane_state: Dictionary = _combat.ability_state(_clone_hero("h003"), _catalogs)
+	_check(arcane_state.has("ability_arcane_recovery") and arcane_state.size() == 1, "arcane recovery state: mage has only arcane recovery")
+	var enemy: Dictionary = {"id": "e0", "name": "Манекен", "hp": 1000, "max_hp": 1000, "attack": 0, "defense": 0, "alive": true}
+	var enemies: Array[Dictionary] = [enemy]
+	var mage := _clone_hero("h003")
+	mage["alive"] = true
+	var arcane_choice: Dictionary = _decision.choose_rpg_ability(mage, [], enemies, {"abilities": arcane_state})
+	_check(String(arcane_choice.get("action", "")) == "none", "arcane recovery decision: rest ability is never chosen as action")
+	var support_state: Dictionary = _combat.ability_state(_clone_hero("h004"), _catalogs)
+	_check(not support_state.has("ability_arcane_recovery"), "arcane recovery state: support has no arcane recovery")
+	var arcane_effects: Variant = (arcane_state.get("ability_arcane_recovery", {}) as Dictionary).get("effects", [])
+	_check(typeof(arcane_effects) == TYPE_ARRAY and (arcane_effects as Array).size() == 1 and String(((arcane_effects as Array)[0] as Dictionary).get("type", "")) == "resource_grant" and String(((arcane_effects as Array)[0] as Dictionary).get("value", "")) == "spell_slot" and int(((arcane_effects as Array)[0] as Dictionary).get("amount", 0)) == 1, "arcane recovery state: resource grant spell slot 1 effect")
+	_check(not mage.has("rpg_spells") and not mage.has("rpg_abilities"), "arcane recovery state: choose does not mutate hero")
+
+	# --- Бой: 2 врага, 2 ячейки: раунды 1-2 «Веер искр», раунд 3 восстановление -> «Веер искр», раунды 4-5 «Уголёк» ---
+	var arcane_rules := _combat_rules({
+		"rpg_spells_enabled": true,
+		"rpg_abilities_enabled": true,
+		"enemy_count_base": 2,
+		"enemy_count_max": 2,
+		"enemy_names": ["Цель A", "Цель B"],
+		"enemy_hp_base": 1000
+	})
+	var battle_mage := _clone_hero("h003")
+	battle_mage["hp"] = 82
+	battle_mage["max_hp"] = 82
+	battle_mage["alive"] = true
+	var arcane_data := _setup_battle([battle_mage], arcane_rules, 301, true)
+	var arcane_battle = arcane_data["battle"]
+	arcane_battle.start()
+	for _round in range(5):
+		arcane_battle.advance(0.85)
+	var ability_events := _events_of_type(arcane_data["events"], "ability_used")
+	_check(ability_events.size() == 1, "arcane recovery battle: one recovery per battle")
+	if ability_events.size() == 1:
+		var recovery_event: Dictionary = ability_events[0]
+		_check(String(recovery_event.get("ability_id", "")) == "ability_arcane_recovery" and String(recovery_event.get("actor", "")) == "Элвин", "arcane recovery battle: ability id and actor")
+		_check(int(recovery_event.get("slot_restored", 0)) == 1 and int(recovery_event.get("slot_level", -1)) == 1 and int(recovery_event.get("slot_remaining", -1)) == 1, "arcane recovery battle: one level-1 slot restored")
+		_check(int(recovery_event.get("uses_remaining", -1)) == 0, "arcane recovery battle: use consumed")
+		_check(String(recovery_event.get("decision_reason", "")) == "arcane_recovery" and String(recovery_event.get("explanation", "")) == "Ячейки заклинаний исчерпаны.", "arcane recovery battle: reason and explanation")
+	_check(int((arcane_battle.party[0]["rpg_abilities"]["ability_arcane_recovery"] as Dictionary).get("uses_remaining", -1)) == 0, "arcane recovery battle: uses_remaining 0 in state")
+	_check(int(arcane_battle.party[0]["rpg_spells"]["slots_remaining"]["1"]) == 0, "arcane recovery battle: slots spent again after recovery")
+	var spell_events := _events_of_type(arcane_data["events"], "spell_cast")
+	var cinder_casts := 0
+	var bolt_casts := 0
+	for spell_event in spell_events:
+		var cast_event: Dictionary = spell_event
+		if String(cast_event.get("spell_id", "")) == "spell_cinder_fan":
+			cinder_casts += 1
+		elif String(cast_event.get("spell_id", "")) == "spell_ember_bolt":
+			bolt_casts += 1
+	_check(cinder_casts == 6, "arcane recovery battle: three area casts (two targets each)")
+	_check(bolt_casts == 2, "arcane recovery battle: two cantrips after recovery used")
+	var recovery_index := -1
+	for i in range((arcane_data["events"] as Array).size()):
+		var event: Dictionary = arcane_data["events"][i]
+		if String(event.get("type", "")) == "ability_used" and String(event.get("ability_id", "")) == "ability_arcane_recovery" and recovery_index < 0:
+			recovery_index = i
+	_check(recovery_index >= 0, "arcane recovery battle: recovery event found")
+	var cinder_after_recovery := 0
+	if recovery_index >= 0:
+		for i in range(recovery_index + 1, (arcane_data["events"] as Array).size()):
+			var event: Dictionary = arcane_data["events"][i]
+			if String(event.get("type", "")) == "spell_cast" and String(event.get("spell_id", "")) == "spell_cinder_fan":
+				cinder_after_recovery += 1
+	_check(cinder_after_recovery == 2, "arcane recovery battle: restored slot used in the same round")
+
+	# --- Без исчерпания ячеек восстановление не срабатывает ---
+	var short_mage := _clone_hero("h003")
+	short_mage["hp"] = 82
+	short_mage["max_hp"] = 82
+	short_mage["alive"] = true
+	var short_data := _setup_battle([short_mage], _combat_rules({"rpg_spells_enabled": true, "enemy_hp_base": 1000}), 303, true)
+	short_data["battle"].start()
+	short_data["battle"].advance(0.85)
+	_check(_events_of_type(short_data["events"], "ability_used").is_empty(), "arcane recovery: not triggered while slots remain")
+	_check(int((short_data["battle"].party[0]["rpg_abilities"]["ability_arcane_recovery"] as Dictionary).get("uses_remaining", -1)) == 1, "arcane recovery: use kept when slots remain")
+
+	# --- Откат rpg_abilities_enabled=false: восстановления нет ---
+	var no_abil_data := _setup_battle([battle_mage], _combat_rules({
+		"rpg_spells_enabled": true,
+		"rpg_abilities_enabled": false,
+		"enemy_count_base": 2,
+		"enemy_count_max": 2,
+		"enemy_names": ["Цель A", "Цель B"],
+		"enemy_hp_base": 1000
+	}), 305, true)
+	no_abil_data["battle"].start()
+	for _round in range(5):
+		no_abil_data["battle"].advance(0.85)
+	_check(_events_of_type(no_abil_data["events"], "ability_used").is_empty(), "arcane recovery rollback: abilities disabled means no recovery")
+	var no_abil_cinder := 0
+	for spell_event in _events_of_type(no_abil_data["events"], "spell_cast"):
+		if String((spell_event as Dictionary).get("spell_id", "")) == "spell_cinder_fan":
+			no_abil_cinder += 1
+	_check(no_abil_cinder == 4, "arcane recovery rollback: only two area casts without recovery")
+
+	# --- Откат rpg_spells_enabled=false: восстановления нет ---
+	var no_spells_data := _setup_battle([battle_mage], _combat_rules({
+		"rpg_spells_enabled": false,
+		"rpg_abilities_enabled": true,
+		"enemy_count_base": 2,
+		"enemy_count_max": 2,
+		"enemy_names": ["Цель A", "Цель B"],
+		"enemy_hp_base": 1000
+	}), 307, true)
+	no_spells_data["battle"].start()
+	for _round in range(3):
+		no_spells_data["battle"].advance(0.85)
+	_check(_events_of_type(no_spells_data["events"], "ability_used").is_empty(), "arcane recovery rollback: spells disabled means no recovery")
+	_check(_events_of_type(no_spells_data["events"], "hero_attack").size() == 3, "arcane recovery rollback: mage attacks normally without spells")
+
+	# --- forged rpg_abilities заменяется каталожным (uses_remaining 99 -> 1) ---
+	var forged_mage := _clone_hero("h003")
+	forged_mage["hp"] = 82
+	forged_mage["max_hp"] = 82
+	forged_mage["alive"] = true
+	forged_mage["rpg_abilities"] = {
+		"ability_arcane_recovery": {"id": "ability_arcane_recovery", "name": "Подделка", "activation": "rest", "uses_per_rest": 99, "uses_remaining": 99, "effects": []},
+		"ability_second_wind": {"id": "ability_second_wind", "uses_remaining": 99}
+	}
+	var forged_data := _setup_battle([forged_mage], arcane_rules, 309, true)
+	var forged_abilities: Dictionary = (forged_data["battle"].party[0] as Dictionary).get("rpg_abilities", {})
+	_check(forged_abilities.has("ability_arcane_recovery") and not forged_abilities.has("ability_second_wind"), "arcane recovery forged: state replaced by catalog")
+	_check(int((forged_abilities.get("ability_arcane_recovery", {}) as Dictionary).get("uses_remaining", -1)) == 1 and String((forged_abilities.get("ability_arcane_recovery", {}) as Dictionary).get("name", "")) == "Магическое восстановление", "arcane recovery forged: uses and name from catalog")
+
+	# --- Многуровневые слоты: ячейка другого уровня не даёт восстановлению сработать ---
+	var multi_mage := _clone_hero("h003")
+	multi_mage["hp"] = 82
+	multi_mage["max_hp"] = 82
+	multi_mage["alive"] = true
+	var multi_data := _setup_battle([multi_mage], arcane_rules, 311, true)
+	var multi_battle = multi_data["battle"]
+	var multi_events: Array = multi_data["events"]
+	var multi_hero: Dictionary = multi_battle.party[0]
+	(multi_hero["rpg_spells"] as Dictionary)["slots_max"] = {"1": 4, "2": 2}
+	(multi_hero["rpg_spells"] as Dictionary)["slots_remaining"] = {"1": 0, "2": 1}
+	multi_battle._process_rpg_arcane_recovery(multi_hero)
+	_check(_events_of_type(multi_events, "ability_used").is_empty() and int((multi_hero["rpg_abilities"]["ability_arcane_recovery"] as Dictionary).get("uses_remaining", -1)) == 1, "arcane recovery multi-level: other level slot keeps use unused")
+	(multi_hero["rpg_spells"] as Dictionary)["slots_remaining"] = {"1": 0, "2": 0}
+	multi_battle._process_rpg_arcane_recovery(multi_hero)
+	var multi_used := _events_of_type(multi_events, "ability_used")
+	_check(multi_used.size() == 1 and int((multi_used[0] as Dictionary).get("slot_level", -1)) == 1 and int((multi_used[0] as Dictionary).get("slot_restored", -1)) == 1 and int((multi_used[0] as Dictionary).get("slot_remaining", -1)) == 1, "arcane recovery multi-level: lowest exhausted level restored")
+	_check(int(((multi_hero["rpg_spells"] as Dictionary)["slots_remaining"] as Dictionary).get("1", -1)) == 1 and int(((multi_hero["rpg_spells"] as Dictionary)["slots_remaining"] as Dictionary).get("2", -1)) == 0, "arcane recovery multi-level: only level 1 changed")
+	multi_battle._process_rpg_arcane_recovery(multi_hero)
+	_check(_events_of_type(multi_events, "ability_used").size() == 1, "arcane recovery multi-level: second call does nothing")
+	# --- Малформленный state: не-словари, пустой/невалидный slots_max ---
+	(multi_hero["rpg_spells"] as Dictionary)["slots_max"] = "bad"
+	multi_battle._process_rpg_arcane_recovery(multi_hero)
+	(multi_hero["rpg_spells"] as Dictionary)["slots_max"] = {}
+	multi_battle._process_rpg_arcane_recovery(multi_hero)
+	(multi_hero["rpg_spells"] as Dictionary)["slots_max"] = {"0": 2, "abc": 2, "1": "2", "-1": 2}
+	multi_battle._process_rpg_arcane_recovery(multi_hero)
+	_check(_events_of_type(multi_events, "ability_used").size() == 1, "arcane recovery malformed: invalid slots_max ignored")
+	(multi_hero["rpg_spells"] as Dictionary)["slots_max"] = {"1": 2}
+	(multi_hero["rpg_spells"] as Dictionary)["slots_remaining"] = "bad"
+	multi_battle._process_rpg_arcane_recovery(multi_hero)
+	_check(_events_of_type(multi_events, "ability_used").size() == 1, "arcane recovery malformed: non-dictionary remaining ignored")
+	# Отрицательный остаток трактуется как 0 и восстанавливается до 1 (а не остаётся отрицательным).
+	var negative_mage := _clone_hero("h003")
+	negative_mage["hp"] = 82
+	negative_mage["max_hp"] = 82
+	negative_mage["alive"] = true
+	var negative_data := _setup_battle([negative_mage], arcane_rules, 313, true)
+	var negative_battle = negative_data["battle"]
+	var negative_events: Array = negative_data["events"]
+	var negative_target: Dictionary = negative_battle.party[0]
+	(negative_target["rpg_spells"] as Dictionary)["slots_max"] = {"1": 2}
+	(negative_target["rpg_spells"] as Dictionary)["slots_remaining"] = {"1": -5}
+	negative_battle._process_rpg_arcane_recovery(negative_target)
+	var negative_used := _events_of_type(negative_events, "ability_used")
+	_check(negative_used.size() == 1 and int((negative_used[0] as Dictionary).get("slot_restored", -1)) == 1 and int((negative_used[0] as Dictionary).get("slot_remaining", -99)) == 1, "arcane recovery malformed: negative remaining treated as zero")
+	_check(int(((negative_target["rpg_spells"] as Dictionary)["slots_remaining"] as Dictionary).get("1", -1)) == 1, "arcane recovery malformed: remaining stored as 1")
+	# int-ключи и отсутствующий ключ в slots_remaining.
+	var int_key_mage := _clone_hero("h003")
+	int_key_mage["hp"] = 82
+	int_key_mage["max_hp"] = 82
+	int_key_mage["alive"] = true
+	var int_key_data := _setup_battle([int_key_mage], arcane_rules, 315, true)
+	var int_key_battle = int_key_data["battle"]
+	var int_key_events: Array = int_key_data["events"]
+	var int_key_target: Dictionary = int_key_battle.party[0]
+	(int_key_target["rpg_spells"] as Dictionary)["slots_max"] = {1: 2}
+	(int_key_target["rpg_spells"] as Dictionary)["slots_remaining"] = {1: 0}
+	int_key_battle._process_rpg_arcane_recovery(int_key_target)
+	_check(_events_of_type(int_key_events, "ability_used").size() == 1 and int(((int_key_target["rpg_spells"] as Dictionary)["slots_remaining"] as Dictionary).get(1, -1)) == 1, "arcane recovery malformed: int key handled")
+	var missing_key_mage := _clone_hero("h003")
+	missing_key_mage["hp"] = 82
+	missing_key_mage["max_hp"] = 82
+	missing_key_mage["alive"] = true
+	var missing_key_data := _setup_battle([missing_key_mage], arcane_rules, 317, true)
+	var missing_key_battle = missing_key_data["battle"]
+	var missing_key_events: Array = missing_key_data["events"]
+	var missing_key_target: Dictionary = missing_key_battle.party[0]
+	(missing_key_target["rpg_spells"] as Dictionary)["slots_max"] = {"1": 2}
+	(missing_key_target["rpg_spells"] as Dictionary)["slots_remaining"] = {}
+	missing_key_battle._process_rpg_arcane_recovery(missing_key_target)
+	_check(_events_of_type(missing_key_events, "ability_used").size() == 1 and int(((missing_key_target["rpg_spells"] as Dictionary)["slots_remaining"] as Dictionary).get("1", -1)) == 1, "arcane recovery malformed: missing remaining key created")
+
+	# --- Повторный setup сбрасывает применение и слоты; исходный герой не мутирован ---
+	_check(not battle_mage.has("rpg_spells") and not battle_mage.has("rpg_abilities"), "arcane recovery battle: source hero not mutated")
+	var reset_heroes: Array[Dictionary] = [battle_mage]
+	arcane_battle.setup(reset_heroes, 1, arcane_rules, _catalogs)
+	_check(int((arcane_battle.party[0]["rpg_abilities"]["ability_arcane_recovery"] as Dictionary).get("uses_remaining", -1)) == 1, "arcane recovery battle: repeated setup resets use")
+	_check(int(arcane_battle.party[0]["rpg_spells"]["slots_remaining"]["1"]) == 2, "arcane recovery battle: repeated setup resets slots")
+
+	# --- Детерминизм по seed с восстановлением ---
+	var det_mage_a := _clone_hero("h003")
+	det_mage_a["hp"] = 82
+	det_mage_a["max_hp"] = 82
+	det_mage_a["alive"] = true
+	var det_mage_b := _clone_hero("h003")
+	det_mage_b["hp"] = 82
+	det_mage_b["max_hp"] = 82
+	det_mage_b["alive"] = true
+	var det_a := _setup_battle([det_mage_a], arcane_rules, 319, true)
+	var det_b := _setup_battle([det_mage_b], arcane_rules, 319, true)
+	(det_a["battle"] as Object).start()
+	(det_b["battle"] as Object).start()
+	for _round in range(4):
+		(det_a["battle"] as Object).advance(0.85)
+		(det_b["battle"] as Object).advance(0.85)
+	_check(JSON.stringify(det_a["events"]) == JSON.stringify(det_b["events"]), "arcane recovery: deterministic events with recovery")
+	_check(not _events_of_type(det_a["events"], "ability_used").is_empty(), "arcane recovery: deterministic run actually triggered recovery")
+
+	# --- Форматтер ---
+	var recovery_line: String = _formatter.format_battle_event({"type": "ability_used", "actor": "Элвин", "ability_name": "Магическое восстановление", "slot_restored": 1, "slot_level": 1, "explanation": "Ячейки заклинаний исчерпаны."})
+	_check(recovery_line.contains("Элвин") and recovery_line.contains("Магическое восстановление") and recovery_line.contains("Восстановлена ячейка заклинаний: 1 (уровень 1).") and recovery_line.contains("Ячейки заклинаний исчерпаны."), "formatter arcane recovery: restored slot line")
+	var heal_priority_line: String = _formatter.format_battle_event({"type": "ability_used", "actor": "Рейн", "ability_name": "Второе дыхание", "heal": 5, "slot_restored": 1, "slot_level": 1})
+	_check(heal_priority_line.contains("Восстановлено HP: 5.") and not heal_priority_line.contains("ячейка"), "formatter arcane recovery: heal takes precedence over slot text")
 
 func _test_forged_rpg_abilities_rejected() -> void:
 	# Rule disabled: forged state must be cleared and never used.
