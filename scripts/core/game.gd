@@ -4,6 +4,7 @@ const Battle = preload("res://scripts/combat/battle_manager.gd")
 const BattleRulesLoader = preload("res://scripts/infrastructure/battle_rules_loader.gd")
 const EventLogFormatter = preload("res://scripts/presentation/event_log_formatter.gd")
 const GameSession = preload("res://scripts/application/game_session.gd")
+const GameView = preload("res://scripts/presentation/ui/game_view.gd")
 const HeroLifeFormatter = preload("res://scripts/presentation/hero_life_formatter.gd")
 const MissionFormatter = preload("res://scripts/presentation/mission_formatter.gd")
 const RpgProfileFormatter = preload("res://scripts/presentation/rpg_profile_formatter.gd")
@@ -18,6 +19,7 @@ var event_log_formatter := EventLogFormatter.new()
 var hero_life_formatter := HeroLifeFormatter.new()
 var mission_formatter := MissionFormatter.new()
 var rpg_profile_formatter := RpgProfileFormatter.new()
+var view: GameView
 var battle_rules: Dictionary = {}
 var battle_running := false
 var battle_speed := 1.0
@@ -42,26 +44,71 @@ var gold: int:
 	set(value):
 		session.gold = value
 
-var status_label: Label
-var log_box: RichTextLabel
-var hero_container: VBoxContainer
-var hero_detail_label: Label
-var enemy_container: VBoxContainer
-var start_button: Button
-var focus_button: Button
-var pause_button: Button
-var speed_button: Button
-var guild_day_button: Button
-var summon_button: Button
-var summon_multi_button: Button
-var claim_missions_button: Button
-var mission_label: Label
-var buy_button: Button
-var sell_button: Button
-var transfer_button: Button
-var praise_button: Button
-var reprimand_button: Button
-var rest_button: Button
+# Узлы UI принадлежат представлению (GameView); свойства оставлены для
+# контроллера и существующих тестов/вызовов и делегируют в GameView.
+var status_label: Label:
+	get:
+		return view.status_label if view != null else null
+var log_box: RichTextLabel:
+	get:
+		return view.log_box if view != null else null
+var hero_container: VBoxContainer:
+	get:
+		return view.hero_container if view != null else null
+var hero_detail_label: Label:
+	get:
+		return view.hero_detail_label if view != null else null
+var enemy_container: VBoxContainer:
+	get:
+		return view.enemy_container if view != null else null
+var start_button: Button:
+	get:
+		return view.start_button if view != null else null
+var focus_button: Button:
+	get:
+		return view.focus_button if view != null else null
+var pause_button: Button:
+	get:
+		return view.pause_button if view != null else null
+var speed_button: Button:
+	get:
+		return view.speed_button if view != null else null
+var guild_day_button: Button:
+	get:
+		return view.guild_day_button if view != null else null
+var summon_button: Button:
+	get:
+		return view.summon_button if view != null else null
+var summon_multi_button: Button:
+	get:
+		return view.summon_multi_button if view != null else null
+var claim_missions_button: Button:
+	get:
+		return view.claim_missions_button if view != null else null
+var mission_label: Label:
+	get:
+		return view.mission_label if view != null else null
+var buy_button: Button:
+	get:
+		return view.buy_button if view != null else null
+var sell_button: Button:
+	get:
+		return view.sell_button if view != null else null
+var transfer_button: Button:
+	get:
+		return view.transfer_button if view != null else null
+var praise_button: Button:
+	get:
+		return view.praise_button if view != null else null
+var reprimand_button: Button:
+	get:
+		return view.reprimand_button if view != null else null
+var rest_button: Button:
+	get:
+		return view.rest_button if view != null else null
+var save_button: Button:
+	get:
+		return view.save_button if view != null else null
 
 func _ready() -> void:
 	battle_rules = battle_rules_loader.load_rules()
@@ -84,150 +131,23 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 func _build_ui() -> void:
-	var margin := MarginContainer.new()
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	margin.add_theme_constant_override("margin_left", 24)
-	margin.add_theme_constant_override("margin_right", 24)
-	margin.add_theme_constant_override("margin_top", 18)
-	margin.add_theme_constant_override("margin_bottom", 18)
-	add_child(margin)
+	view = GameView.new()
+	view.hero_selected.connect(_select_hero)
+	view.build(self, input_adapter)
+	# Подписи кнопок призыва/наград зависят от загруженного контента.
+	view.summon_button.text = _summon_button_caption(false)
+	view.summon_multi_button.text = _summon_button_caption(true)
+	view.claim_missions_button.text = _claim_missions_caption(0)
 
-	var root := VBoxContainer.new()
-	root.add_theme_constant_override("separation", 12)
-	margin.add_child(root)
+## Применяет адаптивную раскладку/ safe area к заданному размеру viewport
+## (используется тестами и при изменении размера окна).
+func apply_viewport_size(viewport_size: Vector2, safe_area: Rect2i = Rect2i(), screen_rect: Rect2i = Rect2i()) -> void:
+	if view == null:
+		return
+	view.apply_viewport_size(viewport_size, safe_area, screen_rect)
 
-	var header := HBoxContainer.new()
-	root.add_child(header)
-	var title := Label.new()
-	title.text = "INFINITE TOWER  /  SUMMONER'S PATH"
-	title.add_theme_font_size_override("font_size", 26)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(title)
-	status_label = Label.new()
-	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	header.add_child(status_label)
-
-	var subtitle := Label.new()
-	subtitle.text = "ПЕРВЫЙ ПРОТОТИП  •  ОТРЯД ПРИЗЫВАТЕЛЯ"
-	subtitle.add_theme_color_override("font_color", Color("8ea2c8"))
-	root.add_child(subtitle)
-
-	var columns := HBoxContainer.new()
-	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	columns.add_theme_constant_override("separation", 16)
-	root.add_child(columns)
-
-	var party_panel := _make_panel("ВАШ ОТРЯД")
-	party_panel.custom_minimum_size.x = 320
-	columns.add_child(party_panel)
-	var hero_scroll := ScrollContainer.new()
-	hero_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	hero_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	party_panel.add_child(hero_scroll)
-	var party_content := VBoxContainer.new()
-	party_content.add_theme_constant_override("separation", 8)
-	party_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hero_scroll.add_child(party_content)
-	hero_container = VBoxContainer.new()
-	hero_container.add_theme_constant_override("separation", 8)
-	hero_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	party_content.add_child(hero_container)
-	var detail_heading := Label.new()
-	detail_heading.text = "ПАНЕЛЬ ГЕРОЯ"
-	detail_heading.add_theme_color_override("font_color", Color("7ed8e8"))
-	party_content.add_child(detail_heading)
-	hero_detail_label = Label.new()
-	hero_detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hero_detail_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	party_content.add_child(hero_detail_label)
-
-	var center_panel := _make_panel("ПОЛЕ СРАЖЕНИЯ")
-	center_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	columns.add_child(center_panel)
-	var hint := Label.new()
-	hint.text = "Отряд автоматически выбирает цели и атакует. Во время боя можно вмешаться тактическим приказом."
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	center_panel.add_child(hint)
-	enemy_container = VBoxContainer.new()
-	enemy_container.add_theme_constant_override("separation", 8)
-	center_panel.add_child(enemy_container)
-	var mission_heading := Label.new()
-	mission_heading.text = "ЗАДАНИЯ ГИЛЬДИИ"
-	mission_heading.add_theme_color_override("font_color", Color("7ed8e8"))
-	center_panel.add_child(mission_heading)
-	var mission_scroll := ScrollContainer.new()
-	mission_scroll.custom_minimum_size.y = 96
-	mission_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	mission_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	center_panel.add_child(mission_scroll)
-	mission_label = Label.new()
-	mission_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	mission_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mission_scroll.add_child(mission_label)
-	log_box = RichTextLabel.new()
-	log_box.custom_minimum_size.y = 110
-	log_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	log_box.bbcode_enabled = true
-	log_box.scroll_following = true
-	center_panel.add_child(log_box)
-
-	var controls := _make_panel("УПРАВЛЕНИЕ")
-	controls.custom_minimum_size.x = 230
-	columns.add_child(controls)
-	start_button = _make_button("Начать бой", InputAdapter.CMD_START_BATTLE)
-	controls.add_child(start_button)
-	pause_button = _make_button("Пауза", InputAdapter.CMD_TOGGLE_PAUSE)
-	controls.add_child(pause_button)
-	speed_button = _make_button("Скорость: x1", InputAdapter.CMD_TOGGLE_SPEED)
-	controls.add_child(speed_button)
-	focus_button = _make_button("Тактический приказ", InputAdapter.CMD_FOCUS_TARGET)
-	controls.add_child(focus_button)
-	guild_day_button = _make_button("День в гильдии", InputAdapter.CMD_GUILD_DAY)
-	controls.add_child(guild_day_button)
-	summon_button = _make_button(_summon_button_caption(false), InputAdapter.CMD_SUMMON)
-	controls.add_child(summon_button)
-	summon_multi_button = _make_button(_summon_button_caption(true), InputAdapter.CMD_SUMMON_MULTI)
-	controls.add_child(summon_multi_button)
-	claim_missions_button = _make_button(_claim_missions_caption(0), InputAdapter.CMD_CLAIM_MISSIONS)
-	controls.add_child(claim_missions_button)
-	buy_button = _make_button("Купить настой", InputAdapter.CMD_BUY_ITEM)
-	controls.add_child(buy_button)
-	sell_button = _make_button("Продать настой", InputAdapter.CMD_SELL_ITEM)
-	controls.add_child(sell_button)
-	transfer_button = _make_button("Передать настой", InputAdapter.CMD_TRANSFER_ITEM)
-	controls.add_child(transfer_button)
-	var commander_heading := Label.new()
-	commander_heading.text = "Влияние командира"
-	commander_heading.add_theme_color_override("font_color", Color("7ed8e8"))
-	controls.add_child(commander_heading)
-	praise_button = _make_button("Похвалить", InputAdapter.CMD_PRAISE)
-	controls.add_child(praise_button)
-	reprimand_button = _make_button("Порицание", InputAdapter.CMD_REPRIMAND)
-	controls.add_child(reprimand_button)
-	rest_button = _make_button("Дать отдых", InputAdapter.CMD_REST)
-	controls.add_child(rest_button)
-	var save_button := _make_button("Сохранить", InputAdapter.CMD_SAVE)
-	controls.add_child(save_button)
-
-func _make_panel(panel_title: String) -> VBoxContainer:
-	var panel := VBoxContainer.new()
-	panel.add_theme_constant_override("separation", 12)
-	var heading := Label.new()
-	heading.text = panel_title
-	heading.add_theme_font_size_override("font_size", 16)
-	heading.add_theme_color_override("font_color", Color("7ed8e8"))
-	panel.add_child(heading)
-	return panel
-
-func _make_button(caption: String, command: String) -> Button:
-	var button := Button.new()
-	button.text = caption
-	button.custom_minimum_size.y = 48
-	# Action buttons must not keep keyboard focus after a click: otherwise Space/Enter
-	# would re-trigger the last clicked button instead of the mapped shortcuts.
-	button.focus_mode = Control.FOCUS_NONE
-	input_adapter.bind_button(button, command)
-	return button
+func layout_mode() -> String:
+	return view.layout_mode if view != null else "wide"
 
 func _on_command_requested(command: String, _payload: Dictionary = {}) -> void:
 	match command:
@@ -262,14 +182,11 @@ func _on_command_requested(command: String, _payload: Dictionary = {}) -> void:
 		InputAdapter.CMD_SAVE:
 			_on_save()
 
-func _clear_children(container: Container) -> void:
-	for child in container.get_children():
-		container.remove_child(child)
-		child.queue_free()
-
 func _refresh_ui() -> void:
+	if view == null:
+		return
 	_ensure_selected_hero()
-	status_label.text = "Этаж %d   •   Золото %d   •   Гильдия: день %d" % [floor_number, gold, session.guild_time]
+	view.set_status("Этаж %d   •   Золото %d   •   Гильдия: день %d" % [floor_number, gold, session.guild_time])
 	if battle != null and battle_running:
 		_refresh_hero_cards(battle.party)
 		_update_enemies(battle.enemies)
@@ -281,9 +198,9 @@ func _refresh_ui() -> void:
 	_refresh_controls()
 
 func _refresh_missions() -> void:
-	if mission_label == null:
+	if view == null or mission_label == null:
 		return
-	mission_label.text = mission_formatter.format_panel(session.get_missions_view())
+	view.set_mission_text(mission_formatter.format_panel(session.get_missions_view()))
 
 func _refresh_controls() -> void:
 	start_button.disabled = battle_running
@@ -307,20 +224,9 @@ func _refresh_controls() -> void:
 	rest_button.disabled = hero_action_disabled
 
 func _refresh_hero_cards(display_heroes: Array[Dictionary]) -> void:
-	_clear_children(hero_container)
-	for hero in display_heroes:
-		var card := Button.new()
-		card.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		card.custom_minimum_size.y = 48
-		card.focus_mode = Control.FOCUS_NONE
-		card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		var alive_text := "В строю" if bool(hero.get("alive", true)) else "Выведен из строя"
-		card.text = "%s · %s\nУР. %d   ОПЫТ %d   HP %d/%d   ATK %d   DEF %d\n%s" % [hero.name, hero.get("class", "Герой"), hero.level, int(hero.get("xp", 0)), hero.hp, hero.max_hp, hero.attack, hero.defense, alive_text]
-		var hero_id := String(hero.get("id", ""))
-		card.pressed.connect(_select_hero.bind(hero_id))
-		if hero_id == selected_hero_id:
-			card.modulate = Color(0.85, 1.0, 0.95)
-		hero_container.add_child(card)
+	if view == null:
+		return
+	view.render_hero_cards(display_heroes, selected_hero_id)
 
 func _select_hero(hero_id: String) -> void:
 	if hero_id.is_empty():
@@ -331,16 +237,12 @@ func _select_hero(hero_id: String) -> void:
 	_refresh_controls()
 
 func _apply_hero_selection_highlight() -> void:
+	if view == null:
+		return
 	var display_heroes: Array = heroes
 	if battle != null and battle_running:
 		display_heroes = battle.party
-	for index in range(display_heroes.size()):
-		if index >= hero_container.get_child_count():
-			break
-		var card: Variant = hero_container.get_child(index)
-		if card is Button:
-			var is_selected := String((display_heroes[index] as Dictionary).get("id", "")) == selected_hero_id
-			(card as Button).modulate = Color(0.85, 1.0, 0.95) if is_selected else Color(1, 1, 1)
+	view.highlight_selected(display_heroes, selected_hero_id)
 
 func _ensure_selected_hero() -> void:
 	for hero in heroes:
@@ -351,11 +253,11 @@ func _ensure_selected_hero() -> void:
 		selected_hero_id = String(heroes[0].get("id", ""))
 
 func _refresh_hero_detail() -> void:
-	if hero_detail_label == null:
+	if view == null or hero_detail_label == null:
 		return
 	var hero := _selected_hero()
 	if hero.is_empty():
-		hero_detail_label.text = "Нет героев."
+		view.set_hero_detail("Нет героев.")
 		return
 	var context := {"heroes": heroes}
 	var initiative := _selected_hero_initiative()
@@ -363,7 +265,7 @@ func _refresh_hero_detail() -> void:
 		context["initiative"] = initiative
 	var life_detail := _format_hero_life(hero, context)
 	var rpg_detail := rpg_profile_formatter.format(hero, session.get_rpg_catalogs())
-	hero_detail_label.text = "%s\n\n%s" % [life_detail, rpg_detail]
+	view.set_hero_detail("%s\n\n%s" % [life_detail, rpg_detail])
 
 func _selected_hero_initiative() -> Dictionary:
 	if selected_hero_id.is_empty():
@@ -384,17 +286,9 @@ func _selected_hero() -> Dictionary:
 	return {}
 
 func _update_enemies(enemies: Array) -> void:
-	_clear_children(enemy_container)
-	if enemies.is_empty():
-		var empty := Label.new()
-		empty.text = "Впереди пока тихо. Начните испытание, чтобы встретить противников."
-		empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		enemy_container.add_child(empty)
+	if view == null:
 		return
-	for enemy in enemies:
-		var line := Label.new()
-		line.text = "%s   HP %d/%d   ATK %d" % [enemy.name, maxi(0, int(enemy.hp)), int(enemy.max_hp), int(enemy.attack)]
-		enemy_container.add_child(line)
+	view.render_enemies(enemies)
 
 func _on_start_battle() -> void:
 	if battle_running:
@@ -407,7 +301,7 @@ func _on_start_battle() -> void:
 	battle_running = true
 	focus_button.text = "Тактический приказ"
 	pause_button.text = "Пауза"
-	log_box.clear()
+	view.clear_log()
 	battle.start()
 	_refresh_ui()
 
@@ -736,7 +630,9 @@ func _guild_failure_label(reason: String) -> String:
 	return event_log_formatter.guild_failure_label(reason)
 
 func _append_log(message: String) -> void:
-	log_box.append_text(message + "\n")
+	if view == null:
+		return
+	view.append_log(message)
 
 func _on_save() -> void:
 	var saved_ok: bool = session.save_progress()
