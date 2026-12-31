@@ -88,7 +88,7 @@
 - `scripts/core/game.gd` — ещё совмещает UI-сборку и боевой цикл-контроллер (TD-09); форматирование личности/журнала вынесено в `scripts/presentation`, профиль/сохранения/награды/гильдейская симуляция — в `application`/`domain`.
 - `scripts/combat/battle_manager.gd` — профиль не мутирует (работает с копией), события структурированные без BBCode, RNG с seed, параметры врагов/наград из `data/battle_rules.json`; остаются формулы урона/награды в коде с data-коэффициентами (TD-16).
 - `data/heroes.json`, `data/battle_rules.json`, `data/guild_activities.json` загружаются валидируемыми загрузчиками; fallback-отряд/правила/активности остаются в коде.
-- `data/rpg/*` (12 каталогов + `manifest.json` с sha256 и источниками) загружаются `scripts/infrastructure/rpg/rpg_catalog_loader.gd`; офлайн-конвертер `tools/dnd_convert.py` в runtime не входит; `hero.rpg` (5 героев) валидируется `RpgProfileModel` в `HeroContentLoader`/`SaveManager` (`schema_version=2`, миграция `0→1→2`), legacy-герои получают `rpg` из контента в `GameSession` (`docs/RPG_PROFILE_INTEGRATION.md`). RPG-профиль используется прогрессией (`RpgProgressionService`), боевым срезом способностей Воина (`RpgCombatService`) и боевым срезом экипировки (`RpgEquipmentService`); в панели героя выводится отдельным блоком «RPG-профиль» (`RpgProfileFormatter`, TD-41 — `docs/RPG_UI_PROFILE.md`), остальная боевая адаптация — TD-43/TD-40.
+- `data/rpg/*` (12 каталогов + `manifest.json` с sha256 и источниками) загружаются `scripts/infrastructure/rpg/rpg_catalog_loader.gd`; офлайн-конвертер `tools/dnd_convert.py` в runtime не входит; `hero.rpg` (5 героев) валидируется `RpgProfileModel` в `HeroContentLoader`/`SaveManager` (`schema_version=2`, миграция `0→1→2`), legacy-герои получают `rpg` из контента в `GameSession` (`docs/RPG_PROFILE_INTEGRATION.md`). RPG-профиль используется прогрессией (`RpgProgressionService`), боевыми срезами активных способностей Воина/Поддержки/Стража (`RpgCombatService`) и боевым срезом экипировки (`RpgEquipmentService`); в панели героя выводится отдельным блоком «RPG-профиль» (`RpgProfileFormatter`, TD-41 — `docs/RPG_UI_PROFILE.md`), остальная боевая адаптация — TD-43/TD-40.
 - Выделены `scripts/domain/character`, `scripts/domain/guild`, `scripts/application`, `scripts/infrastructure` (включая `SaveRepository` и `SaveMigrations`), `scripts/presentation` (форматтеры личности и журнала), `scripts/input` (кнопки и клавиатурные привязки); UI-сборка и контроллер остаются в `game.gd` (TD-09), safe area/адаптивные колонки — TD-14.
 
 ---
@@ -128,7 +128,7 @@
 
 ### Текущее покрытие (на 2026-12-31)
 
-Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон на 2026-12-31: **3582 passed, 0 failed** в 29 наборах.
+Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон на 2026-12-31: **3664 passed, 0 failed** в 29 наборах.
 
 | Набор | Что проверяет | Проверок |
 |---|---|---|
@@ -158,7 +158,7 @@
 | `tests/test_rpg_progression_service.gd` | `RpgProgressionService`: таблицы XP/уровней/PB, ячейки заклинаний, `apply_xp` (пороги, мультиуровневый прыжок, максимум, открытие способностей по `min_level` для всех классов), герой без `rpg`, отказы без мутации, некорректная таблица, сводка прогрессии | 345 |
 | `tests/test_progression_persistence.gd` | `GameSession`/сохранения: XP за победы 75/90/105/120, 2 уровень после 4 побед и открытие `action_surge`, custom-правила (прыжок на 5 уровень, 20 повышений), максимум уровня, поражение без XP, недоступные RPG-каталоги (`xp_skipped`, сохранение с `rpg` требует каталогов, без `rpg` сохраняется), legacy-герой без `rpg` | 118 |
 | `tests/test_progression_ui.gd` | UI прогрессии: карточка (`УР.`/`ОПЫТ`), журнал победы (опыт, повышения по `level_ups`, новые способности, ASI, автосохранение), обновление карточки/статуса, сейв schema 2, ветка недоступных каталогов (включая fallback-панель RPG-профиля) | 26 |
-| `tests/test_rpg_combat.gd` | боевой срез RPG: `RpgCombatService.ability_state`/`roll_dice`/`heal_roll`, `CharacterDecisionService.choose_rpg_ability`, интеграция `BattleManager` (Второе дыхание, cap по `max_hp`, Рывок действия, фокус-приказ/убийство последнего врага, детерминизм по seed, откат `rpg_abilities_enabled=false`, без каталогов, невалидный `rpg`/не-Воин, отклонение подставленного `rpg_abilities`), форматтер `ability_used` | 126 |
+| `tests/test_rpg_combat.gd` | боевые срезы RPG: `RpgCombatService.ability_state`/`roll_dice`/`heal_roll` (включая `activation`, повреждённые `effects`), `CharacterDecisionService.choose_rpg_ability` (порог 0.5, override, объяснение с процентами), интеграция `BattleManager` (Второе дыхание, Молитва восстановления 1d4/2 применения — `action` отменяет атаку, Возложение рук 1d8/1 применение — `action` отменяет атаку, полное HP, cap по `max_hp`, Рывок действия, фокус-приказ/убийство последнего врага, детерминизм по seed для Воина/Поддержки/Стража, откат `rpg_abilities_enabled=false`, без каталогов, невалидный `rpg`/неподдерживаемые классы, отклонение подставленного `rpg_abilities` и замена каталожным состоянием для Воина/Поддержки/Стража), форматтер `ability_used` | 208 |
 | `tests/test_rpg_equipment.gd` | экипировка в бою: `dice_average`, `RpgEquipmentService.equipment_modifiers` (оружие/броня/щит/пустая/безделушка/невалидный `rpg`/каталоги), интеграция `BattleManager` (статы и урон/защита h001/h002/h005, откат `rpg_equipment_enabled=false`, без каталогов, очистка подставленного `rpg_equipment`, совместная работа со способностями) | 70 |
 | `tests/test_rpg_profile_formatter.gd` | `RpgProfileFormatter`: блок «RPG-профиль» для h001–h005 (идентичность, эффективные характеристики и модификаторы, навыки, владения, заклинания, способности, экипировка с бонусами), прогрессия (уровни/максимум/некорректный уровень/переполнение XP/сломанная таблица), fallback-и (`rpg` отсутствует/`null`/не словарь, не словарь героя), пустой и повреждённый `rpg` (базовые характеристики без расовых бонусов при невалидном профиле), неизвестные id, пустые/неизвестные/частично повреждённые каталоги (`races` = `null`/число), разделение с `HeroLifeFormatter`, отсутствие мутаций героя/каталогов | 89 |
 
@@ -280,7 +280,7 @@ gh repo view maxnemolist/Infinite-Tower --json nameWithOwner,visibility,defaultB
 ### Godot и тесты
 
 - Godot 4.8 доступен только как `./Godot_v4.8-stable_win64.exe` в корне; в `PATH` отсутствует.
-- Headless-импорт и загрузка сцены выполняются успешно; суммарный прогон автотестов на 2026-12-31: `3582 passed, 0 failed` в 29 наборах (ожидаемые ERROR/WARNING от негативных сценариев).
+- Headless-импорт и загрузка сцены выполняются успешно; суммарный прогон автотестов на 2026-12-31: `3664 passed, 0 failed` в 29 наборах (ожидаемые ERROR/WARNING от негативных сценариев).
 - Автотесты ядра, контента, сессии и smoke-потока добавлены в `tests/`; Android SDK/JDK и export templates не проверялись, Android-сборка не выполнялась.
 
 ### Продуктовые ограничения (из аудита, вне рамок настройки)

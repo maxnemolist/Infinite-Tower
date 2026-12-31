@@ -44,6 +44,7 @@ func _run_tests() -> void:
 	_test_second_wind_cap_at_max_hp()
 	_test_action_surge_focus_order()
 	_test_action_surge_kills_last_enemy()
+	_test_battle_healing_abilities()
 	_test_forged_rpg_abilities_rejected()
 
 func _check(condition: bool, message: String) -> void:
@@ -121,6 +122,7 @@ func _test_ability_state() -> void:
 		_check(String(second_wind.get("id", "")) == "ability_second_wind", "state: second wind id")
 		_check(String(second_wind.get("name", "")) == "Второе дыхание", "state: second wind name")
 		_check(int(second_wind.get("uses_per_rest", 0)) == 2 and int(second_wind.get("uses_remaining", 0)) == 2, "state: second wind uses 2")
+		_check(String(second_wind.get("activation", "")) == "bonus_action", "state: second wind activation copied")
 		_check((second_wind.get("effects", []) as Array).size() >= 1, "state: second wind effects copied")
 	var level_two_state: Dictionary = _combat.ability_state(_warrior(2), _catalogs)
 	_check(level_two_state.size() == 2 and level_two_state.has("ability_second_wind") and level_two_state.has("ability_action_surge"), "state: level 2 warrior has both abilities")
@@ -128,8 +130,34 @@ func _test_ability_state() -> void:
 		var action_surge: Dictionary = level_two_state["ability_action_surge"]
 		_check(String(action_surge.get("name", "")) == "Рывок действия", "state: action surge name")
 		_check(int(action_surge.get("uses_per_rest", 0)) == 1 and int(action_surge.get("uses_remaining", 0)) == 1, "state: action surge uses 1")
+		_check(String(action_surge.get("activation", "")) == "free", "state: action surge activation copied")
 	_check(_combat.ability_state(_clone_hero("h002"), _catalogs).is_empty(), "state: archer has no supported abilities")
-	_check(_combat.ability_state(_clone_hero("h004"), _catalogs).is_empty(), "state: support has no supported abilities")
+	var support_state: Dictionary = _combat.ability_state(_clone_hero("h004"), _catalogs)
+	_check(support_state.size() == 1 and support_state.has("ability_mending_prayer"), "state: support has mending prayer")
+	if support_state.has("ability_mending_prayer"):
+		var mending: Dictionary = support_state["ability_mending_prayer"]
+		_check(String(mending.get("name", "")) == "Молитва восстановления", "state: mending prayer name")
+		_check(int(mending.get("uses_per_rest", 0)) == 2 and int(mending.get("uses_remaining", 0)) == 2, "state: mending prayer uses 2")
+		_check(String(mending.get("activation", "")) == "action", "state: mending prayer activation copied")
+		_check((mending.get("effects", []) as Array).size() == 1, "state: mending prayer effects copied")
+	var guardian_state: Dictionary = _combat.ability_state(_clone_hero("h005"), _catalogs)
+	_check(guardian_state.size() == 1 and guardian_state.has("ability_lay_on_hands"), "state: guardian has lay on hands")
+	if guardian_state.has("ability_lay_on_hands"):
+		var lay_on_hands: Dictionary = guardian_state["ability_lay_on_hands"]
+		_check(String(lay_on_hands.get("name", "")) == "Возложение рук", "state: lay on hands name")
+		_check(int(lay_on_hands.get("uses_per_rest", 0)) == 1 and int(lay_on_hands.get("uses_remaining", 0)) == 1, "state: lay on hands uses 1")
+		_check(String(lay_on_hands.get("activation", "")) == "action", "state: lay on hands activation copied")
+	_check(_combat.ability_state(_clone_hero("h003"), _catalogs).is_empty(), "state: mage unsupported abilities empty")
+	var bad_effects_catalogs: Dictionary = _catalogs.duplicate(true)
+	for entry in (bad_effects_catalogs["class_abilities"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "ability_mending_prayer":
+			(entry as Dictionary)["effects"] = null
+	_check(_combat.ability_state(_clone_hero("h004"), bad_effects_catalogs).is_empty(), "state: non-array effects skipped safely")
+	var bad_effects_int: Dictionary = _catalogs.duplicate(true)
+	for entry in (bad_effects_int["class_abilities"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "ability_lay_on_hands":
+			(entry as Dictionary)["effects"] = 5
+	_check(_combat.ability_state(_clone_hero("h005"), bad_effects_int).is_empty(), "state: numeric effects skipped safely")
 	_check(_combat.ability_state({}, _catalogs).is_empty(), "state: non-dict hero empty")
 	var no_rpg := _clone_hero("h001")
 	no_rpg.erase("rpg")
@@ -181,7 +209,7 @@ func _test_decision_ability() -> void:
 	_check(String(choices.get("action", "")) == "ability" and String(choices.get("ability_id", "")) == "ability_second_wind", "decision: low hp chooses second wind")
 	_check(String(choices.get("reason", "")) == "wounded_self", "decision: second wind reason")
 	_check(String(choices.get("ability_name", "")) == "Второе дыхание", "decision: second wind name")
-	_check(String(choices.get("explanation", "")).contains("Второе дыхание"), "decision: second wind explanation")
+	_check(String(choices.get("explanation", "")) == "Здоровье 48% не выше порога 50%.", "decision: second wind explanation")
 	_check(float(choices.get("score", 0.0)) == 100.0, "decision: second wind score")
 	_check(JSON.stringify(state) == state_snapshot, "decision: state not mutated")
 	_check(int(actor["hp"]) == 70, "decision: actor hp not mutated")
@@ -193,6 +221,7 @@ func _test_decision_ability() -> void:
 	actor["hp"] = 73
 	var overridden: Dictionary = _decision.choose_rpg_ability(actor, [], enemies, {"abilities": state, "second_wind_threshold": 0.9})
 	_check(String(overridden.get("ability_id", "")) == "ability_second_wind", "decision: threshold override triggers")
+	_check(String(overridden.get("explanation", "")) == "Здоровье 50% не выше порога 90%.", "decision: explanation reflects overridden threshold")
 
 	var level_two := _warrior(2)
 	level_two["hp"] = 145
@@ -203,7 +232,7 @@ func _test_decision_ability() -> void:
 	_check(String(surge_choice.get("action", "")) == "ability" and String(surge_choice.get("ability_id", "")) == "ability_action_surge", "decision: full hp chooses action surge")
 	_check(String(surge_choice.get("reason", "")) == "press_advantage", "decision: action surge reason")
 	_check(String(surge_choice.get("ability_name", "")) == "Рывок действия", "decision: action surge name")
-	_check(String(surge_choice.get("explanation", "")).contains("Рывок действия"), "decision: action surge explanation")
+	_check(String(surge_choice.get("explanation", "")) == "Есть живые противники и запас сил — дополнительная атака.", "decision: action surge explanation")
 	level_two["hp"] = 50
 	var priority_choice: Dictionary = _decision.choose_rpg_ability(level_two, [], enemies, {"abilities": both_state})
 	_check(String(priority_choice.get("ability_id", "")) == "ability_second_wind", "decision: second wind has priority when wounded")
@@ -228,6 +257,44 @@ func _test_decision_ability() -> void:
 	_check(String(_decision.choose_rpg_ability(actor, [], enemies, {}).get("action", "")) == "none", "decision: no abilities does nothing")
 	var empty := _decision.choose_rpg_ability(actor, [], enemies, {"abilities": {}})
 	_check(String(empty.get("reason", "")) == "no_ability" and String(empty.get("ability_id", "")).is_empty(), "decision: empty result shape")
+
+	var support := _clone_hero("h004")
+	support["hp"] = 50
+	support["max_hp"] = 105
+	support["alive"] = true
+	var support_state: Dictionary = _combat.ability_state(support, _catalogs)
+	var support_snapshot := JSON.stringify(support_state)
+	var support_choice: Dictionary = _decision.choose_rpg_ability(support, [], enemies, {"abilities": support_state})
+	_check(String(support_choice.get("action", "")) == "ability" and String(support_choice.get("ability_id", "")) == "ability_mending_prayer", "decision: support heals when wounded")
+	_check(String(support_choice.get("reason", "")) == "wounded_self" and String(support_choice.get("ability_name", "")) == "Молитва восстановления", "decision: mending prayer reason and name")
+	_check(String(support_choice.get("explanation", "")) == "Здоровье 48% не выше порога 50%.", "decision: mending prayer explanation")
+	_check(float(support_choice.get("score", 0.0)) == 100.0, "decision: mending prayer score")
+	_check(JSON.stringify(support_state) == support_snapshot and int(support["hp"]) == 50, "decision: mending prayer keeps state and actor")
+	support["hp"] = 53
+	_check(String(_decision.choose_rpg_ability(support, [], enemies, {"abilities": support_state}).get("action", "")) == "none", "decision: support above heal threshold does nothing")
+	var boundary_support := support.duplicate(true)
+	boundary_support["hp"] = 50
+	boundary_support["max_hp"] = 100
+	_check(String(_decision.choose_rpg_ability(boundary_support, [], enemies, {"abilities": support_state}).get("ability_id", "")) == "ability_mending_prayer", "decision: exact heal threshold triggers")
+	var support_override: Dictionary = _decision.choose_rpg_ability(support, [], enemies, {"abilities": support_state, "heal_threshold": 0.8})
+	_check(String(support_override.get("ability_id", "")) == "ability_mending_prayer", "decision: heal threshold override triggers")
+	_check(String(support_override.get("explanation", "")) == "Здоровье 50% не выше порога 80%.", "decision: heal explanation reflects overridden threshold")
+	var spent_mending: Dictionary = support_state.duplicate(true)
+	spent_mending["ability_mending_prayer"]["uses_remaining"] = 0
+	_check(String(_decision.choose_rpg_ability(support, [], enemies, {"abilities": spent_mending}).get("action", "")) == "none", "decision: spent mending prayer does nothing")
+
+	var guardian := _clone_hero("h005")
+	guardian["hp"] = 90
+	guardian["max_hp"] = 190
+	guardian["alive"] = true
+	var guardian_state: Dictionary = _combat.ability_state(guardian, _catalogs)
+	var guardian_choice: Dictionary = _decision.choose_rpg_ability(guardian, [], enemies, {"abilities": guardian_state})
+	_check(String(guardian_choice.get("action", "")) == "ability" and String(guardian_choice.get("ability_id", "")) == "ability_lay_on_hands", "decision: guardian heals when wounded")
+	_check(String(guardian_choice.get("ability_name", "")) == "Возложение рук", "decision: lay on hands name")
+	_check(String(guardian_choice.get("explanation", "")) == "Здоровье 47% не выше порога 50%.", "decision: lay on hands explanation")
+	guardian["hp"] = 96
+	_check(String(_decision.choose_rpg_ability(guardian, [], enemies, {"abilities": guardian_state}).get("action", "")) == "none", "decision: guardian above heal threshold does nothing")
+	_check(String(_decision.choose_rpg_ability(guardian, [], [], {"abilities": guardian_state}).get("action", "")) == "none", "decision: no enemies blocks heals")
 
 func _test_battle_second_wind() -> void:
 	var source_hero := _warrior(1)
@@ -479,6 +546,172 @@ func _test_action_surge_kills_last_enemy() -> void:
 	_check(int(battle.party[0]["rpg_abilities"]["ability_action_surge"]["uses_remaining"]) == 0, "surge kill: use consumed")
 	_check(_events_of_type(setup_data["events"], "enemy_attack").is_empty(), "surge kill: no enemy phase after last enemy died")
 
+func _forged_healing_abilities() -> Dictionary:
+	return {
+		"ability_mending_prayer": {
+			"id": "ability_mending_prayer",
+			"name": "Подделка",
+			"activation": "free",
+			"uses_per_rest": 99,
+			"uses_remaining": 99,
+			"effects": [{"type": "heal", "value": "99d99"}]
+		},
+		"ability_lay_on_hands": {
+			"id": "ability_lay_on_hands",
+			"name": "Подделка",
+			"activation": "free",
+			"uses_per_rest": 99,
+			"uses_remaining": 99,
+			"effects": [{"type": "heal", "value": "99d99"}]
+		},
+		"ability_second_wind": {
+			"id": "ability_second_wind",
+			"name": "Подделка",
+			"activation": "free",
+			"uses_per_rest": 99,
+			"uses_remaining": 99,
+			"effects": [{"type": "heal", "value": "99d99"}]
+		}
+	}
+
+func _test_battle_healing_abilities() -> void:
+	var support := _clone_hero("h004")
+	support["hp"] = 40
+	support["max_hp"] = 105
+	support["alive"] = true
+	var support_data := _setup_battle([support], _combat_rules(), 23, true)
+	var support_battle = support_data["battle"]
+	support_battle.start()
+	support_battle.advance(0.85)
+	var support_events := _events_of_type(support_data["events"], "ability_used")
+	_check(support_events.size() == 1, "battle mending: one ability event in round 1")
+	var first_heal := 0
+	if support_events.size() == 1:
+		var support_event: Dictionary = support_events[0]
+		_check(String(support_event.get("ability_id", "")) == "ability_mending_prayer", "battle mending: ability id")
+		_check(String(support_event.get("ability_name", "")) == "Молитва восстановления", "battle mending: ability name")
+		_check(String(support_event.get("actor", "")) == "Мира", "battle mending: actor name")
+		first_heal = int(support_event.get("heal", 0))
+		_check(first_heal >= 1 and first_heal <= 4, "battle mending: heal in 1d4 range")
+		_check(int(support_event.get("hp", -1)) == 40 + first_heal, "battle mending: hp after heal")
+		_check(int(support_event.get("uses_remaining", -1)) == 1, "battle mending: uses remaining 1")
+		_check(String(support_event.get("explanation", "")).contains("Здоровье"), "battle mending: explanation present")
+		_check(int((support_battle.party[0] as Dictionary).get("hp", -1)) == 40 + first_heal - 1, "battle mending: healed then enemy hit 1")
+	_check(_events_of_type(support_data["events"], "hero_attack").is_empty(), "battle mending: action heal consumes normal attack")
+	_check(not support.has("rpg_abilities") and int(support.get("hp", -1)) == 40, "battle mending: source hero unaffected")
+	support_battle.advance(0.85)
+	support_events = _events_of_type(support_data["events"], "ability_used")
+	_check(support_events.size() == 2 and int((support_events[1] as Dictionary).get("uses_remaining", -1)) == 0, "battle mending: second use depletes abilities")
+	_check(_events_of_type(support_data["events"], "hero_attack").is_empty(), "battle mending: second action heal also consumes attack")
+	support_battle.advance(0.85)
+	_check(_events_of_type(support_data["events"], "ability_used").size() == 2, "battle mending: no third use")
+	_check(_events_of_type(support_data["events"], "hero_attack").size() == 1, "battle mending: attacks resume after uses depleted")
+
+	var guardian := _clone_hero("h005")
+	guardian["hp"] = 90
+	guardian["max_hp"] = 190
+	guardian["alive"] = true
+	var guardian_data := _setup_battle([guardian], _combat_rules(), 29, true)
+	var guardian_battle = guardian_data["battle"]
+	guardian_battle.start()
+	guardian_battle.advance(0.85)
+	var guardian_events := _events_of_type(guardian_data["events"], "ability_used")
+	_check(guardian_events.size() == 1, "battle lay on hands: one ability event in round 1")
+	if guardian_events.size() == 1:
+		var guardian_event: Dictionary = guardian_events[0]
+		_check(String(guardian_event.get("ability_id", "")) == "ability_lay_on_hands", "battle lay on hands: ability id")
+		_check(String(guardian_event.get("ability_name", "")) == "Возложение рук", "battle lay on hands: ability name")
+		_check(String(guardian_event.get("actor", "")) == "Бран", "battle lay on hands: actor name")
+		var guardian_heal := int(guardian_event.get("heal", 0))
+		_check(guardian_heal >= 1 and guardian_heal <= 8, "battle lay on hands: heal in 1d8 range")
+		_check(int(guardian_event.get("hp", -1)) == 90 + guardian_heal, "battle lay on hands: hp after heal")
+		_check(int(guardian_event.get("uses_remaining", -1)) == 0, "battle lay on hands: single use consumed")
+	_check(_events_of_type(guardian_data["events"], "hero_attack").is_empty(), "battle lay on hands: action heal consumes normal attack")
+	guardian_battle.advance(0.85)
+	_check(_events_of_type(guardian_data["events"], "ability_used").size() == 1, "battle lay on hands: no second use")
+	_check(int((guardian_battle.party[0] as Dictionary)["rpg_abilities"]["ability_lay_on_hands"]["uses_remaining"]) == 0, "battle lay on hands: state uses 0")
+	_check(_events_of_type(guardian_data["events"], "hero_attack").size() == 1, "battle lay on hands: normal attack resumes next round")
+
+	# Full hp: Support and Guardian do not heal and attack normally.
+	for hero_id in ["h004", "h005"]:
+		var full_hero := _clone_hero(hero_id)
+		full_hero["alive"] = true
+		var full_data := _setup_battle([full_hero], _combat_rules(), 31, true)
+		(full_data["battle"] as Object).start()
+		(full_data["battle"] as Object).advance(0.85)
+		_check(_events_of_type(full_data["events"], "ability_used").is_empty(), "battle full hp: %s does not heal" % hero_id)
+		_check(_events_of_type(full_data["events"], "hero_attack").size() == 1, "battle full hp: %s attacks normally" % hero_id)
+
+	# Cap at max_hp for lay on hands (1d8) with deterministic roll >= 6.
+	var cap_seed := 1
+	for candidate in range(1, 200):
+		var rng := RandomNumberGenerator.new()
+		rng.seed = candidate
+		if _combat.roll_dice("1d8", rng) >= 6:
+			cap_seed = candidate
+			break
+	var cap_guardian := _clone_hero("h005")
+	cap_guardian["hp"] = 5
+	cap_guardian["max_hp"] = 10
+	cap_guardian["alive"] = true
+	var cap_data := _setup_battle([cap_guardian], _combat_rules(), cap_seed, true)
+	cap_data["battle"].start()
+	cap_data["battle"].advance(0.85)
+	var cap_events := _events_of_type(cap_data["events"], "ability_used")
+	_check(cap_events.size() == 1, "battle lay on hands cap: ability used once")
+	if cap_events.size() == 1:
+		var cap_event: Dictionary = cap_events[0]
+		_check(int(cap_event.get("hp", -1)) == 10, "battle lay on hands cap: hp capped at max_hp")
+		_check(int(cap_event.get("heal", -1)) == 5, "battle lay on hands cap: reported heal is actual restored hp")
+		_check(int(cap_event.get("uses_remaining", -1)) == 0, "battle lay on hands cap: use consumed")
+	_check(int((cap_data["battle"].party[0] as Dictionary).get("hp", -1)) == 9, "battle lay on hands cap: enemy hits 1 after capped heal")
+
+	# Rollback via rules disables healing abilities too.
+	var disabled_support := _clone_hero("h004")
+	disabled_support["hp"] = 50
+	disabled_support["max_hp"] = 105
+	var rollback_data := _setup_battle([disabled_support], _combat_rules({"rpg_abilities_enabled": false}), 23, true)
+	var rollback_battle = rollback_data["battle"]
+	rollback_battle.start()
+	rollback_battle.advance(0.85)
+	_check(_events_of_type(rollback_data["events"], "ability_used").is_empty(), "battle mending rollback: no ability events")
+	_check(_events_of_type(rollback_data["events"], "hero_attack").size() == 1, "battle mending rollback: normal attack still happens")
+	_check(not (rollback_battle.party[0] as Dictionary).has("rpg_abilities"), "battle mending rollback: no ability state")
+
+	# Determinism: same seed + fresh copies produce identical events (Support and Guardian).
+	var support_a := _clone_hero("h004")
+	support_a["hp"] = 40
+	support_a["max_hp"] = 105
+	support_a["alive"] = true
+	var support_b := _clone_hero("h004")
+	support_b["hp"] = 40
+	support_b["max_hp"] = 105
+	support_b["alive"] = true
+	var run_a := _setup_battle([support_a], _combat_rules(), 23, true)
+	var run_b := _setup_battle([support_b], _combat_rules(), 23, true)
+	(run_a["battle"] as Object).start()
+	(run_b["battle"] as Object).start()
+	(run_a["battle"] as Object).advance(0.85)
+	(run_b["battle"] as Object).advance(0.85)
+	(run_a["battle"] as Object).advance(0.85)
+	(run_b["battle"] as Object).advance(0.85)
+	_check(JSON.stringify(run_a["events"]) == JSON.stringify(run_b["events"]), "battle healing: deterministic events for support")
+	var guardian_a := _clone_hero("h005")
+	guardian_a["hp"] = 90
+	guardian_a["max_hp"] = 190
+	guardian_a["alive"] = true
+	var guardian_b := _clone_hero("h005")
+	guardian_b["hp"] = 90
+	guardian_b["max_hp"] = 190
+	guardian_b["alive"] = true
+	var g_run_a := _setup_battle([guardian_a], _combat_rules(), 29, true)
+	var g_run_b := _setup_battle([guardian_b], _combat_rules(), 29, true)
+	(g_run_a["battle"] as Object).start()
+	(g_run_b["battle"] as Object).start()
+	(g_run_a["battle"] as Object).advance(0.85)
+	(g_run_b["battle"] as Object).advance(0.85)
+	_check(JSON.stringify(g_run_a["events"]) == JSON.stringify(g_run_b["events"]), "battle healing: deterministic events for guardian")
+
 func _test_forged_rpg_abilities_rejected() -> void:
 	# Rule disabled: forged state must be cleared and never used.
 	var disabled_hero := _warrior(2)
@@ -538,3 +771,45 @@ func _test_forged_rpg_abilities_rejected() -> void:
 	_check(String((derived_state.get("ability_action_surge", {}) as Dictionary).get("name", "")) == "Рывок действия", "forged valid: state replaced by catalog definition")
 	_check(int((derived_state.get("ability_action_surge", {}) as Dictionary).get("uses_remaining", -1)) == 1, "forged valid: uses bounded by catalog")
 	_check(int((derived_state.get("ability_second_wind", {}) as Dictionary).get("uses_remaining", -1)) == 2, "forged valid: second wind uses bounded")
+
+	# Forged state on a valid support hero is replaced by catalog-derived state.
+	var forged_support := _clone_hero("h004")
+	forged_support["hp"] = 40
+	forged_support["max_hp"] = 105
+	forged_support["rpg_abilities"] = _forged_healing_abilities()
+	var forged_support_data := _setup_battle([forged_support], _combat_rules(), 21, true)
+	var forged_support_battle = forged_support_data["battle"]
+	var support_derived: Dictionary = (forged_support_battle.party[0] as Dictionary).get("rpg_abilities", {})
+	_check(String((support_derived.get("ability_mending_prayer", {}) as Dictionary).get("name", "")) == "Молитва восстановления", "forged support: state replaced by catalog definition")
+	_check(int((support_derived.get("ability_mending_prayer", {}) as Dictionary).get("uses_remaining", -1)) == 2, "forged support: mending uses bounded")
+	_check(String((support_derived.get("ability_mending_prayer", {}) as Dictionary).get("activation", "")) == "action", "forged support: activation from catalog")
+	var support_derived_effects: Variant = (support_derived.get("ability_mending_prayer", {}) as Dictionary).get("effects", [])
+	_check(typeof(support_derived_effects) == TYPE_ARRAY and (support_derived_effects as Array).size() == 1 and String(((support_derived_effects as Array)[0] as Dictionary).get("value", "")) == "1d4", "forged support: effects replaced from catalog")
+	_check(not support_derived.has("ability_second_wind") and not support_derived.has("ability_action_surge") and not support_derived.has("ability_lay_on_hands"), "forged support: forged foreign abilities dropped")
+	forged_support_battle.start()
+	forged_support_battle.advance(0.85)
+	var forged_support_events := _events_of_type(forged_support_data["events"], "ability_used")
+	_check(forged_support_events.size() == 1, "forged support: battle uses derived ability once")
+	if forged_support_events.size() == 1:
+		var forged_support_heal := int((forged_support_events[0] as Dictionary).get("heal", 0))
+		_check(forged_support_heal >= 1 and forged_support_heal <= 4, "forged support: heal bounded by catalog dice (1d4)")
+
+	# Forged state on a valid guardian hero is replaced by catalog-derived state.
+	var forged_guardian := _clone_hero("h005")
+	forged_guardian["hp"] = 90
+	forged_guardian["max_hp"] = 190
+	forged_guardian["rpg_abilities"] = _forged_healing_abilities()
+	var forged_guardian_data := _setup_battle([forged_guardian], _combat_rules(), 21, true)
+	var forged_guardian_battle = forged_guardian_data["battle"]
+	var guardian_derived: Dictionary = (forged_guardian_battle.party[0] as Dictionary).get("rpg_abilities", {})
+	_check(String((guardian_derived.get("ability_lay_on_hands", {}) as Dictionary).get("name", "")) == "Возложение рук", "forged guardian: state replaced by catalog definition")
+	_check(int((guardian_derived.get("ability_lay_on_hands", {}) as Dictionary).get("uses_remaining", -1)) == 1, "forged guardian: lay on hands uses bounded")
+	_check(String((guardian_derived.get("ability_lay_on_hands", {}) as Dictionary).get("activation", "")) == "action", "forged guardian: activation from catalog")
+	_check(not guardian_derived.has("ability_mending_prayer") and not guardian_derived.has("ability_second_wind"), "forged guardian: forged foreign abilities dropped")
+	forged_guardian_battle.start()
+	forged_guardian_battle.advance(0.85)
+	var forged_guardian_events := _events_of_type(forged_guardian_data["events"], "ability_used")
+	_check(forged_guardian_events.size() == 1, "forged guardian: battle uses derived ability once")
+	if forged_guardian_events.size() == 1:
+		var forged_guardian_heal := int((forged_guardian_events[0] as Dictionary).get("heal", 0))
+		_check(forged_guardian_heal >= 1 and forged_guardian_heal <= 8, "forged guardian: heal bounded by catalog dice (1d8)")

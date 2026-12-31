@@ -193,10 +193,12 @@ func _process_round() -> void:
 		living_enemies = _living(enemies)
 		if living_enemies.is_empty():
 			break
-		_process_rpg_ability(hero)
+		var attack_consumed: bool = _process_rpg_ability(hero)
 		living_enemies = _living(enemies)
 		if living_enemies.is_empty():
 			break
+		if attack_consumed:
+			continue
 		var decision: Dictionary = decision_service.choose_attack_target(hero, party, enemies, {"focus_order": focus_order})
 		var target: Dictionary = _find_living_enemy_by_id(enemies, String(decision.get("target_id", "")))
 		if target.is_empty():
@@ -228,50 +230,27 @@ func _process_round() -> void:
 				"target_hp": int(target.hp)
 			})
 
-func _process_rpg_ability(hero: Dictionary) -> void:
+## Возвращает true, если способность израсходовала действие героя
+## (лечение с `activation: "action"` — обычная атака в этом раунде пропускается).
+func _process_rpg_ability(hero: Dictionary) -> bool:
 	if not rpg_abilities_enabled or not hero.has("rpg_abilities"):
-		return
+		return false
 	var state: Variant = hero.get("rpg_abilities", {})
 	if typeof(state) != TYPE_DICTIONARY or (state as Dictionary).is_empty():
-		return
+		return false
 	var abilities: Dictionary = state
 	var decision: Dictionary = decision_service.choose_rpg_ability(hero, party, enemies, {"abilities": abilities})
 	if String(decision.get("action", "")) != "ability":
-		return
+		return false
 	var ability_id := String(decision.get("ability_id", ""))
 	if not abilities.has(ability_id):
-		return
+		return false
 	var ability: Dictionary = abilities[ability_id]
 	if int(ability.get("uses_remaining", 0)) <= 0:
-		return
+		return false
 	var ability_name := String(ability.get("name", ability_id))
 	var reason := String(decision.get("reason", ""))
 	var explanation := String(decision.get("explanation", ""))
-	if ability_id == "ability_second_wind":
-		var heal_amount: int = rpg_service.heal_roll(ability, rng)
-		if heal_amount <= 0:
-			return
-		var hp_before := int(hero.get("hp", 0))
-		var max_hp := maxi(1, int(hero.get("max_hp", hp_before)))
-		var hp_after := mini(max_hp, hp_before + heal_amount)
-		var actual_heal := hp_after - hp_before
-		if actual_heal <= 0:
-			return
-		ability["uses_remaining"] = int(ability["uses_remaining"]) - 1
-		hero["hp"] = hp_after
-		battle_event.emit({
-			"type": "ability_used",
-			"ability_id": ability_id,
-			"ability_name": ability_name,
-			"actor": String(hero.get("name", "")),
-			"target": String(hero.get("name", "")),
-			"heal": actual_heal,
-			"hp": hp_after,
-			"uses_remaining": int(ability["uses_remaining"]),
-			"decision_reason": reason,
-			"explanation": explanation
-		})
-		return
 	if ability_id == "ability_action_surge":
 		ability["uses_remaining"] = int(ability["uses_remaining"]) - 1
 		battle_event.emit({
@@ -288,12 +267,39 @@ func _process_rpg_ability(hero: Dictionary) -> void:
 		})
 		var living_enemies := _living(enemies)
 		if living_enemies.is_empty():
-			return
+			return false
 		var extra_decision: Dictionary = decision_service.choose_attack_target(hero, party, enemies, {"focus_order": focus_order})
 		var extra_target: Dictionary = _find_living_enemy_by_id(enemies, String(extra_decision.get("target_id", "")))
 		if extra_target.is_empty():
 			extra_target = living_enemies[0]
 		_perform_hero_attack(hero, extra_target, extra_decision)
+		return false
+	# Остальные поддерживаемые способности — лечение по эффекту `heal` из каталога
+	# (Второе дыхание 1d10, Молитва восстановления 1d4, Возложение рук 1d8).
+	var heal_amount: int = rpg_service.heal_roll(ability, rng)
+	if heal_amount <= 0:
+		return false
+	var hp_before := int(hero.get("hp", 0))
+	var max_hp := maxi(1, int(hero.get("max_hp", hp_before)))
+	var hp_after := mini(max_hp, hp_before + heal_amount)
+	var actual_heal := hp_after - hp_before
+	if actual_heal <= 0:
+		return false
+	ability["uses_remaining"] = int(ability["uses_remaining"]) - 1
+	hero["hp"] = hp_after
+	battle_event.emit({
+		"type": "ability_used",
+		"ability_id": ability_id,
+		"ability_name": ability_name,
+		"actor": String(hero.get("name", "")),
+		"target": String(hero.get("name", "")),
+		"heal": actual_heal,
+		"hp": hp_after,
+		"uses_remaining": int(ability["uses_remaining"]),
+		"decision_reason": reason,
+		"explanation": explanation
+	})
+	return String(ability.get("activation", "")) == "action"
 
 func _perform_hero_attack(hero: Dictionary, target: Dictionary, decision: Dictionary) -> void:
 	if int(target.get("hp", 0)) <= 0 or not bool(target.get("alive", true)):
