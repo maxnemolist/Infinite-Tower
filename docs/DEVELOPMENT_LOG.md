@@ -44,6 +44,16 @@
 
 ---
 
+## 2026-12-31 — Этап 3.1: data-driven герои из `data/heroes.json`
+
+- **Ветка/PR:** `feature/project-bootstrap`, PR #1 (продолжение).
+- **Сделано:** добавлен `scripts/infrastructure/hero_content_loader.gd`: читает `data/heroes.json`, проверяет `schema_version=1`, массив `heroes` (1–5), обязательные строковые/числовые поля, `hp >= 1`, неотрицательные атаку/защиту, уникальные `id`, нормализует `level/max_hp/alive/xp` и числовые типы. `game.gd` формирует стартовый отряд через загрузчик; при ошибке данных использует встроенный fallback с предупреждением. Добавлен `tests/test_hero_content_loader.gd` (46 проверок: реальный файл, отсутствие файла, 15+ невалидных случаев, нормализация float и пробелов).
+- **Проверено:** `HeroContentLoader tests: 46 passed, 0 failed`; `GameFlow tests: 38 passed, 0 failed`; `BattleManager tests: 112 passed, 0 failed`; `SaveManager tests: 154 passed, 0 failed`; `ProjectSettings tests: 5 passed, 0 failed`; headless-сцена exit 0.
+- **Осталось:** враги/награды/формулы всё ещё в коде (BUG-07), доменная DTO-модель (BUG-16), TD-18–TD-28.
+- **Следующий этап:** вынести правила боя (враги, награды, формулы) в данные или заняться метаданными/миграциями сохранения (BUG-24).
+
+---
+
 ## Шаблон записи
 
 ```markdown

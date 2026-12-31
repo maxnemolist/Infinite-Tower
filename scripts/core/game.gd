@@ -2,11 +2,13 @@ extends Control
 
 const Battle = preload("res://scripts/combat/battle_manager.gd")
 const BattleResultService = preload("res://scripts/application/battle_result_service.gd")
+const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 const SaveManager = preload("res://scripts/core/save_manager.gd")
 
 var battle: Battle
 var save_manager := SaveManager.new()
 var battle_result_service := BattleResultService.new()
+var hero_content_loader := HeroContentLoader.new()
 var heroes: Array[Dictionary] = []
 var floor_number := 1
 var gold := 100
@@ -54,6 +56,11 @@ func _load_or_create_game() -> void:
 		load_notice = _build_load_notice()
 
 func _create_starting_party() -> void:
+	var loaded_heroes: Array[Dictionary] = hero_content_loader.load_starting_party()
+	if not loaded_heroes.is_empty():
+		heroes = loaded_heroes
+		return
+	push_warning("Hero content failed (%s); using built-in fallback party." % hero_content_loader.last_error)
 	heroes = [
 		_make_hero("h001", "Рейн", "Воин", 145, 22, 8),
 		_make_hero("h002", "Лира", "Лучник", 95, 27, 3),
