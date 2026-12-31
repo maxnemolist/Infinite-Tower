@@ -2,6 +2,7 @@ extends SceneTree
 
 const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
 const SaveManagerScript = preload("res://scripts/core/save_manager.gd")
+const BattleManagerScript = preload("res://scripts/combat/battle_manager.gd")
 const SAVE_DIR := "user://save_manager_tests"
 const SAVE_PATH := "user://save_manager_tests/game_flow_save.json"
 
@@ -20,6 +21,7 @@ func _run() -> void:
 	_cleanup()
 	await process_frame
 	await _test_full_flow()
+	await _test_consumable_persistence_ui()
 	_cleanup()
 	print("\nGameFlow tests: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
@@ -57,6 +59,81 @@ func _first_damaged_hero(heroes: Array) -> bool:
 		if int(hero.get("hp", 0)) < int(hero.get("max_hp", 0)):
 			return true
 	return false
+
+func _test_consumable_persistence_ui() -> void:
+	_cleanup()
+	var scene: PackedScene = load("res://scenes/main.tscn")
+	_check(scene != null, "consumable UI: main scene loads")
+	if scene == null:
+		return
+	var game = scene.instantiate()
+	game.save_manager.save_path = SAVE_PATH
+	root.add_child(game)
+	await process_frame
+	_check(int(((game.session.heroes[0]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 1, "consumable UI: h001 starts with 1 draught")
+	_check(int(((game.session.heroes[3]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 2, "consumable UI: h004 starts with 2 draughts")
+	# Детерминированный бой: Лучник (h002) с низким здоровьем пьёт настой в первом раунде.
+	var archer: Dictionary = (game.session.heroes[1] as Dictionary).duplicate(true)
+	archer["hp"] = 30
+	archer["max_hp"] = 95
+	archer["alive"] = true
+	var rules := {
+		"turn_interval": 0.85,
+		"max_advance_delta": 1.0,
+		"max_rounds_per_advance": 4,
+		"hero_damage_spread": 0,
+		"enemy_damage_spread": 0,
+		"enemy_count_base": 1,
+		"enemy_count_floor_divisor": 100,
+		"enemy_count_max": 1,
+		"enemy_hp_base": 1000,
+		"enemy_hp_per_floor": 0,
+		"enemy_hp_per_index": 0,
+		"enemy_attack_base": 0,
+		"enemy_attack_per_floor": 0,
+		"enemy_defense_base": 0,
+		"enemy_defense_per_floor": 0,
+		"enemy_names": ["Манекен"],
+		"rpg_abilities_enabled": true,
+		"rpg_equipment_enabled": false,
+		"rpg_consumables_enabled": true
+	}
+	var battle = BattleManagerScript.new(131)
+	battle.setup([archer], 1, rules, game.session.get_rpg_catalogs())
+	battle.start()
+	battle.advance(0.85)
+	var usage: Dictionary = battle.get_rpg_consumable_usage()
+	_check(int((usage.get("h002", {}) as Dictionary).get("item_restoration_draught", 0)) == 1, "consumable UI: battle records potion usage")
+	game.battle = battle
+	game._on_battle_finished(true)
+	await process_frame
+	_check(game.log_box.get_parsed_text().contains("Лира: израсходовано «Настой восстановления» ×1."), "consumable UI: spent potion logged after battle")
+	_check((game.session.heroes[1]["rpg"]["inventory"] as Array).is_empty(), "consumable UI: session inventory decremented after battle")
+	_check(int(((game.session.heroes[3]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 2, "consumable UI: unused hero inventory untouched")
+	var saved := _load_saved()
+	var saved_heroes: Array = saved.get("heroes", [])
+	_check(saved_heroes.size() == 5 and (saved_heroes[1]["rpg"]["inventory"] as Array).is_empty(), "consumable UI: spent inventory autosaved")
+	(game.hero_container.get_child(1) as Button).pressed.emit()
+	_check(game.hero_detail_label.text.contains("Инвентарь: —") and not game.hero_detail_label.text.contains("Настой восстановления"), "consumable UI: panel hides depleted inventory")
+	game.queue_free()
+	await process_frame
+	var reloaded = scene.instantiate()
+	reloaded.save_manager.save_path = SAVE_PATH
+	root.add_child(reloaded)
+	_check((reloaded.session.heroes[1]["rpg"]["inventory"] as Array).is_empty(), "consumable UI: spent inventory persists after reload")
+	reloaded.queue_free()
+	await process_frame
+	var null_battle_game = scene.instantiate()
+	null_battle_game.save_manager.save_path = SAVE_PATH
+	root.add_child(null_battle_game)
+	await process_frame
+	null_battle_game.battle = null
+	null_battle_game._on_battle_finished(true)
+	await process_frame
+	_check(null_battle_game.log_box.get_parsed_text().contains("Победа"), "consumable UI: battle finish without battle object stays safe")
+	null_battle_game.queue_free()
+	await process_frame
+	_cleanup()
 
 func _test_full_flow() -> void:
 	var scene: PackedScene = load("res://scenes/main.tscn")

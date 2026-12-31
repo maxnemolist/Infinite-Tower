@@ -40,6 +40,7 @@ var rules: Dictionary = {}
 var rpg_abilities_enabled := true
 var rpg_equipment_enabled := true
 var rpg_consumables_enabled := true
+var rpg_consumable_usage: Dictionary = {}
 var rpg_catalogs: Dictionary = {}
 var decision_service := CharacterDecisionService.new()
 var rpg_service := RpgCombatService.new()
@@ -53,6 +54,7 @@ func _init(seed_value: int = 0) -> void:
 
 func setup(source_party: Array[Dictionary], source_floor: int, source_rules: Dictionary = {}, source_rpg_catalogs: Dictionary = {}) -> void:
 	_reset_state()
+	rpg_consumable_usage.clear()
 	floor_number = maxi(1, source_floor)
 	rpg_catalogs = source_rpg_catalogs
 	_apply_rules(source_rules)
@@ -321,6 +323,7 @@ func _process_rpg_consumable(hero: Dictionary, decision: Dictionary) -> bool:
 		return false
 	item["quantity_remaining"] = int(item["quantity_remaining"]) - 1
 	hero["hp"] = hp_after
+	_record_consumable_use(String(hero.get("id", "")), item_id)
 	battle_event.emit({
 		"type": "consumable_used",
 		"item_id": item_id,
@@ -334,6 +337,21 @@ func _process_rpg_consumable(hero: Dictionary, decision: Dictionary) -> bool:
 		"explanation": String(decision.get("explanation", ""))
 	})
 	return true
+
+func _record_consumable_use(hero_id: String, item_id: String) -> void:
+	var normalized_hero_id := hero_id.strip_edges()
+	var normalized_item_id := item_id.strip_edges()
+	if normalized_hero_id.is_empty() or normalized_item_id.is_empty():
+		return
+	if not rpg_consumable_usage.has(normalized_hero_id):
+		rpg_consumable_usage[normalized_hero_id] = {}
+	var usage: Dictionary = rpg_consumable_usage[normalized_hero_id]
+	usage[normalized_item_id] = int(usage.get(normalized_item_id, 0)) + 1
+	rpg_consumable_usage[normalized_hero_id] = usage
+
+## Копия карты израсходованных за бой предметов: `hero_id → {item_id: count}`.
+func get_rpg_consumable_usage() -> Dictionary:
+	return rpg_consumable_usage.duplicate(true)
 
 ## Возвращает true, если способность израсходовала действие героя
 ## (лечение с `activation: "action"` — обычная атака в этом раунде пропускается).

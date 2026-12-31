@@ -41,7 +41,7 @@
 
 - `data/battle_rules.json`: добавлены обязательные поля `reward_base_xp: 60`, `reward_xp_per_floor: 15`; `BattleRulesLoader` валидирует их как целые ≥ 0 (обязательны, как и поля золота).
 - `BattleResultService.victory_xp_reward(floor_number, rules)` — `base + max(1, floor) * per_floor` (fallback-константы 60/15, если словарь правил без XP-полей); `apply_battle_result` возвращает `xp_reward` (0 при поражении) и не мутирует `xp` героев.
-- `GameSession.apply_battle_result(victory, rules)`:
+- `GameSession.apply_battle_result(victory, rules)` (с этапа 7.10 — опциональный третий аргумент `consumable_usage` для списания расходников; `docs/RPG_INVENTORY_CONSUMABLES.md`):
   - при победе и `xp_reward > 0` начисляет XP каждому герою через `RpgProgressionService.apply_xp` (после восстановления HP и до событий личности);
   - в результат добавлены `xp_events` (отчёт на героя), `xp_applied` (число успешно обработанных героев), `level_ups` (суммарно полученных уровней); при недоступных RPG-каталогах — `xp_skipped = true`, XP не начисляется, бой и золото продолжаются; сохранение с героями, у которых есть `rpg`, в этом случае отклоняется `SaveManager` (каталоги нужны для валидации `rpg`), а герои без `rpg` сохраняются;
   - при поражении XP не начисляется (`xp_reward = 0`, `xp_events = []`, `xp_applied = 0`, `level_ups = 0`);

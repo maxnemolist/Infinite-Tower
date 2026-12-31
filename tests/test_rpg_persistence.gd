@@ -37,6 +37,7 @@ func _run_tests() -> void:
 	_test_game_session_unknown_hero_has_no_rpg()
 	_test_new_session_has_rpg_and_roundtrip()
 	_test_v2_save_without_inventory()
+	_test_game_session_consumes_inventory()
 	_test_broken_rpg_catalogs()
 	_test_level_cap()
 	_test_null_rpg_on_disk()
@@ -385,6 +386,74 @@ func _test_v2_save_without_inventory() -> void:
 	var saved_heroes: Array = saved.get("heroes", [])
 	var saved_rpg: Dictionary = (saved_heroes[0] as Dictionary).get("rpg", {}) if not saved_heroes.is_empty() else {}
 	_check(saved_rpg.has("inventory") and (saved_rpg.get("inventory", []) as Array).is_empty(), "v2 no inventory: stays empty after resave")
+	_cleanup()
+
+func _test_game_session_consumes_inventory() -> void:
+	_cleanup()
+	var session = GameSession.new(TEST_PATH_SESSION)
+	session.load_or_create()
+	var rules := {"reward_base_gold": 0, "reward_gold_per_floor": 0, "reward_base_xp": 0, "reward_xp_per_floor": 0}
+	_check(int(((session.heroes[0]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 1, "consume: h001 starts with 1 draught")
+	_check(int(((session.heroes[3]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 2, "consume: h004 starts with 2 draughts")
+	var result: Dictionary = session.apply_battle_result(true, rules, {
+		"h001": {"item_restoration_draught": 1},
+		" h004 ": {"item_restoration_draught": 1},
+		"h005": {"item_restoration_draught": 1.0},
+		"h999": {"item_restoration_draught": 1},
+		"h002": {"item_missing": 1, "item_restoration_draught": 0}
+	})
+	var spent: Array = result.get("consumables_spent", [])
+	_check(spent.size() == 3 and int(result.get("consumables_spent_total", 0)) == 3, "consume: three draughts recorded")
+	var names_by_hero := {}
+	for entry in spent:
+		names_by_hero[String((entry as Dictionary).get("hero_id", ""))] = entry
+	_check(names_by_hero.has("h001") and names_by_hero.has("h004") and names_by_hero.has("h005"), "consume: records for valid heroes only")
+	if names_by_hero.has("h001"):
+		var first_record: Dictionary = names_by_hero["h001"]
+		_check(String(first_record.get("hero_name", "")) == "Рейн" and String(first_record.get("item_name", "")) == "Настой восстановления" and int(first_record.get("quantity", 0)) == 1, "consume: record has hero/item names and quantity")
+	_check((session.heroes[0]["rpg"]["inventory"] as Array).is_empty(), "consume: h001 inventory depleted")
+	var h004_inventory: Array = session.heroes[3]["rpg"]["inventory"]
+	_check(h004_inventory.size() == 1 and int((h004_inventory[0] as Dictionary).get("quantity", 0)) == 1, "consume: h004 keeps one draught")
+	_check((session.heroes[4]["rpg"]["inventory"] as Array).is_empty(), "consume: integral float usage accepted")
+	_check(int(((session.heroes[1]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 1, "consume: unknown/zero usage ignored for h002")
+	_check(session.save_progress(), "consume: save with reduced inventory succeeds")
+	var reloaded = GameSession.new(TEST_PATH_SESSION)
+	reloaded.load_or_create()
+	_check((reloaded.heroes[0]["rpg"]["inventory"] as Array).is_empty(), "consume: depleted inventory survives reload")
+	_check(int(((reloaded.heroes[3]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 1, "consume: reduced quantity survives reload")
+	# Defeat consumes as well; overspend is clamped to available amount.
+	var floor_before: int = int(reloaded.floor_number)
+	var gold_before: int = int(reloaded.gold)
+	var defeat_result: Dictionary = reloaded.apply_battle_result(false, rules, {"h004": {"item_restoration_draught": 5}})
+	var defeat_spent: Array = defeat_result.get("consumables_spent", [])
+	_check(defeat_spent.size() == 1 and int((defeat_spent[0] as Dictionary).get("quantity", 0)) == 1, "consume: defeat consumes and clamps to available")
+	_check((reloaded.heroes[3]["rpg"]["inventory"] as Array).is_empty(), "consume: h004 inventory depleted after defeat")
+	_check(reloaded.floor_number == floor_before and reloaded.gold == gold_before, "consume: defeat keeps floor and gold")
+	# Invalid usage shapes are ignored safely; default call keeps inventory untouched.
+	var untouched: int = int(((reloaded.heroes[1]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0))
+	var invalid_result: Dictionary = reloaded.apply_battle_result(true, rules, {"h002": "bad", "h004": {"item_restoration_draught": -1}, "bad_hero": {"item_restoration_draught": 1}})
+	_check((invalid_result.get("consumables_spent", []) as Array).is_empty() and int(invalid_result.get("consumables_spent_total", -1)) == 0, "consume: invalid usage yields empty spent list")
+	_check(int(((reloaded.heroes[1]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == untouched, "consume: invalid usage leaves inventory unchanged")
+	var default_result: Dictionary = reloaded.apply_battle_result(true, rules)
+	_check((default_result.get("consumables_spent", []) as Array).is_empty() and int(((reloaded.heroes[1]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == untouched, "consume: default call without usage keeps inventory")
+	_cleanup()
+	# Fresh session: repeated calls consume again (documented "one call per battle" contract).
+	var repeat_session = GameSession.new(TEST_PATH_SESSION)
+	repeat_session.load_or_create()
+	_check(int(((repeat_session.heroes[3]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 2, "consume repeat: fresh h004 has 2")
+	var first_repeat: Dictionary = repeat_session.apply_battle_result(true, rules, {"h004": {"item_restoration_draught": 1}})
+	var second_repeat: Dictionary = repeat_session.apply_battle_result(true, rules, {"h004": {"item_restoration_draught": 1}})
+	_check(int(first_repeat.get("consumables_spent_total", 0)) == 1 and int(second_repeat.get("consumables_spent_total", 0)) == 1, "consume repeat: each call consumes again")
+	_check((repeat_session.heroes[3]["rpg"]["inventory"] as Array).is_empty(), "consume repeat: two calls deplete stack of two")
+	for bad_quantity in [1.5, "1", true, NAN]:
+		var bad_qty_result: Dictionary = repeat_session.apply_battle_result(true, rules, {"h002": {"item_restoration_draught": bad_quantity}})
+		_check((bad_qty_result.get("consumables_spent", []) as Array).is_empty() and int(((repeat_session.heroes[1]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 1, "consume invalid quantity %s ignored" % str(bad_quantity))
+	(repeat_session.heroes[1]["rpg"] as Dictionary).erase("inventory")
+	var no_inv_result: Dictionary = repeat_session.apply_battle_result(true, rules, {"h002": {"item_restoration_draught": 1}})
+	_check((no_inv_result.get("consumables_spent", []) as Array).is_empty() and int(no_inv_result.get("consumables_spent_total", -1)) == 0, "consume: hero without inventory yields no spend")
+	repeat_session.heroes[2].erase("rpg")
+	var no_rpg_result: Dictionary = repeat_session.apply_battle_result(true, rules, {"h003": {"item_restoration_draught": 1}})
+	_check((no_rpg_result.get("consumables_spent", []) as Array).is_empty(), "consume: hero without rpg yields no spend")
 	_cleanup()
 
 func _test_broken_rpg_catalogs() -> void:
