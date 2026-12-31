@@ -28,6 +28,11 @@ const COMMANDER_ACTION_EVENTS := {
 # каталоге и в инвентаре есть место).
 const CONSUMABLE_RESTOCK_FLOOR_STEP := 3
 const CONSUMABLE_RESTOCK_ITEM_ID := "item_restoration_draught"
+# Действия смены состава отряда (TD-45, срез 2): резерв → отряд, отряд → резерв,
+# атомарный обмен «резерв ↔ отряд» (поле `action` результата).
+const ROSTER_ACTION_PROMOTE := "promote"
+const ROSTER_ACTION_DEMOTE := "demote"
+const ROSTER_ACTION_SWAP := "swap"
 
 var save_manager: SaveManager
 var save_repository: SaveRepository:
@@ -1261,6 +1266,251 @@ func summon_heroes(banner_id: String = "", multi: bool = false, seed: int = 0) -
 	result["gold_after"] = gold
 	result["pity"] = gacha_service.banner_pity(resolved_banner_id, gacha_state)
 	return result
+
+# --- Состав отряда и коллекция героев (TD-45, срез 2) ----------------------
+# Смена состава меняет только принадлежность героя (его словарь переносится
+# между `heroes` и `reserve` без изменения данных профиля/прогресса).
+# Инварианты: в отряде 1..MAX_PARTY_SIZE героев, в резерве 0..MAX_RESERVE_SIZE,
+# id героев уникальны среди отряда и резерва. При отказе состояние не
+# меняется; результат всегда содержит `ok`, `reason`, `action`, `hero_id`,
+# `hero_name`, `from`, `to`, `party_hero_id`, `party_hero_name`, `party_index`,
+# `reserve_index`, `party_size`, `reserve_size`.
+# `hero_id`/`party_hero_id` нормализуются trim.
+
+# Перевод героя из резерва в отряд (в конец отряда), если есть свободное место
+# (< MAX_PARTY_SIZE). Причины отказа: invalid_hero_id, reserve_hero_not_found,
+# hero_already_in_party, party_full.
+func promote_reserve_hero(hero_id: String) -> Dictionary:
+	var normalized_id := hero_id.strip_edges()
+	var result := _roster_result(ROSTER_ACTION_PROMOTE, normalized_id)
+	if normalized_id.is_empty():
+		result["reason"] = "invalid_hero_id"
+		return result
+	var reserve_index := _reserve_index_of(normalized_id)
+	if reserve_index < 0:
+		result["reason"] = "hero_already_in_party" if _party_index_of(normalized_id) >= 0 else "reserve_hero_not_found"
+		return result
+	if _count_id_in(reserve, normalized_id) > 1:
+		result["reason"] = "duplicate_hero_id"
+		return result
+	if _party_index_of(normalized_id) >= 0:
+		result["reason"] = "hero_already_in_party"
+		return result
+	if heroes.size() >= SaveManager.MAX_PARTY_SIZE:
+		result["reason"] = "party_full"
+		return result
+	var hero: Dictionary = reserve[reserve_index]
+	result["hero_name"] = _hero_display_name(hero, normalized_id)
+	reserve.remove_at(reserve_index)
+	heroes.append(hero)
+	result["ok"] = true
+	result["from"] = "reserve"
+	result["to"] = "party"
+	result["party_index"] = heroes.size() - 1
+	result["reserve_index"] = reserve_index
+	result["party_size"] = heroes.size()
+	result["reserve_size"] = reserve.size()
+	return result
+
+# Перевод героя из отряда в резерв (в конец резерва). В отряде должен остаться
+# хотя бы один герой, резерв ограничен MAX_RESERVE_SIZE. Причины отказа:
+# invalid_hero_id, party_hero_not_found, hero_already_in_reserve,
+# party_too_small, reserve_full.
+func demote_party_hero(hero_id: String) -> Dictionary:
+	var normalized_id := hero_id.strip_edges()
+	var result := _roster_result(ROSTER_ACTION_DEMOTE, normalized_id)
+	if normalized_id.is_empty():
+		result["reason"] = "invalid_hero_id"
+		return result
+	var party_index := _party_index_of(normalized_id)
+	if party_index < 0:
+		result["reason"] = "hero_already_in_reserve" if _reserve_index_of(normalized_id) >= 0 else "party_hero_not_found"
+		return result
+	if _count_id_in(heroes, normalized_id) > 1:
+		result["reason"] = "duplicate_hero_id"
+		return result
+	if _reserve_index_of(normalized_id) >= 0:
+		result["reason"] = "hero_already_in_reserve"
+		return result
+	if heroes.size() <= 1:
+		result["reason"] = "party_too_small"
+		return result
+	if reserve.size() >= SaveManager.MAX_RESERVE_SIZE:
+		result["reason"] = "reserve_full"
+		return result
+	var hero: Dictionary = heroes[party_index]
+	result["hero_name"] = _hero_display_name(hero, normalized_id)
+	heroes.remove_at(party_index)
+	reserve.append(hero)
+	result["ok"] = true
+	result["from"] = "party"
+	result["to"] = "reserve"
+	result["party_index"] = party_index
+	result["reserve_index"] = reserve.size() - 1
+	result["party_size"] = heroes.size()
+	result["reserve_size"] = reserve.size()
+	return result
+
+# Атомарный обмен: герой из резерва занимает место указанного героя отряда
+# (тот же слот `party_index`), а герой отряда встаёт на место резервиста (тот
+# же слот `reserve_index`). Размеры отряда и резерва не меняются. Причины
+# отказа: invalid_hero_id, same_hero, reserve_hero_not_found,
+# party_hero_not_found, hero_already_in_party, hero_already_in_reserve.
+func swap_reserve_and_party(reserve_hero_id: String, party_hero_id: String) -> Dictionary:
+	var normalized_reserve := reserve_hero_id.strip_edges()
+	var normalized_party := party_hero_id.strip_edges()
+	var result := _roster_result(ROSTER_ACTION_SWAP, normalized_reserve)
+	result["party_hero_id"] = normalized_party
+	if normalized_reserve.is_empty() or normalized_party.is_empty():
+		result["reason"] = "invalid_hero_id"
+		return result
+	if normalized_reserve == normalized_party:
+		result["reason"] = "same_hero"
+		return result
+	var reserve_index := _reserve_index_of(normalized_reserve)
+	if reserve_index < 0:
+		result["reason"] = "hero_already_in_party" if _party_index_of(normalized_reserve) >= 0 else "reserve_hero_not_found"
+		return result
+	var party_index := _party_index_of(normalized_party)
+	if party_index < 0:
+		result["reason"] = "hero_already_in_reserve" if _reserve_index_of(normalized_party) >= 0 else "party_hero_not_found"
+		return result
+	if _count_id_in(reserve, normalized_reserve) > 1 or _count_id_in(heroes, normalized_party) > 1:
+		result["reason"] = "duplicate_hero_id"
+		return result
+	if _party_index_of(normalized_reserve) >= 0:
+		result["reason"] = "hero_already_in_party"
+		return result
+	if _reserve_index_of(normalized_party) >= 0:
+		result["reason"] = "hero_already_in_reserve"
+		return result
+	var reserve_hero: Dictionary = reserve[reserve_index]
+	var party_hero: Dictionary = heroes[party_index]
+	result["hero_name"] = _hero_display_name(reserve_hero, normalized_reserve)
+	result["party_hero_name"] = _hero_display_name(party_hero, normalized_party)
+	heroes[party_index] = reserve_hero
+	reserve[reserve_index] = party_hero
+	result["ok"] = true
+	result["from"] = "reserve"
+	result["to"] = "party"
+	result["party_index"] = party_index
+	result["reserve_index"] = reserve_index
+	result["party_size"] = heroes.size()
+	result["reserve_size"] = reserve.size()
+	return result
+
+func _roster_result(action: String, hero_id: String) -> Dictionary:
+	return {
+		"ok": false,
+		"reason": "",
+		"action": action,
+		"hero_id": hero_id,
+		"hero_name": "",
+		"from": "",
+		"to": "",
+		"party_hero_id": "",
+		"party_hero_name": "",
+		"party_index": -1,
+		"reserve_index": -1,
+		"party_size": heroes.size(),
+		"reserve_size": reserve.size()
+	}
+
+func _party_index_of(hero_id: String) -> int:
+	for index in range(heroes.size()):
+		if _trimmed_string(heroes[index].get("id", "")) == hero_id:
+			return index
+	return -1
+
+func _reserve_index_of(hero_id: String) -> int:
+	for index in range(reserve.size()):
+		if _trimmed_string(reserve[index].get("id", "")) == hero_id:
+			return index
+	return -1
+
+func _count_id_in(list: Array[Dictionary], hero_id: String) -> int:
+	var count := 0
+	for hero in list:
+		if _trimmed_string(hero.get("id", "")) == hero_id:
+			count += 1
+	return count
+
+func _hero_display_name(hero: Dictionary, fallback_id: String) -> String:
+	var hero_name := _trimmed_string(hero.get("name", ""))
+	if hero_name.is_empty():
+		hero_name = fallback_id
+	if hero_name.is_empty():
+		hero_name = "Герой"
+	return hero_name
+
+# Безопасное чтение строкового поля: нестроковые значения дают fallback
+# (String(5) в GDScript — ошибка конструктора).
+func _trimmed_string(value: Variant) -> String:
+	if typeof(value) == TYPE_STRING:
+		return String(value).strip_edges()
+	return ""
+
+# Представление коллекции героев для UI/тестов: сначала отряд (в порядке
+# слотов), затем резерв; каждая запись — новый словарь (копия значений, не
+# ссылка на данные сессии): `{hero_id, name, class, rarity, level, xp, hp,
+# max_hp, attack, defense, alive, location, slot, in_party, duplicate_count}`;
+# `location` — "party"/"reserve", `slot` — индекс с 0, `duplicate_count` — из
+# `gacha_state.duplicates`. Некорректные/отсутствующие числовые поля
+# нормализуются безопасно (неотрицательные, уровень ≥ 1, hp в 0..max_hp).
+func get_collection_view() -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
+	var duplicates: Dictionary = {}
+	var raw_duplicates: Variant = gacha_state.get("duplicates", {})
+	if typeof(raw_duplicates) == TYPE_DICTIONARY:
+		duplicates = raw_duplicates
+	for index in range(heroes.size()):
+		entries.append(_collection_entry(heroes[index], "party", index, duplicates))
+	for index in range(reserve.size()):
+		entries.append(_collection_entry(reserve[index], "reserve", index, duplicates))
+	return entries
+
+func _collection_entry(hero: Dictionary, location: String, slot: int, duplicates: Dictionary) -> Dictionary:
+	var hero_id := _trimmed_string(hero.get("id", ""))
+	var hero_name := _trimmed_string(hero.get("name", ""))
+	if hero_name.is_empty():
+		hero_name = hero_id if not hero_id.is_empty() else "Герой"
+	var max_hp := _safe_non_negative_int(hero.get("max_hp", 0))
+	var hp := clampi(_safe_non_negative_int(hero.get("hp", 0)), 0, max_hp)
+	var alive_value: Variant = hero.get("alive", true)
+	var alive := bool(alive_value) if typeof(alive_value) == TYPE_BOOL else true
+	var duplicate_count := 0
+	if not hero_id.is_empty() and duplicates.has(hero_id):
+		var raw_count: Variant = duplicates[hero_id]
+		if typeof(raw_count) == TYPE_INT:
+			duplicate_count = maxi(0, int(raw_count))
+		elif typeof(raw_count) == TYPE_FLOAT and is_finite(float(raw_count)):
+			duplicate_count = maxi(0, int(raw_count))
+	return {
+		"hero_id": hero_id,
+		"name": hero_name,
+		"class": _trimmed_string(hero.get("class", "")),
+		"rarity": _trimmed_string(hero.get("rarity", "")),
+		"level": maxi(1, _safe_non_negative_int(hero.get("level", 1))),
+		"xp": _safe_non_negative_int(hero.get("xp", 0)),
+		"hp": hp,
+		"max_hp": max_hp,
+		"attack": _safe_non_negative_int(hero.get("attack", 0)),
+		"defense": _safe_non_negative_int(hero.get("defense", 0)),
+		"alive": alive,
+		"location": location,
+		"slot": maxi(0, slot),
+		"in_party": location == "party",
+		"duplicate_count": duplicate_count
+	}
+
+func _safe_non_negative_int(value: Variant) -> int:
+	if typeof(value) == TYPE_INT:
+		return maxi(0, int(value))
+	if typeof(value) == TYPE_FLOAT:
+		var number := float(value)
+		if is_finite(number):
+			return maxi(0, mini(2147483647, int(number)))
+	return 0
 
 func _find_gacha_banner(content: Dictionary, banner_id: String) -> Dictionary:
 	var raw_banners: Variant = content.get("banners", [])

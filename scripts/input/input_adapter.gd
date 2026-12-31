@@ -17,6 +17,8 @@ const CMD_TRANSFER_ITEM := "transfer_item"
 const CMD_SUMMON := "summon"
 const CMD_SUMMON_MULTI := "summon_multi"
 const CMD_CLAIM_MISSIONS := "claim_missions"
+const CMD_PROMOTE_RESERVE := "promote_reserve"
+const CMD_DEMOTE_PARTY := "demote_party"
 
 const DEFAULT_KEY_BINDINGS := {
 	KEY_ENTER: CMD_START_BATTLE,
@@ -33,7 +35,9 @@ const DEFAULT_KEY_BINDINGS := {
 	KEY_N: CMD_TRANSFER_ITEM,
 	KEY_R: CMD_SUMMON,
 	KEY_M: CMD_SUMMON_MULTI,
-	KEY_C: CMD_CLAIM_MISSIONS
+	KEY_C: CMD_CLAIM_MISSIONS,
+	KEY_E: CMD_PROMOTE_RESERVE,
+	KEY_Q: CMD_DEMOTE_PARTY
 }
 
 var key_bindings := {}

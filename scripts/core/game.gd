@@ -5,6 +5,7 @@ const BattleRulesLoader = preload("res://scripts/infrastructure/battle_rules_loa
 const EventLogFormatter = preload("res://scripts/presentation/event_log_formatter.gd")
 const GameSession = preload("res://scripts/application/game_session.gd")
 const GameView = preload("res://scripts/presentation/ui/game_view.gd")
+const HeroCollectionFormatter = preload("res://scripts/presentation/hero_collection_formatter.gd")
 const HeroLifeFormatter = preload("res://scripts/presentation/hero_life_formatter.gd")
 const MissionFormatter = preload("res://scripts/presentation/mission_formatter.gd")
 const RpgProfileFormatter = preload("res://scripts/presentation/rpg_profile_formatter.gd")
@@ -16,6 +17,7 @@ var session := GameSession.new()
 var input_adapter := InputAdapter.new()
 var battle_rules_loader := BattleRulesLoader.new()
 var event_log_formatter := EventLogFormatter.new()
+var hero_collection_formatter := HeroCollectionFormatter.new()
 var hero_life_formatter := HeroLifeFormatter.new()
 var mission_formatter := MissionFormatter.new()
 var rpg_profile_formatter := RpgProfileFormatter.new()
@@ -58,6 +60,12 @@ var hero_container: VBoxContainer:
 var hero_detail_label: Label:
 	get:
 		return view.hero_detail_label if view != null else null
+var collection_container: VBoxContainer:
+	get:
+		return view.collection_container if view != null else null
+var collection_summary_label: Label:
+	get:
+		return view.collection_summary_label if view != null else null
 var enemy_container: VBoxContainer:
 	get:
 		return view.enemy_container if view != null else null
@@ -97,6 +105,12 @@ var sell_button: Button:
 var transfer_button: Button:
 	get:
 		return view.transfer_button if view != null else null
+var promote_button: Button:
+	get:
+		return view.promote_button if view != null else null
+var demote_button: Button:
+	get:
+		return view.demote_button if view != null else null
 var praise_button: Button:
 	get:
 		return view.praise_button if view != null else null
@@ -173,6 +187,10 @@ func _on_command_requested(command: String, _payload: Dictionary = {}) -> void:
 			_on_sell_item()
 		InputAdapter.CMD_TRANSFER_ITEM:
 			_on_transfer_item()
+		InputAdapter.CMD_PROMOTE_RESERVE:
+			_on_promote_reserve()
+		InputAdapter.CMD_DEMOTE_PARTY:
+			_on_demote_party()
 		InputAdapter.CMD_PRAISE:
 			_on_commander_action("praise")
 		InputAdapter.CMD_REPRIMAND:
@@ -194,8 +212,16 @@ func _refresh_ui() -> void:
 		_refresh_hero_cards(heroes)
 		_update_enemies([])
 	_refresh_hero_detail()
+	_refresh_collection()
 	_refresh_missions()
 	_refresh_controls()
+
+func _refresh_collection() -> void:
+	if view == null:
+		return
+	var entries := session.get_collection_view()
+	view.set_collection_summary(hero_collection_formatter.format_panel(entries, SaveManager.MAX_PARTY_SIZE, SaveManager.MAX_RESERVE_SIZE))
+	view.render_collection(entries, selected_hero_id)
 
 func _refresh_missions() -> void:
 	if view == null or mission_label == null:
@@ -214,14 +240,21 @@ func _refresh_controls() -> void:
 	claim_missions_button.text = _claim_missions_caption(claimable_missions)
 	claim_missions_button.disabled = battle_running or claimable_missions <= 0
 	var selected_hero := _selected_hero()
-	var hero_action_disabled := battle_running or selected_hero.is_empty()
-	var selected_hero_id := String(selected_hero.get("id", "")).strip_edges()
+	var selected_id := _hero_id(selected_hero)
+	var selected_in_party := _selected_hero_in_party()
+	var selected_in_reserve := _selected_hero_in_reserve()
+	# Действия с инвентарём/командиром доступны только для героя отряда:
+	# герой в резерве не участвует в бою и гильдейских назначениях.
+	var hero_action_disabled := battle_running or selected_hero.is_empty() or selected_id.is_empty() or not selected_in_party
 	buy_button.disabled = hero_action_disabled
 	sell_button.disabled = hero_action_disabled
-	transfer_button.disabled = hero_action_disabled or selected_hero_id.is_empty() or session.heroes.size() < 2 or _next_transfer_target_id(selected_hero_id).is_empty()
+	transfer_button.disabled = hero_action_disabled or session.heroes.size() < 2 or _next_transfer_target_id(selected_id).is_empty()
 	praise_button.disabled = hero_action_disabled
 	reprimand_button.disabled = hero_action_disabled
 	rest_button.disabled = hero_action_disabled
+	var selection_missing := selected_hero.is_empty() or selected_id.is_empty()
+	promote_button.disabled = battle_running or selection_missing or not selected_in_reserve or session.heroes.size() >= SaveManager.MAX_PARTY_SIZE
+	demote_button.disabled = battle_running or selection_missing or not selected_in_party or session.heroes.size() <= 1 or session.reserve.size() >= SaveManager.MAX_RESERVE_SIZE
 
 func _refresh_hero_cards(display_heroes: Array[Dictionary]) -> void:
 	if view == null:
@@ -229,9 +262,10 @@ func _refresh_hero_cards(display_heroes: Array[Dictionary]) -> void:
 	view.render_hero_cards(display_heroes, selected_hero_id)
 
 func _select_hero(hero_id: String) -> void:
-	if hero_id.is_empty():
+	var normalized_id := hero_id.strip_edges()
+	if normalized_id.is_empty():
 		return
-	selected_hero_id = hero_id
+	selected_hero_id = normalized_id
 	_refresh_hero_detail()
 	_apply_hero_selection_highlight()
 	_refresh_controls()
@@ -243,14 +277,20 @@ func _apply_hero_selection_highlight() -> void:
 	if battle != null and battle_running:
 		display_heroes = battle.party
 	view.highlight_selected(display_heroes, selected_hero_id)
+	view.highlight_collection_selected(session.get_collection_view(), selected_hero_id)
 
 func _ensure_selected_hero() -> void:
 	for hero in heroes:
-		if String(hero.get("id", "")) == selected_hero_id:
+		if _hero_id(hero) == selected_hero_id:
+			return
+	for hero in session.reserve:
+		if _hero_id(hero) == selected_hero_id:
 			return
 	selected_hero_id = ""
 	if not heroes.is_empty():
-		selected_hero_id = String(heroes[0].get("id", ""))
+		selected_hero_id = _hero_id(heroes[0])
+	elif not session.reserve.is_empty():
+		selected_hero_id = _hero_id(session.reserve[0])
 
 func _refresh_hero_detail() -> void:
 	if view == null or hero_detail_label == null:
@@ -286,9 +326,31 @@ func _selected_hero_initiative() -> Dictionary:
 
 func _selected_hero() -> Dictionary:
 	for hero in heroes:
-		if String(hero.get("id", "")) == selected_hero_id:
+		if _hero_id(hero) == selected_hero_id:
+			return hero
+	for hero in session.reserve:
+		if _hero_id(hero) == selected_hero_id:
 			return hero
 	return {}
+
+func _selected_hero_in_party() -> bool:
+	if selected_hero_id.is_empty():
+		return false
+	for hero in heroes:
+		if _hero_id(hero) == selected_hero_id:
+			return true
+	return false
+
+func _selected_hero_in_reserve() -> bool:
+	if selected_hero_id.is_empty():
+		return false
+	for hero in session.reserve:
+		if _hero_id(hero) == selected_hero_id:
+			return true
+	return false
+
+func _hero_id(hero: Dictionary) -> String:
+	return String(hero.get("id", "")).strip_edges()
 
 func _update_enemies(enemies: Array) -> void:
 	if view == null:
@@ -539,7 +601,7 @@ func _on_claim_missions() -> void:
 	_on_save()
 
 func _on_buy_item() -> void:
-	if battle_running:
+	if battle_running or not _selected_hero_in_party():
 		return
 	var selected := _selected_hero()
 	if selected.is_empty():
@@ -553,7 +615,7 @@ func _on_buy_item() -> void:
 	_on_save()
 
 func _on_sell_item() -> void:
-	if battle_running:
+	if battle_running or not _selected_hero_in_party():
 		return
 	var selected := _selected_hero()
 	if selected.is_empty():
@@ -567,7 +629,7 @@ func _on_sell_item() -> void:
 	_on_save()
 
 func _on_transfer_item() -> void:
-	if battle_running:
+	if battle_running or not _selected_hero_in_party():
 		return
 	var selected := _selected_hero()
 	if selected.is_empty():
@@ -612,8 +674,52 @@ func _next_transfer_target_id(from_id: String) -> String:
 			return candidate_id
 	return ""
 
-func _on_commander_action(action: String) -> void:
+# Перевод выбранного героя резерва в отряд (свободный слот); отказ логируется
+# без изменения состояния. После успеха выбор остаётся на этом герое.
+func _on_promote_reserve() -> void:
 	if battle_running:
+		return
+	var selected := _selected_hero()
+	if selected.is_empty():
+		return
+	var selected_id := _hero_id(selected)
+	if selected_id.is_empty():
+		return
+	var result: Dictionary = session.promote_reserve_hero(selected_id)
+	if not bool(result.get("ok", false)):
+		_append_log("[color=#ff9d9d]Не удалось взять героя в отряд: %s[/color]" % hero_collection_formatter.failure_label(String(result.get("reason", ""))))
+		_refresh_ui()
+		return
+	selected_hero_id = selected_id
+	var line := hero_collection_formatter.format_roster_change(result)
+	if not line.is_empty():
+		_append_log(line)
+	_on_save()
+
+# Перевод выбранного героя отряда в резерв; отказ (последний герой в отряде,
+# полный резерв) логируется без изменения состояния.
+func _on_demote_party() -> void:
+	if battle_running:
+		return
+	var selected := _selected_hero()
+	if selected.is_empty():
+		return
+	var selected_id := _hero_id(selected)
+	if selected_id.is_empty():
+		return
+	var result: Dictionary = session.demote_party_hero(selected_id)
+	if not bool(result.get("ok", false)):
+		_append_log("[color=#ff9d9d]Не удалось перевести героя в резерв: %s[/color]" % hero_collection_formatter.failure_label(String(result.get("reason", ""))))
+		_refresh_ui()
+		return
+	selected_hero_id = selected_id
+	var line := hero_collection_formatter.format_roster_change(result)
+	if not line.is_empty():
+		_append_log(line)
+	_on_save()
+
+func _on_commander_action(action: String) -> void:
+	if battle_running or not _selected_hero_in_party():
 		return
 	var selected := _selected_hero()
 	if selected.is_empty():

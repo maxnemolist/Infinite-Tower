@@ -55,7 +55,7 @@ func _cleanup() -> void:
 
 func _test_generator_contract() -> void:
 	var specs: Array[Dictionary] = ProceduralArt.asset_specs()
-	_check(specs.size() == 34, "specs: 9 heroes + 3 enemies + 1 background + 21 icons (got %d)" % specs.size())
+	_check(specs.size() == 36, "specs: 9 heroes + 3 enemies + 1 background + 23 icons (got %d)" % specs.size())
 	var paths: Dictionary = {}
 	var kind_counts: Dictionary = {}
 	for spec in specs:
@@ -76,11 +76,11 @@ func _test_generator_contract() -> void:
 	_check(int(kind_counts.get("hero", 0)) == 9, "specs: 9 hero portraits")
 	_check(int(kind_counts.get("enemy", 0)) == 3, "specs: 3 enemy portraits")
 	_check(int(kind_counts.get("background", 0)) == 1, "specs: 1 tower background")
-	_check(int(kind_counts.get("icon", 0)) == 21, "specs: 21 icons")
+	_check(int(kind_counts.get("icon", 0)) == 23, "specs: 23 icons")
 	_check(ProceduralArt.HERO_PORTRAIT_SIZE == 96 and ProceduralArt.ENEMY_PORTRAIT_SIZE == 96, "specs: portrait size 96")
 	_check(ProceduralArt.TOWER_BACKGROUND_SIZE == Vector2i(1024, 72), "specs: background size 1024x72")
 	_check(ProceduralArt.ICON_SIZE == 32, "specs: icon size 32")
-	_check(ProceduralArt.ICON_NAMES.size() == 21 and _all_unique(ProceduralArt.ICON_NAMES), "specs: 21 unique icon names")
+	_check(ProceduralArt.ICON_NAMES.size() == 23 and _all_unique(ProceduralArt.ICON_NAMES), "specs: 23 unique icon names")
 	# safe_slug защищает пути от обхода каталогов.
 	_check(ProceduralArt.safe_slug("h001") == "h001", "slug: lowercase id kept")
 	_check(ProceduralArt.safe_slug(" H001 ") == "h001", "slug: normalized case/trim")
@@ -174,7 +174,7 @@ func _test_determinism_and_variety() -> void:
 		_check(_opaque_pixels(img) > 20, "icons: %s has visible glyph (%d opaque px)" % [icon_name, _opaque_pixels(img)])
 		_check(_opaque_pixels(img) < 32 * 32, "icons: %s has transparent background" % icon_name)
 		icon_hashes[_sha256_bytes(img.get_data())] = true
-	_check(icon_hashes.size() == ProceduralArt.ICON_NAMES.size(), "icons: all 21 glyphs unique")
+	_check(icon_hashes.size() == ProceduralArt.ICON_NAMES.size(), "icons: all 23 glyphs unique")
 	var unknown_icon_a: Image = ProceduralArt.icon("no_such_icon")
 	var unknown_icon_b: Image = ProceduralArt.icon("other_icon")
 	_check(unknown_icon_a.get_data() == unknown_icon_b.get_data(), "icons: unknown icon deterministic placeholder")
@@ -200,13 +200,13 @@ func _test_manifest_and_files() -> void:
 	var manifest: Dictionary = parsed
 	_check(int(manifest.get("schema_version", 0)) == 1, "manifest: schema_version 1")
 	_check(String(manifest.get("generator", "")) == "tools/build_placeholder_assets.gd", "manifest: generator recorded")
-	_check(int(manifest.get("asset_count", -1)) == 34, "manifest: asset_count 34")
+	_check(int(manifest.get("asset_count", -1)) == 36, "manifest: asset_count 36")
 	var entries_by_path: Dictionary = {}
 	if typeof(manifest.get("assets", null)) == TYPE_ARRAY:
 		for entry in (manifest["assets"] as Array):
 			if typeof(entry) == TYPE_DICTIONARY:
 				entries_by_path[String((entry as Dictionary).get("path", ""))] = entry
-	_check(entries_by_path.size() == 34, "manifest: 34 unique entries")
+	_check(entries_by_path.size() == 36, "manifest: 36 unique entries")
 	for spec in ProceduralArt.asset_specs():
 		var path := String(spec["path"])
 		_check(FileAccess.file_exists(path), "files: exists %s" % path)
@@ -503,10 +503,11 @@ func _test_ui_hookup_wide() -> void:
 	(game.hero_container.get_child(0) as Button).pressed.emit()
 	await process_frame
 	_check(view.hero_detail_portrait.visible and view.hero_detail_portrait.texture != null, "%s: selecting hero restores detail portrait" % label)
-	# 15 кнопок управления: у всех иконки, размер колонки не изменился.
+	# 17 кнопок управления (включая «Взять в отряд»/«В резерв»): у всех иконки,
+	# размер колонки не изменился.
 	var buttons: Array = []
 	_collect_buttons(view.controls_scroll, buttons)
-	_check(buttons.size() == 15, "%s: 15 control buttons" % label)
+	_check(buttons.size() == 17, "%s: 17 control buttons" % label)
 	var all_icons := true
 	var all_capped := true
 	for button in buttons:
@@ -523,6 +524,8 @@ func _test_ui_hookup_wide() -> void:
 	_check(is_same(view.save_button.icon, view.assets.icon_texture("save")), "%s: save button icon mapped" % label)
 	_check(is_same(view.summon_button.icon, view.assets.icon_texture("summon")), "%s: summon button icon mapped" % label)
 	_check(is_same(view.claim_missions_button.icon, view.assets.icon_texture("missions")), "%s: missions button icon mapped" % label)
+	_check(is_same(view.promote_button.icon, view.assets.icon_texture("promote")), "%s: promote button icon mapped" % label)
+	_check(is_same(view.demote_button.icon, view.assets.icon_texture("demote")), "%s: demote button icon mapped" % label)
 	var expected_controls_width := int(UiLayout.wide_column_widths(1280.0)["controls"])
 	_check(absi(view.controls_panel.size.x - expected_controls_width) <= 1, "%s: controls column keeps width %d with icons (got %d)" % [label, expected_controls_width, view.controls_panel.size.x])
 	_check(view.center_scroll.get_v_scroll_bar().max_value <= view.center_scroll.size.y + 1.0, "%s: battle panel still fits without scroll" % label)
@@ -560,10 +563,10 @@ func _test_ui_hookup_compact() -> void:
 	await process_frame
 	_check(game.hero_container.get_child_count() == 5 and (game.hero_container.get_child(0) as Button).icon != null, "%s: party cards have portraits in compact" % label)
 	_check(view.hero_detail_portrait.visible and view.hero_detail_portrait.texture != null, "%s: hero detail portrait visible in compact party tab" % label)
-	# Все 15 кнопок в компактной панели управления с иконками и без роста ширины.
+	# Все 17 кнопок в компактной панели управления с иконками и без роста ширины.
 	var buttons: Array = []
 	_collect_buttons(view.controls_scroll, buttons)
-	_check(buttons.size() == 15, "%s: 15 control buttons" % label)
+	_check(buttons.size() == 17, "%s: 17 control buttons" % label)
 	var all_icons := true
 	for button in buttons:
 		if (button as Button).icon == null:
