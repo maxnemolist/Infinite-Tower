@@ -2,6 +2,14 @@ extends RefCounted
 
 const HeroLifeFormatter = preload("res://scripts/presentation/hero_life_formatter.gd")
 
+const SAVE_ABILITY_LABELS := {
+	"STR": "СИЛ",
+	"DEX": "ЛОВ",
+	"CON": "ТЕЛ",
+	"INT": "ИНТ",
+	"WIS": "МДР",
+	"CHA": "ХАР"
+}
 const DECISION_REASON_LABELS := {
 	"finish_target": "добивает цель",
 	"protect_allies": "защищает раненого союзника",
@@ -138,7 +146,8 @@ func format_battle_event(event: Dictionary) -> String:
 			elif spell_category == "buff":
 				spell_line = "[color=#9ed8ff]%s[/color] применяет «%s»." % [spell_actor, spell_name]
 			else:
-				spell_line = "[color=#9ed8ff]%s[/color] применяет «%s»: %s получает %d урона." % [spell_actor, spell_name, spell_target, int(event.get("damage", 0))]
+				var save_suffix := _spell_save_suffix(event)
+				spell_line = "[color=#9ed8ff]%s[/color] применяет «%s»: %s получает %d урона%s." % [spell_actor, spell_name, spell_target, int(event.get("damage", 0)), save_suffix]
 			var spell_explanation := String(event.get("explanation", "")).strip_edges()
 			if not spell_explanation.is_empty():
 				spell_line += " %s" % spell_explanation
@@ -160,6 +169,23 @@ func format_battle_event(event: Dictionary) -> String:
 
 func decision_reason_label(reason: String) -> String:
 	return String(DECISION_REASON_LABELS.get(reason, ""))
+
+# Суффикс спасброска цели у заклинания урона (срез 12): пустая строка, если в
+# событии нет поля `saved`. Формат: ` (спасбросок ЛОВ: 12 + 2 = 14 против 13 —
+# успех, урон вдвое меньше)` или `… — провал)`.
+func _spell_save_suffix(event: Dictionary) -> String:
+	if not event.has("saved"):
+		return ""
+	var ability_code := String(event.get("save_ability", "")).strip_edges()
+	var ability_label := String(SAVE_ABILITY_LABELS.get(ability_code, ability_code))
+	var save_prefix := "спасбросок" if ability_label.is_empty() else ("спасбросок %s" % ability_label)
+	var save_roll := int(event.get("save_roll", 0))
+	var save_modifier := int(event.get("save_modifier", 0))
+	var save_total := int(event.get("save_total", 0))
+	var save_dc := int(event.get("save_dc", 0))
+	var modifier_text := ("+ %d" % save_modifier) if save_modifier >= 0 else ("- %d" % absi(save_modifier))
+	var outcome_text := "успех, урон вдвое меньше" if bool(event.get("saved", false)) else "провал"
+	return " (%s: %d %s = %d против %d — %s)" % [save_prefix, save_roll, modifier_text, save_total, save_dc, outcome_text]
 
 # Суффикс броска атаки с преимуществом/помехой (срез 11): пустая строка для
 # обычного броска или при отсутствии поля `attack_mode`.

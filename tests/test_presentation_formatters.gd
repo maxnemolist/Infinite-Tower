@@ -19,6 +19,7 @@ func _run_tests() -> void:
 	_test_hero_life_memories()
 	_test_event_log_battle()
 	_test_event_log_conditions()
+	_test_event_log_saving_throws()
 	_test_event_log_guild()
 	_test_event_log_commander()
 	_test_event_log_purchase()
@@ -438,3 +439,30 @@ func _test_event_log_conditions() -> void:
 	_check(formatter.format_battle_event({
 		"type": "hero_attack", "actor": "Рейн", "target": "Гоблин", "damage": 5, "attack_mode": "unknown"
 	}) == "[color=#9ed8ff]Рейн[/color] наносит 5 урона: Гоблин.", "conditions: unknown attack mode ignored")
+
+func _test_event_log_saving_throws() -> void:
+	var formatter = EventLogFormatter.new()
+	# Успешный спасбросок: урон вдвое меньше.
+	_check(formatter.format_battle_event({
+		"type": "spell_cast", "actor": "Элвин", "spell_name": "Веер искр", "category": "damage",
+		"target": "Теневой охотник", "damage": 17,
+		"saved": true, "save_ability": "DEX", "save_roll": 12, "save_modifier": 2, "save_total": 14, "save_dc": 13,
+		"explanation": "Живых противников: 2 — заклинание по площади."
+	}) == "[color=#9ed8ff]Элвин[/color] применяет «Веер искр»: Теневой охотник получает 17 урона (спасбросок ЛОВ: 12 + 2 = 14 против 13 — успех, урон вдвое меньше). Живых противников: 2 — заклинание по площади.", "saving throws: success suffix with explanation")
+	# Провал спасброска с отрицательным модификатором.
+	_check(formatter.format_battle_event({
+		"type": "spell_cast", "actor": "Элвин", "spell_name": "Веер искр", "category": "damage",
+		"target": "Страж руин", "damage": 25,
+		"saved": false, "save_ability": "DEX", "save_roll": 5, "save_modifier": -1, "save_total": 4, "save_dc": 13
+	}) == "[color=#9ed8ff]Элвин[/color] применяет «Веер искр»: Страж руин получает 25 урона (спасбросок ЛОВ: 5 - 1 = 4 против 13 — провал).", "saving throws: failure suffix with negative modifier")
+	# Без поля saved (правило выключено) — прежний формат.
+	_check(formatter.format_battle_event({
+		"type": "spell_cast", "actor": "Элвин", "spell_name": "Веер искр", "category": "damage",
+		"target": "Манекен", "damage": 25
+	}) == "[color=#9ed8ff]Элвин[/color] применяет «Веер искр»: Манекен получает 25 урона.", "saving throws: no saved field keeps legacy format")
+	# Пустой код характеристики — fallback без названия характеристики.
+	_check(formatter.format_battle_event({
+		"type": "spell_cast", "actor": "Элвин", "spell_name": "Веер искр", "category": "damage",
+		"target": "Манекен", "damage": 10,
+		"saved": false, "save_ability": "", "save_roll": 12, "save_modifier": 0, "save_total": 12, "save_dc": 10
+	}) == "[color=#9ed8ff]Элвин[/color] применяет «Веер искр»: Манекен получает 10 урона (спасбросок: 12 + 0 = 12 против 10 — провал).", "saving throws: empty ability fallback")

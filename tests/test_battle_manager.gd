@@ -303,5 +303,5 @@ func _test_custom_rules_applied() -> void:
 	_check(battle.hero_damage_spread == 3 and battle.enemy_damage_spread == 2, "custom rules: default spreads restored")
 	if battle.enemies.size() == 3:
 		var fallback_enemy: Dictionary = battle.enemies[0]
-		# Fallback-константы синхронизированы с `data/battle_rules.json` (этап 17; hp_per_floor 10→12 — этап 21).
-		_check(int(fallback_enemy.get("hp", 0)) == 67 and int(fallback_enemy.get("attack", 0)) == 9 and int(fallback_enemy.get("defense", 0)) == 3, "custom rules: fallback enemy stats match battle_rules")
+		# Fallback-константы синхронизированы с `data/battle_rules.json` (этап 17; hp_per_floor 10→12 — этап 21; 12→11 — этап 27).
+		_check(int(fallback_enemy.get("hp", 0)) == 66 and int(fallback_enemy.get("attack", 0)) == 9 and int(fallback_enemy.get("defense", 0)) == 3, "custom rules: fallback enemy stats match battle_rules")

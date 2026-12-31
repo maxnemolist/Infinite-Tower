@@ -56,6 +56,7 @@ func _run_tests() -> void:
 	_test_attack_rolls()
 	_test_attack_rolls_interactions()
 	_test_conditions()
+	_test_saving_throws()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -3875,3 +3876,352 @@ func _test_conditions() -> void:
 	dead_tick_battle._tick_unit_conditions(dead_unit)
 	var dead_conditions: Variant = dead_unit.get("rpg_conditions", {})
 	_check(typeof(dead_conditions) == TYPE_DICTIONARY and (dead_conditions as Dictionary).has("condition_shielded") and int(((dead_conditions as Dictionary)["condition_shielded"] as Dictionary).get("remaining_rounds", -1)) == 1 and dead_tick_events.is_empty(), "conditions: tick skips dead units")
+
+
+func _test_saving_throws() -> void:
+	# --- spell_state: характеристика и сложность спасброска ---
+	var mage := _clone_hero("h003")
+	var mage_spells: Dictionary = _combat.spell_state(mage, _catalogs).get("spells", {})
+	var cinder: Dictionary = mage_spells.get("spell_cinder_fan", {})
+	_check(String(cinder.get("saving_throw", "")) == "DEX" and int(cinder.get("save_dc", -1)) == 12, "saving throws: cinder fan DEX save DC 12 at level 1 (8 + PB 2 + INT 2)")
+	_check(String((mage_spells.get("spell_ember_bolt", {}) as Dictionary).get("saving_throw", "x")) == "" and int((mage_spells.get("spell_ember_bolt", {}) as Dictionary).get("save_dc", -1)) == 0, "saving throws: ember bolt has no saving throw")
+	_check(String((mage_spells.get("spell_warding_veil", {}) as Dictionary).get("saving_throw", "x")) == "" and int((mage_spells.get("spell_warding_veil", {}) as Dictionary).get("save_dc", -1)) == 0, "saving throws: warding veil has no saving throw")
+	var support_spells: Dictionary = _combat.spell_state(_clone_hero("h004"), _catalogs).get("spells", {})
+	_check(int((support_spells.get("spell_mending_light", {}) as Dictionary).get("save_dc", -1)) == 0 and int((support_spells.get("spell_guiding_bolt", {}) as Dictionary).get("save_dc", -1)) == 0, "saving throws: support spells have no saving throw")
+	var mage5 := _hero_at_level("h003", 6500)
+	_check(int(mage5.get("level", 0)) == 5, "saving throws: level 5 mage fixture")
+	var mage5_spells: Dictionary = _combat.spell_state(mage5, _catalogs).get("spells", {})
+	_check(int((mage5_spells.get("spell_cinder_fan", {}) as Dictionary).get("save_dc", -1)) == 14, "saving throws: level 5 save DC 14 (8 + PB 3 + INT 3)")
+	var bad_save_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (bad_save_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_cinder_fan":
+			(entry as Dictionary)["saving_throw"] = "LUCK"
+	var bad_save_cinder: Dictionary = _combat.spell_state(mage, bad_save_catalog).get("spells", {}).get("spell_cinder_fan", {})
+	_check(String(bad_save_cinder.get("saving_throw", "x")) == "" and int(bad_save_cinder.get("save_dc", -1)) == 0, "saving throws: invalid saving throw ability is cleared")
+
+	# --- unit_save_modifier: герои (эффективные характеристики) и монстры каталога ---
+	_check(_combat.unit_save_modifier(_clone_hero("h003"), "DEX", _catalogs) == 3 and _combat.unit_save_modifier(_clone_hero("h003"), "CON", _catalogs) == 1 and _combat.unit_save_modifier(_clone_hero("h003"), "INT", _catalogs) == 2, "saving throws: hero modifiers use effective ability scores (race bonus)")
+	_check(_combat.unit_save_modifier(_clone_hero("h001"), "STR", _catalogs) == 3 and _combat.unit_save_modifier(_clone_hero("h002"), "DEX", _catalogs) == 3 and _combat.unit_save_modifier(_clone_hero("h005"), "DEX", _catalogs) == 0, "saving throws: other hero modifiers")
+	_check(_combat.unit_save_modifier({"name": "Пещерный зверь"}, "DEX", _catalogs) == 0 and _combat.unit_save_modifier({"name": "Теневой охотник"}, "DEX", _catalogs) == 2 and _combat.unit_save_modifier({"name": "Страж руин"}, "DEX", _catalogs) == -1, "saving throws: monster DEX modifiers from catalog by name")
+	_check(_combat.unit_save_modifier({"name": "Теневой охотник"}, "STR", _catalogs) == 1 and _combat.unit_save_modifier({"name": "Пещерный зверь"}, "STR", _catalogs) == 4, "saving throws: monster STR modifiers")
+	_check(_combat.unit_save_modifier({"name": " Теневой охотник "}, "DEX", _catalogs) == 2 and _combat.unit_save_modifier({"name": "Манекен"}, "DEX", _catalogs) == 0 and _combat.unit_save_modifier({"name": "Теневой охотник"}, "LUCK", _catalogs) == 0, "saving throws: trimmed name, unknown monster or ability give zero")
+	_check(_combat.unit_save_modifier({}, "DEX", _catalogs) == 0 and _combat.unit_save_modifier("x", "DEX", _catalogs) == 0 and _combat.unit_save_modifier({"name": "Теневой охотник"}, "DEX", {}) == 0, "saving throws: malformed units and empty catalogs give zero")
+	var invalid_hero := _clone_hero("h003")
+	(invalid_hero["rpg"] as Dictionary).erase("race_id")
+	_check(_combat.unit_save_modifier(invalid_hero, "DEX", _catalogs) == 0, "saving throws: invalid hero rpg gives zero")
+
+	# --- Бой: «Веер искр» с спасброском DEX (враги «Манекен»: модификатор 0, DC 12) ---
+	var save_rules := _combat_rules({
+		"rpg_abilities_enabled": false,
+		"rpg_spells_enabled": true,
+		"rpg_saving_throws_enabled": true,
+		"enemy_count_base": 2,
+		"enemy_count_max": 2,
+		"enemy_hp_base": 1000,
+		"enemy_defense_base": 0
+	})
+	var no_save_rules := save_rules.duplicate(true)
+	no_save_rules["rpg_saving_throws_enabled"] = false
+	var saved_found := false
+	var failed_found := false
+	var save_invariants_ok := true
+	for candidate in range(1, 100):
+		var no_save_data := _setup_battle([mage.duplicate(true)], no_save_rules, candidate, true)
+		no_save_data["battle"].start()
+		no_save_data["battle"].advance(0.85)
+		var no_save_casts := _events_of_type(no_save_data["events"], "spell_cast")
+		if no_save_casts.size() != 2 or String((no_save_casts[0] as Dictionary).get("spell_id", "")) != "spell_cinder_fan":
+			save_invariants_ok = false
+			continue
+		var no_save_first: Dictionary = no_save_casts[0]
+		if no_save_first.has("saved") or no_save_first.has("save_roll") or no_save_first.has("save_ability") or no_save_first.has("save_modifier") or no_save_first.has("save_total") or no_save_first.has("save_dc"):
+			save_invariants_ok = false
+		var full_damage := int(no_save_first.get("damage", 0))
+		var save_data := _setup_battle([mage.duplicate(true)], save_rules, candidate, true)
+		save_data["battle"].start()
+		save_data["battle"].advance(0.85)
+		var save_casts := _events_of_type(save_data["events"], "spell_cast")
+		if save_casts.size() != 2:
+			save_invariants_ok = false
+			continue
+		var save_cast: Dictionary = save_casts[0]
+		if not save_cast.has("saved") or String(save_cast.get("save_ability", "")) != "DEX" or int(save_cast.get("save_modifier", -99)) != 0 or int(save_cast.get("save_dc", -1)) != 12 or int(save_cast.get("save_total", -99)) != int(save_cast.get("save_roll", -99)):
+			save_invariants_ok = false
+			continue
+		var save_roll := int(save_cast.get("save_roll", 0))
+		var saved := bool(save_cast.get("saved", false))
+		if save_roll < 1 or save_roll > 20 or saved != (save_roll >= 12):
+			save_invariants_ok = false
+		var expected_damage := full_damage
+		if saved:
+			expected_damage = maxi(1, full_damage / 2)
+			saved_found = true
+		else:
+			failed_found = true
+		if int(save_cast.get("damage", -1)) != expected_damage or expected_damage <= 0:
+			save_invariants_ok = false
+		if saved_found and failed_found:
+			break
+	_check(save_invariants_ok and saved_found and failed_found, "saving throws: cinder fan DEX save halves damage on success (DC 12, modifier 0)")
+	# --- Враг «Теневой охотник»: модификатор DEX +2 → успех при броске >= 10 (граница) ---
+	var hunter_rules := save_rules.duplicate(true)
+	hunter_rules["enemy_names"] = ["Теневой охотник"]
+	var hunter_roll9_found := false
+	var hunter_roll10_found := false
+	var hunter_ok := true
+	for candidate in range(1, 300):
+		var hunter_data := _setup_battle([mage.duplicate(true)], hunter_rules, candidate, true)
+		hunter_data["battle"].start()
+		hunter_data["battle"].advance(0.85)
+		var hunter_casts := _events_of_type(hunter_data["events"], "spell_cast")
+		if hunter_casts.size() != 2:
+			continue
+		var hunter_cast: Dictionary = hunter_casts[0]
+		if int(hunter_cast.get("save_modifier", -99)) != 2 or int(hunter_cast.get("save_dc", -1)) != 12:
+			hunter_ok = false
+		var hunter_roll := int(hunter_cast.get("save_roll", 0))
+		var hunter_saved := bool(hunter_cast.get("saved", false))
+		if int(hunter_cast.get("save_total", -99)) != hunter_roll + 2 or hunter_saved != (hunter_roll >= 10):
+			hunter_ok = false
+		if hunter_roll == 9:
+			hunter_ok = hunter_ok and not hunter_saved
+			hunter_roll9_found = true
+		if hunter_roll == 10:
+			hunter_ok = hunter_ok and hunter_saved
+			hunter_roll10_found = true
+		if hunter_roll9_found and hunter_roll10_found:
+			break
+	_check(hunter_ok and hunter_roll9_found and hunter_roll10_found, "saving throws: shadow hunter DEX +2 saves on roll 10 and fails on roll 9")
+	# --- «Страж руин»: модификатор DEX -1 → успех при броске >= 13 ---
+	var guardian_rules := save_rules.duplicate(true)
+	guardian_rules["enemy_names"] = ["Страж руин"]
+	var guardian_checked := false
+	var guardian_roll12_fail_found := false
+	var guardian_roll13_save_found := false
+	var guardian_ok := true
+	for candidate in range(1, 300):
+		var guardian_data := _setup_battle([mage.duplicate(true)], guardian_rules, candidate, true)
+		guardian_data["battle"].start()
+		guardian_data["battle"].advance(0.85)
+		var guardian_casts := _events_of_type(guardian_data["events"], "spell_cast")
+		if guardian_casts.size() != 2:
+			continue
+		guardian_checked = true
+		var guardian_cast: Dictionary = guardian_casts[0]
+		var guardian_roll := int(guardian_cast.get("save_roll", 0))
+		var guardian_saved := bool(guardian_cast.get("saved", false))
+		if int(guardian_cast.get("save_modifier", -99)) != -1 or int(guardian_cast.get("save_total", -99)) != guardian_roll - 1 or guardian_saved != (guardian_roll >= 13):
+			guardian_ok = false
+		if guardian_roll == 12:
+			guardian_ok = guardian_ok and not guardian_saved
+			guardian_roll12_fail_found = true
+		if guardian_roll == 13:
+			guardian_ok = guardian_ok and guardian_saved
+			guardian_roll13_save_found = true
+		if guardian_roll12_fail_found and guardian_roll13_save_found:
+			break
+	_check(guardian_ok and guardian_checked and guardian_roll12_fail_found and guardian_roll13_save_found, "saving throws: ruin guardian DEX -1 fails on roll 12 and saves on roll 13+")
+	# --- Детерминизм и откат правила ---
+	var det_a := _setup_battle([mage.duplicate(true)], save_rules, 7, true)
+	det_a["battle"].start()
+	det_a["battle"].advance(0.85)
+	var det_b := _setup_battle([mage.duplicate(true)], save_rules, 7, true)
+	det_b["battle"].start()
+	det_b["battle"].advance(0.85)
+	_check(JSON.stringify(det_a["events"]) == JSON.stringify(det_b["events"]), "saving throws: deterministic by seed")
+	var off_data := _setup_battle([mage.duplicate(true)], no_save_rules, 7, true)
+	off_data["battle"].start()
+	off_data["battle"].advance(0.85)
+	var off_casts := _events_of_type(off_data["events"], "spell_cast")
+	var off_ok := off_casts.size() == 2
+	for cast_event in off_casts:
+		var off_cast: Dictionary = cast_event
+		if off_cast.has("saved") or off_cast.has("save_roll") or off_cast.has("save_ability") or off_cast.has("save_modifier") or off_cast.has("save_total") or off_cast.has("save_dc"):
+			off_ok = false
+	_check(off_ok, "saving throws: disabled rule emits no save fields")
+	# --- Заклинание с проверкой попадания (без спасброска) спасбросок не бросает ---
+	var bolt_rules := _combat_rules({
+		"rpg_abilities_enabled": false,
+		"rpg_spells_enabled": true,
+		"rpg_saving_throws_enabled": true,
+		"enemy_hp_base": 1000
+	})
+	var bolt_data := _setup_battle([mage.duplicate(true)], bolt_rules, 5, true)
+	bolt_data["battle"].start()
+	bolt_data["battle"].advance(0.85)
+	var bolt_casts := _events_of_type(bolt_data["events"], "spell_cast")
+	_check(bolt_casts.size() == 1 and String((bolt_casts[0] as Dictionary).get("spell_id", "")) == "spell_ember_bolt" and not (bolt_casts[0] as Dictionary).has("saved") and not (bolt_casts[0] as Dictionary).has("save_roll"), "saving throws: attack-roll spell does not roll a save")
+	# --- Натуральная 1 не даёт автоуспеха: кастомный монстр с DEX 30 (+10), DC 12 → 1 + 10 = 11 — провал ---
+	var dummy_catalog: Dictionary = _catalogs.duplicate(true)
+	(dummy_catalog["monsters"] as Array).append({"id": "monster_dummy", "name": "Манекен", "ability_scores": {"DEX": 30}})
+	_check(_combat.unit_save_modifier({"name": "Манекен"}, "DEX", dummy_catalog) == 10, "saving throws: custom monster ability score modifier")
+	var nat1_failed_found := false
+	var nat1_ok := true
+	for candidate in range(1, 300):
+		var nat1_battle = BattleManager.new(candidate)
+		var nat1_party: Array[Dictionary] = [mage.duplicate(true)]
+		nat1_battle.setup(nat1_party, 1, save_rules, dummy_catalog)
+		var nat1_events: Array = []
+		nat1_battle.battle_event.connect(func(event: Dictionary) -> void:
+			nat1_events.append(event.duplicate(true))
+		)
+		nat1_battle.start()
+		nat1_battle.advance(0.85)
+		var nat1_casts := _events_of_type(nat1_events, "spell_cast")
+		if nat1_casts.size() != 2:
+			continue
+		var nat1_cast: Dictionary = nat1_casts[0]
+		if int(nat1_cast.get("save_modifier", -99)) != 10:
+			nat1_ok = false
+		var nat1_roll := int(nat1_cast.get("save_roll", 0))
+		if int(nat1_cast.get("save_total", -99)) != nat1_roll + 10:
+			nat1_ok = false
+		if nat1_roll == 1:
+			nat1_failed_found = true
+			if bool(nat1_cast.get("saved", true)) or int(nat1_cast.get("save_total", -99)) != 11:
+				nat1_ok = false
+			break
+	_check(nat1_ok and nat1_failed_found, "saving throws: natural 1 gives total 11 against DC 12 and fails (no auto-success)")
+
+	# --- аудит L-1: без валидного бонуса мастерства спасбросок не подключается ---
+	var no_progression_catalog: Dictionary = _catalogs.duplicate(true)
+	no_progression_catalog.erase("progression")
+	var no_progression_cinder: Dictionary = _combat.spell_state(mage, no_progression_catalog).get("spells", {}).get("spell_cinder_fan", {})
+	_check(String(no_progression_cinder.get("saving_throw", "x")) == "" and int(no_progression_cinder.get("save_dc", -1)) == 0, "saving throws: missing progression disables spell saving throw")
+	var zero_pb_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (zero_pb_catalog["progression"]["levels"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and int((entry as Dictionary).get("level", 0)) == 1:
+			(entry as Dictionary)["proficiency_bonus"] = 0
+	var zero_pb_cinder: Dictionary = _combat.spell_state(mage, zero_pb_catalog).get("spells", {}).get("spell_cinder_fan", {})
+	_check(String(zero_pb_cinder.get("saving_throw", "x")) == "" and int(zero_pb_cinder.get("save_dc", -1)) == 0, "saving throws: zero proficiency bonus disables spell saving throw")
+	# --- аудит L-2: невалидный rpg героя не подменяется монстром с тем же именем ---
+	var collision_hero := _clone_hero("h003")
+	(collision_hero["rpg"] as Dictionary).erase("race_id")
+	collision_hero["name"] = "Теневой охотник"
+	_check(_combat.unit_save_modifier(collision_hero, "DEX", _catalogs) == 0, "saving throws: invalid hero rpg is not resolved as monster by name")
+	# --- аудит L-2/N-1: каждый enemy_names из battle_rules.json есть в monsters.json ровно один раз ---
+	var rules_file := FileAccess.open("res://data/battle_rules.json", FileAccess.READ)
+	var rule_names: Array = []
+	if rules_file != null:
+		var parsed_rules: Variant = JSON.parse_string(rules_file.get_as_text())
+		rules_file.close()
+		if typeof(parsed_rules) == TYPE_DICTIONARY and typeof((parsed_rules as Dictionary).get("enemy_names", null)) == TYPE_ARRAY:
+			rule_names = (parsed_rules as Dictionary)["enemy_names"]
+	var monster_name_counts: Dictionary = {}
+	for monster_entry in (_catalogs["monsters"] as Array):
+		if typeof(monster_entry) == TYPE_DICTIONARY:
+			var monster_name := String((monster_entry as Dictionary).get("name", ""))
+			monster_name_counts[monster_name] = int(monster_name_counts.get(monster_name, 0)) + 1
+	var enemy_names_match := rule_names.size() == 3
+	for rule_name in rule_names:
+		if int(monster_name_counts.get(String(rule_name), 0)) != 1:
+			enemy_names_match = false
+	_check(enemy_names_match, "saving throws: every battle_rules enemy name matches exactly one monster in catalog")
+	# --- N-1: малформленные/дублирующиеся monsters безопасны ---
+	var dup_monster_catalog: Dictionary = _catalogs.duplicate(true)
+	(dup_monster_catalog["monsters"] as Array).append({"id": "monster_dup", "name": "Теневой охотник", "ability_scores": {"DEX": 1}})
+	_check(_combat.unit_save_modifier({"name": "Теневой охотник"}, "DEX", dup_monster_catalog) == 2, "saving throws: duplicate monster name uses first catalog entry")
+	var malformed_monsters_catalog: Dictionary = _catalogs.duplicate(true)
+	malformed_monsters_catalog["monsters"] = "bad"
+	_check(_combat.unit_save_modifier({"name": "Теневой охотник"}, "DEX", malformed_monsters_catalog) == 0, "saving throws: non-array monsters catalog gives zero")
+	# --- N-1: герой как цель спасброска через боевой расчёт ---
+	var hero_target_battle = BattleManager.new(123)
+	var hero_target_party: Array[Dictionary] = [mage.duplicate(true)]
+	hero_target_battle.setup(hero_target_party, 1, save_rules, _catalogs)
+	var hero_target_result: Dictionary = hero_target_battle._roll_spell_save(hero_target_battle.party[0], "DEX", 12)
+	_check(int(hero_target_result.get("modifier", -99)) == 3 and int(hero_target_result.get("total", -99)) == int(hero_target_result.get("roll", -99)) + 3 and bool(hero_target_result.get("saved", false)) == (int(hero_target_result.get("total", 0)) >= 12), "saving throws: hero target uses effective DEX modifier in battle roll")
+	# --- N-1: успех при малом уроне не даёт 0 (maxi(1, damage / 2)) ---
+	var tiny_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (tiny_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_cinder_fan":
+			(entry as Dictionary)["damage_dice"] = "1d1+0"
+	var tiny_mage := _clone_hero("h003")
+	tiny_mage["attack"] = 0
+	var tiny_rules := _combat_rules({
+		"rpg_abilities_enabled": false,
+		"rpg_spells_enabled": true,
+		"rpg_saving_throws_enabled": true,
+		"enemy_count_base": 2,
+		"enemy_count_max": 2,
+		"enemy_hp_base": 1000,
+		"enemy_defense_base": 1000
+	})
+	var tiny_saved_found := false
+	var tiny_failed_found := false
+	var tiny_ok := true
+	for candidate in range(1, 120):
+		var tiny_battle = BattleManager.new(candidate)
+		var tiny_party: Array[Dictionary] = [tiny_mage.duplicate(true)]
+		tiny_battle.setup(tiny_party, 1, tiny_rules, tiny_catalog)
+		var tiny_events: Array = []
+		tiny_battle.battle_event.connect(func(event: Dictionary) -> void:
+			tiny_events.append(event.duplicate(true))
+		)
+		tiny_battle.start()
+		tiny_battle.advance(0.85)
+		var tiny_casts := _events_of_type(tiny_events, "spell_cast")
+		if tiny_casts.size() != 2:
+			tiny_ok = false
+			continue
+		var tiny_cast: Dictionary = tiny_casts[0]
+		var tiny_saved := bool(tiny_cast.get("saved", false))
+		var tiny_damage := int(tiny_cast.get("damage", -1))
+		if tiny_saved:
+			tiny_saved_found = true
+			if tiny_damage != 1:
+				tiny_ok = false
+		else:
+			tiny_failed_found = true
+			if tiny_damage != 2:
+				tiny_ok = false
+		if tiny_saved_found and tiny_failed_found:
+			break
+	_check(tiny_ok and tiny_saved_found and tiny_failed_found, "saving throws: successful save halves 2 damage to 1 (minimum 1)")
+	# --- N-1: убийство цели заклинанием со спасброском ---
+	var kill2_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (kill2_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_cinder_fan":
+			(entry as Dictionary)["damage_dice"] = "20d20"
+	var kill2_rules := _combat_rules({
+		"rpg_abilities_enabled": false,
+		"rpg_spells_enabled": true,
+		"rpg_saving_throws_enabled": true,
+		"enemy_count_base": 2,
+		"enemy_count_max": 2,
+		"enemy_hp_base": 1,
+		"enemy_hp_per_floor": 0,
+		"enemy_hp_per_index": 0,
+		"enemy_defense_base": 0
+	})
+	var kill2_battle = BattleManager.new(31)
+	var kill2_party: Array[Dictionary] = [mage.duplicate(true)]
+	kill2_battle.setup(kill2_party, 1, kill2_rules, kill2_catalog)
+	var kill2_events: Array = []
+	kill2_battle.battle_event.connect(func(event: Dictionary) -> void:
+		kill2_events.append(event.duplicate(true))
+	)
+	kill2_battle.start()
+	kill2_battle.advance(0.85)
+	var kill2_casts := _events_of_type(kill2_events, "spell_cast")
+	var kill2_defeated := _events_of_type(kill2_events, "enemy_defeated")
+	var kill2_ok := kill2_casts.size() == 2 and kill2_defeated.size() == 2
+	for cast_event in kill2_casts:
+		var kill2_cast: Dictionary = cast_event
+		if int(kill2_cast.get("target_hp", -1)) != 0 or int(kill2_cast.get("damage", 0)) <= 0 or not kill2_cast.has("saved"):
+			kill2_ok = false
+	_check(kill2_ok, "saving throws: save spell killing targets emits enemy_defeated for each")
+	# --- N-1: отсутствие ключа rpg_saving_throws_enabled в кастомных правилах = правило выключено ---
+	var absent_rules := _combat_rules({
+		"rpg_abilities_enabled": false,
+		"rpg_spells_enabled": true,
+		"enemy_count_base": 2,
+		"enemy_count_max": 2,
+		"enemy_hp_base": 1000,
+		"enemy_defense_base": 0
+	})
+	absent_rules.erase("rpg_saving_throws_enabled")
+	var absent_data := _setup_battle([mage.duplicate(true)], absent_rules, 9, true)
+	absent_data["battle"].start()
+	absent_data["battle"].advance(0.85)
+	var absent_casts := _events_of_type(absent_data["events"], "spell_cast")
+	_check(absent_casts.size() == 2 and not (absent_casts[0] as Dictionary).has("saved") and not (absent_casts[0] as Dictionary).has("save_roll"), "saving throws: missing rule key in custom rules disables saves")
