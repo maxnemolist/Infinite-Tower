@@ -44,6 +44,9 @@ var rpg_consumables_enabled := true
 var rpg_critical_enabled := false
 var rpg_spells_enabled := false
 var rpg_consumable_usage: Dictionary = {}
+# `spell_warding_veil`: индекс героя в `party` → бонус защиты, активный до
+# начала его следующего хода (в текущей тиковой модели — до конца фазы врагов).
+var rpg_warding_active: Dictionary = {}
 var rpg_catalogs: Dictionary = {}
 var decision_service := CharacterDecisionService.new()
 var rpg_service := RpgCombatService.new()
@@ -58,6 +61,7 @@ func _init(seed_value: int = 0) -> void:
 func setup(source_party: Array[Dictionary], source_floor: int, source_rules: Dictionary = {}, source_rpg_catalogs: Dictionary = {}) -> void:
 	_reset_state()
 	rpg_consumable_usage.clear()
+	rpg_warding_active.clear()
 	floor_number = maxi(1, source_floor)
 	rpg_catalogs = source_rpg_catalogs
 	_apply_rules(source_rules)
@@ -227,6 +231,8 @@ func _process_round() -> void:
 	var living_enemies := _living(enemies)
 	if living_enemies.is_empty():
 		return
+	# Завеса действует до начала следующего хода героя — к новому раунду истекает.
+	rpg_warding_active.clear()
 	for hero in party:
 		if not bool(hero.get("alive", true)):
 			continue
@@ -289,7 +295,8 @@ func _process_round() -> void:
 		if targets.is_empty():
 			break
 		var target: Dictionary = _pick_random_unit(targets)
-		var damage := maxi(1, int(enemy.attack) - int(target.defense) + rng.randi_range(-enemy_damage_spread, enemy_damage_spread))
+		var warding_bonus := _rpg_warding_veil_bonus(target, enemy)
+		var damage := maxi(1, int(enemy.attack) - (int(target.defense) + warding_bonus) + rng.randi_range(-enemy_damage_spread, enemy_damage_spread))
 		target.hp = maxi(0, int(target.hp) - damage)
 		if int(target.hp) == 0:
 			target.alive = false
@@ -307,6 +314,80 @@ func _process_round() -> void:
 				"damage": damage,
 				"target_hp": int(target.hp)
 			})
+
+# Реакция `spell_warding_veil`: при вражеской атаке, пробивающей защиту героя
+# (`enemy.attack > defense`), герой с известной завесой и ячейкой получает
+# `defense_bonus` к защите до начала своего следующего хода (до конца фазы
+# врагов текущего раунда). Ячейка тратится один раз; повторные атаки в этом же
+# раунде бонус не списывают. Активные завесы ключуются по индексу героя в `party`
+# (уникален и не зависит от id/имени). Возвращает активный бонус защиты (0 — нет).
+func _rpg_warding_veil_bonus(target: Dictionary, enemy: Dictionary) -> int:
+	if not rpg_spells_enabled:
+		return 0
+	var target_index := _party_index_of(target)
+	if target_index < 0:
+		return 0
+	if rpg_warding_active.has(target_index):
+		return int(rpg_warding_active[target_index])
+	if int(enemy.get("attack", 0)) <= int(target.get("defense", 0)):
+		return 0
+	if not target.has("rpg_spells"):
+		return 0
+	var state_value: Variant = target.get("rpg_spells", {})
+	if typeof(state_value) != TYPE_DICTIONARY or (state_value as Dictionary).is_empty():
+		return 0
+	var state: Dictionary = state_value
+	var spells_value: Variant = state.get("spells", {})
+	if typeof(spells_value) != TYPE_DICTIONARY:
+		return 0
+	var spells: Dictionary = spells_value
+	if not spells.has("spell_warding_veil") or typeof(spells["spell_warding_veil"]) != TYPE_DICTIONARY:
+		return 0
+	var spell: Dictionary = spells["spell_warding_veil"]
+	if String(spell.get("casting_time", "")) != "reaction":
+		return 0
+	var level_value: Variant = spell.get("level", 1)
+	if typeof(level_value) != TYPE_INT:
+		return 0
+	var spell_level := int(level_value)
+	if spell_level < 0 or spell_level > 9:
+		return 0
+	var bonus_value: Variant = spell.get("defense_bonus", 0)
+	if typeof(bonus_value) != TYPE_INT:
+		return 0
+	var bonus := int(bonus_value)
+	if bonus <= 0 or bonus > 20:
+		return 0
+	if not _spell_slot_available(state, spell_level):
+		return 0
+	var slot_remaining := _consume_spell_slot(state, spell_level)
+	rpg_warding_active[target_index] = bonus
+	var actor_name := String(target.get("name", ""))
+	battle_event.emit({
+		"type": "spell_cast",
+		"spell_id": "spell_warding_veil",
+		"spell_name": String(spell.get("name", "spell_warding_veil")),
+		"spell_level": spell_level,
+		"category": "defense",
+		"actor": actor_name,
+		"target": actor_name,
+		"damage": 0,
+		"target_hp": 0,
+		"heal": 0,
+		"hp": int(target.get("hp", 0)),
+		"area": false,
+		"defense_bonus": bonus,
+		"slot_remaining": slot_remaining,
+		"decision_reason": "reaction_defense",
+		"explanation": "Атака «%s»." % String(enemy.get("name", ""))
+	})
+	return bonus
+
+func _party_index_of(target: Dictionary) -> int:
+	for index in range(party.size()):
+		if is_same(party[index], target):
+			return index
+	return -1
 
 func _choose_ability_decision(hero: Dictionary) -> Dictionary:
 	if not rpg_abilities_enabled or not hero.has("rpg_abilities"):
@@ -379,6 +460,8 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 	if typeof(spells[spell_id]) != TYPE_DICTIONARY:
 		return 0
 	var spell: Dictionary = spells[spell_id]
+	if String(spell.get("casting_time", "action")) != "action":
+		return 0
 	var spell_level := int(spell.get("level", 0))
 	if not _spell_slot_available(state, spell_level):
 		return 0

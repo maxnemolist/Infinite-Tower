@@ -74,8 +74,11 @@ func format_battle_event(event: Dictionary) -> String:
 				spell_target = "Цель"
 			var spell_category := String(event.get("category", ""))
 			var spell_heal := int(event.get("heal", 0))
+			var spell_defense_bonus := int(event.get("defense_bonus", 0))
 			var spell_line := ""
-			if spell_category == "heal" or (spell_category.is_empty() and spell_heal > 0):
+			if spell_category == "defense" or (spell_category.is_empty() and spell_heal <= 0 and spell_defense_bonus > 0):
+				spell_line = "[color=#9ed8ff]%s[/color] применяет «%s»: защита +%d до начала следующего хода." % [spell_actor, spell_name, spell_defense_bonus]
+			elif spell_category == "heal" or (spell_category.is_empty() and spell_heal > 0):
 				spell_line = "[color=#9ed8ff]%s[/color] применяет «%s»." % [spell_actor, spell_name]
 				if spell_heal > 0:
 					spell_line += " Восстановлено HP: %d." % spell_heal
