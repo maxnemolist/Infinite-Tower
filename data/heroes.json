@@ -159,7 +159,7 @@
         "proficiencies": ["armor_light", "armor_medium", "armor_heavy", "shield", "weapons_simple", "weapons_martial"],
         "known_spells": [],
         "abilities": ["ability_lay_on_hands"],
-        "equipment": {"weapon": "item_guard_blade", "armor": "item_leather_armor", "trinket": "item_guard_shield"}
+        "equipment": {"weapon": "item_guard_blade", "armor": "item_guard_shield", "trinket": "item_scout_lantern"}
       },
       "life": {
         "personality": {

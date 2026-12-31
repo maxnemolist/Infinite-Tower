@@ -39,7 +39,7 @@ RPG Identity/build героя вынесена в отдельный блок `h
 | h002 Лира | `race_elf` | `class_archer` | `subclass_shadow_master` | `background_veteran_guard` | — | `item_scout_bow` / `item_leather_armor` / `item_scout_lantern` |
 | h003 Элвин | `race_elf` | `class_mage` | `null` | `background_library_apprentice` | `spell_ember_bolt`, `spell_warding_veil`, `spell_cinder_fan` | — / `item_leather_armor` / `item_scout_lantern` |
 | h004 Мира | `race_human` | `class_support` | `subclass_hearth_keeper` | `background_library_apprentice` | `spell_mending_light`, `spell_warding_veil` | — / `item_leather_armor` / `item_scout_lantern` |
-| h005 Бран | `race_dwarf` | `class_guardian` | `null` | `background_veteran_guard` | — | `item_guard_blade` / `item_leather_armor` / `item_guard_shield` |
+| h005 Бран | `race_dwarf` | `class_guardian` | `null` | `background_veteran_guard` | — | `item_guard_blade` / `item_guard_shield` / `item_scout_lantern` |
 
 ## 3. Доменная модель `RpgProfileModel`
 
@@ -53,7 +53,7 @@ RPG Identity/build героя вынесена в отдельный блок `h
   - `proficiencies`: 1..16 уникальных значений, подмножество `proficiencies` класса;
   - `known_spells`: 0..12 уникальных заклинаний из `spell_ids` класса;
   - `abilities`: 0..8 уникальных способностей класса или выбранной специализации с `min_level ≤ hero_level`;
-  - `equipment`: слоты `weapon/armor/trinket`; `null` опускается; предмет существует; `weapon` — только `item_type=weapon`, `armor` — `armor` или `shield`, `trinket` — любой предмет;
+  - `equipment`: слоты `weapon/armor/trinket`; `null` опускается; предмет существует; `weapon` — только `item_type=weapon`, `armor` — `armor` или `shield`, `trinket` — любой предмет; боевые бонусы экипировки (оружие → урон, броня/щит → защита) применяются в бою через `RpgEquipmentService` (`docs/RPG_EQUIPMENT.md`), сам профиль при этом не меняется;
   - `hero_level` — целое 1..20 (`MAX_LEVEL`).
 - `effective_ability_scores(profile, catalogs) -> Dictionary` — базовые значения + расовые бонусы, итог ограничен 20.
 - `ability_modifier(score) -> int` — `floor((score - 10) / 2)`.
@@ -95,5 +95,5 @@ RPG Identity/build героя вынесена в отдельный блок `h
 ## 7. Ограничения и следующие шаги
 
 - UI пока не отображает полный `rpg` (народ/класс/характеристики/способности) — TD-41; `life`-панель не менялась.
-- `BattleManager`/`CharacterDecisionService` используют `rpg` только в первом боевом срезе (Воин, 2 способности — `docs/RPG_COMBAT_ADAPTATION.md`); AC/состояния/заклинания/остальные классы — TD-43; прогрессия XP/уровней реализована в этапе 3 (`docs/HERO_PROGRESSION.md`); эффекты экипировки — этап 5, мир/гильдия — этап 6 (TD-40).
+- `BattleManager`/`CharacterDecisionService` используют `rpg` в первом боевом срезе способностей (Воин, 2 способности — `docs/RPG_COMBAT_ADAPTATION.md`) и в первом срезе экипировки (бонусы оружия/брони/щита к урону/защите — `docs/RPG_EQUIPMENT.md`); AC/состояния/заклинания/остальные классы — TD-43, инвентарь/расходники/UI экипировки — TD-44; прогрессия XP/уровней реализована в этапе 3 (`docs/HERO_PROGRESSION.md`); эффекты экипировки — этап 5, мир/гильдия — этап 6 (TD-40).
 - `ability_scores` хранятся как базовые значения; итоговые считаются через `effective_ability_scores` (бонусы народов из `races.json`).

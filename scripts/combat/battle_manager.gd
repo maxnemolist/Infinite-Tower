@@ -2,6 +2,7 @@ extends RefCounted
 
 const CharacterDecisionService = preload("res://scripts/domain/character/character_decision_service.gd")
 const RpgCombatService = preload("res://scripts/domain/rpg/rpg_combat_service.gd")
+const RpgEquipmentService = preload("res://scripts/domain/rpg/rpg_equipment_service.gd")
 
 signal battle_event(event: Dictionary)
 signal state_changed
@@ -37,9 +38,11 @@ var finished := false
 var rng := RandomNumberGenerator.new()
 var rules: Dictionary = {}
 var rpg_abilities_enabled := true
+var rpg_equipment_enabled := true
 var rpg_catalogs: Dictionary = {}
 var decision_service := CharacterDecisionService.new()
 var rpg_service := RpgCombatService.new()
+var rpg_equipment_service := RpgEquipmentService.new()
 
 func _init(seed_value: int = 0) -> void:
 	if seed_value != 0:
@@ -57,6 +60,7 @@ func setup(source_party: Array[Dictionary], source_floor: int, source_rules: Dic
 		var hero_copy: Dictionary = source_hero.duplicate(true)
 		# Runtime combat state from a previous battle must never be trusted from input.
 		hero_copy.erase("rpg_abilities")
+		hero_copy.erase("rpg_equipment")
 		party.append(hero_copy)
 	enemies.clear()
 	var count_base := _rule_int("enemy_count_base", 3)
@@ -83,7 +87,25 @@ func setup(source_party: Array[Dictionary], source_floor: int, source_rules: Dic
 		})
 	for hero in party:
 		hero["alive"] = int(hero.get("hp", 0)) > 0
+	_init_rpg_equipment_state()
 	_init_rpg_ability_state()
+
+func _init_rpg_equipment_state() -> void:
+	for hero in party:
+		hero.erase("rpg_equipment")
+	if not rpg_equipment_enabled or rpg_catalogs.is_empty():
+		return
+	for hero in party:
+		var modifiers: Dictionary = rpg_equipment_service.equipment_modifiers(hero, rpg_catalogs)
+		if modifiers.is_empty():
+			continue
+		var attack_bonus := int(modifiers.get("attack_bonus", 0))
+		var defense_bonus := int(modifiers.get("defense_bonus", 0))
+		if attack_bonus == 0 and defense_bonus == 0 and String(modifiers.get("weapon_id", "")).is_empty() and String(modifiers.get("armor_id", "")).is_empty():
+			continue
+		hero["rpg_equipment"] = modifiers
+		hero["attack"] = int(hero.get("attack", 0)) + attack_bonus
+		hero["defense"] = int(hero.get("defense", 0)) + defense_bonus
 
 func _init_rpg_ability_state() -> void:
 	for hero in party:
@@ -103,6 +125,7 @@ func _apply_rules(source_rules: Dictionary) -> void:
 	hero_damage_spread = _rule_int("hero_damage_spread", HERO_DAMAGE_SPREAD)
 	enemy_damage_spread = _rule_int("enemy_damage_spread", ENEMY_DAMAGE_SPREAD)
 	rpg_abilities_enabled = _rule_bool("rpg_abilities_enabled", true)
+	rpg_equipment_enabled = _rule_bool("rpg_equipment_enabled", true)
 
 func _rule_bool(key: String, default_value: bool) -> bool:
 	if rules.has(key) and typeof(rules[key]) == TYPE_BOOL:

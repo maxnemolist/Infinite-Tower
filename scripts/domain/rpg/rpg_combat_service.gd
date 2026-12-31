@@ -97,5 +97,5 @@ func _index_abilities(catalogs: Dictionary) -> Dictionary:
 		return result
 	for entry in (raw as Array):
 		if typeof(entry) == TYPE_DICTIONARY and typeof(entry.get("id")) == TYPE_STRING:
-			result[String(entry["id"])] = entry
+			result[String(entry["id"]).strip_edges()] = entry
 	return result

@@ -11,7 +11,7 @@
 Границы:
 - **Нет runtime-зависимости от DND_Master_AI.** Игра читает только `res://data/rpg/*`; конвертер запускается офлайн разработчиком и в runtime/export не входит.
 - **RPG-слой отделён от Character Life.** `life` (`data/heroes.json`) не меняется; каталоги описывают народ, класс, специализацию, предысторию, характеристики, навыки, способности, заклинания, предметы, монстров, состояния и прогрессию.
-- **Полуавтоматический бой не заменяется.** Каталоги пока не подключены к `BattleManager`/`CharacterDecisionService`/сохранениям — это следующие этапы (§5).
+- **Полуавтоматический бой не заменяется.** Каталоги подключены к сохранениям и прогрессии (этапы 2–3), а также к первому срезу боя: способности Воина (`docs/RPG_COMBAT_ADAPTATION.md`) и бонусы экипировки (`docs/RPG_EQUIPMENT.md`); AC/состояния/заклинания/остальные классы не подключены (TD-43).
 - **Происхождение и оригинальность.** ID, описания и состав среза — оригинальные для INFINITE TOWER; часть названий способностей/состояний — адаптированные русские термины из разрешённого владельцем источника (D&D-inspired); длинные защищённые тексты источника не копируются.
 - **Механики и адаптации.** Механики, которые читаются из источника напрямую (хит-дайс, спасброски, карта навыков, параметры заклинаний/предметов/монстров, таблицы прогрессии, бонусы народов, эффекты и уровни способностей), извлекаются конвертером и сверяются `_assert`-ами. Осознанные упрощения среза помечены полем `adaptation` в данных и перечислены в §4.
 
@@ -106,12 +106,12 @@ python tools/dnd_convert.py --source <DND_Master_AI> --check
 1. ~~**RPG-профиль героя (этап 2):**~~ выполнено — `hero.rpg` в `data/heroes.json`, `RpgProfileModel`, `schema_version=2` + миграция v1→v2, legacy-восстановление, roundtrip-тесты (`docs/RPG_PROFILE_INTEGRATION.md`). `life` не смешивается с `rpg`.
 2. ~~**Прогрессия (этап 3):**~~ выполнено — `RpgProgressionService`, XP за победы, уровни/способности по `min_level`, ячейки, сохранение и UI (`docs/HERO_PROGRESSION.md`).
 3. **Боевая адаптация (этап 4):** частично — первый срез (Воин, `ability_second_wind`/`ability_action_surge`, откат `rpg_abilities_enabled`) в `docs/RPG_COMBAT_ADAPTATION.md`; AC/состояния/заклинания/остальные классы остаются (TD-43).
-4. **Предметы и экипировка (этап 5).**
+4. **Предметы и экипировка (этап 5):** частично — боевые бонусы `hero.rpg.equipment` (оружие → урон, броня/щит → защита) в `BattleManager`, откат `rpg_equipment_enabled` (`docs/RPG_EQUIPMENT.md`); инвентарь/расходники/UI выбора — TD-44.
 5. **Мир и гильдия (этап 6).** Расширение каталогов (18 навыков, 31 класс, 68 заклинаний, 29 архетипов и т.д.) — по мере появления механик, без раздувания среза.
 
 ## 7. Проверки
 
 - `tests/test_rpg_catalog_loader.gd` — загрузка реальных каталогов, состав/значения/типы (включая `min_level` и `adaptation`), manifest/атрибуция/`file_sha256`, перекрёстные ссылки, отсутствие локальных путей/runtime-зависимости, негативные manifest- и catalog-кейсы, позитивные фикстуры (`condition_apply` в состояниях, `spell_grant` в заклинаниях, пустые ячейки кастера, `reach`); изолированный `user://rpg_catalog_tests`, очистка после прогона.
-- Полный прогон 27 наборов на 2026-12-31: **3405 passed, 0 failed**, все exit 0 (`test_rpg_catalog_loader.gd` — 613; этап 2 добавил `test_rpg_profile_model.gd` 319 и `test_rpg_persistence.gd` 84, `test_hero_content_loader.gd` 135; этап 3 — `test_rpg_progression_service.gd` 345, `test_progression_persistence.gd` 118, `test_progression_ui.gd` 24; этап 4 — `test_rpg_combat.gd` 126, `test_battle_rules_loader.gd` 58).
+- Полный прогон 28 наборов на 2026-12-31: **3483 passed, 0 failed**, все exit 0 (`test_rpg_catalog_loader.gd` — 613; этап 2 добавил `test_rpg_profile_model.gd` 319 и `test_rpg_persistence.gd` 84, `test_hero_content_loader.gd` 135; этап 3 — `test_rpg_progression_service.gd` 345, `test_progression_persistence.gd` 118, `test_progression_ui.gd` 24; этап 4 — `test_rpg_combat.gd` 126, `test_battle_rules_loader.gd` 64; этап 5 — `test_rpg_equipment.gd` 70, `test_game_flow.gd` 121).
 - `--headless --path . --quit-after 10` и `--resolution 800x450` — exit 0.
 - `tools/dnd_convert.py --check` — «catalogs up to date (13 files)», exit 0.
