@@ -157,6 +157,7 @@ func _test_legacy_v1_without_metadata_loads_and_migrates() -> void:
 	_check(int(loaded.get("revision", -1)) == 0, "legacy: default revision 0")
 	_check(String(loaded.get("profile_id", "")) == "local-profile", "legacy: default profile_id")
 	_check(String(loaded.get("operation_id", "x")).is_empty(), "legacy: empty operation_id")
+	_check(typeof(loaded.get("guild_time", null)) == TYPE_INT and int(loaded.get("guild_time", -1)) == 0, "legacy: default guild_time 0")
 	_check(manager.save_game({"heroes": loaded["heroes"], "floor": loaded["floor"], "gold": loaded["gold"]}), "legacy: migration save succeeds")
 	var saved_text := FileAccess.get_file_as_string(TEST_PATH)
 	var parsed: Variant = JSON.parse_string(saved_text)

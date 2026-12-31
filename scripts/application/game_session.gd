@@ -50,11 +50,12 @@ func load_or_create() -> void:
 		return
 	floor_number = maxi(1, int(saved.get("floor", 1)))
 	gold = maxi(0, int(saved.get("gold", 100)))
+	guild_time = maxi(0, int(saved.get("guild_time", 0)))
 	if save_manager.last_load_status == SaveManager.LOAD_RECOVERED_FROM_BACKUP:
 		load_notice = _build_load_notice()
 
 func save_progress() -> bool:
-	return save_manager.save_game({"heroes": heroes, "floor": floor_number, "gold": gold})
+	return save_manager.save_game({"heroes": heroes, "floor": floor_number, "gold": gold, "guild_time": guild_time})
 
 func apply_battle_result(victory: bool, rules: Dictionary = {}) -> Dictionary:
 	var result: Dictionary = battle_result_service.apply_battle_result(heroes, floor_number, gold, victory, rules)

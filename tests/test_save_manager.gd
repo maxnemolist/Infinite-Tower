@@ -38,6 +38,7 @@ func _run_tests() -> void:
 	_test_invalid_state_does_not_overwrite_save()
 	_test_write_error_returns_false()
 	_test_damaged_primary_does_not_destroy_valid_backup()
+	_test_guild_time_roundtrip_and_defaults()
 
 func _new_manager() -> SaveManagerScript:
 	return SaveManagerScript.new(_base_path)
@@ -421,3 +422,51 @@ func _test_damaged_primary_does_not_destroy_valid_backup() -> void:
 	_check(int(backup.get("floor", 0)) == 2 and int(backup.get("gold", 0)) == 110, "damaged primary: backup keeps previous state")
 	var loaded: Dictionary = manager.load_game()
 	_check(manager.last_load_status == SaveManagerScript.LOAD_OK and int(loaded.get("floor", 0)) == 4, "damaged primary: new save loads")
+
+func _test_guild_time_roundtrip_and_defaults() -> void:
+	_cleanup()
+	var manager = _new_manager()
+	var state := _make_state(2, 120)
+	state["guild_time"] = 7
+	_check(manager.save_game(state), "guild time: save with guild_time succeeds")
+	var loaded: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManagerScript.LOAD_OK, "guild time: load OK")
+	_check(typeof(loaded.get("guild_time", null)) == TYPE_INT and int(loaded.get("guild_time", -1)) == 7, "guild time: restored as int")
+	var default_state := _make_state(2, 120)
+	_check(manager.save_game(default_state), "guild time: save without guild_time succeeds")
+	var loaded_default: Dictionary = manager.load_game()
+	_check(int(loaded_default.get("guild_time", -1)) == 0, "guild time: defaults to 0")
+	var legacy_raw := '{"version": 1, "heroes": [{"id": "h001", "name": "Рейн", "class": "Воин", "level": 1, "hp": 145, "max_hp": 145, "attack": 22, "defense": 8, "alive": true, "xp": 0}], "floor": 1, "gold": 100, "guild_time": 4.0}'
+	_write_raw(legacy_raw)
+	var legacy_manager = _new_manager()
+	var legacy_loaded: Dictionary = legacy_manager.load_game()
+	_check(legacy_manager.last_load_status == SaveManagerScript.LOAD_OK, "guild time: raw float save loads")
+	_check(typeof(legacy_loaded.get("guild_time", null)) == TYPE_INT and int(legacy_loaded.get("guild_time", -1)) == 4, "guild time: float normalized to int")
+	for entry in [["negative", -1], ["fractional", 1.5], ["string", "3"], ["boolean", true], ["null", null], ["array", []], ["object", {}], ["overflow", 2147483648]]:
+		_cleanup()
+		var invalid_raw := '{"version": 1, "heroes": [{"id": "h001", "name": "Рейн", "class": "Воин", "level": 1, "hp": 145, "max_hp": 145, "attack": 22, "defense": 8, "alive": true, "xp": 0}], "floor": 1, "gold": 100, "guild_time": %s}' % JSON.stringify(entry[1])
+		_write_raw(invalid_raw)
+		var invalid_manager = _new_manager()
+		var invalid_loaded: Dictionary = invalid_manager.load_game()
+		_check(invalid_loaded.is_empty(), "guild time invalid (%s): rejected" % String(entry[0]))
+		_check(invalid_manager.last_load_status == SaveManagerScript.LOAD_INVALID_STRUCTURE, "guild time invalid (%s): status" % String(entry[0]))
+	for bound in [0, 2147483647]:
+		_cleanup()
+		var bound_raw := '{"version": 1, "heroes": [{"id": "h001", "name": "Рейн", "class": "Воин", "level": 1, "hp": 145, "max_hp": 145, "attack": 22, "defense": 8, "alive": true, "xp": 0}], "floor": 1, "gold": 100, "guild_time": %s}' % JSON.stringify(bound)
+		_write_raw(bound_raw)
+		var bound_manager = _new_manager()
+		var bound_loaded: Dictionary = bound_manager.load_game()
+		_check(bound_manager.last_load_status == SaveManagerScript.LOAD_OK, "guild time bound (%d): loads" % bound)
+		_check(typeof(bound_loaded.get("guild_time", null)) == TYPE_INT and int(bound_loaded.get("guild_time", -1)) == bound, "guild time bound (%d): value restored" % bound)
+	_cleanup()
+	var guard_manager = _new_manager()
+	_check(guard_manager.save_game(_make_state(2, 120)), "guild time guard: base save succeeds")
+	var boundary_state := _make_state(2, 120)
+	boundary_state["guild_time"] = 2147483647
+	_check(guard_manager.save_game(boundary_state), "guild time guard: max int32 accepted")
+	for invalid_value in [null, -1, 2147483648, "5", 1.5]:
+		var bad_state := _make_state(2, 120)
+		bad_state["guild_time"] = invalid_value
+		_check(not guard_manager.save_game(bad_state), "guild time guard: invalid state value rejected (%s)" % str(invalid_value))
+	_check(guard_manager.load_game().get("guild_time", -1) == 2147483647, "guild time guard: rejected saves do not overwrite previous save")
+	_cleanup()

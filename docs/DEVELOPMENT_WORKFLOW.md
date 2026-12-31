@@ -127,17 +127,17 @@
 
 ### Текущее покрытие (на 2026-12-31)
 
-Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон: **1288 passed, 0 failed** в 17 наборах.
+Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон: **1334 passed, 0 failed** в 17 наборах.
 
 | Набор | Что проверяет | Проверок |
 |---|---|---|
-| `tests/test_save_manager.gd` (+ `faulty_save_manager.gd`) | атомарное сохранение, backup/rollback, инъекция сбоев, валидация | 154 |
-| `tests/test_save_metadata.gd` | метаданные, ревизии, legacy v1, невалидные метаданные | 69 |
+| `tests/test_save_manager.gd` (+ `faulty_save_manager.gd`) | атомарное сохранение, backup/rollback, инъекция сбоев, валидация, `guild_time` (границы/типы) | 189 |
+| `tests/test_save_metadata.gd` | метаданные, ревизии, legacy v1, невалидные метаданные | 70 |
 | `tests/test_battle_manager.gd` | изоляция профиля, RNG, фокус-приказ, лимит delta, события, правила, решения в событиях | 119 |
 | `tests/test_battle_rules_loader.gd` | загрузка и валидация `data/battle_rules.json` | 44 |
 | `tests/test_battle_result_service.gd` | награды, восстановление героев, кастомные правила | 18 |
-| `tests/test_game_session.gd` | сессия: старт из данных, победа/поражение, события личности, прогресс целей, инициативы, цикл гильдии/fallback/миграция, save/load, повреждённый сейв | 76 |
-| `tests/test_game_flow.gd` | UI/поток: выбор героя и панель личности, старт по команде, бой, сохранение в бою, победа, перезагрузка, autosave, причина решения в логе, день гильдии и журнал | 84 |
+| `tests/test_game_session.gd` | сессия: старт из данных, победа/поражение, события личности, прогресс целей, инициативы, цикл гильдии/fallback/миграция, save/load, `guild_time`/backup, повреждённый сейв | 82 |
+| `tests/test_game_flow.gd` | UI/поток: выбор героя и панель личности, старт по команде, бой, сохранение в бою, победа, перезагрузка, autosave, причина решения в логе, день гильдии, журнал и сохранение `guild_time` | 88 |
 | `tests/test_hero_content_loader.gd` | загрузка и валидация `data/heroes.json`, блока `life` и целей | 63 |
 | `tests/test_input_adapter.gd` | команды кнопок и payload (включая `CMD_GUILD_DAY`) | 10 |
 | `tests/test_project_settings.gd` | landscape, stretch/aspect, main scene | 5 |
@@ -267,7 +267,7 @@ gh repo view maxnemolist/Infinite-Tower --json nameWithOwner,visibility,defaultB
 ### Godot и тесты
 
 - Godot 4.8 доступен только как `./Godot_v4.8-stable_win64.exe` в корне; в `PATH` отсутствует.
-- Headless-импорт и загрузка сцены выполняются успешно; суммарный прогон автотестов: `1288 passed, 0 failed` (ожидаемые ERROR/WARNING от негативных сценариев).
+- Headless-импорт и загрузка сцены выполняются успешно; суммарный прогон автотестов: `1334 passed, 0 failed` (ожидаемые ERROR/WARNING от негативных сценариев).
 - Автотесты ядра, контента, сессии и smoke-потока добавлены в `tests/`; Android SDK/JDK и export templates не проверялись, Android-сборка не выполнялась.
 
 ### Продуктовые ограничения (из аудита, вне рамок настройки)

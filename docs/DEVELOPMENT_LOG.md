@@ -179,6 +179,18 @@
 
 ---
 
+## 2026-12-31 — Этап TD-37: сохранение `guild_time` в схеме сейва
+
+- **Ветка/PR:** `feature/save-guild-time` (от `feature/character-ui-journal`; отдельный PR).
+- **Сделано:** в `SaveManager` добавлено опциональное поле верхнего уровня `guild_time` (целое ≥0 в диапазоне int32; при отсутствии — 0 для legacy-сейвов; целочисленный float нормализуется в int; отрицательные, дробные, строки, bool, null, массивы, объекты и переполнение int32 отклоняются с `LOAD_INVALID_STRUCTURE`); поле включается в `_prepare_payload` и возвращается в payload; `_is_integral_number` теперь применяет одинаковый int32-диапазон к `TYPE_INT` и `TYPE_FLOAT`. `GameSession.save_progress()` сохраняет `guild_time`, `load_or_create()` загружает его (fallback 0, сброс при новой/повреждённой игре, восстановление из backup). Из статуса UI убрана пометка «(в сессии)»; README обновлён. `schema_version` остался 1 (поле аддитивное, старые сейвы совместимы).
+- **Аудит:** независимый read-only аудит (Critical/High/Medium нет); по Low/Nit исправлены: единый int32-диапазон для int/float, тесты границ 0/2147483647, невалидных null/array/object/overflow и отказа `save_game` без перезаписи, тесты backup/rollback `guild_time` и сброса при повреждённом сейве, уточнена документация.
+- **Тесты:** `SaveManager` 189 (roundtrip, default 0, float→int, 8 невалидных типов/значений, границы 0/2147483647, guard-сохранение), `SaveMetadata` 70 (legacy default 0), `GameSession` 82 (персистентность, backup-восстановление, сброс при повреждённом сейве), `GameFlow` 88 (сохранение/автосохранение/перезагрузка дня гильдии); всего 17 наборов — **1334 passed, 0 failed**.
+- **Проверено:** полный прогон 17 наборов — 1334 passed, 0 failed, exit 0; синтаксис затронутых скриптов и headless-сцена — exit 0.
+- **Ограничения:** визуальная проверка UI на Windows/Android не выполнялась; UI-код остаётся в `game.gd` (TD-09).
+- **Следующий этап:** TD-34 (миграция legacy-героев) или TD-18/TD-19 (`SaveRepository`).
+
+---
+
 ## Шаблон записи
 
 ```markdown
