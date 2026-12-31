@@ -17,6 +17,7 @@ func _run_tests() -> void:
 	_test_null_button_is_safe()
 	_test_send_command()
 	_test_guild_day_command()
+	_test_buy_command()
 	_test_commander_commands()
 	_test_key_bindings()
 
@@ -83,6 +84,17 @@ func _test_guild_day_command() -> void:
 	_check(_commands.size() == 1 and String(_commands[0]["command"]) == InputAdapter.CMD_GUILD_DAY, "guild day: command emitted")
 	button.free()
 
+func _test_buy_command() -> void:
+	_commands.clear()
+	var adapter = InputAdapter.new()
+	adapter.command_requested.connect(_record)
+	var button := Button.new()
+	adapter.bind_button(button, InputAdapter.CMD_BUY_ITEM)
+	button.pressed.emit()
+	_check(_commands.size() == 1 and String(_commands[0]["command"]) == InputAdapter.CMD_BUY_ITEM, "buy item: command emitted")
+	button.free()
+	_check(InputAdapter.CMD_BUY_ITEM == "buy_item", "buy item: constant name")
+
 func _test_commander_commands() -> void:
 	_commands.clear()
 	var adapter = InputAdapter.new()
@@ -114,6 +126,7 @@ func _test_key_bindings() -> void:
 	_check(adapter.key_bindings.get(KEY_1, "") == InputAdapter.CMD_PRAISE, "keys: 1 maps to praise")
 	_check(adapter.key_bindings.get(KEY_2, "") == InputAdapter.CMD_REPRIMAND, "keys: 2 maps to reprimand")
 	_check(adapter.key_bindings.get(KEY_3, "") == InputAdapter.CMD_REST, "keys: 3 maps to rest")
+	_check(adapter.key_bindings.get(KEY_B, "") == InputAdapter.CMD_BUY_ITEM, "keys: B maps to buy item")
 	_check(adapter.key_bindings.get(KEY_SPACE, "") == InputAdapter.CMD_TOGGLE_PAUSE, "keys: Space maps to pause")
 	_check(adapter.key_bindings.get(KEY_ENTER, "") == InputAdapter.CMD_START_BATTLE, "keys: Enter maps to start battle")
 	_check(adapter.key_bindings.get(KEY_F, "") == InputAdapter.CMD_FOCUS_TARGET, "keys: F maps to focus order")

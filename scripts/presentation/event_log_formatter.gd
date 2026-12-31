@@ -28,6 +28,19 @@ const COMMANDER_FAILURE_LABELS := {
 	"not_applied": "событие не применено",
 	"no_effect": "состояние героя не изменилось"
 }
+const PURCHASE_FAILURE_LABELS := {
+	"invalid_quantity": "некорректное количество",
+	"hero_not_found": "герой не найден",
+	"hero_without_rpg": "у героя нет RPG-профиля",
+	"invalid_inventory": "инвентарь героя повреждён",
+	"catalogs_unavailable": "RPG-каталоги недоступны",
+	"item_not_found": "предмет не найден",
+	"item_not_purchasable": "предмет нельзя купить",
+	"total_cost_limit": "сумма покупки слишком велика",
+	"not_enough_gold": "недостаточно золота",
+	"quantity_limit": "превышен предел количества",
+	"inventory_full": "инвентарь заполнен"
+}
 
 func format_battle_event(event: Dictionary) -> String:
 	match String(event.get("type", "")):
@@ -132,6 +145,23 @@ func format_consumable_granted(entry: Dictionary) -> String:
 	if quantity <= 0:
 		return ""
 	return "%s: получено «%s» ×%d." % [hero_name, item_name, quantity]
+
+func format_item_purchased(result: Dictionary) -> String:
+	var hero_name := String(result.get("hero_name", "")).strip_edges()
+	if hero_name.is_empty():
+		hero_name = "Герой"
+	var item_name := String(result.get("item_name", "")).strip_edges()
+	if item_name.is_empty():
+		item_name = "Предмет"
+	var quantity := maxi(0, int(result.get("quantity", 0)))
+	if quantity <= 0:
+		return ""
+	var total_cost := maxi(0, int(result.get("total_cost", 0)))
+	var gold := maxi(0, int(result.get("gold", 0)))
+	return "%s: куплено «%s» ×%d за %d золота (осталось %d)." % [hero_name, item_name, quantity, total_cost, gold]
+
+func purchase_failure_label(reason: String) -> String:
+	return String(PURCHASE_FAILURE_LABELS.get(reason, reason))
 
 func format_guild_event(event: Dictionary, heroes: Array = []) -> String:
 	var hero_name := _string_or_empty(event.get("hero_name", "")).strip_edges()

@@ -23,6 +23,7 @@ func _run() -> void:
 	await _test_full_flow()
 	await _test_consumable_persistence_ui()
 	await _test_restock_ui()
+	await _test_purchase_ui()
 	_cleanup()
 	print("\nGameFlow tests: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
@@ -128,6 +129,70 @@ func _test_restock_ui() -> void:
 		var saved_inventory: Array = (saved_heroes[1]["rpg"] as Dictionary).get("inventory", [])
 		saved_ok = saved_inventory.size() == 1 and String((saved_inventory[0] as Dictionary).get("item_id", "")) == "item_restoration_draught" and int((saved_inventory[0] as Dictionary).get("quantity", 0)) == 1
 	_check(saved_ok, "restock UI: granted draught autosaved with item id and quantity")
+	game.queue_free()
+	await process_frame
+	_cleanup()
+
+func _test_purchase_ui() -> void:
+	_cleanup()
+	var scene: PackedScene = load("res://scenes/main.tscn")
+	_check(scene != null, "purchase UI: main scene loads")
+	if scene == null:
+		return
+	var game = scene.instantiate()
+	game.save_manager.save_path = SAVE_PATH
+	root.add_child(game)
+	await process_frame
+	_check(game.buy_button != null and game.buy_button.focus_mode == Control.FOCUS_NONE, "purchase UI: buy button created without focus")
+	_check(not game.buy_button.disabled, "purchase UI: buy button enabled initially")
+	(game.hero_container.get_child(1) as Button).pressed.emit()
+	await process_frame
+	game.buy_button.pressed.emit()
+	await process_frame
+	var log_text: String = game.log_box.get_parsed_text()
+	_check(int(game.gold) == 50, "purchase UI: gold 100 -> 50")
+	_check(log_text.contains("Лира: куплено «Настой восстановления» ×1 за 50 золота (осталось 50)."), "purchase UI: purchased line logged")
+	var h002_inventory: Array = game.session.heroes[1]["rpg"]["inventory"]
+	_check(h002_inventory.size() == 1 and int((h002_inventory[0] as Dictionary).get("quantity", 0)) == 2, "purchase UI: selected hero inventory incremented")
+	var saved := _load_saved()
+	var saved_heroes: Array = saved.get("heroes", [])
+	_check(int(saved.get("gold", -1)) == 50, "purchase UI: gold autosaved")
+	var saved_ok := saved_heroes.size() == 5
+	if saved_ok:
+		var saved_inventory: Array = (saved_heroes[1]["rpg"] as Dictionary).get("inventory", [])
+		saved_ok = saved_inventory.size() == 1 and String((saved_inventory[0] as Dictionary).get("item_id", "")) == "item_restoration_draught" and int((saved_inventory[0] as Dictionary).get("quantity", 0)) == 2
+	_check(saved_ok, "purchase UI: bought draught autosaved")
+	_check(game.hero_detail_label.text.contains("Настой восстановления ×2"), "purchase UI: hero detail shows updated inventory")
+	game.buy_button.pressed.emit()
+	await process_frame
+	_check(int(game.gold) == 0 and int(((game.session.heroes[1]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 3, "purchase UI: second buy stacks to 3")
+	game.buy_button.pressed.emit()
+	await process_frame
+	_check(int(game.gold) == 0 and int(((game.session.heroes[1]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 3, "purchase UI: failed buy keeps gold and inventory")
+	_check(game.log_box.get_parsed_text().contains("Не удалось купить предмет: недостаточно золота"), "purchase UI: failure logged")
+	game.gold = 100
+	var buy_key := InputEventKey.new()
+	buy_key.keycode = KEY_B
+	buy_key.pressed = true
+	game._unhandled_input(buy_key)
+	await process_frame
+	_check(int(game.gold) == 50 and int(((game.session.heroes[1]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 4, "purchase UI: keyboard B buys for selected hero")
+	game._select_hero("missing")
+	_check(game.buy_button.disabled, "purchase UI: buy button disabled for unknown selection")
+	game._select_hero("h002")
+	_check(not game.buy_button.disabled, "purchase UI: buy button enabled for selected hero")
+	game.battle_running = true
+	game._refresh_controls()
+	_check(game.buy_button.disabled, "purchase UI: buy button disabled during battle")
+	var battle_buy_key := InputEventKey.new()
+	battle_buy_key.keycode = KEY_B
+	battle_buy_key.pressed = true
+	game._unhandled_input(battle_buy_key)
+	await process_frame
+	_check(int(game.gold) == 50 and int(((game.session.heroes[1]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 4, "purchase UI: keyboard B ignored during battle")
+	game.battle_running = false
+	game._refresh_controls()
+	_check(not game.buy_button.disabled, "purchase UI: buy button enabled outside battle")
 	game.queue_free()
 	await process_frame
 	_cleanup()
