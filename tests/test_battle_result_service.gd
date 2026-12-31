@@ -43,13 +43,13 @@ func _test_victory_reward_and_progress() -> void:
 	var heroes: Array[Dictionary] = [_make_hero("h001", 100, true)]
 	_check(service.victory_gold_reward(1) == 35, "reward: floor 1 gives 35")
 	_check(service.victory_gold_reward(3) == 45, "reward: floor 3 gives 45")
-	_check(service.victory_xp_reward(1) == 75, "reward: floor 1 gives 75 xp")
-	_check(service.victory_xp_reward(5) == 135, "reward: floor 5 gives 135 xp")
+	_check(service.victory_xp_reward(1) == 110, "reward: floor 1 gives 110 xp")
+	_check(service.victory_xp_reward(5) == 230, "reward: floor 5 gives 230 xp")
 	var result: Dictionary = service.apply_battle_result(heroes, 1, 100, true)
 	_check(int(result.get("floor", 0)) == 2, "victory: floor increments")
 	_check(int(result.get("gold", 0)) == 135, "victory: gold increases by reward")
 	_check(int(result.get("gold_reward", 0)) == 35, "victory: reward reported")
-	_check(int(result.get("xp_reward", 0)) == 75, "victory: xp reward reported")
+	_check(int(result.get("xp_reward", 0)) == 110, "victory: xp reward reported")
 	_check(int(heroes[0].get("xp", -1)) == 0, "victory: battle result service does not mutate hero xp")
 	var result_high: Dictionary = service.apply_battle_result(heroes, 5, 0, true)
 	_check(int(result_high.get("floor", 0)) == 6, "victory high floor: floor increments")
@@ -93,4 +93,4 @@ func _test_custom_rules() -> void:
 	_check(int(result.get("gold_reward", 0)) == 16, "custom rules: reported reward")
 	_check(int(result.get("xp_reward", 0)) == 70, "custom rules: reported xp reward")
 	var defaults := {"reward_base_gold": 10, "reward_gold_per_floor": 2}
-	_check(service.victory_xp_reward(1, defaults) == 75, "custom rules: xp falls back to defaults")
+	_check(service.victory_xp_reward(1, defaults) == 110, "custom rules: xp falls back to defaults")

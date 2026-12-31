@@ -11,6 +11,9 @@ const RpgProfileModel = preload("res://scripts/domain/rpg/rpg_profile_model.gd")
 const MAX_HERO_LEVEL := 20
 const MAX_XP := 2147483647
 const ASI_LEVELS := [4, 8, 12, 16, 19]
+const ABILITY_ORDER := ["STR", "DEX", "CON", "INT", "WIS", "CHA"]
+const ABILITY_CAP := 20
+const ASI_AMOUNT := 2
 
 var last_error := ""
 var _profile_model = RpgProfileModel.new()
@@ -171,14 +174,31 @@ func apply_xp(hero: Variant, amount: Variant, catalogs: Dictionary) -> Dictionar
 	var unlocked_flat: Array = []
 	var unlocked_ids: Array = []
 	var asi_levels: Array = []
+	var ability_score_improvements: Array = []
+	# Рабочая копия характеристик для ASI (+2 к основной характеристике на
+	# уровнях 4/8/12/16/19, потолок 20): применяется только при валидном `rpg`
+	# и классе (`can_unlock`), копия фиксируется в герое после проверок.
+	var working_scores: Dictionary = {}
+	if can_unlock:
+		var raw_context_scores: Variant = rpg_context.get("ability_scores", {})
+		if typeof(raw_context_scores) == TYPE_DICTIONARY:
+			working_scores = (raw_context_scores as Dictionary).duplicate(true)
+	var spellcasting_ability := String(rpg_context.get("spellcasting_ability", "")).strip_edges()
 	for next_level in range(level_before + 1, target_level + 1):
 		var step_unlocked: Array = []
+		var asi_applied: Dictionary = {}
 		var level_entry := _level_entry_in(progression, next_level)
 		var asi := false
 		if not level_entry.is_empty():
 			asi = bool(level_entry.get("ability_score_improvement", false))
 		if asi:
 			asi_levels.append(next_level)
+			if can_unlock:
+				asi_applied = _apply_asi(working_scores, spellcasting_ability)
+				if not asi_applied.is_empty():
+					var improvement: Dictionary = asi_applied.duplicate(true)
+					improvement["level"] = next_level
+					ability_score_improvements.append(improvement)
 		if can_unlock:
 			for ability_id in (rpg_context["allowed_ability_ids"] as Array):
 				var ability_key := String(ability_id)
@@ -201,7 +221,8 @@ func apply_xp(hero: Variant, amount: Variant, catalogs: Dictionary) -> Dictionar
 		level_ups.append({
 			"level": next_level,
 			"unlocked_abilities": step_unlocked,
-			"ability_score_improvement": asi
+			"ability_score_improvement": asi,
+			"asi_applied": asi_applied
 		})
 
 	# All validation passed: mutate the hero deterministically.
@@ -210,6 +231,11 @@ func apply_xp(hero: Variant, amount: Variant, catalogs: Dictionary) -> Dictionar
 	if can_unlock and working_abilities.size() != (rpg_context["abilities"] as Array).size():
 		var raw_rpg: Dictionary = hero_dict["rpg"]
 		raw_rpg["abilities"] = working_abilities.duplicate()
+	if can_unlock and not ability_score_improvements.is_empty():
+		var raw_rpg_scores: Variant = hero_dict.get("rpg", null)
+		if typeof(raw_rpg_scores) == TYPE_DICTIONARY:
+			var rpg_scores: Dictionary = raw_rpg_scores
+			rpg_scores["ability_scores"] = working_scores.duplicate(true)
 	# Рост боевых характеристик за новые уровни (TD-42): hp/max_hp += среднее
 	# хитового кубика класса (`hit_die`), attack += 1 за уровень, defense += 1
 	# при переходе на чётный уровень (2, 4, ...). Только при валидном `rpg` и
@@ -268,6 +294,7 @@ func apply_xp(hero: Variant, amount: Variant, catalogs: Dictionary) -> Dictionar
 		"unlocked_abilities": unlocked_flat,
 		"unlocked_ability_ids": unlocked_ids,
 		"asi_levels": asi_levels,
+		"ability_score_improvements": ability_score_improvements,
 		"proficiency_bonus": proficiency_bonus_for_level(target_level, catalogs),
 		"spell_slots": spell_slots_for(hero_dict, catalogs),
 		"combat_growth": combat_growth,
@@ -283,7 +310,9 @@ func _build_unlock_context(hero: Dictionary, catalogs: Dictionary, target_level:
 		"allowed_ability_ids": [],
 		"ability_catalog": {},
 		"class_id": "",
-		"hit_die": ""
+		"hit_die": "",
+		"ability_scores": {},
+		"spellcasting_ability": ""
 	}
 	# Only a fully valid RPG profile may receive unlocked abilities; malformed rpg
 	# data is left untouched (only level/xp are updated).
@@ -324,7 +353,49 @@ func _build_unlock_context(hero: Dictionary, catalogs: Dictionary, target_level:
 	context["ability_catalog"] = abilities_catalog
 	context["class_id"] = class_id
 	context["hit_die"] = str(class_entry.get("hit_die", ""))
+	var raw_scores: Variant = rpg_profile.get("ability_scores", {})
+	if typeof(raw_scores) == TYPE_DICTIONARY:
+		context["ability_scores"] = (raw_scores as Dictionary).duplicate(true)
+	context["spellcasting_ability"] = String(class_entry.get("spellcasting_ability", "")).strip_edges()
 	return context
+
+# ASI (+2): если у класса есть заклинательная характеристика, она присутствует
+# в профиле и ещё не достигла потолка — повышается она; иначе — наибольшая из
+# ещё не достигших потолка характеристик (при равенстве первая в
+# ABILITY_ORDER: STR, DEX, CON, INT, WIS, CHA). Потолок — 20 (излишек
+# срезается: 19 + 2 → 20, amount = 1). Возвращает `{ability_id, amount,
+# score_before, score_after}` или `{}`, если применить нечего (нет валидных
+# характеристик или все они уже на 20). Мутирует переданную рабочую копию
+# `scores`.
+func _apply_asi(scores: Dictionary, spellcasting_ability: String) -> Dictionary:
+	if scores.is_empty():
+		return {}
+	var chosen := ""
+	if not spellcasting_ability.is_empty() and scores.has(spellcasting_ability) and _is_integral_number(scores[spellcasting_ability]):
+		if int(scores[spellcasting_ability]) < ABILITY_CAP:
+			chosen = spellcasting_ability
+	if chosen.is_empty():
+		var best_score := -2147483648
+		for ability_id in ABILITY_ORDER:
+			if not scores.has(ability_id):
+				continue
+			var raw_score: Variant = scores[ability_id]
+			if not _is_integral_number(raw_score):
+				continue
+			var score := int(raw_score)
+			if score >= ABILITY_CAP or score <= best_score:
+				continue
+			best_score = score
+			chosen = ability_id
+	if chosen.is_empty():
+		return {}
+	var current := int(scores[chosen])
+	var amount := mini(ASI_AMOUNT, ABILITY_CAP - current)
+	if amount <= 0:
+		return {}
+	var after := current + amount
+	scores[chosen] = after
+	return {"ability_id": chosen, "amount": amount, "score_before": current, "score_after": after}
 
 # Среднее значение хитового кубика класса (`NdM`): ceil(N*(M+1)/2), например
 # 1d10 → 6, 1d8 → 5, 1d6 → 4; невалидная строка → 0.
@@ -465,6 +536,7 @@ func _fail_result(message: String, reason: String) -> Dictionary:
 		"unlocked_abilities": [],
 		"unlocked_ability_ids": [],
 		"asi_levels": [],
+		"ability_score_improvements": [],
 		"proficiency_bonus": 0,
 		"spell_slots": {},
 		"combat_growth": {},

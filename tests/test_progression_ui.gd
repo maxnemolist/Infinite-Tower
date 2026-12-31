@@ -55,6 +55,8 @@ func _test_ui() -> void:
 	var initial_card := game.hero_container.get_child(0) as Button
 	_check(initial_card != null and initial_card.text.contains("ОПЫТ 0"), "ui: initial card shows xp 0")
 	_check(initial_card != null and initial_card.text.contains("УР. 1"), "ui: initial card shows level 1")
+	# Легаси-герой без rpg (h005) получает уровни/XP, но ASI не применяется — fallback-строка журнала.
+	(game.heroes[4] as Dictionary).erase("rpg")
 
 	game.battle_rules = {
 		"reward_base_gold": 5,
@@ -70,7 +72,10 @@ func _test_ui() -> void:
 	_check(log_text.contains("Рейн достигает уровня 5!"), "ui: level 5 log line")
 	_check(log_text.contains("Рейн: новые способности — Рывок действия."), "ui: action surge log line")
 	_check(log_text.contains("Рейн: новые способности — Точный расчёт."), "ui: improved critical log line")
-	_check(log_text.contains("Рейн: доступно улучшение характеристик (ASI)."), "ui: ASI log line")
+	_check(log_text.contains("Рейн: улучшение характеристик — STR +2 (17)."), "ui: ASI applied log line")
+	_check(int(((game.heroes[0]["rpg"] as Dictionary)["ability_scores"] as Dictionary).get("STR", 0)) == 17, "ui: session hero ASI applied to ability score")
+	_check(log_text.contains("Бран: улучшение характеристик (ASI) не применено."), "ui: legacy hero ASI fallback log line")
+	_check(not log_text.contains("Бран: улучшение характеристик —") and not game.heroes[4].has("rpg"), "ui: legacy hero gets no ASI and no invented rpg")
 	_check(log_text.contains("Рейн: HP +24, атака +4, защита +2."), "ui: combat growth log line")
 	_check(log_text.find("Рейн достигает уровня 5!") < log_text.find("Рейн: HP +24, атака +4, защита +2."), "ui: combat growth logged after level up")
 	_check(not log_text.contains("Опыт не начислен"), "ui: no skip message on success")

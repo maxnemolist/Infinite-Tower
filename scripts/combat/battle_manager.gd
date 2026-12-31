@@ -13,9 +13,9 @@ const MAX_ADVANCE_DELTA := 1.0
 const MAX_ROUNDS_PER_ADVANCE := 4
 const HERO_DAMAGE_SPREAD := 3
 const ENEMY_DAMAGE_SPREAD := 2
-# Fallback-значения совпадают с `data/battle_rules.json` (этап 17, `docs/BALANCE_PASS.md`).
+# Fallback-значения совпадают с `data/battle_rules.json` (этап 17 и этап 21: `enemy_hp_per_floor` 10→12, `docs/BALANCE_PASS.md`).
 const ENEMY_BASE_HP := 55
-const ENEMY_HP_PER_FLOOR := 10
+const ENEMY_HP_PER_FLOOR := 12
 const ENEMY_HP_PER_INDEX := 8
 const ENEMY_BASE_ATTACK := 8
 const ENEMY_ATTACK_PER_FLOOR := 1

@@ -12,7 +12,7 @@
 
 - профиль героя валидируется `RpgProfileModel.validate(hero.rpg, catalogs, hero.level)`; невалидный `hero`/`rpg`/каталоги → `{ok: false, reason}` без броска;
 - навык берётся из каталога `skills` (`id`, `name`, `ability_id`); неизвестный навык → `unknown_skill`, недопустимая характеристика → `invalid_skill`;
-- **модификатор характеристики** = `RpgProfileModel.ability_modifier(эффективная характеристика)` — эффективные характеристики включают расовые бонусы (`effective_ability_scores`);
+- **модификатор характеристики** = `RpgProfileModel.ability_modifier(эффективная характеристика)` — эффективные характеристики включают расовые бонусы (`effective_ability_scores`) и ASI-повышения характеристики при уровне (`docs/HERO_PROGRESSION.md`);
 - **бонус мастерства** = `proficiency_bonus` уровня героя из `progression.json`, если навык есть в `hero.rpg.skills` (владение навыком), иначе 0;
 - **бонусы способностей** = сумма эффектов `{type: "skill_bonus", value: "<skill_id>", amount: N}` пассивных (`activation: "passive"`) способностей из `hero.rpg.abilities` (каталог `class_abilities`); каждое `amount` — целое 1..20, иначе эффект игнорируется; сумма ограничена `MAX_SKILL_BONUS = 20`; имена способностей возвращаются в `ability_bonus_names`. Опция `options.abilities_enabled` (bool, по умолчанию `true`) отключает бонусы способностей; не-bool значение игнорируется (остаётся `true`). Боевое правило `rpg_abilities_enabled` внебоевые проверки не отключает (в `data/battle_rules.json` оно `true`); для отката/тестов используйте опцию;
 - `total_modifier = ability_modifier + proficiency_bonus + ability_bonus`.
@@ -56,7 +56,7 @@ WIS 14 (модификатор +2), владение `skill_survival` (PB +2), `
 - `tests/test_game_session.gd` — 149 → **182**: `_test_guild_skill_checks` — цикл гильдии с разведкой Лиры: одна проверка, поля (hero_id/hero_name/skill_id/dc/cycle/game_time/WIS+2/PB+2/favored +2/имя/total +6/d20/total/success/reward), `exploration_gold`, изменение `session.gold`, детерминизм в новой сессии, второй день гильдии (время 2, другой seed, бонус сохранён), сохранение/загрузка золота, недоступные каталоги (проверки пропущены, золото не изменилось), отклонение невалидного цикла; после аудита: два дня подряд (`cycles = 2`, времена 1 и 2, сумма наград), clamp золота у int32 (отчётный `exploration_gold` — фактический прирост), fallback `game_time` на `guild_time` при отсутствии поля в событии.
 - `tests/test_game_flow.gd` — 167 → **173**: день гильдии логирует `Лира: проверка «Выживание»: d20 …`, `способности +2 («Заклятый враг»)`, итог/исход и суффикс награды сверяются с `RpgSkillCheckService` динамически (без жёстких roll/total), золото 135 + награда и автосохранение награды.
 - `tests/test_presentation_formatters.gd` — 94 → **101**: `format_skill_check` — успех/провал, пустая запись, fallback имён, отрицательный модификатор, отсутствие бонуса/награды, фильтрация имён и произвольная награда, нулевой модификатор.
-- Полный прогон: **30 наборов — 4643 passed, 0 failed**, все exit 0; headless-сцена (обычная и 800x450) — exit 0; `--check-only` изменённых скриптов — exit 0.
+- Полный прогон: **30 наборов — 4696 passed, 0 failed**, все exit 0; headless-сцена (обычная и 800x450) — exit 0; `--check-only` изменённых скриптов — exit 0.
 
 ## 5. Ограничения и следующие шаги
 

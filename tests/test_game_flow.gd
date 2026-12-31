@@ -422,7 +422,7 @@ func _test_full_flow() -> void:
 	_check(game.enemy_container.get_child_count() == 1, "flow: board cleared after finish")
 	_check(game.focus_button.text == "Тактический приказ", "flow: focus button text reset")
 	_check(game.log_box.get_parsed_text().contains("Победа"), "flow: victory logged")
-	_check(game.log_box.get_parsed_text().contains("Опыт отряда: +75"), "flow: xp reward logged")
+	_check(game.log_box.get_parsed_text().contains("Опыт отряда: +110"), "flow: xp reward logged")
 
 	var saved_after := _load_saved()
 	_check(int(saved_after.get("floor", 0)) == 2 and int(saved_after.get("gold", 0)) == 135, "flow: post-battle save has progress")
@@ -430,9 +430,9 @@ func _test_full_flow() -> void:
 	_check(saved_heroes.size() == 5 and _all_heroes_full(saved_heroes), "flow: post-battle save has restored heroes")
 	var all_xp_saved := true
 	for saved_hero in saved_heroes:
-		if typeof(saved_hero) != TYPE_DICTIONARY or int((saved_hero as Dictionary).get("xp", -1)) != 75:
+		if typeof(saved_hero) != TYPE_DICTIONARY or int((saved_hero as Dictionary).get("xp", -1)) != 110:
 			all_xp_saved = false
-	_check(all_xp_saved, "flow: post-battle save has xp 75 for all heroes")
+	_check(all_xp_saved, "flow: post-battle save has xp 110 for all heroes")
 
 	game.queue_free()
 	await process_frame
@@ -442,7 +442,7 @@ func _test_full_flow() -> void:
 	root.add_child(reloaded)
 	_check(int(reloaded.floor_number) == 2 and int(reloaded.gold) == 135, "flow: reload restores floor and gold")
 	_check(reloaded.heroes.size() == 5 and _all_heroes_full(reloaded.heroes), "flow: reload restores heroes")
-	_check(reloaded.heroes.size() == 5 and int(reloaded.heroes[0].get("xp", -1)) == 75 and int(reloaded.heroes[0].get("level", 0)) == 1, "flow: reload restores xp and level")
+	_check(reloaded.heroes.size() == 5 and int(reloaded.heroes[0].get("xp", -1)) == 110 and int(reloaded.heroes[0].get("level", 0)) == 1, "flow: reload restores xp and level")
 	_check(not reloaded.battle_running, "flow: reloaded game is idle")
 	# Ожидаемая проверка разведки Лиры (день 1) считается тем же сервисом, без
 	# жёстких roll/total в тесте; строка журнала и золото сверяются динамически.
