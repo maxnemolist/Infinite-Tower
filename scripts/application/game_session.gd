@@ -2,6 +2,7 @@ extends RefCounted
 
 const BattleResultService = preload("res://scripts/application/battle_result_service.gd")
 const CharacterInitiativeService = preload("res://scripts/domain/character/character_initiative_service.gd")
+const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
 const CharacterLifeService = preload("res://scripts/domain/character/character_life_service.gd")
 const GuildActivitiesLoader = preload("res://scripts/infrastructure/guild_activities_loader.gd")
 const GuildSimulationService = preload("res://scripts/domain/guild/guild_simulation_service.gd")
@@ -14,7 +15,12 @@ var character_life_service := CharacterLifeService.new()
 var character_initiative_service := CharacterInitiativeService.new()
 var guild_activities_loader = GuildActivitiesLoader.new()
 var guild_simulation_service := GuildSimulationService.new()
-var hero_content_loader := HeroContentLoader.new()
+var hero_content_loader = HeroContentLoader.new()
+var _life_model := CharacterLifeModel.new()
+var _content_lives := {}
+var _content_lives_loaded := false
+var _content_life_attempted := false
+var _content_loader_owner: Object = null
 var guild_activities: Array[Dictionary] = []
 var guild_time := 0
 var heroes: Array[Dictionary] = []
@@ -31,6 +37,11 @@ func _init(save_path: String = "") -> void:
 func load_or_create() -> void:
 	load_notice = ""
 	guild_time = 0
+	_content_life_attempted = false
+	if not is_same(_content_loader_owner, hero_content_loader):
+		_content_lives.clear()
+		_content_lives_loaded = false
+		_content_loader_owner = hero_content_loader
 	var saved: Dictionary = save_manager.load_game()
 	if saved.is_empty():
 		_create_starting_party()
@@ -96,9 +107,69 @@ func simulate_guild_cycle(cycles: int = 1) -> Dictionary:
 		guild_time = int(report.get("game_time", guild_time))
 	return report
 
+# Saves created before the Character Life foundation get a neutral default life from SaveManager.
+# Match such heroes to data/heroes.json by id and restore the authored personality, goals and
+# (when still untouched) state, while preserving any progress/memories the legacy save already has.
 # Saves created on the TD-31 branch may contain Mira's goal with the old "shared_training"
-# trigger. Her goal now follows the solo/guild "training" activity event.
+# trigger; her goal now follows the solo/guild "training" activity event.
 func _migrate_legacy_life(hero: Dictionary) -> void:
+	_migrate_neutral_placeholder_life(hero)
+	_migrate_legacy_goal_triggers(hero)
+
+func _migrate_neutral_placeholder_life(hero: Dictionary) -> void:
+	var raw_life: Variant = hero.get("life", null)
+	if typeof(raw_life) != TYPE_DICTIONARY:
+		return
+	var life: Dictionary = (raw_life as Dictionary).duplicate(true)
+	if not _life_model.is_neutral_placeholder(life):
+		return
+	var hero_id := String(hero.get("id", "")).strip_edges()
+	if hero_id.is_empty():
+		return
+	var content_life := _content_life_for_hero(hero_id)
+	if content_life.is_empty():
+		return
+	var raw_content_personality: Variant = content_life.get("personality", null)
+	var raw_content_goals: Variant = content_life.get("goals", null)
+	var raw_content_state: Variant = content_life.get("state", null)
+	if typeof(raw_content_personality) != TYPE_DICTIONARY or typeof(raw_content_goals) != TYPE_ARRAY or typeof(raw_content_state) != TYPE_DICTIONARY:
+		push_warning("Legacy life migration skipped for %s: content life has unexpected structure" % hero_id)
+		return
+	var default_life: Dictionary = _life_model.default_life()
+	var merged: Dictionary = life.duplicate(true)
+	merged["personality"] = (raw_content_personality as Dictionary).duplicate(true)
+	merged["goals"] = (raw_content_goals as Array).duplicate(true)
+	if (life.get("state", {}) as Dictionary) == (default_life["state"] as Dictionary):
+		merged["state"] = (raw_content_state as Dictionary).duplicate(true)
+	var validation := _life_model.validate(merged, hero_id)
+	if not bool(validation["ok"]):
+		push_warning("Legacy life migration failed for %s: %s" % [hero_id, String(validation["error"])])
+		return
+	hero["life"] = validation["life"]
+
+func _content_life_for_hero(hero_id: String) -> Dictionary:
+	if not _content_lives_loaded and not _content_life_attempted:
+		_content_life_attempted = true
+		var content_heroes: Variant = hero_content_loader.load_starting_party()
+		if typeof(content_heroes) == TYPE_ARRAY and not (content_heroes as Array).is_empty():
+			_content_lives_loaded = true
+			for content_hero in (content_heroes as Array):
+				if typeof(content_hero) != TYPE_DICTIONARY:
+					continue
+				var content_id := String((content_hero as Dictionary).get("id", ""))
+				var raw_life: Variant = (content_hero as Dictionary).get("life", null)
+				if content_id.is_empty() or typeof(raw_life) != TYPE_DICTIONARY:
+					continue
+				var life_validation := _life_model.validate(raw_life, content_id)
+				if not bool(life_validation["ok"]):
+					push_warning("Hero content life for %s is invalid: %s" % [content_id, String(life_validation["error"])])
+					continue
+				_content_lives[content_id] = (life_validation["life"] as Dictionary).duplicate(true)
+	if _content_lives.has(hero_id):
+		return (_content_lives[hero_id] as Dictionary).duplicate(true)
+	return {}
+
+func _migrate_legacy_goal_triggers(hero: Dictionary) -> void:
 	var raw_life: Variant = hero.get("life", null)
 	if typeof(raw_life) != TYPE_DICTIONARY:
 		return

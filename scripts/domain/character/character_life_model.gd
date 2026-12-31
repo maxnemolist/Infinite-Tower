@@ -56,6 +56,40 @@ func ensure_life(hero: Dictionary) -> Dictionary:
 	hero["life"] = fallback
 	return fallback
 
+# True when life looks like the neutral placeholder produced for legacy heroes: default
+# personality scores, empty bio/lists/goals (state, memories and relationships are not checked).
+func is_neutral_placeholder(raw: Variant) -> bool:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return false
+	var life: Dictionary = raw
+	var raw_personality: Variant = life.get("personality", null)
+	if typeof(raw_personality) != TYPE_DICTIONARY:
+		return false
+	var personality: Dictionary = raw_personality
+	var raw_traits: Variant = personality.get("traits", null)
+	if typeof(raw_traits) != TYPE_DICTIONARY:
+		return false
+	for key in TRAIT_KEYS:
+		if int((raw_traits as Dictionary).get(key, -1)) != DEFAULT_SCORE:
+			return false
+	var raw_values: Variant = personality.get("values", null)
+	if typeof(raw_values) != TYPE_DICTIONARY:
+		return false
+	for key in VALUE_KEYS:
+		if int((raw_values as Dictionary).get(key, -1)) != DEFAULT_SCORE:
+			return false
+	var raw_bio: Variant = personality.get("bio", null)
+	if typeof(raw_bio) != TYPE_STRING or not String(raw_bio).strip_edges().is_empty():
+		return false
+	for list_field in ["strengths", "weaknesses", "preferences"]:
+		var raw_list: Variant = personality.get(list_field, null)
+		if typeof(raw_list) != TYPE_ARRAY or not (raw_list as Array).is_empty():
+			return false
+	var raw_goals: Variant = life.get("goals", null)
+	if typeof(raw_goals) != TYPE_ARRAY or not (raw_goals as Array).is_empty():
+		return false
+	return true
+
 func validate(raw: Variant, source_id: String = "") -> Dictionary:
 	if raw == null:
 		return {"ok": true, "error": "", "life": default_life()}

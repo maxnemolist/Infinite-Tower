@@ -1,6 +1,8 @@
 extends SceneTree
 
+const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
 const GameSession = preload("res://scripts/application/game_session.gd")
+const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 
 const TEST_DIR := "user://save_manager_tests"
 const TEST_PATH := "user://save_manager_tests/session_test.json"
@@ -30,6 +32,8 @@ func _run_tests() -> void:
 	_test_guild_mira_training_and_fallback()
 	_test_legacy_mira_goal_migration()
 	_test_guild_time_backup_recovery()
+	_test_legacy_neutral_life_migrated()
+	_test_legacy_migration_content_failure()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -285,4 +289,87 @@ func _test_guild_time_backup_recovery() -> void:
 	_check(recovered.save_manager.last_load_status == recovered.save_manager.LOAD_RECOVERED_FROM_BACKUP, "guild backup: recovered from backup status")
 	_check(recovered.guild_time == 3, "guild backup: guild time restored from backup")
 	_check(not recovered.load_notice.is_empty(), "guild backup: recovery notice prepared")
+	_cleanup()
+
+func _test_legacy_neutral_life_migrated() -> void:
+	_cleanup()
+	var model = CharacterLifeModel.new()
+	var session = GameSession.new(TEST_PATH)
+	session.load_or_create()
+	session.heroes[0]["life"] = model.default_life()
+	var unknown_hero: Dictionary = session.heroes[1].duplicate(true)
+	unknown_hero["id"] = "legacy_x"
+	unknown_hero["name"] = "Странник"
+	unknown_hero["life"] = model.default_life()
+	session.heroes[1] = unknown_hero
+	session.heroes[2]["life"] = model.default_life()
+	session.heroes[2]["life"]["personality"]["bio"] = "Собственная история"
+	var modified: Dictionary = model.default_life()
+	modified["state"]["mood"] = 30
+	modified["memories"] = [{"type": "victory", "participants": ["h005"], "game_time": 1, "valence": 20, "importance": 10, "context": "legacy_memory"}]
+	modified["relationships"] = {"h001": {"trust": 5, "respect": 0, "affection": 0, "rivalry": 0, "tension": 0, "gratitude": 0}}
+	session.heroes[4]["life"] = modified
+	_check(session.save_progress(), "legacy neutral: legacy-style save written")
+	var loaded = GameSession.new(TEST_PATH)
+	loaded.load_or_create()
+	var rein_life: Dictionary = loaded.heroes[0]["life"]
+	_check(int((rein_life["personality"]["traits"] as Dictionary).get("courage", -1)) == 82, "legacy neutral: content traits migrated")
+	_check(not String((rein_life["personality"] as Dictionary).get("bio", "")).is_empty(), "legacy neutral: content bio migrated")
+	_check(int((rein_life["state"] as Dictionary).get("mood", -1)) == 62, "legacy neutral: content state migrated")
+	var rein_goals: Array = rein_life["goals"]
+	_check(rein_goals.size() == 1 and String((rein_goals[0] as Dictionary).get("id", "")) == "goal_rein_vanguard", "legacy neutral: content goal migrated")
+	var unknown_life: Dictionary = loaded.heroes[1]["life"]
+	_check(int((unknown_life["personality"]["traits"] as Dictionary).get("courage", -1)) == 50 and (unknown_life["goals"] as Array).is_empty(), "legacy neutral: unknown hero keeps neutral life")
+	var modified_life: Dictionary = loaded.heroes[4]["life"]
+	_check(not String((modified_life["personality"] as Dictionary).get("bio", "")).is_empty(), "legacy neutral: modified hero gets content personality")
+	_check(int((modified_life["state"] as Dictionary).get("mood", -1)) == 30, "legacy neutral: saved state mood preserved")
+	_check(int((modified_life["state"] as Dictionary).get("fatigue", -1)) == 0, "legacy neutral: saved state fatigue preserved")
+	var modified_memories: Array = modified_life.get("memories", [])
+	_check(modified_memories.size() == 1 and String((modified_memories[0] as Dictionary).get("context", "")) == "legacy_memory", "legacy neutral: saved memories preserved")
+	var modified_relationships: Dictionary = modified_life.get("relationships", {})
+	_check(modified_relationships.has("h001") and int((modified_relationships["h001"] as Dictionary).get("trust", 0)) == 5, "legacy neutral: saved relationships preserved")
+	var authored_life: Dictionary = loaded.heroes[2]["life"]
+	_check(String((authored_life["personality"] as Dictionary).get("bio", "")) == "Собственная история", "legacy neutral: non-empty bio prevents placeholder migration")
+	_check(int((authored_life["personality"]["traits"] as Dictionary).get("courage", -1)) == 50 and (authored_life["goals"] as Array).is_empty(), "legacy neutral: hero with own bio keeps neutral profile")
+	var first_snapshot := JSON.stringify(loaded.heroes)
+	_check(loaded.save_progress(), "legacy neutral: migrated save written")
+	var reloaded = GameSession.new(TEST_PATH)
+	reloaded.load_or_create()
+	_check(JSON.stringify(reloaded.heroes) == first_snapshot, "legacy neutral: migration idempotent")
+	_check(String((reloaded.heroes[4]["life"] as Dictionary)["goals"][0]["id"]) == "goal_bran_order", "legacy neutral: content goal for modified hero migrated")
+	_cleanup()
+	var edited = GameSession.new(TEST_PATH)
+	edited.load_or_create()
+	edited.heroes[0]["life"]["personality"]["traits"]["courage"] = 99
+	_check(edited.save_progress(), "legacy neutral: edited content save written")
+	var edited_loaded = GameSession.new(TEST_PATH)
+	edited_loaded.load_or_create()
+	_check(int((edited_loaded.heroes[0]["life"]["personality"]["traits"] as Dictionary).get("courage", -1)) == 99, "legacy neutral: non-neutral life untouched")
+	_cleanup()
+
+class BrokenContentLoader:
+	extends RefCounted
+	var last_error := "forced failure"
+
+	func load_starting_party(_path: String = "") -> Array[Dictionary]:
+		return []
+
+func _test_legacy_migration_content_failure() -> void:
+	_cleanup()
+	var model = CharacterLifeModel.new()
+	var seed_session = GameSession.new(TEST_PATH)
+	seed_session.load_or_create()
+	seed_session.heroes[0]["life"] = model.default_life()
+	_check(seed_session.save_progress(), "legacy failure: seed save written")
+	var session = GameSession.new(TEST_PATH)
+	session.hero_content_loader = BrokenContentLoader.new()
+	session.load_or_create()
+	_check(session.heroes.size() == 5, "legacy failure: saved party still loads")
+	_check(int((session.heroes[0]["life"]["personality"]["traits"] as Dictionary).get("courage", -1)) == 50, "legacy failure: neutral life kept when content unavailable")
+	_check((session.heroes[0]["life"]["goals"] as Array).is_empty(), "legacy failure: neutral goals kept when content unavailable")
+	_check(session.save_progress(), "legacy failure: session still saves")
+	session.hero_content_loader = HeroContentLoader.new()
+	session.load_or_create()
+	_check(int((session.heroes[0]["life"]["personality"]["traits"] as Dictionary).get("courage", -1)) == 82, "legacy failure: retry migrates after loader recovers")
+	_check((session.heroes[0]["life"]["goals"] as Array).size() == 1, "legacy failure: retry migrates goals after loader recovers")
 	_cleanup()
