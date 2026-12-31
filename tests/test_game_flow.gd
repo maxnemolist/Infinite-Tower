@@ -157,6 +157,8 @@ func _test_full_flow() -> void:
 	(game.hero_container.get_child(2) as Button).pressed.emit()
 	_check(game.selected_hero_id == "h003" and game.hero_detail_label.text.contains("Элвин"), "flow: hero selectable during battle")
 	_check(game.battle != null and game.battle.party.size() == 5, "flow: battle party has 5 heroes")
+	_check(game.battle != null and (game.battle.party[0] as Dictionary).has("rpg_equipment") and int((game.battle.party[0] as Dictionary).get("attack", 0)) == 26 and int((game.battle.party[0] as Dictionary).get("defense", 0)) == 9, "flow: battle party applies equipment from RPG catalogs")
+	_check(int(game.heroes[0].get("attack", 0)) == 22 and int(game.heroes[0].get("defense", 0)) == 8 and not game.heroes[0].has("rpg_equipment"), "flow: persistent profile stats untouched by equipment")
 
 	game.focus_button.pressed.emit()
 	_check(game.battle.focus_order, "flow: focus order issued via input command")

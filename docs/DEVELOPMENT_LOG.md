@@ -270,6 +270,17 @@
 
 ---
 
+## 2026-12-31 — Этап 7.5: экипировка в бою, первый срез (оружие/броня/щит)
+
+- **Ветка/PR:** `feature/rpg-equipment-slice` (от `feature/rpg-combat-slice`; отдельный PR).
+- **Сделано:** `scripts/domain/rpg/rpg_equipment_service.gd` — `equipment_modifiers(hero, catalogs)` (после полной валидации `hero.rpg` через `RpgProfileModel`; `weapon` → `attack_bonus = dice_average(damage_dice)` = `floor(N*(M+1)/2)+K`; `armor` типа `armor` → `defense_bonus = max(0, base_ac-10)`; `armor` типа `shield` → `defense_bonus` предмета; `trinket` без боевого эффекта; пустые бонусы при отсутствии экипировки; `{}` при невалидном `rpg`/пустых каталогах; герой/каталоги не мутируются), `dice_average` с предкомпилированным `RegEx`. `BattleManager`: `_init_rpg_equipment_state()` (всегда удаляет подставленное `rpg_equipment` из копий героев; при включённом правиле и каталогах применяет `attack_bonus`/`defense_bonus` к `attack`/`defense` боевой копии и добавляет служебное поле `rpg_equipment` с id/именами/кубиками/типом урона, если надеты оружие или броня/щит — при пустой экипировке/только `trinket` поле не ставится; профиль в `GameSession` не мутируется); правило `rpg_equipment_enabled` (`_rule_bool`, default true; `false`/без каталогов — старое поведение). `data/battle_rules.json` + `BattleRulesLoader`: обязательное bool `rpg_equipment_enabled`. `data/heroes.json`: h005 носит щит в слоте `armor` (`item_guard_shield`), фонарь — в `trinket` (щит теперь даёт +2 защиты). Docs: новый `docs/RPG_EQUIPMENT.md`; обновлены ROADMAP, DND_CONTENT_AUDIT (статус, §12), DND_RPG_INTEGRATION, ARCHITECTURE, DEVELOPMENT_WORKFLOW, TECHNICAL_DEBT (TD-40 partial, TD-44), RPG_CONTENT_SLICE, RPG_PROFILE_INTEGRATION, README.
+- **Проверки:** новый `tests/test_rpg_equipment.gd` (70); обновлены `test_battle_rules_loader.gd` (58 → 64: `rpg_equipment_enabled`), `test_game_flow.gd` (119 → 121: экипировка в боевом отряде и неизменность профиля); полный прогон **28 наборов — 3483 passed, 0 failed**, все exit 0; прежние наборы без регрессий; headless-сцена (обычная и 800x450) — exit 0.
+- **Аудит:** независимый read-only аудит diff (Critical/High/Medium нет); исправлены Low/Nit: актуализированы статусы в RPG_COMBAT_ADAPTATION/ROADMAP/HERO_PROGRESSION/DEVELOPMENT_WORKFLOW/RPG_PROFILE_INTEGRATION/README (экипировка подключена первым срезом, `RpgCombatService`/`RpgEquipmentService` в описании `domain/rpg`); `BattleManager` не добавляет `rpg_equipment` при пустой экипировке/только `trinket` (нулевые бонусы и пустые id — поле не ставится; тесты в `test_rpg_equipment.gd`); `tests/test_rpg_combat.gd` явно отключает экипировку (`rpg_equipment_enabled=false`) для изоляции тестов способностей; `_index_items`/`_index_abilities` тримят id; документация и счётчики синхронизированы.
+- **Ограничения:** инвентаря/UI выбора экипировки нет; `trinket` и расходники без эффекта; свойства оружия/типы урона/сопротивления не учитываются; AC/d20-модель не вводилась; остальные способности/классы/состояния/заклинания — TD-43; полная панель `rpg` — TD-41; ASI/рост характеристик — TD-42; враги линейны — TD-22.
+- **Следующий этап:** расширение боевой адаптации (TD-43), UI-профиль (TD-41) или инвентарь/расходники (TD-44) по приоритету ITDS.
+
+---
+
 ## Шаблон записи
 
 ```markdown

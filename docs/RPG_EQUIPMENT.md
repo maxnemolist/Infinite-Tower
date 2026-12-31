@@ -1,0 +1,43 @@
+# RPG Equipment — этап 5 D&D-inspired слоя (экипировка в бою, первый срез)
+
+**Статус:** этап 5 плана `docs/DND_CONTENT_AUDIT.md` §9 выполнен частично (первый срез: боевые модификаторы от надетой экипировки в `BattleManager`). Инвентарь, расходники, безделушки с эффектами, выбор экипировки в UI и учёт свойств оружия/типов урона не реализованы (TD-44).
+**Дата:** 2026-12-31.
+**Связанные документы:** `docs/RPG_CONTENT_SLICE.md`, `docs/RPG_PROFILE_INTEGRATION.md`, `docs/HERO_PROGRESSION.md`, `docs/RPG_COMBAT_ADAPTATION.md`, `docs/ROADMAP.md`, `docs/TECHNICAL_DEBT.md`.
+
+## 1. Что подключено
+
+Экипировка героя уже хранится в `hero.rpg.equipment` (слоты `weapon`, `armor`, `trinket`), валидируется `RpgProfileModel` (существование предмета, `weapon` — только `item_type=weapon`, `armor` — `armor` или `shield`, `trinket` — любой предмет) и сохраняется в `schema_version=2`. Первый срез добавляет боевые эффекты:
+
+| Слот | Предмет | Бонус |
+|---|---|---|
+| `weapon` | `item_type=weapon` | `attack_bonus = floor(N × (M + 1) / 2) + K` для `damage_dice` вида `NdM±K` (среднее значение кубика, floor); например `1d8` → +4, `1d6` → +3 |
+| `armor` | `item_type=armor` | `defense_bonus = max(0, base_ac − 10)`; например кожаный доспех (11) → +1 |
+| `armor` | `item_type=shield` | `defense_bonus = defense_bonus` предмета; щит стража → +2 |
+| `trinket` | любой | боевого эффекта в срезе нет (только профиль/сохранение) |
+
+Стартовый отряд после среза: h001 Рейн `+4/+1` (клинок стража + кожаный доспех), h002 Лира `+3/+1` (лук разведчика + кожаный доспех), h003 Элвин `0/+1`, h004 Мира `0/+1`, h005 Бран `+4/+2` (клинок стража + щит стража; в `data/heroes.json` щит перенесён в слот `armor`, фонарь — в `trinket`).
+
+Бонусы применяются к **копии** отряда в бою: `BattleManager.setup` после расчёта экипировки добавляет `attack_bonus` к `hero.attack` и `defense_bonus` к `hero.defense` копии; обычные формулы урона (`hero.attack` против `enemy.defense`, `enemy.attack` против `hero.defense`) и `CharacterDecisionService` используют уже изменённые значения. Профиль героя в `GameSession`/сохранении не меняется. Служебное поле `rpg_equipment` (`attack_bonus`, `defense_bonus`, `weapon_id`, `weapon_name`, `weapon_damage_dice`, `weapon_damage_type`, `armor_id`, `armor_name`) добавляется к копии героя только если надеты оружие или броня/щит (валидный `rpg` с пустой экипировкой или только `trinket` поля не получает и статы не меняет).
+
+## 2. Состав и слои
+
+- `scripts/domain/rpg/rpg_equipment_service.gd` (домен, без файлов/UI):
+  - `equipment_modifiers(hero, catalogs) -> Dictionary` — проверяет `hero.rpg` через `RpgProfileModel.validate` (уровень героя учитывается), читает `rpg.equipment`, находит предметы в `catalogs.items`, возвращает словарь бонусов/метаданных; при отсутствии/невалидности `rpg`, пустых каталогах или невалидном профиле возвращает `{}`; герой и каталоги не мутируются; если экипировки нет — возвращает нулевые бонусы с пустыми id.
+  - `dice_average(expression) -> int` — среднее `NdM±K` (floor), `0` для некорректной строки; предкомпилированный `RegEx`.
+- `BattleManager`:
+  - `_init_rpg_equipment_state()` вызывается в `setup` после копирования отряда: всегда удаляет подставленное `rpg_equipment` из копий героев (как и `rpg_abilities`), затем при включённом правиле и непустых каталогах считает модификаторы и применяет их к `attack`/`defense` копии, добавляя `rpg_equipment`;
+  - при `rpg_equipment_enabled=false` или пустых каталогах поведение боя прежнее (статы не меняются, поле не добавляется).
+- Правило отката: `data/battle_rules.json` → `rpg_equipment_enabled: true` (обязательный bool в `BattleRulesLoader`; `BattleManager._rule_bool("rpg_equipment_enabled", true)` — отсутствие поля в кастомном словаре = `true`, но без каталогов эффекта нет). В `game.gd` каталоги уже передаются в `battle.setup` через `session.get_rpg_catalogs()`.
+
+## 3. Проверки
+
+- `tests/test_rpg_equipment.gd` — 70 проверок: `dice_average` (1d4/1d6/1d8/1d10/1d12/2d6/1d8+2/trim/некорректные), `equipment_modifiers` для h001/h002/h003/h005 (клинок/лук/кожа/щит/без оружия), пустая экипировка, только безделушка, невалидный `rpg`, нет `rpg`, пустые каталоги, неверный слот, невалидный уровень, неизменность героя/каталогов, интеграция `BattleManager` (статы h001 26/9, h005 19/15, h002 30/4; урон героя 26 и урон врага 1 при экипировке; откат `rpg_equipment_enabled=false` → 22/8, урон 22/2; без каталогов; подставленное `rpg_equipment` очищается и заменяется каталожным либо удаляется; невалидный `rpg`; пустая экипировка/только `trinket` — поле не добавляется; совместная работа с «Вторым дыханием» и бонусом урона).
+- Обновлены `tests/test_battle_rules_loader.gd` (58 → 64: `rpg_equipment_enabled` обязателен/bool/чтение false) и `tests/test_game_flow.gd` (119 → 121: боевой отряд получает экипировку из каталогов, профиль героя не меняется); `tests/test_rpg_combat.gd` явно отключает экипировку (`rpg_equipment_enabled=false`) для изоляции тестов способностей (совместная работа покрыта в `tests/test_rpg_equipment.gd`).
+- Полный прогон 28 наборов: **3483 passed, 0 failed**, все exit 0; прежние тесты боя/потока/профиля зелёные. Headless-сцена (обычная и 800x450) — exit 0.
+
+## 4. Ограничения и следующие шаги
+
+- Инвентаря нет: предметы задаются в `data/heroes.json` (`rpg.equipment`), UI выбора/смены экипировки отсутствует.
+- `trinket` не даёт боевых эффектов; расходники (`item_restoration_draught`) не применяются; свойства оружия (`properties`), типы урона и сопротивления монстров не учитываются; `defense` — плоское значение, AC/d20-модель не вводилась (TD-43).
+- Другие классы/способности/состояния/заклинания в бою не подключены (TD-43); полная панель `rpg` в UI — TD-41; ASI/рост характеристик — TD-42; враги линейны — TD-22.
+- Остаток этапа 5 (инвентарь, расходники, выбор экипировки, свойства/типы урона) — TD-44.
