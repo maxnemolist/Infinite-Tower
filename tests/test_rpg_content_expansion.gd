@@ -323,7 +323,9 @@ func _test_condition_catalog() -> void:
 	for entry in (_catalogs["conditions"] as Array):
 		if typeof(entry) == TYPE_DICTIONARY:
 			index[String((entry as Dictionary).get("id", ""))] = entry
-	_check(index.size() == 12, "conditions: 12 catalog entries")
+	_check(index.size() == 20, "conditions: 20 catalog entries (12 base + 8 dnd.su)")
+	for condition_id in ["condition_unconscious", "condition_exhaustion", "condition_invisible", "condition_incapacitated", "condition_deafened", "condition_petrified", "condition_charmed", "condition_grappled"]:
+		_check(index.has(condition_id), "conditions: dnd.su %s present" % condition_id)
 	for condition_id in ["condition_poisoned", "condition_blinded", "condition_restrained", "condition_stunned", "condition_paralyzed", "condition_prone", "condition_mocked", "condition_frostbitten"]:
 		_check(index.has(condition_id), "conditions: %s present" % condition_id)
 		if index.has(condition_id):

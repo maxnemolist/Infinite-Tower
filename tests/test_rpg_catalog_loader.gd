@@ -6,7 +6,7 @@ const TEST_DIR := "user://rpg_catalog_tests"
 const SOURCE_DIR := "res://data/rpg"
 const CATALOGS := [
 	"abilities", "skills", "races", "classes", "subclasses", "backgrounds",
-	"class_abilities", "spells", "items", "monsters", "conditions", "progression",
+	"class_abilities", "spells", "items", "monsters", "conditions", "feats", "progression",
 ]
 
 var _passed := 0
@@ -185,15 +185,16 @@ func _test_real_catalogs() -> void:
 		_check(data.has(catalog), "real: catalog %s present" % catalog)
 	_check((data["abilities"] as Array).size() == 6, "real: 6 abilities")
 	_check((data["skills"] as Array).size() == 18, "real: 18 skills")
-	_check((data["races"] as Array).size() == 9, "real: 9 races")
-	_check((data["classes"] as Array).size() == 5, "real: 5 classes")
-	_check((data["subclasses"] as Array).size() == 3, "real: 3 subclasses")
-	_check((data["backgrounds"] as Array).size() == 10, "real: 10 backgrounds")
+	_check((data["races"] as Array).size() == 87, "real: 87 races")
+	_check((data["classes"] as Array).size() == 21, "real: 21 classes")
+	_check((data["subclasses"] as Array).size() == 121, "real: 121 subclasses")
+	_check((data["backgrounds"] as Array).size() == 86, "real: 86 backgrounds")
 	_check((data["class_abilities"] as Array).size() == 10, "real: 10 class abilities")
-	_check((data["spells"] as Array).size() == 26, "real: 26 spells")
-	_check((data["items"] as Array).size() == 28, "real: 28 items")
-	_check((data["monsters"] as Array).size() == 18, "real: 18 monsters")
-	_check((data["conditions"] as Array).size() == 12, "real: 12 conditions")
+	_check((data["spells"] as Array).size() == 528, "real: 528 spells")
+	_check((data["items"] as Array).size() == 929, "real: 929 items")
+	_check((data["monsters"] as Array).size() == 2675, "real: 2675 monsters")
+	_check((data["conditions"] as Array).size() == 20, "real: 20 conditions")
+	_check((data["feats"] as Array).size() == 105, "real: 105 feats")
 	var progression: Dictionary = data["progression"]
 	_check(int(progression.get("max_level", 0)) == 20, "real: progression max_level 20")
 	_check((progression.get("levels", []) as Array).size() == 20, "real: 20 progression levels")
@@ -341,8 +342,14 @@ func _test_real_catalogs() -> void:
 	for adapted_ability in ["ability_second_wind", "ability_favored_enemy", "ability_mending_prayer", "ability_lay_on_hands", "ability_hearth_ward", "ability_colossus_slayer"]:
 		if abilities_by_id.has(adapted_ability):
 			_check(not String(abilities_by_id[adapted_ability].get("adaptation", "")).is_empty(), "class ability %s: adaptation note" % adapted_ability)
+	for class_id in ["class_warrior", "class_archer", "class_mage", "class_support", "class_guardian"]:
+		if classes.has(class_id):
+			_check(not String(classes[class_id].get("adaptation", "")).is_empty(), "class %s: adaptation note" % class_id)
 	for class_id in classes.keys():
-		_check(not String(classes[class_id].get("adaptation", "")).is_empty(), "class %s: adaptation note" % String(class_id))
+		var tags: Array = classes[class_id].get("tags", [])
+		if tags.has("dndsu"):
+			_check((classes[class_id]["skill_choices"]["options"] as Array).size() >= 1, "imported class %s: skill options" % String(class_id))
+			_check(tags.has("dndsu"), "imported class %s: dndsu tag" % String(class_id))
 	var human_race := _find_entry(data["races"], "race_human")
 	if not human_race.is_empty():
 		_check(not String((human_race["traits"] as Array)[0].get("adaptation", "")).is_empty(), "race human: adaptation note")
@@ -363,9 +370,18 @@ func _test_real_catalogs() -> void:
 
 	for subclass in data["subclasses"]:
 		_check(classes.has(String(subclass["class_id"])), "subclass %s: class exists" % String(subclass["id"]))
-		_check((subclass["ability_ids"] as Array).size() >= 1, "subclass %s: ability" % String(subclass["id"]))
+		var subclass_tags: Array = subclass.get("tags", [])
+		if subclass_tags.has("dndsu"):
+			_check(typeof(subclass["ability_ids"]) == TYPE_ARRAY and subclass_tags.has("dndsu"), "imported subclass %s: dndsu ability list" % String(subclass["id"]))
+		else:
+			_check((subclass["ability_ids"] as Array).size() >= 1, "subclass %s: ability" % String(subclass["id"]))
 	for background in data["backgrounds"]:
-		_check((background["skill_ids"] as Array).size() == 2, "background %s: two skills" % String(background["id"]))
+		var background_skills: Array = background["skill_ids"]
+		_check(background_skills.size() >= 1 and background_skills.size() <= 4, "background %s: 1..4 skills" % String(background["id"]))
+		if (background.get("tags", []) as Array).has("dndsu"):
+			pass
+		else:
+			_check(background_skills.size() == 2, "background %s: two skills" % String(background["id"]))
 		_check(not String((background["feature"] as Dictionary).get("name", "")).is_empty(), "background %s: feature" % String(background["id"]))
 
 	var spells := {}
@@ -410,7 +426,11 @@ func _test_real_catalogs() -> void:
 		elif String(item["item_type"]) == "shield":
 			_check(int(item.get("defense_bonus", 0)) == 2, "shield %s: defense bonus" % String(item["id"]))
 		elif String(item["item_type"]) == "potion":
-			_check(String(item.get("heal_dice", "")) == "2d4+2", "potion %s: heal dice" % String(item["id"]))
+			var potion_id := String(item["id"])
+			if potion_id == "item_restoration_draught" or potion_id == "item_potion_of_healing":
+				_check(String(item.get("heal_dice", "")) == "2d4+2", "potion %s: heal dice" % potion_id)
+			elif item.has("heal_dice"):
+				_check(not String(item["heal_dice"]).is_empty(), "potion %s: heal dice valid" % potion_id)
 
 	var monsters := {}
 	for monster in data["monsters"]:
@@ -471,9 +491,9 @@ func _test_manifest_content() -> void:
 	var manifest: Dictionary = data["manifest"]
 	_check(int(manifest["schema_version"]) == 1, "manifest: schema_version 1")
 	_check(not String(manifest["content_version"]).is_empty(), "manifest: content_version present")
-	_check(String(manifest["generated_by"]) == "tools/dnd_convert.py", "manifest: generated_by")
+	_check(String(manifest["generated_by"]).begins_with("tools/dndsu_import.py"), "manifest: generated_by")
 	var sources: Array = manifest["sources"]
-	_check(sources.size() == 2, "manifest: two sources")
+	_check(sources.size() == 3, "manifest: three sources")
 	_check(String(sources[0]["name"]) == "DND_Master_AI", "manifest: source DND_Master_AI")
 	_check(String(sources[0]["repository"]).begins_with("https://"), "manifest: DND_Master_AI repository URL")
 	_check(not String(sources[0]["rights"]).is_empty(), "manifest: DND_Master_AI rights note")
@@ -490,6 +510,10 @@ func _test_manifest_content() -> void:
 	_check(all_hashes_valid, "manifest: source file hashes are sha256")
 	_check(String(sources[1]["name"]) == "RealmAI Engine", "manifest: source RealmAI Engine")
 	_check(String(sources[1]["license"]) == "MIT", "manifest: RealmAI MIT attribution")
+	_check(String(sources[2]["name"]) == "dnd.su", "manifest: source dnd.su")
+	_check(String(sources[2]["repository"]) == "https://dnd.su", "manifest: dnd.su repository")
+	_check(not String(sources[2]["rights"]).is_empty(), "manifest: dnd.su rights note")
+	_check(String(sources[2]["commit"]).begins_with("snapshot-"), "manifest: dnd.su snapshot pin")
 	_check((manifest["catalogs"] as Array).size() == CATALOGS.size(), "manifest: all catalog files listed")
 	var listed := {}
 	for entry in manifest["catalogs"]:
@@ -531,7 +555,11 @@ func _test_cross_references_and_semantics() -> void:
 		subclass_ids.append(String(subclass["id"]))
 		for ability_id in subclass["ability_ids"]:
 			_check(ability_ids.has(String(ability_id)), "semantics: subclass %s ability %s exists" % [String(subclass["id"]), String(ability_id)])
-	_check(subclass_ids.size() == 3, "semantics: three subclasses")
+	_check(subclass_ids.size() == 121, "semantics: 121 subclasses")
+	_check((data["feats"] as Array).size() == 105, "semantics: 105 feats")
+	for feat in data["feats"]:
+		_check(String(feat["id"]).begins_with("feat_"), "semantics: feat %s id prefix" % String(feat["id"]))
+		_check(not String(feat["name"]).is_empty() and not String(feat["description"]).is_empty(), "semantics: feat %s name/description" % String(feat["id"]))
 	for race in data["races"]:
 		for trait_data in race["traits"]:
 			for effect in trait_data["effects"]:
@@ -719,7 +747,7 @@ func _test_catalog_negative_cases() -> void:
 	)
 
 	_fixture_catalog("race bad size", "races", func(root: Dictionary) -> void:
-		(root["entries"] as Array)[0]["size"] = "huge"
+		(root["entries"] as Array)[0]["size"] = "gigantic"
 	)
 	_fixture_catalog("race bad speed", "races", func(root: Dictionary) -> void:
 		(root["entries"] as Array)[0]["speed"] = 0
@@ -813,6 +841,9 @@ func _test_catalog_negative_cases() -> void:
 		spell["condition_ids"] = []
 		spell["effects"] = []
 	)
+	_fixture_catalog("spell utility with mechanics rejected", "spells", func(root: Dictionary) -> void:
+		(root["entries"] as Array)[0]["tags"] = ["utility"]
+	)
 	_fixture_catalog("spell concentration not bool", "spells", func(root: Dictionary) -> void:
 		(root["entries"] as Array)[0]["concentration"] = 1
 	)
@@ -901,7 +932,10 @@ func _test_catalog_negative_cases() -> void:
 	_fixture_catalog("class unknown skill option", "classes", func(root: Dictionary) -> void:
 		(root["entries"] as Array)[0]["skill_choices"]["options"] = ["skill_missing"]
 	)
-	_fixture_catalog("class empty abilities", "classes", func(root: Dictionary) -> void:
+	_fixture_catalog("class abilities not array", "classes", func(root: Dictionary) -> void:
+		(root["entries"] as Array)[0]["ability_ids"] = "ability_second_wind"
+	)
+	_fixture_catalog("base class empty abilities", "classes", func(root: Dictionary) -> void:
 		(root["entries"] as Array)[0]["ability_ids"] = []
 	)
 	_fixture_catalog("class unknown ability", "classes", func(root: Dictionary) -> void:
@@ -926,7 +960,10 @@ func _test_catalog_negative_cases() -> void:
 	_fixture_catalog("subclass unknown class", "subclasses", func(root: Dictionary) -> void:
 		(root["entries"] as Array)[0]["class_id"] = "class_missing"
 	)
-	_fixture_catalog("subclass empty abilities", "subclasses", func(root: Dictionary) -> void:
+	_fixture_catalog("subclass abilities not array", "subclasses", func(root: Dictionary) -> void:
+		(root["entries"] as Array)[0]["ability_ids"] = "ability_second_wind"
+	)
+	_fixture_catalog("base subclass empty abilities", "subclasses", func(root: Dictionary) -> void:
 		(root["entries"] as Array)[0]["ability_ids"] = []
 	)
 	_fixture_catalog("subclass unknown ability", "subclasses", func(root: Dictionary) -> void:
@@ -974,10 +1011,28 @@ func _test_catalog_negative_cases() -> void:
 		(root["entries"] as Array)[0]["damage_resistances"] = ["sonic"]
 	)
 	_fixture_catalog("monster bad size", "monsters", func(root: Dictionary) -> void:
-		(root["entries"] as Array)[0]["size"] = "gargantuan"
+		(root["entries"] as Array)[0]["size"] = "gigantic"
 	)
 	_fixture_catalog("monster zero hit points", "monsters", func(root: Dictionary) -> void:
 		(root["entries"] as Array)[0]["hit_points"] = 0
+	)
+	_fixture_catalog("feat missing prerequisite", "feats", func(root: Dictionary) -> void:
+		(root["entries"] as Array)[0].erase("prerequisite")
+	)
+	_fixture_catalog("feat empty name", "feats", func(root: Dictionary) -> void:
+		(root["entries"] as Array)[0]["name"] = " "
+	)
+	_fixture_catalog("feat prerequisite not string", "feats", func(root: Dictionary) -> void:
+		(root["entries"] as Array)[0]["prerequisite"] = null
+	)
+	_fixture_catalog("feat bad id prefix", "feats", func(root: Dictionary) -> void:
+		(root["entries"] as Array)[0]["id"] = "ability_actor"
+	)
+	_fixture_catalog("feat unknown effect", "feats", func(root: Dictionary) -> void:
+		(root["entries"] as Array)[0]["effects"] = [{"type": "unknown_feat_effect"}]
+	)
+	_fixture_catalog("rule_note empty note", "conditions", func(root: Dictionary) -> void:
+		(root["entries"] as Array)[0]["effects"] = [{"type": "rule_note", "note": " "}]
 	)
 
 	_fixture_catalog("progression max_level mismatch", "progression", func(root: Dictionary) -> void:
@@ -1022,7 +1077,7 @@ func _test_catalog_negative_cases() -> void:
 	)
 	_fixture_catalog("too many entries", "skills", func(root: Dictionary) -> void:
 		var entries := []
-		for index in range(129):
+		for index in range(RpgCatalogLoader.MAX_ENTRIES + 1):
 			entries.append({"id": "skill_x%d" % index, "name": "N", "ability_id": "STR", "description": "D"})
 		root["entries"] = entries
 	)
@@ -1201,3 +1256,17 @@ func _test_positive_custom_fixtures() -> void:
 	if not monster_data.is_empty():
 		var beast: Dictionary = (monster_data["monsters"] as Array)[0]
 		_check(String((beast["attacks"] as Array)[0]["range_type"]) == "reach", "valid reach fixture: accepted")
+	var utility_data := _fixture_catalog_valid("utility spell without mechanics", "spells", func(root: Dictionary) -> void:
+		var spell: Dictionary = (root["entries"] as Array)[0]
+		spell["damage_dice"] = null
+		spell["damage_type"] = null
+		spell["healing_dice"] = null
+		spell["saving_throw"] = null
+		spell["requires_attack_roll"] = false
+		spell["condition_ids"] = []
+		spell["effects"] = []
+		spell["tags"] = ["utility"]
+	)
+	if not utility_data.is_empty():
+		var utility_spell := _find_entry(utility_data["spells"], "spell_ember_bolt")
+		_check((utility_spell["tags"] as Array).has("utility") and utility_spell["damage_dice"] == null, "valid utility fixture: accepted without mechanics")

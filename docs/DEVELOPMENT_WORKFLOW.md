@@ -128,7 +128,7 @@
 
 ### Текущее покрытие (на 2026-12-31)
 
-Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон на 2026-12-31 (после слияния этапов 33–34, с аудитом): **9441 passed, 0 failed** в 44 наборах.
+Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон на 2026-12-31 (после слияния этапов 33–35, с аудитом): **12075 passed, 0 failed** в 45 наборах.
 
 **Генератор визуальной темы (офлайн):** `& .\Godot_v4.8-stable_win64.exe --headless --path . --script res://tools/build_ui_theme.gd` — сохраняет `assets/ui/infinite_tower_theme.tres` (палитра/StyleBox/типографика из `scripts/presentation/ui/ui_theme.gd`); runtime на `tools/` не ссылается, при отсутствии ассета тема собирается fallback-ом (`docs/UI_VISUAL_LAYER.md`).
 
@@ -314,7 +314,7 @@ gh repo view maxnemolist/Infinite-Tower --json nameWithOwner,visibility,defaultB
 - Облачный провайдер не выбран; сетевые функции не реализованы — это соответствует текущему ТЗ.
 - Призыв героев (Gacha) реализован первым вертикальным срезом (этап 28: `docs/GACHA_SUMMON.md`): одиночный/пакетный призыв, веса редкостей, pity, дубликаты, резерв, сохранение `reserve`/`gacha`, кнопки и журнал; коллекция героев и смена состава отряда — этап 32 (`docs/HERO_COLLECTION.md`): `promote_reserve_hero`/`demote_party_hero`/`swap_reserve_and_party`/`get_collection_view`, `HeroCollectionFormatter`, раздел «КОЛЛЕКЦИЯ ГЕРОЕВ», кнопки/клавиши E/Q, журнал и автосохранение; дополнительные баннеры, валюта призыва, пробуждение, отдельный экран коллекции и интеграция резерва в гильдию/бой — TD-45. Экипировка, база, сюжет, постоянная смерть и Android-экспорт вне первого спринта.
 - Графическая боевая арена (этап 33, `docs/BATTLE_ARENA.md`): оригинальные процедурные боевые спрайты 96×128 и фон 720×240 (`ProceduralArt`/`AssetLibrary`), `BattleArena` в центральной панели (фон, спрайты, HP-бары, детерминированные эффекты событий боя, баннеры этажа/победы/поражения), интеграция через `GameView`/`game.gd` без нарушения границ TD-09; остатки — покадровые анимации/звук/фоны этажей/ручная проверка GUI (TD-47).
-- Тестовые наборы игры: 44 (`test_battle_arena.gd` — этап 33; `test_rpg_content_expansion.gd` — этап 34; `test_hero_collection.gd`, `test_hero_collection_ui.gd` — этап 32; `test_mission_service.gd`/`test_missions_persistence.gd`/`test_missions_loader.gd`/`test_missions_ui.gd` — этап 29); полный прогон — 9441 passed, 0 failed, все exit 0.
+- Тестовые наборы игры: 45 (`test_battle_arena.gd` — этап 33; `test_rpg_content_expansion.gd` — этап 34; `test_dndsu_import.gd` — этап 35; `test_hero_collection.gd`, `test_hero_collection_ui.gd` — этап 32; `test_mission_service.gd`/`test_missions_persistence.gd`/`test_missions_loader.gd`/`test_missions_ui.gd` — этап 29); полный прогон — 12075 passed, 0 failed, все exit 0.
 
 ---
 
@@ -327,3 +327,16 @@ gh repo view maxnemolist/Infinite-Tower --json nameWithOwner,visibility,defaultB
 - [ ] Определены файлы, слои, тесты и документация, которые будут затронуты.
 - [ ] Создана `feature/...` ветка от актуального `main`.
 - [ ] Понятны команды проверок и доступность Godot/устройств.
+
+
+## Полный импорт dnd.su (этап 35)
+
+- Каталоги `data/rpg/*` (13 каталогов + `manifest.json`) собираются офлайн-импортером `tools/dndsu_import.py` из кэша HTML dnd.su:
+  ```powershell
+  python tools/dndsu_import.py --cache-dir <dir>              # докачать и пересобрать
+  python tools/dndsu_import.py --cache-dir <dir> --no-network --check  # офлайн-проверка (exit 0/1)
+  ```
+  `tools/dnd_convert.py --source <DND_Master_AI>` остаётся генератором базового слоя этапов 1–34; после импорта актуальная проверка — `dndsu_import.py --check`.
+- Загрузчик читает 13 каталогов (включая `feats.json`); лимит записей 4096; импортированные записи помечены `dndsu`; `rule_note` — справочный эффект; заклинания без боевой механики помечены `utility`.
+- Тесты этапа 35: `tests/test_dndsu_import.gd` (106 проверок) + обновлённые `test_rpg_catalog_loader.gd` (3451), `test_rpg_content_expansion.gd` (145), `test_rpg_combat.gd` (792). Полный прогон (этап 35): **44 набора — 11374 passed, 0 failed** (исторический срез до слияния с этапом 33).
+- Головные проверки: `--headless --path . --quit-after 10` (обычная и `--resolution 800x450`) — exit 0; `--import` — exit 0.

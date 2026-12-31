@@ -24,17 +24,20 @@ extends RefCounted
 ## `movement` без боевого эффекта) выполняется здесь, применение и длительность
 ## раундов — в BattleManager. Цель состояний: `enemy` (attack_advantage/
 ## attack_disadvantage) или `self` (defense_bonus); смешанные/несовместимые с
-## типом заклинания комбинации не подключаются. С этапа 34 поддерживаются 11
-## состояний каталога (все, кроме movement-only `condition_slowed`) и чистый
-## контроль без урона/лечения при валидном спасброске (`pure_control`).
+## типом заклинания комбинации не подключаются. С этапа 35 в каталоге 20
+## состояний: боевые (`defense_bonus`/`attack_advantage`/`attack_disadvantage`)
+## исполняются, справочные (`movement`/`rule_note`) не блокируют уроновые и
+## лечащие заклинания; чистый контроль — без урона/лечения при валидном
+## спасброске (`pure_control`).
 ## Расходники в бою (consumable_state): предметы из `hero.rpg.inventory`
 ## (в срезе — только `potion` с `heal_dice`) дают лечение по кубику предмета;
 ## невалидные записи инвентаря отсекаются валидацией профиля, а предметы
 ## каталога с отсутствующим/невалидным `heal_dice` пропускаются в состоянии.
-## Заклинания в бою (spell_state): 26 поддерживаемых заклинаний каталога из
-## `hero.rpg.known_spells` (действие — урон/лечение/self-бафф/чистый контроль
-## `pure_control`; `spell_warding_veil` — реакция, бонус защиты) и ячейки
-## заклинаний из `data/rpg/progression.json` на текущий бой.
+## Заклинания в бою (spell_state): все заклинания каталога из
+## `hero.rpg.known_spells` с поддерживаемой механикой (этап 35: полный импорт
+## dnd.su — 528 заклинаний; действие — урон/лечение/self-бафф/чистый контроль
+## `pure_control`; защитные реакции `spell_warding_veil`/`spell_shield` — бонус
+## защиты) и ячейки заклинаний из `data/rpg/progression.json` на текущий бой.
 ## Спасброски (срез 12): для
 ## заклинаний с `saving_throw` — характеристика спасброска и сложность
 ## `save_dc` (8 + бонус мастерства уровня + модификатор кастера);
@@ -47,49 +50,11 @@ extends RefCounted
 
 const RpgProfileModel = preload("res://scripts/domain/rpg/rpg_profile_model.gd")
 const RpgProgressionService = preload("res://scripts/domain/rpg/rpg_progression_service.gd")
-const SUPPORTED_SPELL_IDS := [
-	"spell_ember_bolt",
-	"spell_cinder_fan",
-	"spell_mending_light",
-	"spell_warding_veil",
-	"spell_shield_of_faith",
-	"spell_guiding_bolt",
-	"spell_ray_of_frost",
-	"spell_shocking_grasp",
-	"spell_acid_splash",
-	"spell_poison_spray",
-	"spell_toll_the_dead",
-	"spell_sacred_flame",
-	"spell_vicious_mockery",
-	"spell_frostbite",
-	"spell_magic_missile",
-	"spell_thunderwave",
-	"spell_inflict_wounds",
-	"spell_ray_of_sickness",
-	"spell_witch_bolt",
-	"spell_shatter",
-	"spell_moonbeam",
-	"spell_hold_person",
-	"spell_blindness_deafness",
-	"spell_web",
-	"spell_fireball",
-	"spell_lightning_bolt"
-]
+# Полный импорт dnd.su (этап 35): список поддерживаемых заклинаний больше не
+# жёстко задан — подключаются все записи каталога `spells`, чья механика
+# укладывается в модель боя (урон/лечение/состояние/защита, время действия).
 const MAX_SPELL_DEFENSE_BONUS := 20
 const ABILITY_IDS := ["STR", "DEX", "CON", "INT", "WIS", "CHA"]
-const SUPPORTED_SPELL_CONDITION_IDS := [
-	"condition_shielded",
-	"condition_helped",
-	"condition_frightened",
-	"condition_poisoned",
-	"condition_blinded",
-	"condition_restrained",
-	"condition_stunned",
-	"condition_paralyzed",
-	"condition_prone",
-	"condition_mocked",
-	"condition_frostbitten"
-]
 const SUPPORTED_ABILITY_IDS := [
 	"ability_second_wind",
 	"ability_action_surge",
@@ -108,6 +73,10 @@ var _profile_model = RpgProfileModel.new()
 var _progression_service = RpgProgressionService.new()
 var _dice_regex := RegEx.new()
 var _dice_regex_ready := false
+# Индекс монстров по имени для спасбросков (полный бестиарий >2600 записей):
+# пересобирается только при смене массива каталога (is_same).
+var _monster_index_source: Variant = null
+var _monster_index: Dictionary = {}
 
 func _init() -> void:
 	_dice_regex_ready = _dice_regex.compile("^([1-9][0-9]{0,2})d([1-9][0-9]{0,2})([+-][0-9]{1,5})?$") == OK
@@ -214,8 +183,6 @@ func spell_state(hero: Variant, catalogs: Dictionary, options: Dictionary = {}) 
 	var spells_state := {}
 	for spell_value in (known_spells as Array):
 		var spell_id := String(spell_value)
-		if not SUPPORTED_SPELL_IDS.has(spell_id):
-			continue
 		if not spells_catalog.has(spell_id):
 			continue
 		var entry: Dictionary = spells_catalog[spell_id]
@@ -255,7 +222,18 @@ func spell_state(hero: Variant, catalogs: Dictionary, options: Dictionary = {}) 
 		# комбинации не подключаются.
 		var condition_target := _spell_condition_target(spell_conditions)
 		if not spell_conditions.is_empty() and condition_target.is_empty():
-			continue
+			# Смешанные боевые состояния (и self, и enemy) — ошибка данных,
+			# заклинание не подключается. Состояния только со справочным
+			# эффектом (rule_note/movement) в бою не исполняются: уроновое или
+			# лечащее заклинание подключается без них, чистое воздействие без
+			# урона/лечения пропускается.
+			if _conditions_have_combat_effect(spell_conditions):
+				continue
+			if damage_dice.is_empty() and healing_dice.is_empty():
+				continue
+			spell_conditions = []
+			spell_condition_ids = []
+			condition_target = ""
 		# Спасбросок цели (срез 12): характеристика из `saving_throw` (STR..CHA,
 		# иначе пусто) и сложность `save_dc` (0 для заклинаний без спасброска).
 		var saving_throw := _optional_string(entry, "saving_throw")
@@ -370,22 +348,35 @@ func unit_save_modifier(unit: Variant, ability_id: String, catalogs: Dictionary)
 	var unit_name := _optional_string(unit_dict, "name")
 	if unit_name.is_empty():
 		return 0
-	var monsters_catalog := _index_catalog(catalogs, "monsters")
-	for monster_id in monsters_catalog.keys():
-		var monster_value: Variant = monsters_catalog[monster_id]
-		if typeof(monster_value) != TYPE_DICTIONARY:
-			continue
-		var monster: Dictionary = monster_value
-		if _optional_string(monster, "name") != unit_name:
-			continue
-		var raw_scores: Variant = monster.get("ability_scores", {})
-		if typeof(raw_scores) != TYPE_DICTIONARY:
-			return 0
-		var monster_score: Variant = (raw_scores as Dictionary).get(ability_id, null)
-		if not _is_integral_number(monster_score):
-			return 0
-		return _profile_model.ability_modifier(clampi(int(monster_score), 1, 30))
-	return 0
+	var monster_value: Variant = _monster_by_name_index(catalogs).get(unit_name, null)
+	if typeof(monster_value) != TYPE_DICTIONARY:
+		return 0
+	var monster: Dictionary = monster_value
+	var raw_scores: Variant = monster.get("ability_scores", {})
+	if typeof(raw_scores) != TYPE_DICTIONARY:
+		return 0
+	var monster_score: Variant = (raw_scores as Dictionary).get(ability_id, null)
+	if not _is_integral_number(monster_score):
+		return 0
+	return _profile_model.ability_modifier(clampi(int(monster_score), 1, 30))
+
+
+func _monster_by_name_index(catalogs: Dictionary) -> Dictionary:
+	var raw: Variant = catalogs.get("monsters", null)
+	if typeof(raw) != TYPE_ARRAY:
+		return {}
+	if _monster_index_source == null or not is_same(raw, _monster_index_source):
+		_monster_index_source = raw
+		_monster_index = {}
+		for monster_value in (raw as Array):
+			if typeof(monster_value) != TYPE_DICTIONARY:
+				continue
+			var monster: Dictionary = monster_value
+			var monster_name := _optional_string(monster, "name")
+			if monster_name.is_empty() or _monster_index.has(monster_name):
+				continue
+			_monster_index[monster_name] = monster
+	return _monster_index
 
 # Бонус защиты из эффектов заклинания (`effects[].type == "defense_bonus"`):
 # максимальный целочисленный `amount` в диапазоне 1..MAX_SPELL_DEFENSE_BONUS.
@@ -408,10 +399,10 @@ func _spell_defense_bonus(entry: Dictionary) -> int:
 			best = amount
 	return best
 
-# Состояния заклинания из `condition_ids`: только поддерживаемые id
-# (`SUPPORTED_SPELL_CONDITION_IDS`) и только состояния каталога `conditions`
-# с известными эффектами. Любая неизвестная/малформленная ссылка обнуляет
-# список (заклинание не подключается). Возвращает `{conditions, ids}`.
+# Состояния заклинания из `condition_ids`: только состояния каталога `conditions`
+# с известными эффектами (жёсткий список id удалён в этапе 35). Любая
+# неизвестная/малформленная ссылка обнуляет список (заклинание не подключается).
+# Возвращает `{conditions, ids}`.
 func _spell_conditions(entry: Dictionary, conditions_catalog: Dictionary) -> Dictionary:
 	var empty_result := {"conditions": [], "ids": []}
 	var raw_ids: Variant = entry.get("condition_ids", [])
@@ -424,8 +415,6 @@ func _spell_conditions(entry: Dictionary, conditions_catalog: Dictionary) -> Dic
 			return empty_result
 		var condition_id := String(value).strip_edges()
 		if condition_id.is_empty() or seen.has(condition_id):
-			return empty_result
-		if not SUPPORTED_SPELL_CONDITION_IDS.has(condition_id):
 			return empty_result
 		var condition_entry := _spell_condition_entry(condition_id, conditions_catalog)
 		if condition_entry.is_empty():
@@ -470,7 +459,7 @@ func _spell_condition_entry(condition_id: String, conditions_catalog: Dictionary
 				attack_advantage = true
 			"attack_disadvantage":
 				attack_disadvantage = true
-			"movement":
+			"movement", "rule_note":
 				pass
 			_:
 				return {}
@@ -478,7 +467,7 @@ func _spell_condition_entry(condition_id: String, conditions_catalog: Dictionary
 	if not _is_integral_number(duration_value):
 		return {}
 	var duration_rounds := int(duration_value)
-	if duration_rounds < 0 or duration_rounds > 600:
+	if duration_rounds < 0 or duration_rounds > 100000:
 		return {}
 	var condition_name := _optional_string(entry, "name")
 	if condition_name.is_empty():
@@ -496,6 +485,16 @@ func _spell_condition_entry(condition_id: String, conditions_catalog: Dictionary
 # (attack_advantage/attack_disadvantage без defense_bonus), "self" — все баффы
 # на заклинателя (defense_bonus без attack_*); пустой список → ""; смешанные,
 # пустые по боевому эффекту (только movement) или малформленные → "".
+func _conditions_have_combat_effect(conditions: Array) -> bool:
+	for condition in conditions:
+		if typeof(condition) != TYPE_DICTIONARY:
+			return true
+		var entry: Dictionary = condition
+		if bool(entry.get("attack_advantage", false)) or bool(entry.get("attack_disadvantage", false)) or int(entry.get("defense_bonus", 0)) != 0:
+			return true
+	return false
+
+
 func _spell_condition_target(conditions: Array) -> String:
 	if conditions.is_empty():
 		return ""

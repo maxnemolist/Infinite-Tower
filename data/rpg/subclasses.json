@@ -40,6 +40,1186 @@
         "ranged",
         "hunter"
       ]
+    },
+    {
+      "id": "subclass_sorcerer_draconic",
+      "name": "Наследие драконьей крови",
+      "description": "Архетип класса «101-sorcerer» (dnd.su).",
+      "class_id": "class_sorcerer",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_sorcerer_wild_magic",
+      "name": "Дикая магия",
+      "description": "Архетип класса «101-sorcerer» (dnd.su).",
+      "class_id": "class_sorcerer",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_sorcerer_divine_soul",
+      "name": "Божественная душа",
+      "description": "Архетип класса «101-sorcerer» (dnd.su).",
+      "class_id": "class_sorcerer",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_sorcerer_shadow",
+      "name": "Теневая магия",
+      "description": "Архетип класса «101-sorcerer» (dnd.su).",
+      "class_id": "class_sorcerer",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_sorcerer_storm",
+      "name": "Штормовое колдовство",
+      "description": "Архетип класса «101-sorcerer» (dnd.su).",
+      "class_id": "class_sorcerer",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_sorcerer_aberrant_mind",
+      "name": "Аберрантный разум",
+      "description": "Архетип класса «101-sorcerer» (dnd.su).",
+      "class_id": "class_sorcerer",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_sorcerer_clockwork_soul",
+      "name": "Заводная душа",
+      "description": "Архетип класса «101-sorcerer» (dnd.su).",
+      "class_id": "class_sorcerer",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_sorcerer_lunar_sorcery",
+      "name": "Лунное чародейство",
+      "description": "Архетип класса «101-sorcerer» (dnd.su).",
+      "class_id": "class_sorcerer",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_warlock_archfey",
+      "name": "Архифея",
+      "description": "Архетип класса «104-warlock» (dnd.su).",
+      "class_id": "class_warlock",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_warlock_fiend",
+      "name": "Исчадие",
+      "description": "Архетип класса «104-warlock» (dnd.su).",
+      "class_id": "class_warlock",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_warlock_great_old_one",
+      "name": "Великий Древний",
+      "description": "Архетип класса «104-warlock» (dnd.su).",
+      "class_id": "class_warlock",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_warlock_undying",
+      "name": "Бессмертный",
+      "description": "Архетип класса «104-warlock» (dnd.su).",
+      "class_id": "class_warlock",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_warlock_hexblade",
+      "name": "Ведьмовской клинок",
+      "description": "Архетип класса «104-warlock» (dnd.su).",
+      "class_id": "class_warlock",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_warlock_celestial",
+      "name": "Небожитель",
+      "description": "Архетип класса «104-warlock» (dnd.su).",
+      "class_id": "class_warlock",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_warlock_fathomless",
+      "name": "Бездонный",
+      "description": "Архетип класса «104-warlock» (dnd.su).",
+      "class_id": "class_warlock",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_warlock_genie",
+      "name": "Гений",
+      "description": "Архетип класса «104-warlock» (dnd.su).",
+      "class_id": "class_warlock",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_warlock_undead",
+      "name": "Нежить",
+      "description": "Архетип класса «104-warlock» (dnd.su).",
+      "class_id": "class_warlock",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_wizard_evocation",
+      "name": "Школа Воплощения",
+      "description": "Архетип класса «105-wizard» (dnd.su).",
+      "class_id": "class_wizard",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_wizard_conjuration",
+      "name": "Школа Вызова",
+      "description": "Архетип класса «105-wizard» (dnd.su).",
+      "class_id": "class_wizard",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_wizard_illusion",
+      "name": "Школа Иллюзии",
+      "description": "Архетип класса «105-wizard» (dnd.su).",
+      "class_id": "class_wizard",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_wizard_necromancy",
+      "name": "Школа Некромантии",
+      "description": "Архетип класса «105-wizard» (dnd.su).",
+      "class_id": "class_wizard",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_wizard_abjuration",
+      "name": "Школа Ограждения",
+      "description": "Архетип класса «105-wizard» (dnd.su).",
+      "class_id": "class_wizard",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_wizard_enchantment",
+      "name": "Школа Очарования",
+      "description": "Архетип класса «105-wizard» (dnd.su).",
+      "class_id": "class_wizard",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_wizard_transmutation",
+      "name": "Школа Преобразования",
+      "description": "Архетип класса «105-wizard» (dnd.su).",
+      "class_id": "class_wizard",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_wizard_divination",
+      "name": "Школа Прорицания",
+      "description": "Архетип класса «105-wizard» (dnd.su).",
+      "class_id": "class_wizard",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_wizard_war_magic",
+      "name": "Военная магия",
+      "description": "Архетип класса «105-wizard» (dnd.su).",
+      "class_id": "class_wizard",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_wizard_chronurgy",
+      "name": "Магия хронургии",
+      "description": "Архетип класса «105-wizard» (dnd.su).",
+      "class_id": "class_wizard",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_wizard_graviturgy",
+      "name": "Магия гравитургии",
+      "description": "Архетип класса «105-wizard» (dnd.su).",
+      "class_id": "class_wizard",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_wizard_scribes",
+      "name": "Орден писцов",
+      "description": "Архетип класса «105-wizard» (dnd.su).",
+      "class_id": "class_wizard",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_wizard_bladesinging",
+      "name": "Песнь клинка",
+      "description": "Архетип класса «105-wizard» (dnd.su).",
+      "class_id": "class_wizard",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_artificer_alchemist",
+      "name": "Алхимик",
+      "description": "Архетип класса «137-artificer» (dnd.su).",
+      "class_id": "class_artificer",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_artificer_artillerist",
+      "name": "Артиллерист",
+      "description": "Архетип класса «137-artificer» (dnd.su).",
+      "class_id": "class_artificer",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_artificer_battlesmith",
+      "name": "Боевой кузнец",
+      "description": "Архетип класса «137-artificer» (dnd.su).",
+      "class_id": "class_artificer",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_artificer_armorer",
+      "name": "Бронник",
+      "description": "Архетип класса «137-artificer» (dnd.su).",
+      "class_id": "class_artificer",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_barbarian_berserker",
+      "name": "Путь берсерка",
+      "description": "Архетип класса «87-barbarian» (dnd.su).",
+      "class_id": "class_barbarian",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_barbarian_totem_warrior",
+      "name": "Путь тотемного воина",
+      "description": "Архетип класса «87-barbarian» (dnd.su).",
+      "class_id": "class_barbarian",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_barbarian_battlerager",
+      "name": "Путь бушующего в бою",
+      "description": "Архетип класса «87-barbarian» (dnd.su).",
+      "class_id": "class_barbarian",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_barbarian_storm_herald",
+      "name": "Путь буревестника",
+      "description": "Архетип класса «87-barbarian» (dnd.su).",
+      "class_id": "class_barbarian",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_barbarian_ancestral_guardian",
+      "name": "Путь предка-хранителя",
+      "description": "Архетип класса «87-barbarian» (dnd.su).",
+      "class_id": "class_barbarian",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_barbarian_zealot",
+      "name": "Путь фанатика",
+      "description": "Архетип класса «87-barbarian» (dnd.su).",
+      "class_id": "class_barbarian",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_barbarian_wild_magic",
+      "name": "Путь дикой магии",
+      "description": "Архетип класса «87-barbarian» (dnd.su).",
+      "class_id": "class_barbarian",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_barbarian_beast",
+      "name": "Путь зверя",
+      "description": "Архетип класса «87-barbarian» (dnd.su).",
+      "class_id": "class_barbarian",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_barbarian_giant",
+      "name": "Путь великана",
+      "description": "Архетип класса «87-barbarian» (dnd.su).",
+      "class_id": "class_barbarian",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_bard_valor",
+      "name": "Коллегия доблести",
+      "description": "Архетип класса «88-bard» (dnd.su).",
+      "class_id": "class_bard",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_bard_lore",
+      "name": "Коллегия знаний",
+      "description": "Архетип класса «88-bard» (dnd.su).",
+      "class_id": "class_bard",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_bard_swords",
+      "name": "Коллегия мечей",
+      "description": "Архетип класса «88-bard» (dnd.su).",
+      "class_id": "class_bard",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_bard_glamour",
+      "name": "Коллегия очарования",
+      "description": "Архетип класса «88-bard» (dnd.su).",
+      "class_id": "class_bard",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_bard_whispers",
+      "name": "Коллегия шёпотов",
+      "description": "Архетип класса «88-bard» (dnd.su).",
+      "class_id": "class_bard",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_bard_eloquence",
+      "name": "Коллегия красноречия",
+      "description": "Архетип класса «88-bard» (dnd.su).",
+      "class_id": "class_bard",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_bard_creation",
+      "name": "Коллегия созидания",
+      "description": "Архетип класса «88-bard» (dnd.su).",
+      "class_id": "class_bard",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_bard_spirits",
+      "name": "Коллегия духов",
+      "description": "Архетип класса «88-bard» (dnd.su).",
+      "class_id": "class_bard",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_cleric_tempest",
+      "name": "Домен бури",
+      "description": "Архетип класса «89-cleric» (dnd.su).",
+      "class_id": "class_cleric",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_cleric_war",
+      "name": "Домен войны",
+      "description": "Архетип класса «89-cleric» (dnd.su).",
+      "class_id": "class_cleric",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_cleric_life",
+      "name": "Домен жизни",
+      "description": "Архетип класса «89-cleric» (dnd.su).",
+      "class_id": "class_cleric",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_cleric_knowledge",
+      "name": "Домен знаний",
+      "description": "Архетип класса «89-cleric» (dnd.su).",
+      "class_id": "class_cleric",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_cleric_trickery",
+      "name": "Домен обмана",
+      "description": "Архетип класса «89-cleric» (dnd.su).",
+      "class_id": "class_cleric",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_cleric_nature",
+      "name": "Домен природы",
+      "description": "Архетип класса «89-cleric» (dnd.su).",
+      "class_id": "class_cleric",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_cleric_light",
+      "name": "Домен света",
+      "description": "Архетип класса «89-cleric» (dnd.su).",
+      "class_id": "class_cleric",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_cleric_death",
+      "name": "Домен смерти",
+      "description": "Архетип класса «89-cleric» (dnd.su).",
+      "class_id": "class_cleric",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_cleric_arcana",
+      "name": "Домен магии",
+      "description": "Архетип класса «89-cleric» (dnd.su).",
+      "class_id": "class_cleric",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_cleric_forge",
+      "name": "Домен кузни",
+      "description": "Архетип класса «89-cleric» (dnd.su).",
+      "class_id": "class_cleric",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_cleric_grave",
+      "name": "Домен упокоения",
+      "description": "Архетип класса «89-cleric» (dnd.su).",
+      "class_id": "class_cleric",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_cleric_peace",
+      "name": "Домен мира",
+      "description": "Архетип класса «89-cleric» (dnd.su).",
+      "class_id": "class_cleric",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_cleric_order",
+      "name": "Домен порядка",
+      "description": "Архетип класса «89-cleric» (dnd.su).",
+      "class_id": "class_cleric",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_cleric_twilight",
+      "name": "Домен сумерек",
+      "description": "Архетип класса «89-cleric» (dnd.su).",
+      "class_id": "class_cleric",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_druid_land",
+      "name": "Круг земли",
+      "description": "Архетип класса «90-druid» (dnd.su).",
+      "class_id": "class_druid",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_druid_moon",
+      "name": "Круг луны",
+      "description": "Архетип класса «90-druid» (dnd.su).",
+      "class_id": "class_druid",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_druid_shepherd",
+      "name": "Круг пастыря",
+      "description": "Архетип класса «90-druid» (dnd.su).",
+      "class_id": "class_druid",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_druid_dreams",
+      "name": "Круг снов",
+      "description": "Архетип класса «90-druid» (dnd.su).",
+      "class_id": "class_druid",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_druid_wildfire",
+      "name": "Круг дикого огня",
+      "description": "Архетип класса «90-druid» (dnd.su).",
+      "class_id": "class_druid",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_druid_stars",
+      "name": "Круг звёзд",
+      "description": "Архетип класса «90-druid» (dnd.su).",
+      "class_id": "class_druid",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_druid_spores",
+      "name": "Круг спор",
+      "description": "Архетип класса «90-druid» (dnd.su).",
+      "class_id": "class_druid",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_fighter_battlemaster",
+      "name": "Мастер боевых искусств",
+      "description": "Архетип класса «91-fighter» (dnd.su).",
+      "class_id": "class_fighter",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_fighter_eldritch_knigh",
+      "name": "Мистический рыцарь",
+      "description": "Архетип класса «91-fighter» (dnd.su).",
+      "class_id": "class_fighter",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_fighter_champion",
+      "name": "Чемпион",
+      "description": "Архетип класса «91-fighter» (dnd.su).",
+      "class_id": "class_fighter",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_fighter_banneret",
+      "name": "Рыцарь Пурпурного дракона",
+      "description": "Архетип класса «91-fighter» (dnd.su).",
+      "class_id": "class_fighter",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_fighter_cavalier",
+      "name": "Кавалерист",
+      "description": "Архетип класса «91-fighter» (dnd.su).",
+      "class_id": "class_fighter",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_fighter_arcane_archer",
+      "name": "Мистический лучник",
+      "description": "Архетип класса «91-fighter» (dnd.su).",
+      "class_id": "class_fighter",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_fighter_samurai",
+      "name": "Самурай",
+      "description": "Архетип класса «91-fighter» (dnd.su).",
+      "class_id": "class_fighter",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_fighter_echo_knight",
+      "name": "Рыцарь Эха",
+      "description": "Архетип класса «91-fighter» (dnd.su).",
+      "class_id": "class_fighter",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_fighter_psi_warrior",
+      "name": "Пси-воин",
+      "description": "Архетип класса «91-fighter» (dnd.su).",
+      "class_id": "class_fighter",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_fighter_rune_knight",
+      "name": "Рунный рыцарь",
+      "description": "Архетип класса «91-fighter» (dnd.su).",
+      "class_id": "class_fighter",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_monk_open_hand",
+      "name": "Путь открытой ладони",
+      "description": "Архетип класса «93-monk» (dnd.su).",
+      "class_id": "class_monk",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_monk_shadow",
+      "name": "Путь тени",
+      "description": "Архетип класса «93-monk» (dnd.su).",
+      "class_id": "class_monk",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_monk_four_elements",
+      "name": "Путь четырёх стихий",
+      "description": "Архетип класса «93-monk» (dnd.su).",
+      "class_id": "class_monk",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_monk_long_death",
+      "name": "Путь долгой смерти",
+      "description": "Архетип класса «93-monk» (dnd.su).",
+      "class_id": "class_monk",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_monk_kensei",
+      "name": "Путь кэнсэя",
+      "description": "Архетип класса «93-monk» (dnd.su).",
+      "class_id": "class_monk",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_monk_drunken_master",
+      "name": "Путь пьяного мастера",
+      "description": "Архетип класса «93-monk» (dnd.su).",
+      "class_id": "class_monk",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_monk_sun_soul",
+      "name": "Путь солнечной души",
+      "description": "Архетип класса «93-monk» (dnd.su).",
+      "class_id": "class_monk",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_monk_astral_body",
+      "name": "Путь астрального тела",
+      "description": "Архетип класса «93-monk» (dnd.su).",
+      "class_id": "class_monk",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_monk_mercy",
+      "name": "Путь милосердия",
+      "description": "Архетип класса «93-monk» (dnd.su).",
+      "class_id": "class_monk",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_monk_ascending_dragon",
+      "name": "Путь восходящего дракона",
+      "description": "Архетип класса «93-monk» (dnd.su).",
+      "class_id": "class_monk",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_paladin_devotion",
+      "name": "Клятва преданности",
+      "description": "Архетип класса «94-paladin» (dnd.su).",
+      "class_id": "class_paladin",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_paladin_ancients",
+      "name": "Клятва древних",
+      "description": "Архетип класса «94-paladin» (dnd.su).",
+      "class_id": "class_paladin",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_paladin_vengeance",
+      "name": "Клятва мести",
+      "description": "Архетип класса «94-paladin» (dnd.su).",
+      "class_id": "class_paladin",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_paladin_oathbreaker",
+      "name": "Клятвопреступник",
+      "description": "Архетип класса «94-paladin» (dnd.su).",
+      "class_id": "class_paladin",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_paladin_crown",
+      "name": "Клятва короны",
+      "description": "Архетип класса «94-paladin» (dnd.su).",
+      "class_id": "class_paladin",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_paladin_redemption",
+      "name": "Клятва искупления",
+      "description": "Архетип класса «94-paladin» (dnd.su).",
+      "class_id": "class_paladin",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_paladin_conquest",
+      "name": "Клятва покорения",
+      "description": "Архетип класса «94-paladin» (dnd.su).",
+      "class_id": "class_paladin",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_paladin_glory",
+      "name": "Клятва славы",
+      "description": "Архетип класса «94-paladin» (dnd.su).",
+      "class_id": "class_paladin",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_paladin_watchers",
+      "name": "Клятва смотрителей",
+      "description": "Архетип класса «94-paladin» (dnd.su).",
+      "class_id": "class_paladin",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_ranger_hunter",
+      "name": "Охотник",
+      "description": "Архетип класса «97-ranger» (dnd.su).",
+      "class_id": "class_ranger",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_ranger_beast_master",
+      "name": "Повелитель зверей",
+      "description": "Архетип класса «97-ranger» (dnd.su).",
+      "class_id": "class_ranger",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_ranger_horizon_walker",
+      "name": "Странник горизонта",
+      "description": "Архетип класса «97-ranger» (dnd.su).",
+      "class_id": "class_ranger",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_ranger_gloom_stalker",
+      "name": "Сумрачный охотник",
+      "description": "Архетип класса «97-ranger» (dnd.su).",
+      "class_id": "class_ranger",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_ranger_monster_slayer",
+      "name": "Убийца чудовищ",
+      "description": "Архетип класса «97-ranger» (dnd.su).",
+      "class_id": "class_ranger",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_ranger_fey_wanderer",
+      "name": "Странник фей",
+      "description": "Архетип класса «97-ranger» (dnd.su).",
+      "class_id": "class_ranger",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_ranger_swarmkeeper",
+      "name": "Хранитель роя",
+      "description": "Архетип класса «97-ranger» (dnd.su).",
+      "class_id": "class_ranger",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_ranger_drakewarden",
+      "name": "Наездник на дрейке",
+      "description": "Архетип класса «97-ranger» (dnd.su).",
+      "class_id": "class_ranger",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_rogue_thief",
+      "name": "Вор",
+      "description": "Архетип класса «99-rogue» (dnd.su).",
+      "class_id": "class_rogue",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_rogue_assasin",
+      "name": "Убийца",
+      "description": "Архетип класса «99-rogue» (dnd.su).",
+      "class_id": "class_rogue",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_rogue_arcane_trickster",
+      "name": "Мистический ловкач",
+      "description": "Архетип класса «99-rogue» (dnd.su).",
+      "class_id": "class_rogue",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_rogue_swashbuckler",
+      "name": "Дуэлянт",
+      "description": "Архетип класса «99-rogue» (dnd.su).",
+      "class_id": "class_rogue",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_rogue_mastermind",
+      "name": "Комбинатор",
+      "description": "Архетип класса «99-rogue» (dnd.su).",
+      "class_id": "class_rogue",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_rogue_scout",
+      "name": "Скаут",
+      "description": "Архетип класса «99-rogue» (dnd.su).",
+      "class_id": "class_rogue",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_rogue_inquisitive",
+      "name": "Сыщик",
+      "description": "Архетип класса «99-rogue» (dnd.su).",
+      "class_id": "class_rogue",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_rogue_phantom",
+      "name": "Фантом",
+      "description": "Архетип класса «99-rogue» (dnd.su).",
+      "class_id": "class_rogue",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
+    },
+    {
+      "id": "subclass_rogue_soulknife",
+      "name": "Клинок души",
+      "description": "Архетип класса «99-rogue» (dnd.su).",
+      "class_id": "class_rogue",
+      "ability_ids": [],
+      "tags": [
+        "dndsu"
+      ]
     }
   ]
 }

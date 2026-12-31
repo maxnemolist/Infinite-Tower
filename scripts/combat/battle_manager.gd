@@ -374,15 +374,17 @@ func _process_round() -> void:
 			battle_event.emit(enemy_attack_event)
 	_tick_conditions()
 
-# Реакция `spell_warding_veil`: герой с известной завесой и ячейкой получает
-# `defense_bonus` к защите до начала своего следующего хода (до конца фазы
-# врагов текущего раунда). Ячейка тратится один раз; повторные атаки в этом же
-# раунде бонус не списывают. Активные завесы ключуются по индексу героя в `party`
-# (уникален и не зависит от id/имени). Возвращает активный бонус защиты (0 — нет).
+# Защитная реакция (`spell_warding_veil`, `spell_shield` и любые другие
+# заклинания каталога с `casting_time: reaction` и `defense_bonus`): герой с
+# известной реакцией и ячейкой получает `defense_bonus` к защите до начала
+# своего следующего хода (до конца фазы врагов текущего раунда). Ячейка
+# тратится один раз; повторные атаки в этом же раунде бонус не списывают.
+# Активные реакции ключуются по индексу героя в `party` (уникален и не зависит
+# от id/имени). Возвращает активный бонус защиты (0 — нет).
 # Триггер: без проверки попадания d20 (`rpg_attack_rolls_enabled=false`) —
 # вражеская атака пробивает защиту (`enemy.attack > defense`); с проверкой
 # попадания вызывается с `force_trigger=true` только после того, как бросок
-# попал бы без завесы (промах без завесы ячейку не тратит).
+# попал бы без реакции (промах без реакции ячейку не тратит).
 func _rpg_warding_veil_bonus(target: Dictionary, enemy: Dictionary, force_trigger: bool = false) -> int:
 	if not rpg_spells_enabled:
 		return 0
@@ -403,32 +405,20 @@ func _rpg_warding_veil_bonus(target: Dictionary, enemy: Dictionary, force_trigge
 	if typeof(spells_value) != TYPE_DICTIONARY:
 		return 0
 	var spells: Dictionary = spells_value
-	if not spells.has("spell_warding_veil") or typeof(spells["spell_warding_veil"]) != TYPE_DICTIONARY:
+	var candidate := _reaction_defense_spell(spells, state)
+	if candidate.is_empty():
 		return 0
-	var spell: Dictionary = spells["spell_warding_veil"]
-	if String(spell.get("casting_time", "")) != "reaction":
-		return 0
-	var level_value: Variant = spell.get("level", 1)
-	if typeof(level_value) != TYPE_INT:
-		return 0
-	var spell_level := int(level_value)
-	if spell_level < 0 or spell_level > 9:
-		return 0
-	var bonus_value: Variant = spell.get("defense_bonus", 0)
-	if typeof(bonus_value) != TYPE_INT:
-		return 0
-	var bonus := int(bonus_value)
-	if bonus <= 0 or bonus > 20:
-		return 0
-	if not _spell_slot_available(state, spell_level):
-		return 0
+	var spell_id := String(candidate.get("spell_id", ""))
+	var spell: Dictionary = candidate.get("spell", {})
+	var spell_level := int(candidate.get("spell_level", 0))
+	var bonus := int(candidate.get("bonus", 0))
 	var slot_remaining := _consume_spell_slot(state, spell_level)
 	rpg_warding_active[target_index] = bonus
 	var actor_name := String(target.get("name", ""))
 	battle_event.emit({
 		"type": "spell_cast",
-		"spell_id": "spell_warding_veil",
-		"spell_name": String(spell.get("name", "spell_warding_veil")),
+		"spell_id": spell_id,
+		"spell_name": String(spell.get("name", spell_id)),
 		"spell_level": spell_level,
 		"category": "defense",
 		"actor": actor_name,
@@ -444,6 +434,51 @@ func _rpg_warding_veil_bonus(target: Dictionary, enemy: Dictionary, force_trigge
 		"explanation": "Атака «%s»." % String(enemy.get("name", ""))
 	})
 	return bonus
+
+
+# Кандидат реакции защиты: приоритет у `spell_warding_veil` (совместимость),
+# затем остальные заклинания в детерминированном порядке id. Заклинание должно
+# быть reaction, иметь целый `level` 0..9, `defense_bonus` 1..20 и доступную
+# ячейку (для заговора уровня 0 ячейка не нужна).
+func _reaction_defense_spell(spells: Dictionary, state: Dictionary) -> Dictionary:
+	var ids: Array = []
+	var others: Array = []
+	for key in spells.keys():
+		var spell_id := String(key)
+		if spell_id == "spell_warding_veil":
+			ids.append(spell_id)
+		else:
+			others.append(spell_id)
+	others.sort()
+	ids.append_array(others)
+	for spell_id in ids:
+		var spell_value: Variant = spells.get(spell_id, null)
+		if typeof(spell_value) != TYPE_DICTIONARY:
+			continue
+		var spell: Dictionary = spell_value
+		if String(spell.get("casting_time", "")) != "reaction":
+			continue
+		var level_value: Variant = spell.get("level", 1)
+		if typeof(level_value) != TYPE_INT:
+			continue
+		var spell_level := int(level_value)
+		if spell_level < 0 or spell_level > 9:
+			continue
+		var bonus_value: Variant = spell.get("defense_bonus", 0)
+		if typeof(bonus_value) != TYPE_INT:
+			continue
+		var bonus := int(bonus_value)
+		if bonus <= 0 or bonus > 20:
+			continue
+		if spell_level > 0 and not _spell_slot_available(state, spell_level):
+			continue
+		return {
+			"spell_id": String(spell_id),
+			"spell": spell,
+			"spell_level": spell_level,
+			"bonus": bonus,
+		}
+	return {}
 
 func _party_index_of(target: Dictionary) -> int:
 	for index in range(party.size()):
