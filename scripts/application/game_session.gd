@@ -9,6 +9,7 @@ const GuildSimulationService = preload("res://scripts/domain/guild/guild_simulat
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 const RpgCatalogLoader = preload("res://scripts/infrastructure/rpg/rpg_catalog_loader.gd")
 const RpgProfileModel = preload("res://scripts/domain/rpg/rpg_profile_model.gd")
+const RpgProgressionService = preload("res://scripts/domain/rpg/rpg_progression_service.gd")
 const SaveManager = preload("res://scripts/core/save_manager.gd")
 const SaveRepository = preload("res://scripts/infrastructure/save_repository.gd")
 # Commander influence actions map to CharacterLifeService events.
@@ -29,6 +30,7 @@ var save_repository: SaveRepository:
 var battle_result_service := BattleResultService.new()
 var character_life_service := CharacterLifeService.new()
 var character_initiative_service := CharacterInitiativeService.new()
+var rpg_progression_service := RpgProgressionService.new()
 var guild_activities_loader = GuildActivitiesLoader.new()
 var guild_simulation_service := GuildSimulationService.new()
 var hero_content_loader = HeroContentLoader.new()
@@ -99,6 +101,29 @@ func apply_battle_result(victory: bool, rules: Dictionary = {}) -> Dictionary:
 	var result: Dictionary = battle_result_service.apply_battle_result(heroes, floor_number, gold, victory, rules)
 	floor_number = int(result.get("floor", floor_number))
 	gold = int(result.get("gold", gold))
+	var xp_reward := int(result.get("xp_reward", 0))
+	var xp_events: Array = []
+	var xp_applied := 0
+	var level_ups := 0
+	if victory and xp_reward > 0:
+		var catalogs := _get_rpg_catalogs()
+		if catalogs.is_empty():
+			push_warning("Progression skipped: RPG catalogs unavailable (%s)" % _rpg_catalogs_error)
+			result["xp_skipped"] = true
+		else:
+			for hero in heroes:
+				var xp_event: Dictionary = rpg_progression_service.apply_xp(hero, xp_reward, catalogs)
+				xp_events.append(xp_event)
+				if bool(xp_event.get("ok", false)):
+					xp_applied += 1
+					level_ups += int(xp_event.get("levels_gained", 0))
+				else:
+					push_warning("Progression skipped for %s: %s" % [
+						String(hero.get("id", "")), String(xp_event.get("error", ""))
+					])
+	result["xp_events"] = xp_events
+	result["xp_applied"] = xp_applied
+	result["level_ups"] = level_ups
 	var event_type := "battle_victory" if victory else "battle_defeat"
 	var life_events_applied := 0
 	var goals_progressed := 0
@@ -193,6 +218,31 @@ func _find_hero(hero_id: String) -> Dictionary:
 		if String(hero.get("id", "")) == hero_id:
 			return hero
 	return {}
+
+func get_progression_summary(hero_id: String) -> Dictionary:
+	var hero: Dictionary = _find_hero(hero_id.strip_edges())
+	if hero.is_empty():
+		return _progression_summary_failure("hero_not_found", "герой не найден")
+	var catalogs := _get_rpg_catalogs()
+	if catalogs.is_empty():
+		return _progression_summary_failure("catalogs_unavailable", "RPG-каталоги недоступны: %s" % _rpg_catalogs_error)
+	return rpg_progression_service.progression_summary(hero, catalogs)
+
+func _progression_summary_failure(reason: String, message: String) -> Dictionary:
+	return {
+		"ok": false,
+		"error": message,
+		"reason": reason,
+		"level": 0,
+		"xp": 0,
+		"max_level": 0,
+		"xp_for_current_level": 0,
+		"xp_for_next_level": 0,
+		"next_level_xp": 0,
+		"at_max_level": false,
+		"proficiency_bonus": 0,
+		"spell_slots": {}
+	}
 
 # Saves created before the Character Life foundation get a neutral default life from SaveManager.
 # Match such heroes to data/heroes.json by id and restore the authored personality, goals and

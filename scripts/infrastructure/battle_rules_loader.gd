@@ -22,7 +22,9 @@ const INT_FIELDS := {
 	"enemy_defense_base": 0,
 	"enemy_defense_per_floor": 1,
 	"reward_base_gold": 0,
-	"reward_gold_per_floor": 0
+	"reward_gold_per_floor": 0,
+	"reward_base_xp": 0,
+	"reward_xp_per_floor": 0
 }
 
 var last_error := ""

@@ -1,0 +1,300 @@
+extends SceneTree
+
+const GameSession = preload("res://scripts/application/game_session.gd")
+
+const TEST_DIR := "user://progression_tests"
+const TEST_PATH := "user://progression_tests/session_progression.json"
+
+var _passed := 0
+var _failed := 0
+
+class BrokenRpgLoader:
+	var last_error := "fake rpg catalogs failure"
+	func load_all(_base_dir: String = "") -> Dictionary:
+		return {}
+
+func _init() -> void:
+	var dir_error := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(TEST_DIR))
+	if dir_error != OK and DirAccess.open(TEST_DIR) == null:
+		printerr("FAIL: unable to create test directory %s (error %d)" % [TEST_DIR, dir_error])
+		quit(1)
+		return
+	_run_tests()
+	_cleanup()
+	print("\nProgressionPersistence tests: %d passed, %d failed" % [_passed, _failed])
+	quit(1 if _failed > 0 else 0)
+
+func _run_tests() -> void:
+	_test_victory_xp_and_level_up_persist()
+	_test_custom_rules_multi_level_jump_and_max()
+	_test_broken_catalogs_skips_progression()
+	_test_broken_catalogs_both_loaders()
+	_test_legacy_hero_without_rpg_levels()
+
+func _check(condition: bool, message: String) -> void:
+	if condition:
+		_passed += 1
+	else:
+		_failed += 1
+		printerr("FAIL: " + message)
+
+func _cleanup() -> void:
+	var dir := DirAccess.open(TEST_DIR)
+	if dir == null:
+		return
+	for file_name in dir.get_files():
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_DIR + "/" + file_name))
+
+func _write_raw(path: String, text: String) -> bool:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		_failed += 1
+		printerr("FAIL: unable to write %s" % path)
+		return false
+	file.store_string(text)
+	file.close()
+	return true
+
+func _read_json(path: String) -> Dictionary:
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if typeof(parsed) != TYPE_DICTIONARY:
+		_failed += 1
+		printerr("FAIL: unable to parse %s" % path)
+		return {}
+	return parsed
+
+func _find_hero(session, hero_id: String) -> Dictionary:
+	for hero in session.heroes:
+		if String(hero.get("id", "")) == hero_id:
+			return hero
+	return {}
+
+func _abilities(hero: Dictionary) -> Array:
+	var rpg: Variant = hero.get("rpg", null)
+	if typeof(rpg) != TYPE_DICTIONARY:
+		return []
+	return (rpg as Dictionary).get("abilities", [])
+
+func _event_for(result: Dictionary, hero_id: String) -> Dictionary:
+	for event in (result.get("xp_events", []) as Array):
+		if typeof(event) == TYPE_DICTIONARY and String(event.get("hero_id", "")) == hero_id:
+			return event
+	return {}
+
+func _test_victory_xp_and_level_up_persist() -> void:
+	_cleanup()
+	var session = GameSession.new(TEST_PATH)
+	session.load_or_create()
+	_check(session.heroes.size() == 5, "xp: new session has five heroes")
+	_check(session.floor_number == 1 and session.gold == 100, "xp: initial floor and gold")
+
+	var first: Dictionary = session.apply_battle_result(true)
+	_check(int(first.get("xp_reward", 0)) == 75, "xp: floor 1 victory grants 75 xp")
+	_check(int(first.get("xp_applied", 0)) == 5, "xp: all five heroes processed")
+	_check(int(first.get("level_ups", -1)) == 0, "xp: no level up after first victory")
+	_check((first.get("xp_events", []) as Array).size() == 5, "xp: five xp events reported")
+	var first_event := _event_for(first, "h001")
+	_check(bool(first_event.get("ok", false)) and int(first_event.get("xp_gained", 0)) == 75, "xp: h001 event grants 75")
+	_check(int(first_event.get("xp_after", 0)) == 75 and int(first_event.get("level_after", 0)) == 1, "xp: h001 event state")
+	for hero in session.heroes:
+		_check(int(hero.get("xp", -1)) == 75 and int(hero.get("level", 0)) == 1, "xp: %s level 1 xp 75" % String(hero.get("id", "")))
+	_check(session.floor_number == 2 and session.gold == 135, "xp: floor and gold still advance")
+	_check(_abilities(_find_hero(session, "h001")) == ["ability_second_wind"], "xp: no unlock at level 1")
+	_check(session.save_progress(), "xp: save after first victory succeeds")
+	var raw_after_first := _read_json(TEST_PATH)
+	_check(int(raw_after_first.get("schema_version", 0)) == 2, "xp: save schema 2")
+	var raw_heroes: Array = raw_after_first.get("heroes", [])
+	_check(raw_heroes.size() == 5 and int((raw_heroes[0] as Dictionary).get("xp", -1)) == 75, "xp: xp persisted in file")
+
+	var second: Dictionary = session.apply_battle_result(true)
+	_check(int(second.get("xp_reward", 0)) == 90, "xp: floor 2 victory grants 90 xp")
+	_check(int(_find_hero(session, "h001").get("xp", 0)) == 165, "xp: h001 total 165 after second victory")
+	var third: Dictionary = session.apply_battle_result(true)
+	_check(int(third.get("xp_reward", 0)) == 105, "xp: floor 3 victory grants 105 xp")
+	_check(int(_find_hero(session, "h001").get("xp", 0)) == 270, "xp: h001 total 270 before threshold")
+	_check(int(_find_hero(session, "h001").get("level", 0)) == 1, "xp: still level 1 at 270 xp")
+
+	var fourth: Dictionary = session.apply_battle_result(true)
+	_check(int(fourth.get("xp_reward", 0)) == 120, "xp: floor 4 victory grants 120 xp")
+	_check(int(fourth.get("xp_applied", 0)) == 5, "xp: all heroes applied on level up")
+	_check(int(fourth.get("level_ups", 0)) == 5, "xp: five level ups reported")
+	for hero in session.heroes:
+		_check(int(hero.get("level", 0)) == 2 and int(hero.get("xp", 0)) == 390, "xp: %s reaches level 2 xp 390" % String(hero.get("id", "")))
+	var h001_event := _event_for(fourth, "h001")
+	_check(int(h001_event.get("level_before", 0)) == 1 and int(h001_event.get("level_after", 0)) == 2, "xp: h001 level 1 -> 2")
+	_check(int(h001_event.get("levels_gained", 0)) == 1, "xp: h001 gained one level")
+	_check((h001_event.get("unlocked_ability_ids", []) as Array) == ["ability_action_surge"], "xp: h001 unlocks action surge")
+	_check(int(h001_event.get("next_level_xp", 0)) == 510, "xp: h001 next level xp 510")
+	_check(_abilities(_find_hero(session, "h001")) == ["ability_second_wind", "ability_action_surge"], "xp: h001 abilities persisted in memory")
+	var h002_event := _event_for(fourth, "h002")
+	_check((h002_event.get("unlocked_ability_ids", []) as Array).is_empty(), "xp: h002 unlocks nothing at level 2")
+	_check(_abilities(_find_hero(session, "h002")) == ["ability_favored_enemy"], "xp: h002 abilities unchanged")
+	_check(_abilities(_find_hero(session, "h005")) == ["ability_lay_on_hands"], "xp: h005 abilities unchanged")
+
+	_check(session.save_progress(), "xp: save after level up succeeds")
+	var reloaded = GameSession.new(TEST_PATH)
+	reloaded.load_or_create()
+	_check(reloaded.heroes.size() == 5, "xp reload: five heroes")
+	for hero in reloaded.heroes:
+		_check(int(hero.get("level", 0)) == 2 and int(hero.get("xp", 0)) == 390, "xp reload: %s level 2 xp 390 persisted" % String(hero.get("id", "")))
+	_check(_abilities(_find_hero(reloaded, "h001")) == ["ability_second_wind", "ability_action_surge"], "xp reload: h001 unlocked ability persisted")
+	var summary: Dictionary = reloaded.get_progression_summary("h001")
+	_check(bool(summary.get("ok", false)) and int(summary.get("level", 0)) == 2 and int(summary.get("next_level_xp", 0)) == 510, "xp reload: summary level 2 next 510")
+	_check(int(summary.get("proficiency_bonus", 0)) == 2, "xp reload: summary PB 2")
+	var mage_summary: Dictionary = reloaded.get_progression_summary("h003")
+	_check((mage_summary.get("spell_slots", {}) as Dictionary) == {"1": 3}, "xp reload: mage level 2 slots 1:3")
+	var missing_summary: Dictionary = reloaded.get_progression_summary("h999")
+	_check(not bool(missing_summary.get("ok", true)) and String(missing_summary.get("reason", "")) == "hero_not_found", "xp reload: summary missing hero")
+
+	var defeat: Dictionary = reloaded.apply_battle_result(false)
+	_check(int(defeat.get("xp_reward", -1)) == 0, "xp defeat: no xp reward")
+	_check(int(defeat.get("xp_applied", -1)) == 0, "xp defeat: no heroes applied")
+	_check((defeat.get("xp_events", [1]) as Array).is_empty(), "xp defeat: no xp events")
+	_check(int(_find_hero(reloaded, "h001").get("xp", 0)) == 390 and int(_find_hero(reloaded, "h001").get("level", 0)) == 2, "xp defeat: hero progression unchanged")
+	_cleanup()
+
+func _test_custom_rules_multi_level_jump_and_max() -> void:
+	_cleanup()
+	var session = GameSession.new(TEST_PATH)
+	session.load_or_create()
+	var rules := {
+		"reward_base_gold": 10,
+		"reward_gold_per_floor": 0,
+		"reward_base_xp": 6500,
+		"reward_xp_per_floor": 0
+	}
+	var jump: Dictionary = session.apply_battle_result(true, rules)
+	_check(int(jump.get("xp_reward", 0)) == 6500, "jump: custom xp reward 6500")
+	_check(int(jump.get("xp_applied", 0)) == 5, "jump: all heroes applied")
+	_check(int(jump.get("level_ups", 0)) == 20, "jump: 5 heroes x 4 levels = 20 level ups")
+	for hero in session.heroes:
+		_check(int(hero.get("level", 0)) == 5 and int(hero.get("xp", 0)) == 6500, "jump: %s reaches level 5 xp 6500" % String(hero.get("id", "")))
+	_check(_abilities(_find_hero(session, "h001")) == ["ability_second_wind", "ability_action_surge", "ability_improved_critical"], "jump: h001 abilities at level 5")
+	_check(_abilities(_find_hero(session, "h002")) == ["ability_favored_enemy", "ability_colossus_slayer", "ability_extra_attack"], "jump: h002 abilities at level 5")
+	_check(_abilities(_find_hero(session, "h003")) == ["ability_arcane_recovery"], "jump: h003 abilities at level 5")
+	_check(_abilities(_find_hero(session, "h004")) == ["ability_mending_prayer", "ability_hearth_ward"], "jump: h004 abilities at level 5")
+	_check(_abilities(_find_hero(session, "h005")) == ["ability_lay_on_hands", "ability_extra_attack"], "jump: h005 abilities at level 5")
+	var h001_event := _event_for(jump, "h001")
+	_check((h001_event.get("asi_levels", []) as Array) == [4], "jump: h001 ASI level 4 reported")
+	_check(int(h001_event.get("next_level_xp", -1)) == 0 and bool(h001_event.get("at_max_level", false)), "jump: h001 at max level")
+	_check(session.save_progress(), "jump: save at max level succeeds")
+	var reloaded = GameSession.new(TEST_PATH)
+	reloaded.load_or_create()
+	_check(reloaded.heroes.size() == 5 and int(reloaded.heroes[0].get("level", 0)) == 5, "jump reload: level 5 persisted")
+	_check(_abilities(_find_hero(reloaded, "h001")) == ["ability_second_wind", "ability_action_surge", "ability_improved_critical"], "jump reload: abilities persisted")
+	var mage_summary: Dictionary = reloaded.get_progression_summary("h003")
+	_check((mage_summary.get("spell_slots", {}) as Dictionary) == {"1": 4, "2": 3, "3": 2}, "jump reload: mage level 5 slots")
+	_check(int(mage_summary.get("proficiency_bonus", 0)) == 3 and bool(mage_summary.get("at_max_level", false)), "jump reload: mage PB 3 at max")
+	var beyond_rules := {"reward_base_gold": 0, "reward_gold_per_floor": 0, "reward_base_xp": 500, "reward_xp_per_floor": 0}
+	var beyond: Dictionary = reloaded.apply_battle_result(true, beyond_rules)
+	_check(int(beyond.get("xp_reward", 0)) == 500 and int(beyond.get("level_ups", -1)) == 0, "max level: xp beyond cap does not level up")
+	for hero in reloaded.heroes:
+		_check(int(hero.get("level", 0)) == 5 and int(hero.get("xp", 0)) == 7000, "max level: %s stays level 5 xp 7000" % String(hero.get("id", "")))
+	_check(reloaded.save_progress(), "max level: save with xp 7000 succeeds")
+	var reloaded_max = GameSession.new(TEST_PATH)
+	reloaded_max.load_or_create()
+	_check(int(reloaded_max.heroes[0].get("xp", 0)) == 7000 and int(reloaded_max.heroes[0].get("level", 0)) == 5, "max level reload: xp 7000 persisted")
+	_cleanup()
+
+func _test_broken_catalogs_skips_progression() -> void:
+	_cleanup()
+	var session = GameSession.new(TEST_PATH)
+	session.load_or_create()
+	session._rpg_loader = BrokenRpgLoader.new()
+	var result: Dictionary = session.apply_battle_result(true)
+	_check(int(result.get("gold_reward", 0)) == 35, "broken catalogs: battle gold still awarded")
+	_check(bool(result.get("xp_skipped", false)), "broken catalogs: progression marked skipped")
+	_check(int(result.get("xp_applied", -1)) == 0, "broken catalogs: no heroes applied")
+	_check((result.get("xp_events", [1]) as Array).is_empty(), "broken catalogs: no xp events")
+	for hero in session.heroes:
+		_check(int(hero.get("xp", -1)) == 0 and int(hero.get("level", 0)) == 1, "broken catalogs: %s progression unchanged" % String(hero.get("id", "")))
+	var summary: Dictionary = session.get_progression_summary("h001")
+	_check(not bool(summary.get("ok", true)) and String(summary.get("reason", "")) == "catalogs_unavailable", "broken catalogs: summary unavailable")
+	_check(session.save_progress(), "broken catalogs: session still saves when SaveManager has catalogs")
+	_cleanup()
+
+func _test_broken_catalogs_both_loaders() -> void:
+	_cleanup()
+	var session = GameSession.new(TEST_PATH)
+	session.load_or_create()
+	_check(session.heroes.size() == 5, "both broken: new session loaded")
+	session._rpg_loader = BrokenRpgLoader.new()
+	session.save_manager._rpg_loader = BrokenRpgLoader.new()
+	var result: Dictionary = session.apply_battle_result(true)
+	_check(int(result.get("gold_reward", 0)) == 35, "both broken: gold still awarded in memory")
+	_check(session.floor_number == 2 and session.gold == 135, "both broken: floor and gold advanced in memory")
+	_check(bool(result.get("xp_skipped", false)) and int(result.get("xp_applied", -1)) == 0, "both broken: progression skipped")
+	for hero in session.heroes:
+		_check(int(hero.get("xp", -1)) == 0 and int(hero.get("level", 0)) == 1, "both broken: %s progression unchanged" % String(hero.get("id", "")))
+	_check(not session.save_progress(), "both broken: saving heroes with rpg requires catalogs")
+	_check(session.save_manager.last_save_error.contains("RPG-каталоги"), "both broken: save error mentions RPG catalogs")
+	_check(not FileAccess.file_exists(TEST_PATH), "both broken: no save file written")
+	# Legacy hero without rpg can still be saved when catalogs are unavailable.
+	_cleanup()
+	var legacy_hero := {
+		"id": "h999",
+		"name": "Легаси",
+		"class": "Воин",
+		"level": 1,
+		"hp": 100,
+		"max_hp": 100,
+		"attack": 10,
+		"defense": 5,
+		"alive": true,
+		"xp": 0
+	}
+	if not _write_raw(TEST_PATH, JSON.stringify({"version": 1, "schema_version": 1, "heroes": [legacy_hero], "floor": 1, "gold": 100})):
+		return
+	var legacy_session = GameSession.new(TEST_PATH)
+	legacy_session._rpg_loader = BrokenRpgLoader.new()
+	legacy_session.save_manager._rpg_loader = BrokenRpgLoader.new()
+	legacy_session.load_or_create()
+	_check(legacy_session.heroes.size() == 1 and not legacy_session.heroes[0].has("rpg"), "both broken legacy: hero loads without rpg")
+	var legacy_result: Dictionary = legacy_session.apply_battle_result(true, {"reward_base_xp": 300, "reward_xp_per_floor": 0, "reward_base_gold": 0, "reward_gold_per_floor": 0})
+	_check(bool(legacy_result.get("xp_skipped", false)), "both broken legacy: progression skipped")
+	_check(int(legacy_session.heroes[0].get("xp", -1)) == 0 and int(legacy_session.heroes[0].get("level", 0)) == 1, "both broken legacy: xp/level unchanged")
+	_check(legacy_session.save_progress(), "both broken legacy: hero without rpg saves")
+	var reloaded_legacy = GameSession.new(TEST_PATH)
+	reloaded_legacy.load_or_create()
+	_check(reloaded_legacy.heroes.size() == 1 and int(reloaded_legacy.heroes[0].get("level", 0)) == 1, "both broken legacy: save reloads")
+	_cleanup()
+
+func _test_legacy_hero_without_rpg_levels() -> void:
+	_cleanup()
+	var legacy_hero := {
+		"id": "h999",
+		"name": "Легаси",
+		"class": "Воин",
+		"level": 1,
+		"hp": 100,
+		"max_hp": 100,
+		"attack": 10,
+		"defense": 5,
+		"alive": true,
+		"xp": 0
+	}
+	var legacy := {
+		"version": 1,
+		"schema_version": 1,
+		"heroes": [legacy_hero],
+		"floor": 1,
+		"gold": 100
+	}
+	if not _write_raw(TEST_PATH, JSON.stringify(legacy)):
+		return
+	var session = GameSession.new(TEST_PATH)
+	session.load_or_create()
+	_check(session.heroes.size() == 1, "legacy no rpg: one hero loaded")
+	if session.heroes.size() != 1:
+		return
+	var result: Dictionary = session.apply_battle_result(true, {"reward_base_xp": 300, "reward_xp_per_floor": 0, "reward_base_gold": 0, "reward_gold_per_floor": 0})
+	_check(int(result.get("xp_applied", 0)) == 1 and int(result.get("level_ups", 0)) == 1, "legacy no rpg: level up applied")
+	var hero: Dictionary = session.heroes[0]
+	_check(int(hero.get("level", 0)) == 2 and int(hero.get("xp", 0)) == 300, "legacy no rpg: level 2 xp 300")
+	_check(not hero.has("rpg"), "legacy no rpg: no rpg invented")
+	_check(_abilities(hero).is_empty(), "legacy no rpg: no abilities unlocked")
+	_check(session.save_progress(), "legacy no rpg: save after level up succeeds")
+	var reloaded = GameSession.new(TEST_PATH)
+	reloaded.load_or_create()
+	_check(reloaded.heroes.size() == 1 and int(reloaded.heroes[0].get("level", 0)) == 2 and int(reloaded.heroes[0].get("xp", 0)) == 300, "legacy no rpg: level persisted")
+	_cleanup()

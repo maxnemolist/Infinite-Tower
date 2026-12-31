@@ -1,0 +1,425 @@
+extends SceneTree
+
+const RpgCatalogLoader = preload("res://scripts/infrastructure/rpg/rpg_catalog_loader.gd")
+const RpgProfileModel = preload("res://scripts/domain/rpg/rpg_profile_model.gd")
+const RpgProgressionService = preload("res://scripts/domain/rpg/rpg_progression_service.gd")
+const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
+
+var _passed := 0
+var _failed := 0
+var _service = RpgProgressionService.new()
+var _catalogs: Dictionary = {}
+var _heroes: Array[Dictionary] = []
+
+func _init() -> void:
+	var loader = RpgCatalogLoader.new()
+	_catalogs = loader.load_all()
+	if _catalogs.is_empty():
+		printerr("FAIL: unable to load RPG catalogs: %s" % loader.last_error)
+		quit(1)
+		return
+	var content_loader = HeroContentLoader.new()
+	_heroes = content_loader.load_starting_party()
+	if _heroes.size() != 5:
+		printerr("FAIL: unable to load hero content: %s" % content_loader.last_error)
+		quit(1)
+		return
+	_run_tests()
+	print("\nRpgProgressionService tests: %d passed, %d failed" % [_passed, _failed])
+	quit(1 if _failed > 0 else 0)
+
+func _run_tests() -> void:
+	_test_level_tables()
+	_test_spell_slots()
+	_test_apply_xp_basic_and_level_ups()
+	_test_multi_level_jump_and_max_level()
+	_test_other_classes_unlocks()
+	_test_hero_without_rpg()
+	_test_zero_and_exact_boundaries()
+	_test_invalid_inputs_no_mutation()
+	_test_invalid_progression_data()
+	_test_progression_summary()
+	_test_catalogs_not_mutated()
+
+func _check(condition: bool, message: String) -> void:
+	if condition:
+		_passed += 1
+	else:
+		_failed += 1
+		printerr("FAIL: " + message)
+
+func _clone_hero(hero_id: String) -> Dictionary:
+	for hero in _heroes:
+		if String(hero.get("id", "")) == hero_id:
+			return hero.duplicate(true)
+	return {}
+
+func _snapshot(value: Variant) -> String:
+	return JSON.stringify(value)
+
+func _legacy_hero() -> Dictionary:
+	return {
+		"id": "h900",
+		"name": "Легаси",
+		"class": "Воин",
+		"level": 1,
+		"hp": 100,
+		"max_hp": 100,
+		"attack": 10,
+		"defense": 5,
+		"alive": true,
+		"xp": 0
+	}
+
+func _valid_mutated_rpg(mutator: Callable) -> Dictionary:
+	var rpg := {
+		"race_id": "race_human",
+		"class_id": "class_warrior",
+		"subclass_id": "subclass_vanguard",
+		"background_id": "background_veteran_guard",
+		"ability_scores": {"STR": 15, "DEX": 12, "CON": 14, "INT": 10, "WIS": 13, "CHA": 8},
+		"skills": ["skill_athletics", "skill_perception", "skill_survival"],
+		"proficiencies": ["armor_light", "armor_medium", "armor_heavy", "shield", "weapons_simple", "weapons_martial"],
+		"known_spells": [],
+		"abilities": ["ability_second_wind"],
+		"equipment": {"weapon": "item_guard_blade", "armor": "item_leather_armor", "trinket": "item_scout_lantern"}
+	}
+	mutator.call(rpg)
+	return rpg
+
+func _ability_ids(hero: Dictionary) -> Array:
+	var rpg: Variant = hero.get("rpg", null)
+	if typeof(rpg) != TYPE_DICTIONARY:
+		return []
+	return (rpg as Dictionary).get("abilities", [])
+
+func _test_level_tables() -> void:
+	_check(_service.xp_required_for_level(1, _catalogs) == 0, "tables: level 1 threshold 0")
+	_check(_service.xp_required_for_level(2, _catalogs) == 300, "tables: level 2 threshold 300")
+	_check(_service.xp_required_for_level(3, _catalogs) == 900, "tables: level 3 threshold 900")
+	_check(_service.xp_required_for_level(4, _catalogs) == 2700, "tables: level 4 threshold 2700")
+	_check(_service.xp_required_for_level(5, _catalogs) == 6500, "tables: level 5 threshold 6500")
+	_check(_service.xp_required_for_level(6, _catalogs) == -1, "tables: level 6 missing -1")
+	_check(_service.xp_required_for_level(0, _catalogs) == -1, "tables: level 0 missing -1")
+	_check(_service.xp_required_for_level("1", _catalogs) == -1, "tables: string level -1")
+	_check(_service.xp_required_for_level(1, {}) == -1, "tables: missing catalogs -1")
+	_check(_service.level_for_xp(0, _catalogs) == 1, "tables: 0 xp -> level 1")
+	_check(_service.level_for_xp(299, _catalogs) == 1, "tables: 299 xp -> level 1")
+	_check(_service.level_for_xp(300, _catalogs) == 2, "tables: 300 xp -> level 2")
+	_check(_service.level_for_xp(899, _catalogs) == 2, "tables: 899 xp -> level 2")
+	_check(_service.level_for_xp(900, _catalogs) == 3, "tables: 900 xp -> level 3")
+	_check(_service.level_for_xp(2699, _catalogs) == 3, "tables: 2699 xp -> level 3")
+	_check(_service.level_for_xp(2700, _catalogs) == 4, "tables: 2700 xp -> level 4")
+	_check(_service.level_for_xp(6499, _catalogs) == 4, "tables: 6499 xp -> level 4")
+	_check(_service.level_for_xp(6500, _catalogs) == 5, "tables: 6500 xp -> level 5")
+	_check(_service.level_for_xp(999999, _catalogs) == 5, "tables: huge xp capped at max level")
+	_check(_service.level_for_xp(-1, _catalogs) == 0, "tables: negative xp -> 0")
+	_check(_service.level_for_xp("0", _catalogs) == 0, "tables: string xp -> 0")
+	_check(_service.level_for_xp(0, {}) == 0, "tables: missing catalogs -> 0")
+	_check(_service.next_level_xp(1, 0, _catalogs) == 300, "tables: next level from 1/0 is 300")
+	_check(_service.next_level_xp(1, 299, _catalogs) == 1, "tables: next level remaining 1")
+	_check(_service.next_level_xp(2, 300, _catalogs) == 600, "tables: next level from 2/300 is 600")
+	_check(_service.next_level_xp(4, 2700, _catalogs) == 3800, "tables: next level from 4/2700 is 3800")
+	_check(_service.next_level_xp(5, 6500, _catalogs) == 0, "tables: max level next is 0")
+	_check(_service.next_level_xp(5, 7000, _catalogs) == 0, "tables: max level overflow xp next is 0")
+	_check(_service.next_level_xp(6, 7000, _catalogs) == 0, "tables: valid level 6 above table next is 0")
+	_check(_service.next_level_xp(20, 7000, _catalogs) == 0, "tables: valid level 20 above table next is 0")
+	_check(_service.next_level_xp(21, 7000, _catalogs) == -1, "tables: level 21 invalid -1")
+	_check(_service.next_level_xp(-1, 0, _catalogs) == -1, "tables: invalid level -1")
+	_check(_service.next_level_xp(1, "0", _catalogs) == -1, "tables: invalid xp -1")
+	_check(_service.proficiency_bonus_for_level(1, _catalogs) == 2, "tables: PB level 1 = 2")
+	_check(_service.proficiency_bonus_for_level(4, _catalogs) == 2, "tables: PB level 4 = 2")
+	_check(_service.proficiency_bonus_for_level(5, _catalogs) == 3, "tables: PB level 5 = 3")
+	_check(_service.proficiency_bonus_for_level(6, _catalogs) == 0, "tables: PB unknown level = 0")
+	_check(_service.proficiency_bonus_for_level(1, {}) == 0, "tables: PB missing catalogs = 0")
+
+func _test_spell_slots() -> void:
+	var mage := _clone_hero("h003")
+	_check(_service.spell_slots_for(mage, _catalogs) == {"1": 2}, "slots: mage level 1 has 2 first-level slots")
+	mage["level"] = 3
+	_check(_service.spell_slots_for(mage, _catalogs) == {"1": 4, "2": 2}, "slots: mage level 3 has 4/2 slots")
+	mage["level"] = 5
+	_check(_service.spell_slots_for(mage, _catalogs) == {"1": 4, "2": 3, "3": 2}, "slots: mage level 5 has 4/3/2 slots")
+	var warrior := _clone_hero("h001")
+	_check(_service.spell_slots_for(warrior, _catalogs).is_empty(), "slots: warrior has no spell slots")
+	var unknown_class := _clone_hero("h003")
+	(unknown_class["rpg"] as Dictionary)["class_id"] = "class_missing"
+	_check(_service.spell_slots_for(unknown_class, _catalogs).is_empty(), "slots: unknown class gives empty")
+	var no_rpg := _legacy_hero()
+	_check(_service.spell_slots_for(no_rpg, _catalogs).is_empty(), "slots: hero without rpg gives empty")
+	_check(_service.spell_slots_for("hero", _catalogs).is_empty(), "slots: non-dict hero gives empty")
+	_check(_service.spell_slots_for(mage, {}).is_empty(), "slots: missing catalogs gives empty")
+
+func _test_apply_xp_basic_and_level_ups() -> void:
+	var hero := _clone_hero("h001")
+	var snapshot_catalogs := _snapshot(_catalogs)
+	var model = RpgProfileModel.new()
+	var report: Dictionary = _service.apply_xp(hero, 75, _catalogs)
+	_check(bool(report["ok"]), "h001 +75: ok")
+	_check(int(hero["level"]) == 1 and int(hero["xp"]) == 75, "h001 +75: level 1 xp 75")
+	_check(int(report["xp_gained"]) == 75 and int(report["xp_before"]) == 0 and int(report["xp_after"]) == 75, "h001 +75: xp report")
+	_check(int(report["levels_gained"]) == 0 and (report["level_ups"] as Array).is_empty(), "h001 +75: no level up")
+	_check(int(report["proficiency_bonus"]) == 2 and int(report["next_level_xp"]) == 225, "h001 +75: PB 2 next 225")
+	_check(_service.last_error.is_empty(), "h001 +75: no last_error")
+	_check(_ability_ids(hero) == ["ability_second_wind"], "h001 +75: abilities unchanged")
+	_check(bool(model.validate(hero["rpg"], _catalogs, int(hero["level"]))["ok"]), "h001 +75: rpg valid after xp")
+
+	report = _service.apply_xp(hero, 225, _catalogs)
+	_check(bool(report["ok"]) and int(hero["level"]) == 2 and int(hero["xp"]) == 300, "h001 +225: level 2 xp 300")
+	_check(int(report["levels_gained"]) == 1, "h001 +225: one level gained")
+	_check((report["unlocked_ability_ids"] as Array) == ["ability_action_surge"], "h001 +225: unlocks action surge")
+	var level_up: Dictionary = (report["level_ups"] as Array)[0]
+	_check(int(level_up["level"]) == 2 and not bool(level_up["ability_score_improvement"]), "h001 +225: level_up report")
+	_check(_ability_ids(hero) == ["ability_second_wind", "ability_action_surge"], "h001 +225: ability appended")
+	_check(String((report["unlocked_abilities"] as Array)[0]["name"]) == "Рывок действия", "h001 +225: unlocked ability name")
+	_check(bool(model.validate(hero["rpg"], _catalogs, 2)["ok"]), "h001 level 2: rpg valid after unlock")
+	_check(int(report["next_level_xp"]) == 600, "h001 +225: next level xp 600")
+
+	report = _service.apply_xp(hero, 600, _catalogs)
+	_check(int(hero["level"]) == 3 and int(hero["xp"]) == 900, "h001 +600: level 3 xp 900")
+	_check((report["unlocked_ability_ids"] as Array) == ["ability_improved_critical"], "h001 +600: unlocks subclass improved critical")
+	_check(_ability_ids(hero) == ["ability_second_wind", "ability_action_surge", "ability_improved_critical"], "h001 level 3: abilities")
+	_check(bool(model.validate(hero["rpg"], _catalogs, 3)["ok"]), "h001 level 3: rpg valid")
+
+	report = _service.apply_xp(hero, 1800, _catalogs)
+	_check(int(hero["level"]) == 4 and int(hero["xp"]) == 2700, "h001 +1800: level 4 xp 2700")
+	_check((report["unlocked_ability_ids"] as Array).is_empty(), "h001 level 4: no new abilities")
+	_check((report["asi_levels"] as Array) == [4], "h001 level 4: ASI level reported")
+	_check(bool((report["level_ups"] as Array)[0]["ability_score_improvement"]), "h001 level 4: ASI flag in level_up")
+	_check(bool(model.validate(hero["rpg"], _catalogs, 4)["ok"]), "h001 level 4: rpg valid")
+
+	report = _service.apply_xp(hero, 3800, _catalogs)
+	_check(int(hero["level"]) == 5 and int(hero["xp"]) == 6500, "h001 +3800: level 5 xp 6500")
+	_check((report["unlocked_ability_ids"] as Array).is_empty(), "h001 level 5: no new abilities")
+	_check(int(report["proficiency_bonus"]) == 3, "h001 level 5: PB 3")
+	_check(int(report["next_level_xp"]) == 0 and bool(report["at_max_level"]), "h001 level 5: at max level")
+	_check(bool(model.validate(hero["rpg"], _catalogs, 5)["ok"]), "h001 level 5: rpg valid")
+	_check(_snapshot(_catalogs) == snapshot_catalogs, "h001: catalogs not mutated")
+
+func _test_multi_level_jump_and_max_level() -> void:
+	var hero := _clone_hero("h001")
+	var report: Dictionary = _service.apply_xp(hero, 6500, _catalogs)
+	_check(bool(report["ok"]) and int(hero["level"]) == 5 and int(hero["xp"]) == 6500, "jump: level 5 xp 6500")
+	_check(int(report["levels_gained"]) == 4, "jump: four levels gained")
+	_check((report["level_ups"] as Array).size() == 4, "jump: four level_up entries")
+	_check((report["unlocked_ability_ids"] as Array) == ["ability_action_surge", "ability_improved_critical"], "jump: unlocks ordered by level")
+	_check(_ability_ids(hero) == ["ability_second_wind", "ability_action_surge", "ability_improved_critical"], "jump: abilities order")
+	_check((report["asi_levels"] as Array) == [4], "jump: ASI level 4")
+	var snapshot_hero := _snapshot(hero)
+	var extra: Dictionary = _service.apply_xp(hero, 100, _catalogs)
+	_check(bool(extra["ok"]) and int(hero["level"]) == 5 and int(hero["xp"]) == 6600, "max level: xp accumulates, level capped")
+	_check(int(extra["levels_gained"]) == 0 and (extra["level_ups"] as Array).is_empty(), "max level: no level up entries")
+	_check(int(extra["next_level_xp"]) == 0 and bool(extra["at_max_level"]), "max level: summary flags")
+	_check(_ability_ids(hero) == (JSON.parse_string(snapshot_hero)["rpg"]["abilities"] as Array), "max level: abilities preserved")
+
+func _test_other_classes_unlocks() -> void:
+	var mage := _clone_hero("h003")
+	var mage_report: Dictionary = _service.apply_xp(mage, 900, _catalogs)
+	_check(int(mage["level"]) == 3 and bool(mage_report["ok"]), "mage: reaches level 3")
+	_check(_ability_ids(mage) == ["ability_arcane_recovery"], "mage: no new abilities at level 3")
+	_check((mage_report["spell_slots"] as Dictionary) == {"1": 4, "2": 2}, "mage level 3: spell slots 4/2")
+	_check((mage_report["asi_levels"] as Array).is_empty(), "mage level 3: no ASI")
+	_service.apply_xp(mage, 5600, _catalogs)
+	_check(int(mage["level"]) == 5, "mage: reaches level 5")
+	_check(_service.spell_slots_for(mage, _catalogs) == {"1": 4, "2": 3, "3": 2}, "mage level 5: spell slots 4/3/2")
+
+	var support := _clone_hero("h004")
+	var support_report: Dictionary = _service.apply_xp(support, 900, _catalogs)
+	_check(int(support["level"]) == 3 and bool(support_report["ok"]), "support: reaches level 3")
+	_check((support_report["unlocked_ability_ids"] as Array) == ["ability_hearth_ward"], "support: unlocks hearth ward at level 3")
+	_check(_ability_ids(support) == ["ability_mending_prayer", "ability_hearth_ward"], "support: abilities after unlock")
+	_check((support_report["spell_slots"] as Dictionary) == {"1": 4, "2": 2}, "support level 3: spell slots")
+
+	var archer := _clone_hero("h002")
+	var archer_report: Dictionary = _service.apply_xp(archer, 900, _catalogs)
+	_check(int(archer["level"]) == 3, "archer: reaches level 3")
+	_check((archer_report["unlocked_ability_ids"] as Array) == ["ability_colossus_slayer"], "archer: unlocks colossus slayer at level 3")
+	archer_report = _service.apply_xp(archer, 5600, _catalogs)
+	_check(int(archer["level"]) == 5, "archer: reaches level 5")
+	_check((archer_report["unlocked_ability_ids"] as Array) == ["ability_extra_attack"], "archer: unlocks extra attack at level 5")
+	_check(_ability_ids(archer) == ["ability_favored_enemy", "ability_colossus_slayer", "ability_extra_attack"], "archer: abilities order")
+
+	var guardian := _clone_hero("h005")
+	var guardian_report: Dictionary = _service.apply_xp(guardian, 6500, _catalogs)
+	_check(int(guardian["level"]) == 5, "guardian: reaches level 5")
+	_check((guardian_report["unlocked_ability_ids"] as Array) == ["ability_extra_attack"], "guardian: unlocks extra attack at level 5")
+	_check(_ability_ids(guardian) == ["ability_lay_on_hands", "ability_extra_attack"], "guardian: abilities")
+	_check((guardian_report["spell_slots"] as Dictionary).is_empty(), "guardian: no spell slots")
+	var model = RpgProfileModel.new()
+	for test_hero in [mage, support, archer, guardian]:
+		_check(bool(model.validate(test_hero["rpg"], _catalogs, int(test_hero["level"]))["ok"]), "%s: rpg valid after progression" % String(test_hero["id"]))
+
+func _test_hero_without_rpg() -> void:
+	var hero := _legacy_hero()
+	var report: Dictionary = _service.apply_xp(hero, 300, _catalogs)
+	_check(bool(report["ok"]) and int(hero["level"]) == 2 and int(hero["xp"]) == 300, "no rpg: level 2 xp 300")
+	_check(int(report["levels_gained"]) == 1, "no rpg: one level gained")
+	_check((report["unlocked_ability_ids"] as Array).is_empty(), "no rpg: no ability unlocks")
+	_check(int(report["proficiency_bonus"]) == 2, "no rpg: PB 2")
+	_check((report["spell_slots"] as Dictionary).is_empty(), "no rpg: no spell slots")
+	_check(not hero.has("rpg"), "no rpg: hero stays without rpg")
+
+func _test_zero_and_exact_boundaries() -> void:
+	var hero := _clone_hero("h001")
+	var before := _snapshot(hero)
+	var zero_report: Dictionary = _service.apply_xp(hero, 0, _catalogs)
+	_check(bool(zero_report["ok"]) and int(zero_report["xp_gained"]) == 0 and int(hero["xp"]) == 0 and int(hero["level"]) == 1, "zero xp: ok no changes")
+	_check(int(zero_report["levels_gained"]) == 0, "zero xp: no level up")
+	var near_report: Dictionary = _service.apply_xp(hero, 299, _catalogs)
+	_check(int(hero["level"]) == 1 and int(hero["xp"]) == 299 and int(near_report["next_level_xp"]) == 1, "boundary 299: still level 1")
+	var last_report: Dictionary = _service.apply_xp(hero, 1, _catalogs)
+	_check(int(hero["level"]) == 2 and int(hero["xp"]) == 300 and int(last_report["levels_gained"]) == 1, "boundary 300: level 2")
+	_check(_ability_ids(hero) == ["ability_second_wind", "ability_action_surge"], "boundary 300: unlock triggered")
+	_check(before != _snapshot(hero), "boundary: hero changed after real xp")
+
+func _expect_failure(case_name: String, hero: Variant, amount: Variant, catalogs: Dictionary, expected_reason: String) -> void:
+	var snapshot := _snapshot(hero)
+	var report: Dictionary = _service.apply_xp(hero, amount, catalogs)
+	_check(not bool(report["ok"]), "invalid (%s): rejected" % case_name)
+	_check(String(report["reason"]) == expected_reason, "invalid (%s): reason %s" % [case_name, expected_reason])
+	_check(not String(report["error"]).is_empty() and _service.last_error == String(report["error"]), "invalid (%s): error and last_error" % case_name)
+	_check(_snapshot(hero) == snapshot, "invalid (%s): hero not mutated" % case_name)
+
+func _test_invalid_inputs_no_mutation() -> void:
+	for case_entry in [
+		{"name": "negative amount", "amount": -1},
+		{"name": "fractional amount", "amount": 1.5},
+		{"name": "string amount", "amount": "10"},
+		{"name": "bool amount", "amount": true},
+		{"name": "null amount", "amount": null},
+		{"name": "array amount", "amount": []},
+		{"name": "overflow amount", "amount": 2147483648}
+	]:
+		_expect_failure(String(case_entry["name"]), _clone_hero("h001"), case_entry["amount"], _catalogs, "invalid_amount" if not String(case_entry["name"]).contains("overflow") else "overflow")
+	_expect_failure("hero not object", "hero", 100, _catalogs, "invalid_hero")
+	var overflow_hero := _clone_hero("h001")
+	overflow_hero["level"] = 5
+	overflow_hero["xp"] = 2147483640
+	_expect_failure("xp sum overflow", overflow_hero, 100, _catalogs, "overflow")
+	for bad_hero_case in [
+		{"name": "missing level", "mutator": func(h: Dictionary) -> void: h.erase("level")},
+		{"name": "level 0", "mutator": func(h: Dictionary) -> void: h["level"] = 0},
+		{"name": "level 21", "mutator": func(h: Dictionary) -> void: h["level"] = 21},
+		{"name": "level float", "mutator": func(h: Dictionary) -> void: h["level"] = 1.5},
+		{"name": "level string", "mutator": func(h: Dictionary) -> void: h["level"] = "1"},
+		{"name": "missing xp", "mutator": func(h: Dictionary) -> void: h.erase("xp")},
+		{"name": "negative xp", "mutator": func(h: Dictionary) -> void: h["xp"] = -1},
+		{"name": "xp float", "mutator": func(h: Dictionary) -> void: h["xp"] = 0.5},
+		{"name": "xp string", "mutator": func(h: Dictionary) -> void: h["xp"] = "0"}
+	]:
+		var bad_hero := _clone_hero("h001")
+		(bad_hero_case["mutator"] as Callable).call(bad_hero)
+		_expect_failure(String(bad_hero_case["name"]), bad_hero, 100, _catalogs, "invalid_hero")
+	# Malformed rpg data does not block level/xp update; it must not be mutated or unlock abilities.
+	var malformed_cases := [
+		{"name": "abilities not array", "rpg": {"class_id": "class_warrior", "abilities": "not-array"}},
+		{"name": "missing required fields", "rpg": {"class_id": "class_warrior", "abilities": []}},
+		{"name": "foreign subclass", "rpg": _valid_mutated_rpg(func(rpg: Dictionary) -> void: rpg["subclass_id"] = "subclass_hearth_keeper")},
+		{"name": "unknown subclass", "rpg": _valid_mutated_rpg(func(rpg: Dictionary) -> void: rpg["subclass_id"] = "subclass_missing")},
+		{"name": "duplicate abilities", "rpg": _valid_mutated_rpg(func(rpg: Dictionary) -> void: rpg["abilities"] = ["ability_second_wind", "ability_second_wind"])},
+		{"name": "non-string ability", "rpg": _valid_mutated_rpg(func(rpg: Dictionary) -> void: rpg["abilities"] = ["ability_second_wind", 5])},
+		{"name": "unknown ability", "rpg": _valid_mutated_rpg(func(rpg: Dictionary) -> void: rpg["abilities"] = ["ability_second_wind", "ability_missing"])}
+	]
+	for malformed_case in malformed_cases:
+		var malformed_hero := _clone_hero("h001")
+		malformed_hero["rpg"] = (malformed_case["rpg"] as Dictionary).duplicate(true)
+		var rpg_snapshot := _snapshot(malformed_hero["rpg"])
+		var malformed_report: Dictionary = _service.apply_xp(malformed_hero, 900, _catalogs)
+		var case_name := String(malformed_case["name"])
+		_check(bool(malformed_report["ok"]) and int(malformed_hero["level"]) == 3 and int(malformed_hero["xp"]) == 900, "malformed rpg (%s): level/xp updated" % case_name)
+		_check((malformed_report["unlocked_ability_ids"] as Array).is_empty(), "malformed rpg (%s): no unlock" % case_name)
+		_check(_snapshot(malformed_hero["rpg"]) == rpg_snapshot, "malformed rpg (%s): rpg untouched" % case_name)
+	# Valid hero already above the slice table keeps level and gets consistent report fields.
+	var over_level := _clone_hero("h001")
+	over_level["level"] = 6
+	over_level["xp"] = 6500
+	var over_report: Dictionary = _service.apply_xp(over_level, 100, _catalogs)
+	_check(bool(over_report["ok"]) and int(over_level["level"]) == 6 and int(over_level["xp"]) == 6600, "level 6: xp accumulates, level kept")
+	_check(int(over_report["levels_gained"]) == 0 and int(over_report["next_level_xp"]) == 0 and bool(over_report["at_max_level"]), "level 6: report matches summary contract")
+
+func _test_invalid_progression_data() -> void:
+	var hero := _clone_hero("h001")
+	_expect_failure("empty catalogs", hero, 100, {}, "invalid_progression")
+	_expect_failure("missing progression", hero, 100, {"races": []}, "invalid_progression")
+	_expect_failure("progression not object", hero, 100, {"progression": []}, "invalid_progression")
+	_expect_failure("levels missing", hero, 100, {"progression": {}}, "invalid_progression")
+	_expect_failure("levels empty", hero, 100, {"progression": {"levels": []}}, "invalid_progression")
+	_expect_failure("levels not array", hero, 100, {"progression": {"levels": "x"}}, "invalid_progression")
+	_expect_failure("level entry not object", hero, 100, {"progression": {"levels": ["x"]}}, "invalid_progression")
+	var base_levels: Array = (_catalogs["progression"] as Dictionary)["levels"]
+	var malformed_cases := [
+		{"name": "level gap", "mutator": func(levels: Array) -> void: levels[1]["level"] = 3},
+		{"name": "level starts at 2", "mutator": func(levels: Array) -> void: levels[0]["level"] = 2},
+		{"name": "first xp nonzero", "mutator": func(levels: Array) -> void: levels[0]["xp_required"] = 10},
+		{"name": "xp not increasing", "mutator": func(levels: Array) -> void: levels[2]["xp_required"] = 200},
+		{"name": "negative xp", "mutator": func(levels: Array) -> void: levels[1]["xp_required"] = -1},
+		{"name": "string xp", "mutator": func(levels: Array) -> void: levels[1]["xp_required"] = "300"},
+		{"name": "bad pb", "mutator": func(levels: Array) -> void: levels[0]["proficiency_bonus"] = 7},
+		{"name": "pb decreasing", "mutator": func(levels: Array) -> void: levels[1]["proficiency_bonus"] = 1},
+		{"name": "asi not bool", "mutator": func(levels: Array) -> void: levels[3]["ability_score_improvement"] = 1},
+		{"name": "asi on wrong level", "mutator": func(levels: Array) -> void: levels[1]["ability_score_improvement"] = true},
+		{"name": "slots not object", "mutator": func(levels: Array) -> void: levels[0]["spell_slots"] = []},
+		{"name": "missing slots", "mutator": func(levels: Array) -> void: levels[0].erase("spell_slots")},
+		{"name": "caster slots not object", "mutator": func(levels: Array) -> void: levels[0]["spell_slots"]["class_mage"] = []},
+		{"name": "slot key zero", "mutator": func(levels: Array) -> void: levels[0]["spell_slots"]["class_mage"] = {"0": 2}},
+		{"name": "slot key ten", "mutator": func(levels: Array) -> void: levels[0]["spell_slots"]["class_mage"] = {"10": 2}},
+		{"name": "slot count zero", "mutator": func(levels: Array) -> void: levels[0]["spell_slots"]["class_mage"] = {"1": 0}},
+		{"name": "slot count ten", "mutator": func(levels: Array) -> void: levels[0]["spell_slots"]["class_mage"] = {"1": 10}}
+	]
+	for case_entry in malformed_cases:
+		var levels: Array = base_levels.duplicate(true)
+		(case_entry["mutator"] as Callable).call(levels)
+		_expect_failure(String(case_entry["name"]), hero, 100, {"progression": {"max_level": levels.size(), "levels": levels}, "classes": _catalogs["classes"], "class_abilities": _catalogs["class_abilities"], "subclasses": _catalogs["subclasses"]}, "invalid_progression")
+	var mismatched_levels: Array = base_levels.duplicate(true)
+	_expect_failure("max_level mismatch", hero, 100, {"progression": {"max_level": 4, "levels": mismatched_levels}, "classes": _catalogs["classes"], "class_abilities": _catalogs["class_abilities"], "subclasses": _catalogs["subclasses"]}, "invalid_progression")
+	_expect_failure("max_level missing", hero, 100, {"progression": {"levels": base_levels.duplicate(true)}, "classes": _catalogs["classes"], "class_abilities": _catalogs["class_abilities"], "subclasses": _catalogs["subclasses"]}, "invalid_progression")
+	_expect_failure("max_level above 20", hero, 100, {"progression": {"max_level": 25, "levels": base_levels.duplicate(true)}, "classes": _catalogs["classes"], "class_abilities": _catalogs["class_abilities"], "subclasses": _catalogs["subclasses"]}, "invalid_progression")
+	for table_call in [
+		func() -> Variant: return _service.xp_required_for_level(1, {"progression": {"levels": "bad"}}),
+		func() -> Variant: return _service.level_for_xp(100, {"progression": {"levels": "bad"}}),
+		func() -> Variant: return _service.next_level_xp(1, 0, {"progression": {"levels": "bad"}}),
+		func() -> Variant: return _service.proficiency_bonus_for_level(1, {"progression": {"levels": "bad"}})
+	]:
+		var result: Variant = (table_call as Callable).call()
+		_check(int(result) <= 0, "invalid progression: table helper returns safe fallback")
+
+func _test_progression_summary() -> void:
+	var hero := _clone_hero("h001")
+	var summary: Dictionary = _service.progression_summary(hero, _catalogs)
+	_check(bool(summary["ok"]) and int(summary["level"]) == 1 and int(summary["xp"]) == 0, "summary: h001 level 1 xp 0")
+	_check(int(summary["max_level"]) == 5 and int(summary["next_level_xp"]) == 300, "summary: max 5 next 300")
+	_check(int(summary["xp_for_current_level"]) == 0 and int(summary["xp_for_next_level"]) == 300, "summary: thresholds")
+	_check(int(summary["proficiency_bonus"]) == 2 and not bool(summary["at_max_level"]), "summary: PB 2 not max")
+	_check((summary["spell_slots"] as Dictionary).is_empty(), "summary: warrior slots empty")
+	_service.apply_xp(hero, 6500, _catalogs)
+	var max_summary: Dictionary = _service.progression_summary(hero, _catalogs)
+	_check(int(max_summary["level"]) == 5 and int(max_summary["next_level_xp"]) == 0 and bool(max_summary["at_max_level"]), "summary: max level flags")
+	_check(int(max_summary["proficiency_bonus"]) == 3 and int(max_summary["xp_for_next_level"]) == 0, "summary: max PB 3 no next threshold")
+	var mage := _clone_hero("h003")
+	_service.apply_xp(mage, 2700, _catalogs)
+	var mage_summary: Dictionary = _service.progression_summary(mage, _catalogs)
+	_check((mage_summary["spell_slots"] as Dictionary) == {"1": 4, "2": 3}, "summary: mage level 4 slots 4/3")
+	_check(int(mage_summary["xp_for_next_level"]) == 6500 and int(mage_summary["next_level_xp"]) == 3800, "summary: mage level 4 next remaining 3800")
+	var over_max := _clone_hero("h001")
+	over_max["level"] = 6
+	over_max["xp"] = 7000
+	var over_summary: Dictionary = _service.progression_summary(over_max, _catalogs)
+	_check(bool(over_summary["ok"]) and int(over_summary["level"]) == 6 and bool(over_summary["at_max_level"]) and int(over_summary["next_level_xp"]) == 0, "summary: level above table is max")
+	var invalid_hero: Dictionary = _service.progression_summary("hero", _catalogs)
+	_check(not bool(invalid_hero["ok"]) and String(invalid_hero["reason"]) == "invalid_hero" and not String(invalid_hero["error"]).is_empty(), "summary: invalid hero rejected")
+	_check(int(invalid_hero.get("level", -1)) == 0 and int(invalid_hero.get("next_level_xp", -1)) == 0 and (invalid_hero.get("spell_slots", {}) as Dictionary).is_empty(), "summary failure: schema has safe defaults")
+	var invalid_level := _clone_hero("h001")
+	invalid_level["level"] = 0
+	var level_summary: Dictionary = _service.progression_summary(invalid_level, _catalogs)
+	_check(not bool(level_summary["ok"]) and String(level_summary["reason"]) == "invalid_hero", "summary: level 0 rejected")
+	var missing_catalogs: Dictionary = _service.progression_summary(_clone_hero("h001"), {})
+	_check(not bool(missing_catalogs["ok"]) and String(missing_catalogs["reason"]) == "invalid_progression", "summary: missing catalogs rejected")
+	_check(int(missing_catalogs.get("max_level", -1)) == 0 and int(missing_catalogs.get("xp", -1)) == 0, "summary failure: missing catalogs safe defaults")
+
+func _test_catalogs_not_mutated() -> void:
+	var snapshot := _snapshot(_catalogs)
+	var hero := _clone_hero("h003")
+	_service.apply_xp(hero, 6500, _catalogs)
+	_service.progression_summary(hero, _catalogs)
+	_service.spell_slots_for(hero, _catalogs)
+	_check(_snapshot(_catalogs) == snapshot, "catalogs: service does not mutate catalog data")

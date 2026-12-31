@@ -71,7 +71,9 @@ func _valid_rules() -> Dictionary:
 		"enemy_defense_per_floor": 1,
 		"enemy_names": ["Пещерный зверь", "Теневой охотник", "Страж руин"],
 		"reward_base_gold": 30,
-		"reward_gold_per_floor": 5
+		"reward_gold_per_floor": 5,
+		"reward_base_xp": 60,
+		"reward_xp_per_floor": 15
 	}
 
 func _test_real_rules_file() -> void:
@@ -84,6 +86,8 @@ func _test_real_rules_file() -> void:
 	_check(int(rules.get("enemy_count_base", 0)) == 3, "real rules: enemy count base")
 	_check(int(rules.get("reward_base_gold", 0)) == 30, "real rules: reward base gold")
 	_check(int(rules.get("reward_gold_per_floor", 0)) == 5, "real rules: reward per floor")
+	_check(int(rules.get("reward_base_xp", 0)) == 60, "real rules: reward base xp")
+	_check(int(rules.get("reward_xp_per_floor", 0)) == 15, "real rules: reward xp per floor")
 	var names: Variant = rules.get("enemy_names", [])
 	_check(typeof(names) == TYPE_ARRAY and (names as Array).size() == 3, "real rules: three enemy names")
 	if typeof(names) == TYPE_ARRAY and (names as Array).size() == 3:
@@ -126,6 +130,15 @@ func _test_invalid_cases() -> void:
 	var negative_reward := _valid_rules()
 	negative_reward["reward_base_gold"] = -1
 	cases.append({"name": "negative reward", "payload": negative_reward})
+	var missing_xp := _valid_rules()
+	missing_xp.erase("reward_base_xp")
+	cases.append({"name": "missing reward_base_xp", "payload": missing_xp})
+	var negative_xp := _valid_rules()
+	negative_xp["reward_xp_per_floor"] = -1
+	cases.append({"name": "negative reward_xp_per_floor", "payload": negative_xp})
+	var fractional_xp := _valid_rules()
+	fractional_xp["reward_base_xp"] = 60.5
+	cases.append({"name": "fractional reward_base_xp", "payload": fractional_xp})
 	var no_names := _valid_rules()
 	no_names.erase("enemy_names")
 	cases.append({"name": "missing enemy names", "payload": no_names})

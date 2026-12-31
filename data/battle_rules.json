@@ -17,5 +17,7 @@
   "enemy_defense_per_floor": 1,
   "enemy_names": ["Пещерный зверь", "Теневой охотник", "Страж руин"],
   "reward_base_gold": 30,
-  "reward_gold_per_floor": 5
+  "reward_gold_per_floor": 5,
+  "reward_base_xp": 60,
+  "reward_xp_per_floor": 15
 }
