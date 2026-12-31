@@ -104,6 +104,17 @@
 
 ---
 
+## 2026-12-31 — Этап B1: фундамент личности героев (PR #2)
+
+- **Ветка/PR:** `feature/character-autonomy-foundation`, PR #2 (база — `feature/project-bootstrap`). Ветка PR #2 объединена с актуальной `feature/project-bootstrap` без потери изменений; конфликтов не было.
+- **Аудит:** `docs/CHARACTER_SYSTEM_AUDIT.md` — зафиксированы текущая модель героя (словарь), боевое ядро (работает с копией), сохранения и принятые решения по инкрементальному расширению.
+- **Сделано:** добавлен `scripts/domain/character/character_life_model.gd` (черты, ценности, биография, внутреннее состояние, цели, память, отношения; значения по умолчанию, строгая валидация); `character_life_service.gd` (детерминированные события `battle_victory`, `battle_defeat`, `commander_praise`, `commander_unfair`, `rest`, `shared_training`; лимит памяти 20 с удалением наименее значимой записи; направленные отношения; `adjust_trait`). В `data/heroes.json` добавлены индивидуальные профили для Рейна, Лиры, Элвина, Миры и Брана. `HeroContentLoader` валидирует `life`; `SaveManager` сохраняет/валидирует `life` и выдаёт нейтральный профиль legacy-героям; `GameSession.apply_battle_result` применяет события победы/поражения к постоянному профилю (не к боевой копии).
+- **Тесты:** `CharacterLifeModel tests: 133 passed`; `CharacterLifeService tests: 85 passed`; `CharacterPersistence tests: 36 passed`; `HeroContentLoader tests: 58 passed`; `GameSession tests: 33 passed`; все прежние наборы зелёные; суммарно **805 passed, 0 failed**.
+- **Ограничения:** UI пока не показывает личность/состояние; память и отношения ещё не влияют на решения; автономного выбора действий в бою и симуляции жизни гильдии пока нет (TD-29–TD-34).
+- **Следующий этап:** автономное принятие решений в бою с объяснимой детерминированной оценкой действий (этап 2 из `CHARACTER_LIFE_SYSTEM.md`).
+
+---
+
 ## Шаблон записи
 
 ```markdown

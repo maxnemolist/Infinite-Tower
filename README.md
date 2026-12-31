@@ -26,8 +26,9 @@
 - `scripts/application` — сценарии применения: игровая сессия и результаты боя.
 - `scripts/combat` — независимая симуляция боя.
 - `scripts/core` — запуск игры и локальное сохранение.
+- `scripts/domain/character` — модель личности/состояния героя и детерминированные события (`docs/CHARACTER_LIFE_SYSTEM.md`).
 - `scripts/infrastructure` — загрузчики данных героев и правил боя.
-- `data` — исходные данные контента (`heroes.json`, `battle_rules.json`).
+- `data` — исходные данные контента (`heroes.json` с профилями личности, `battle_rules.json`).
 - `scenes` — основная сцена.
 - `docs` — ТЗ, архитектура, спринты, аудит, roadmap, техдолг и журнал разработки.
 - `tests` — автоматические тесты Godot headless.

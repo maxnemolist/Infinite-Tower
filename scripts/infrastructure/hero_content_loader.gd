@@ -1,5 +1,7 @@
 extends RefCounted
 
+const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
+
 const DEFAULT_PATH := "res://data/heroes.json"
 const SUPPORTED_SCHEMA_VERSION := 1
 const MAX_PARTY_SIZE := 5
@@ -7,6 +9,7 @@ const REQUIRED_STRING_FIELDS := ["id", "name", "class", "rarity"]
 const REQUIRED_NUMERIC_FIELDS := ["hp", "attack", "defense"]
 
 var last_error := ""
+var _life_model := CharacterLifeModel.new()
 
 func load_starting_party(path: String = DEFAULT_PATH) -> Array[Dictionary]:
 	last_error = ""
@@ -69,11 +72,15 @@ func _normalize_hero(raw: Variant, index: int) -> Dictionary:
 		return {"ok": false, "error": "у героя #%d hp должен быть не меньше 1" % (index + 1), "hero": {}}
 	if attack < 0 or defense < 0:
 		return {"ok": false, "error": "у героя #%d отрицательные характеристики" % (index + 1), "hero": {}}
+	var hero_id := String(source["id"]).strip_edges()
+	var life_result := _life_model.validate(source.get("life", null), hero_id)
+	if not bool(life_result["ok"]):
+		return {"ok": false, "error": "у героя #%d некорректные данные личности: %s" % [index + 1, String(life_result["error"])], "hero": {}}
 	return {
 		"ok": true,
 		"error": "",
 		"hero": {
-			"id": String(source["id"]).strip_edges(),
+			"id": hero_id,
 			"name": String(source["name"]).strip_edges(),
 			"class": String(source["class"]).strip_edges(),
 			"rarity": String(source["rarity"]).strip_edges(),
@@ -83,7 +90,8 @@ func _normalize_hero(raw: Variant, index: int) -> Dictionary:
 			"attack": attack,
 			"defense": defense,
 			"alive": true,
-			"xp": 0
+			"xp": 0,
+			"life": life_result["life"]
 		}
 	}
 

@@ -1,10 +1,105 @@
 {
   "schema_version": 1,
   "heroes": [
-    {"id":"h001","name":"Рейн","class":"Воин","rarity":"R","hp":145,"attack":22,"defense":8},
-    {"id":"h002","name":"Лира","class":"Лучник","rarity":"R","hp":95,"attack":27,"defense":3},
-    {"id":"h003","name":"Элвин","class":"Маг","rarity":"SR","hp":82,"attack":31,"defense":2},
-    {"id":"h004","name":"Мира","class":"Поддержка","rarity":"SR","hp":105,"attack":12,"defense":4},
-    {"id":"h005","name":"Бран","class":"Страж","rarity":"R","hp":190,"attack":15,"defense":13}
+    {
+      "id": "h001",
+      "name": "Рейн",
+      "class": "Воин",
+      "rarity": "R",
+      "hp": 145,
+      "attack": 22,
+      "defense": 8,
+      "life": {
+        "personality": {
+          "traits": {"courage": 82, "caution": 35, "pride": 58, "patience": 45, "curiosity": 40, "empathy": 55, "discipline": 68, "ambition": 60, "independence": 50},
+          "values": {"loyalty": 78, "justice": 65, "duty": 72, "freedom": 40, "glory": 60, "security": 45, "mutual_aid": 60},
+          "bio": "Потомственный мечник, выросший на окраине королевства. Верит, что надёжнее всего защищать людей собственным клинком.",
+          "strengths": ["Стойкость в бою", "Верность товарищам"],
+          "weaknesses": ["Недооценивает осторожность", "Тяжело переживает поражения"],
+          "preferences": ["Фронтовой бой", "Честная дуэль"]
+        },
+        "state": {"mood": 62, "stress": 18, "fatigue": 15, "confidence": 68, "satisfaction": 58, "trust_in_commander": 60, "motivation": 70}
+      }
+    },
+    {
+      "id": "h002",
+      "name": "Лира",
+      "class": "Лучник",
+      "rarity": "R",
+      "hp": 95,
+      "attack": 27,
+      "defense": 3,
+      "life": {
+        "personality": {
+          "traits": {"courage": 58, "caution": 62, "pride": 45, "patience": 70, "curiosity": 78, "empathy": 60, "discipline": 55, "ambition": 50, "independence": 72},
+          "values": {"loyalty": 60, "justice": 58, "duty": 50, "freedom": 80, "glory": 40, "security": 55, "mutual_aid": 58},
+          "bio": "Следопыт из лесных общин. Лучше чувствует себя на тропе, чем в казарме, и не любит долго оставаться на одном месте.",
+          "strengths": ["Наблюдательность", "Терпение"],
+          "weaknesses": ["Скучает без движения", "Не любит жёсткую субординацию"],
+          "preferences": ["Разведка", "Дальний бой", "Изучение местности"]
+        },
+        "state": {"mood": 58, "stress": 12, "fatigue": 10, "confidence": 55, "satisfaction": 60, "trust_in_commander": 54, "motivation": 62}
+      }
+    },
+    {
+      "id": "h003",
+      "name": "Элвин",
+      "class": "Маг",
+      "rarity": "SR",
+      "hp": 82,
+      "attack": 31,
+      "defense": 2,
+      "life": {
+        "personality": {
+          "traits": {"courage": 40, "caution": 55, "pride": 75, "patience": 65, "curiosity": 90, "empathy": 45, "discipline": 70, "ambition": 72, "independence": 68},
+          "values": {"loyalty": 45, "justice": 55, "duty": 50, "freedom": 70, "glory": 65, "security": 35, "mutual_aid": 40},
+          "bio": "Исследователь древних рун, покинувший академию ради собственных изысканий. Убеждён, что знания важнее условностей.",
+          "strengths": ["Глубокий ум", "Упорство в исследованиях"],
+          "weaknesses": ["Гордыня", "Скрытность"],
+          "preferences": ["Древние знания", "Тишина", "Эксперименты"]
+        },
+        "state": {"mood": 55, "stress": 22, "fatigue": 18, "confidence": 66, "satisfaction": 50, "trust_in_commander": 48, "motivation": 68}
+      }
+    },
+    {
+      "id": "h004",
+      "name": "Мира",
+      "class": "Поддержка",
+      "rarity": "SR",
+      "hp": 105,
+      "attack": 12,
+      "defense": 4,
+      "life": {
+        "personality": {
+          "traits": {"courage": 50, "caution": 48, "pride": 35, "patience": 80, "curiosity": 55, "empathy": 88, "discipline": 60, "ambition": 40, "independence": 42},
+          "values": {"loyalty": 75, "justice": 70, "duty": 65, "freedom": 50, "glory": 30, "security": 60, "mutual_aid": 85},
+          "bio": "Целительница, которая пришла в гильдию после того, как потеряла родную деревню. Умеет слушать и замечает боль раньше слов.",
+          "strengths": ["Сострадание", "Умение слушать"],
+          "weaknesses": ["Берёт чужие переживания на себя", "Не любит насилие без нужды"],
+          "preferences": ["Забота о раненых", "Тихие беседы", "Травы и настои"]
+        },
+        "state": {"mood": 64, "stress": 20, "fatigue": 12, "confidence": 56, "satisfaction": 62, "trust_in_commander": 66, "motivation": 64}
+      }
+    },
+    {
+      "id": "h005",
+      "name": "Бран",
+      "class": "Страж",
+      "rarity": "R",
+      "hp": 190,
+      "attack": 15,
+      "defense": 13,
+      "life": {
+        "personality": {
+          "traits": {"courage": 60, "caution": 78, "pride": 45, "patience": 72, "curiosity": 35, "empathy": 58, "discipline": 82, "ambition": 45, "independence": 48},
+          "values": {"loyalty": 70, "justice": 60, "duty": 82, "freedom": 35, "glory": 35, "security": 75, "mutual_aid": 62},
+          "bio": "Ветеран городской стражи, привыкший к порядку и надёжным стенам. Недоверчив к переменам, но никогда не бросает своих.",
+          "strengths": ["Надёжность", "Хладнокровие"],
+          "weaknesses": ["Негибок в решениях", "Не любит перемены"],
+          "preferences": ["Оборона", "Распорядок", "Проверенное снаряжение"]
+        },
+        "state": {"mood": 56, "stress": 14, "fatigue": 16, "confidence": 62, "satisfaction": 60, "trust_in_commander": 62, "motivation": 58}
+      }
+    }
   ]
 }

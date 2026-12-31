@@ -60,6 +60,9 @@ func _test_new_session_from_content() -> void:
 		_check(String(session.heroes[0].get("id", "")) == "h001", "new session: first hero from data")
 		_check(String(session.heroes[0].get("rarity", "")) == "R", "new session: rarity from data")
 		_check(int(session.heroes[0].get("max_hp", 0)) == 145, "new session: normalized max_hp")
+		var life: Dictionary = session.heroes[0].get("life", {})
+		_check(int((life.get("personality", {}) as Dictionary).get("traits", {}).get("courage", -1)) == 82, "new session: personality loaded")
+		_check(int((life.get("state", {}) as Dictionary).get("mood", -1)) == 62, "new session: state loaded")
 
 func _test_battle_results_and_save() -> void:
 	_cleanup()
@@ -71,12 +74,21 @@ func _test_battle_results_and_save() -> void:
 	_check(int(victory.get("gold_reward", 0)) == 35, "result: victory reward")
 	_check(session.floor_number == 2 and session.gold == 135, "result: victory progress")
 	_check(_all_heroes_full(session.heroes), "result: heroes restored after victory")
+	_check(int(victory.get("life_events_applied", 0)) == 5, "result: life events applied to party")
+	var first_life: Dictionary = session.heroes[0].get("life", {})
+	_check(int((first_life.get("state", {}) as Dictionary).get("mood", 0)) == 67, "result: victory changed mood")
+	var first_memories: Array = first_life.get("memories", [])
+	_check(first_memories.size() == 1 and String((first_memories[0] as Dictionary).get("type", "")) == "victory", "result: victory memory recorded")
 	session.heroes[0]["hp"] = 0
 	session.heroes[0]["alive"] = false
 	var defeat: Dictionary = session.apply_battle_result(false)
 	_check(int(defeat.get("gold_reward", -1)) == 0, "result: defeat has no reward")
 	_check(session.floor_number == 2 and session.gold == 135, "result: defeat keeps progress")
 	_check(_all_heroes_full(session.heroes), "result: heroes restored after defeat")
+	_check(int(defeat.get("life_events_applied", 0)) == 5, "result: defeat life events applied")
+	var after_defeat_life: Dictionary = session.heroes[0].get("life", {})
+	_check(int((after_defeat_life.get("state", {}) as Dictionary).get("mood", 0)) == 61, "result: defeat changed mood")
+	_check((after_defeat_life.get("memories", []) as Array).size() == 2, "result: defeat memory recorded")
 	_check(session.save_progress(), "save: session saves progress")
 	_check(session.save_manager.revision == 1, "save: revision starts at 1")
 
@@ -92,6 +104,9 @@ func _test_reload_from_disk() -> void:
 	_check(second.heroes.size() == 5 and _all_heroes_full(second.heroes), "reload: heroes restored")
 	_check(second.load_notice.is_empty(), "reload: no warning notice")
 	_check(second.save_manager.revision == 1, "reload: metadata revision loaded")
+	var reloaded_life: Dictionary = second.heroes[0].get("life", {})
+	_check(int((reloaded_life.get("state", {}) as Dictionary).get("mood", 0)) == 67, "reload: life state restored")
+	_check((reloaded_life.get("memories", []) as Array).size() == 1, "reload: life memory restored")
 
 func _test_corrupt_save_falls_back_to_new_game() -> void:
 	_cleanup()

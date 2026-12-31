@@ -1,11 +1,13 @@
 extends RefCounted
 
 const BattleResultService = preload("res://scripts/application/battle_result_service.gd")
+const CharacterLifeService = preload("res://scripts/domain/character/character_life_service.gd")
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 const SaveManager = preload("res://scripts/core/save_manager.gd")
 
 var save_manager: SaveManager
 var battle_result_service := BattleResultService.new()
+var character_life_service := CharacterLifeService.new()
 var hero_content_loader := HeroContentLoader.new()
 var heroes: Array[Dictionary] = []
 var floor_number := 1
@@ -48,6 +50,13 @@ func apply_battle_result(victory: bool, rules: Dictionary = {}) -> Dictionary:
 	var result: Dictionary = battle_result_service.apply_battle_result(heroes, floor_number, gold, victory, rules)
 	floor_number = int(result.get("floor", floor_number))
 	gold = int(result.get("gold", gold))
+	var event_type := "battle_victory" if victory else "battle_defeat"
+	var life_events_applied := 0
+	for hero in heroes:
+		var life_result := character_life_service.apply_event(hero, {"type": event_type})
+		if bool(life_result.get("applied", false)):
+			life_events_applied += 1
+	result["life_events_applied"] = life_events_applied
 	return result
 
 func _create_starting_party() -> void:
