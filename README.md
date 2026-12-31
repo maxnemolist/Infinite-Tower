@@ -40,7 +40,7 @@
 - `scripts/infrastructure` — валидируемые загрузчики данных героев, правил боя, активностей гильдии и RPG-каталогов (`rpg/rpg_catalog_loader.gd`), `SaveRepository` и `SaveMigrations` (схема сейва v2 с опциональным `hero.rpg`).
 - `scripts/presentation` — форматтеры текста: панель личности героя (память, отношения, склонность), отдельный блок «RPG-профиль» (`RpgProfileFormatter`) и журнал боя/гильдии/командира/покупок (`EventLogFormatter.format_item_purchased`, `purchase_failure_label`).
 - `data` — исходные данные контента (`heroes.json` с профилями личности `life` и RPG-профилем `rpg`, `battle_rules.json`, `guild_activities.json`, `rpg/*` — D&D-inspired каталоги с `manifest.json`).
-- `tools` — офлайн-инструменты разработки (`dnd_convert.py` — конвертер DND_Master_AI → `data/rpg/*`; `balance_sim.gd` — симулятор баланса боёв на реальных правилах, `docs/BALANCE_PASS.md`; в runtime/export не входят).
+- `tools` — офлайн-инструменты разработки (`dnd_convert.py` — конвертер DND_Master_AI → `data/rpg/*`; `balance_sim.gd` — симулятор баланса боёв на реальных правилах, `docs/BALANCE_PASS.md`; `campaign_sim.gd` (+ `memory_save_repository.gd`) — симулятор кампании с экономикой покупок/разведки/пополнения, `docs/ECONOMY_SIM.md`; runtime их не использует, при создании export preset исключить `tools/*` и `tests/*` (`exclude_filter`, TD-21)).
 - `scenes` — основная сцена.
 - `docs` — ТЗ, архитектура, спринты, аудит, roadmap, техдолг и журнал разработки; RPG-срез — `docs/RPG_CONTENT_SLICE.md`, профиль в UI — `docs/RPG_UI_PROFILE.md`, инвентарь/расходники — `docs/RPG_INVENTORY_CONSUMABLES.md`.
 - `tests` — автоматические тесты Godot headless.
