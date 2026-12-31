@@ -1,0 +1,280 @@
+{
+  "schema_version": 1,
+  "generator": "tools/build_placeholder_assets.gd",
+  "note": "Original procedural placeholder art. Regenerate with tools/build_placeholder_assets.gd; runtime falls back to ProceduralArt if a file is missing.",
+  "asset_count": 34,
+  "assets": [
+    {
+      "path": "res://assets/generated/backgrounds/tower_banner.png",
+      "kind": "background",
+      "width": 1024,
+      "height": 72,
+      "sha256": "781b092a4a90c1d37d82e1dd422f4eb3447f9b1afdd87092ba8b4f8e751ff0c5",
+      "pixel_sha256": "10844192851014e12ceff6df9fdfe601cace4f2f8728a4bedfb9590f107498ac"
+    },
+    {
+      "path": "res://assets/generated/icons/battle.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "8f62014923984f071890418de687e251c2097d46dd39c8ea33e171bfaa79a157",
+      "pixel_sha256": "5f51a1fb9266bfe9a69f9d4efb755a4c64f7f24a46d6b928ddb2f4185e653e3d"
+    },
+    {
+      "path": "res://assets/generated/icons/buy.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "c90125c9d126e1a54caf712df6bb134f00ebd75b70f9a23ea11e1638e065fc5e",
+      "pixel_sha256": "742625c9e0b447fab6636dd1b98380d780519875684f30d34adc57d7c08c36b9"
+    },
+    {
+      "path": "res://assets/generated/icons/controls.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "f6428e506431853e22070241d9608f4065660397eaecce56f860654143ad448c",
+      "pixel_sha256": "20c3806a18c2ab2d48763db77afa1b36e783fb015c79c06f0df8a27936085973"
+    },
+    {
+      "path": "res://assets/generated/icons/floor.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "378becd41ef798915a295de902767d8a4713ebc14de9c11fe64afe84b40150f9",
+      "pixel_sha256": "786d299598544aa6f04984005411efced187498a4102ca61670fe21e52242d79"
+    },
+    {
+      "path": "res://assets/generated/icons/focus.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "f975e8c893b7fa584e64ef70775d0a6693b8c92d459ea22e23b3fc93df10671c",
+      "pixel_sha256": "882125c301a22abf1d7468c503c5de98c242b1764d7c028acd37f313892c2283"
+    },
+    {
+      "path": "res://assets/generated/icons/gold.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "7a82ce35ce6c73b7816a9a09ffff65b200a28dfb0d90056ab162ee6e1ce77696",
+      "pixel_sha256": "2e7e0ee93b70f1b4e51fefa0e0039956eb84f907c7e97e672cfd8ec26b3f8432"
+    },
+    {
+      "path": "res://assets/generated/icons/guild.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "02c956eb1c329778fb74f6f81c6a1cce8c807f4d88c5014c00801cbca0f300db",
+      "pixel_sha256": "05289e535154cdf7e17df45efbc959175d237f986f8569aeec3418654cfa5e23"
+    },
+    {
+      "path": "res://assets/generated/icons/guild_day.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "c8b00d5efeab3e24764c04593aea7df0ab84d97218c5a3eafa82fb09978af096",
+      "pixel_sha256": "3bb92c1f3969a62a96854b3d3c26580b27fe858be14722d64dc53017a6136c9e"
+    },
+    {
+      "path": "res://assets/generated/icons/missions.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "54244aff7cd5e80d40ce9300aa6071204e8e8b3390506b35189b7b17281018b0",
+      "pixel_sha256": "ff76d367554a5d426dd30e40e2871802df4e7c40b3791ea4afd1d1ff2214b454"
+    },
+    {
+      "path": "res://assets/generated/icons/party.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "0b63b9172e49943c4bd7cd6f7fc99c5684fafa9f3d2a4a80c34e4d59c6c010d0",
+      "pixel_sha256": "85799460921526698b529f7d7616e4f3ce1203bd48b58fbee3a9361876fa3636"
+    },
+    {
+      "path": "res://assets/generated/icons/pause.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "89f67633455ee2443b90cb2a92e04e8cf606b0d36e478decce215c8e97d5dd7e",
+      "pixel_sha256": "121aa40e43d64d1f5855f817ebd0d84f1d01efc971b40ba8ea5cccc14d14fb21"
+    },
+    {
+      "path": "res://assets/generated/icons/praise.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "35f850d9c0245843bb9a711ee1c810c18b7c3916dea7db0a8939e36c7ec62e0b",
+      "pixel_sha256": "d173b2124111ce5920ff66e5b3c19f29956d523d373c952e3243fe44955d3e6c"
+    },
+    {
+      "path": "res://assets/generated/icons/reprimand.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "9769d6afdfc8fc8af34965757a13aeeef65685802aa67d94c5d4b6b8bfc52ec8",
+      "pixel_sha256": "f3885c7504979cb33e96ae4be5a7a22b92455c98583cd2928e7c858fe4ecd409"
+    },
+    {
+      "path": "res://assets/generated/icons/rest.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "382b6abe7f9a06cb38930e64cc48be5c748b1f0967263148f5d94cc3232c8694",
+      "pixel_sha256": "030d1e913fb998f42a4b446a38643c3460999def21c44a5056b1689d31deba1a"
+    },
+    {
+      "path": "res://assets/generated/icons/save.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "d3064ba0fd38ffcb0ca5f3b1c5302e8945f24b843e1fa7de59d2c2eb624be93b",
+      "pixel_sha256": "8d9cfb16e0ce948c111dfe9acaa5adf5a33cd6ff8ee4c28fa1e5a1e3a11f7fd4"
+    },
+    {
+      "path": "res://assets/generated/icons/sell.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "9a68f12f39d60b5a663c75156bdf7891d048fe839535d176cf3817d78c80c1a2",
+      "pixel_sha256": "457d4c4c282332d1f920df95039007f23d853eb3f48799acd2ac675ce8b1af07"
+    },
+    {
+      "path": "res://assets/generated/icons/speed.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "588b8a1e131f0ea2cef72d81a45d5d5cb1d9af3de818a54637e8bc78ef037837",
+      "pixel_sha256": "ccc68d26281f66d60f4a23e4cbe4ced9c040195e3107d96f7b9e46c7af6331dc"
+    },
+    {
+      "path": "res://assets/generated/icons/start.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "36fe9608bffcd4a43da7c9b8071c36effe17b28f0ebded08fcfdd2282c855b31",
+      "pixel_sha256": "d28d2907ebe145041d20222c7fcc0685a8173d4fe18d650ea611e6340244b5d2"
+    },
+    {
+      "path": "res://assets/generated/icons/summon.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "b118e64422ce2afea635b81173afc51763b8795db026c43a7a02bc186afa320a",
+      "pixel_sha256": "228e0a68c220a6e852d4ab7b20bf1910d0ba11928d074f101b32b2210327ad9c"
+    },
+    {
+      "path": "res://assets/generated/icons/summon_multi.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "9b483af0f2be741a353312c909c047822107354739ccece95f0ecd8b9be65cfd",
+      "pixel_sha256": "18d82c3b130514bd4fec9ac2a04a7045bb34fa36180a089a75c67617c547e19f"
+    },
+    {
+      "path": "res://assets/generated/icons/transfer.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "c2330461a571ff528e55357c57613b9ff42b2339a2909b6c88af3173ad890e9c",
+      "pixel_sha256": "322e31bbe9607a18b65964186742ae5f2e6c689ae096a9bc9a9f8c2ec98a0664"
+    },
+    {
+      "path": "res://assets/generated/portraits/enemies/enemy_cave_beast.png",
+      "kind": "enemy",
+      "width": 96,
+      "height": 96,
+      "sha256": "d01e9781107fda01e73245851036e0eca8ae7ad27cbc11223bbead6902d4aa54",
+      "pixel_sha256": "cbf87f069acc07b9b23e7124344f0fafabc1bab160f5f7002b5d0d64f647182a"
+    },
+    {
+      "path": "res://assets/generated/portraits/enemies/enemy_ruin_guardian.png",
+      "kind": "enemy",
+      "width": 96,
+      "height": 96,
+      "sha256": "eaf83d6a93c8d68a485e4c62b4d45505e30a22d237daba8423610770ad9ba4a0",
+      "pixel_sha256": "5f891f3e465f5145b63a2c096c9b846b6949875188e06550bf7a881a0932d62a"
+    },
+    {
+      "path": "res://assets/generated/portraits/enemies/enemy_shadow_hunter.png",
+      "kind": "enemy",
+      "width": 96,
+      "height": 96,
+      "sha256": "e28dba4aca12f3477512f1604a85c1e0d39a93eb1020c0cc721605e1dd67bfff",
+      "pixel_sha256": "8a6d5564ad337c9416a67144bdc7f2e73fddd5e759b4525bbe3ee8a23259f52f"
+    },
+    {
+      "path": "res://assets/generated/portraits/heroes/g101.png",
+      "kind": "hero",
+      "width": 96,
+      "height": 96,
+      "sha256": "f71071bc8a84fa191b5220a833852ecb2745c0c4f797f4de95b731e2a4ec8476",
+      "pixel_sha256": "8e50c042cde7d2df63e7e767627b734cb1f05b7c3f335a37546afcea1b233b43"
+    },
+    {
+      "path": "res://assets/generated/portraits/heroes/g102.png",
+      "kind": "hero",
+      "width": 96,
+      "height": 96,
+      "sha256": "2b9cd95bd01291ee536a5c55fb92a5c5bc28a9414b3ea5dda0828090634c0e30",
+      "pixel_sha256": "cefc0c5df895318b625f2f0e581a4ae442a2c1ddd9bce63d05e85f66244972a3"
+    },
+    {
+      "path": "res://assets/generated/portraits/heroes/g103.png",
+      "kind": "hero",
+      "width": 96,
+      "height": 96,
+      "sha256": "aee24147d595e32afc0585fada7e840312dfd6a848561069d60f6f4211e76e14",
+      "pixel_sha256": "45729692a866841bfc08e09757c98a352d851926736f5d36b38808369cb69561"
+    },
+    {
+      "path": "res://assets/generated/portraits/heroes/g104.png",
+      "kind": "hero",
+      "width": 96,
+      "height": 96,
+      "sha256": "e0ddd118b9eab2a2c188d9c46dfb7ba4b26c7cfc1134fff75c9f9bf5ee8cb0c4",
+      "pixel_sha256": "84abd232c7b6f780a4ccbd6511b949da5134c812f06e69e29b22a19fbd77252f"
+    },
+    {
+      "path": "res://assets/generated/portraits/heroes/h001.png",
+      "kind": "hero",
+      "width": 96,
+      "height": 96,
+      "sha256": "d8bd35e371197b375ae6e296d93ae7371f9a7ec31758f64595360479aa7b0a4f",
+      "pixel_sha256": "2926376069a8a39497037edcce821fca372f77defb0d20bc7aabaaef7a9c36f6"
+    },
+    {
+      "path": "res://assets/generated/portraits/heroes/h002.png",
+      "kind": "hero",
+      "width": 96,
+      "height": 96,
+      "sha256": "f6d9a8e0d01de67b4d6d817b20b78a297cf1a26b0461a3b9f9b6b26704d7815a",
+      "pixel_sha256": "4ec77b08620d6682985256f15a39357bc6c2f0a46e38aceb95391a57d5db0c54"
+    },
+    {
+      "path": "res://assets/generated/portraits/heroes/h003.png",
+      "kind": "hero",
+      "width": 96,
+      "height": 96,
+      "sha256": "94165298d1e101a0e8154684b6486c7ab92023688176fcd6f8a4f7c4d28636b0",
+      "pixel_sha256": "52cd9f43f2cbb87c227c474109ea809b73579bb4c0166d6b7993b30efb57a3c4"
+    },
+    {
+      "path": "res://assets/generated/portraits/heroes/h004.png",
+      "kind": "hero",
+      "width": 96,
+      "height": 96,
+      "sha256": "0ee151ff445349ff55887ad874e3838ea1af69b303cf253047f48eeddb212975",
+      "pixel_sha256": "810b4fde75d15f8ab919806d4261816772bd92099d49deb07e9b0d0703b596e0"
+    },
+    {
+      "path": "res://assets/generated/portraits/heroes/h005.png",
+      "kind": "hero",
+      "width": 96,
+      "height": 96,
+      "sha256": "9f8033a0f16f3c176ab8c33fa0658ff7922aa5fa38c35564c965a17f501d9383",
+      "pixel_sha256": "3db59949f2baebe8774eeab9fcf82a6d409b160bfad5776eef6be5abbb1c51b8"
+    }
+  ]
+}
