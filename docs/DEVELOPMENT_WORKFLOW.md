@@ -127,23 +127,24 @@
 
 ### Текущее покрытие (на 2026-12-31)
 
-Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон: **805 passed, 0 failed** в 13 наборах.
+Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон: **836 passed, 0 failed** в 14 наборах.
 
 | Набор | Что проверяет | Проверок |
 |---|---|---|
 | `tests/test_save_manager.gd` (+ `faulty_save_manager.gd`) | атомарное сохранение, backup/rollback, инъекция сбоев, валидация | 154 |
 | `tests/test_save_metadata.gd` | метаданные, ревизии, legacy v1, невалидные метаданные | 69 |
-| `tests/test_battle_manager.gd` | изоляция профиля, RNG, фокус-приказ, лимит delta, события, правила | 122 |
+| `tests/test_battle_manager.gd` | изоляция профиля, RNG, фокус-приказ, лимит delta, события, правила, решения в событиях | 119 |
 | `tests/test_battle_rules_loader.gd` | загрузка и валидация `data/battle_rules.json` | 44 |
 | `tests/test_battle_result_service.gd` | награды, восстановление героев, кастомные правила | 18 |
 | `tests/test_game_session.gd` | сессия: старт из данных, победа/поражение, события личности, save/load, повреждённый сейв | 33 |
-| `tests/test_game_flow.gd` | UI/поток: старт по команде, бой, сохранение в бою, победа, перезагрузка, autosave | 39 |
+| `tests/test_game_flow.gd` | UI/поток: старт по команде, бой, сохранение в бою, победа, перезагрузка, autosave, причина решения в логе | 40 |
 | `tests/test_hero_content_loader.gd` | загрузка и валидация `data/heroes.json` и блока `life` | 58 |
 | `tests/test_input_adapter.gd` | команды кнопок и payload | 9 |
 | `tests/test_project_settings.gd` | landscape, stretch/aspect, main scene | 5 |
 | `tests/test_character_life_model.gd` | схема личности, значения по умолчанию, валидация и нормализация | 133 |
 | `tests/test_character_life_service.gd` | детерминированные события, память, отношения, `adjust_trait` | 85 |
 | `tests/test_character_persistence.gd` | сохранение/загрузка `life`, legacy-миграция, отклонение невалидных данных | 36 |
+| `tests/test_character_decision_service.gd` | детерминированный выбор цели по личности/состоянию/союзникам/приказу, чистота | 33 |
 
 Ручные проверки в графическом режиме и проверка на Android-устройстве остаются ручными; Android-сборка не настроена.
 
@@ -263,7 +264,7 @@ gh repo view maxnemolist/Infinite-Tower --json nameWithOwner,visibility,defaultB
 ### Godot и тесты
 
 - Godot 4.8 доступен только как `./Godot_v4.8-stable_win64.exe` в корне; в `PATH` отсутствует.
-- Headless-импорт и загрузка сцены выполняются успешно; суммарный прогон автотестов: `805 passed, 0 failed` (ожидаемые ERROR/WARNING от негативных сценариев).
+- Headless-импорт и загрузка сцены выполняются успешно; суммарный прогон автотестов: `836 passed, 0 failed` (ожидаемые ERROR/WARNING от негативных сценариев).
 - Автотесты ядра, контента, сессии и smoke-потока добавлены в `tests/`; Android SDK/JDK и export templates не проверялись, Android-сборка не выполнялась.
 
 ### Продуктовые ограничения (из аудита, вне рамок настройки)

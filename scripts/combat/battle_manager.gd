@@ -1,5 +1,7 @@
 extends RefCounted
 
+const CharacterDecisionService = preload("res://scripts/domain/character/character_decision_service.gd")
+
 signal battle_event(event: Dictionary)
 signal state_changed
 signal battle_finished(victory: bool)
@@ -33,6 +35,7 @@ var focus_order := false
 var finished := false
 var rng := RandomNumberGenerator.new()
 var rules: Dictionary = {}
+var decision_service := CharacterDecisionService.new()
 
 func _init(seed_value: int = 0) -> void:
 	if seed_value != 0:
@@ -142,15 +145,21 @@ func _process_round() -> void:
 		living_enemies = _living(enemies)
 		if living_enemies.is_empty():
 			break
-		var target: Dictionary = living_enemies[0] if focus_order else _pick_random_unit(living_enemies)
+		var decision: Dictionary = decision_service.choose_attack_target(hero, party, enemies, {"focus_order": focus_order})
+		var target: Dictionary = _find_living_enemy_by_id(enemies, String(decision.get("target_id", "")))
+		if target.is_empty():
+			target = living_enemies[0]
 		var damage := maxi(1, int(hero.attack) - int(target.defense) + rng.randi_range(-hero_damage_spread, hero_damage_spread))
 		target.hp = maxi(0, int(target.hp) - damage)
 		battle_event.emit({
 			"type": "hero_attack",
 			"actor": String(hero.name),
 			"target": String(target.name),
+			"target_id": String(target.get("id", "")),
 			"damage": damage,
-			"target_hp": int(target.hp)
+			"target_hp": int(target.hp),
+			"decision_reason": String(decision.get("reason", "")),
+			"decision_score": float(decision.get("score", 0.0))
 		})
 		if int(target.hp) == 0:
 			battle_event.emit({"type": "enemy_defeated", "target": String(target.name)})
@@ -186,6 +195,12 @@ func issue_focus_order() -> void:
 
 func _pick_random_unit(units: Array[Dictionary]) -> Dictionary:
 	return units[rng.randi_range(0, units.size() - 1)]
+
+func _find_living_enemy_by_id(enemies: Array[Dictionary], enemy_id: String) -> Dictionary:
+	for enemy in enemies:
+		if String(enemy.get("id", "")) == enemy_id and int(enemy.get("hp", 0)) > 0 and bool(enemy.get("alive", true)):
+			return enemy
+	return {}
 
 func _living(units: Array[Dictionary]) -> Array[Dictionary]:
 	var result: Array[Dictionary] = []
