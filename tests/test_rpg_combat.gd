@@ -1189,7 +1189,7 @@ func _test_consumables() -> void:
 	_check(String(_decision.choose_rpg_consumable(actor, enemies, {"consumables": spent_state}).get("action", "")) == "none", "consumable decision: spent quantity does nothing")
 	_check(String(_decision.choose_rpg_consumable(actor, enemies, {"consumables": {}}).get("action", "")) == "none" and String(_decision.choose_rpg_consumable(actor, enemies, {}).get("reason", "")) == "no_consumable", "consumable decision: empty result shape")
 
-	# --- Battle: archer drinks draught (action consumed) ---
+	# --- Battle: archer drinks draught (bonus action: no action cost since stage 18) ---
 	var archer := _clone_hero("h002")
 	archer["hp"] = 30
 	archer["max_hp"] = 95
@@ -1209,7 +1209,7 @@ func _test_consumables() -> void:
 		_check(int(potion_event.get("hp", -1)) == 30 + potion_heal, "battle consumable: hp after heal")
 		_check(int(potion_event.get("quantity_remaining", -1)) == 0, "battle consumable: quantity decremented")
 		_check(not String(potion_event.get("explanation", "")).is_empty(), "battle consumable: explanation present")
-	_check(_events_of_type(potion_data["events"], "hero_attack").is_empty(), "battle consumable: action consumed, no attack in round 1")
+	_check(_events_of_type(potion_data["events"], "hero_attack").size() == 1, "battle consumable: bonus action — attack still happens in round 1")
 	_check(_events_of_type(potion_data["events"], "ability_used").is_empty(), "battle consumable: no ability for archer")
 	_check(not archer.has("rpg_consumables") and int(((archer["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 1, "battle consumable: source profile unaffected")
 	potion_battle.advance(0.85)
@@ -1234,10 +1234,10 @@ func _test_consumables() -> void:
 	if support_potions.size() == 2:
 		_check(int((support_potions[0] as Dictionary).get("quantity_remaining", -1)) == 1, "battle consumable stack: first potion leaves 1")
 		_check(int((support_potions[1] as Dictionary).get("quantity_remaining", -1)) == 0, "battle consumable stack: second potion leaves 0")
-	_check(_events_of_type(support_data["events"], "hero_attack").size() == 1, "battle consumable priority: attack resumes on round 5")
+	_check(_events_of_type(support_data["events"], "hero_attack").size() == 3, "battle consumable priority: attacks in potion rounds 3-4 and round 5")
 	_check(int((support_battle.party[0] as Dictionary)["rpg_consumables"]["item_restoration_draught"]["quantity_remaining"]) == 0, "battle consumable stack: state depleted")
 
-	# --- Potion preferred over action surge when badly wounded ---
+	# --- Potion applied before action surge in the same round when badly wounded (stage 18) ---
 	var surge_hero := _warrior(2)
 	surge_hero["hp"] = 20
 	surge_hero["max_hp"] = 145
@@ -1254,11 +1254,76 @@ func _test_consumables() -> void:
 	surge_battle.advance(0.85)
 	var surge_potions := _events_of_type(surge_data["events"], "consumable_used")
 	_check(surge_potions.size() == 1 and int((surge_potions[0] as Dictionary).get("quantity_remaining", -1)) == 0, "battle consumable vs surge: potion used before action surge")
-	_check(_events_of_type(surge_data["events"], "hero_attack").size() == attacks_before_potion, "battle consumable vs surge: potion consumes action")
+	_check(_events_of_type(surge_data["events"], "hero_attack").size() == attacks_before_potion + 2, "battle consumable vs surge: potion is bonus action — action surge and normal attack in the same round")
 	surge_battle.advance(0.85)
 	var surge_abilities := _events_of_type(surge_data["events"], "ability_used")
-	_check(surge_abilities.size() == 3 and String((surge_abilities[2] as Dictionary).get("ability_id", "")) == "ability_action_surge", "battle consumable vs surge: action surge used after potion spent")
-	_check(_events_of_type(surge_data["events"], "hero_attack").size() == attacks_before_potion + 2, "battle consumable vs surge: surge extra and normal attacks")
+	_check(surge_abilities.size() == 3 and String((surge_abilities[2] as Dictionary).get("ability_id", "")) == "ability_action_surge", "battle consumable vs surge: action surge used in the same round as potion")
+	_check(_events_of_type(surge_data["events"], "hero_attack").size() == attacks_before_potion + 3, "battle consumable vs surge: one normal attack next round")
+
+	# --- Heal spell with action still replaces the potion in the same round (stage 18) ---
+	var stream_support := _clone_hero("h004")
+	stream_support["hp"] = 20
+	stream_support["max_hp"] = 105
+	stream_support["alive"] = true
+	var stream_rules := _combat_rules({"rpg_consumables_enabled": true, "rpg_spells_enabled": true, "rpg_abilities_enabled": false})
+	var stream_data := _setup_battle([stream_support], stream_rules, 107, true)
+	var stream_battle = stream_data["battle"]
+	stream_battle.start()
+	stream_battle.advance(0.85)
+	var stream_casts := _events_of_type(stream_data["events"], "spell_cast")
+	_check(_events_of_type(stream_data["events"], "consumable_used").is_empty(), "battle consumable: heal spell with action replaces potion")
+	_check(stream_casts.size() == 1 and String((stream_casts[0] as Dictionary).get("spell_id", "")) == "spell_mending_light", "battle consumable: mending light cast in round 1")
+	_check(_events_of_type(stream_data["events"], "hero_attack").is_empty(), "battle consumable: heal spell action skips attack")
+
+	# --- Damage spell still consumes the action after the potion (stage 18) ---
+	var mage_stock := _clone_hero("h003")
+	mage_stock["hp"] = 20
+	mage_stock["max_hp"] = 60
+	mage_stock["alive"] = true
+	var mage_rules := _combat_rules({"rpg_consumables_enabled": true, "rpg_spells_enabled": true, "rpg_abilities_enabled": false})
+	var mage_data := _setup_battle([mage_stock], mage_rules, 109, true)
+	var mage_battle = mage_data["battle"]
+	mage_battle.start()
+	mage_battle.advance(0.85)
+	_check(_events_of_type(mage_data["events"], "consumable_used").size() == 1, "battle consumable: mage drinks potion before damage spell")
+	var mage_casts := _events_of_type(mage_data["events"], "spell_cast")
+	_check(mage_casts.size() == 1 and String((mage_casts[0] as Dictionary).get("spell_id", "")) == "spell_ember_bolt", "battle consumable: damage spell cast in the same round after potion")
+	_check(_events_of_type(mage_data["events"], "hero_attack").is_empty(), "battle consumable: damage spell still replaces normal attack")
+
+	# --- Passive extra attack still applies after the potion (stage 18) ---
+	var archer5_potion := _hero_at_level("h002", 6500)
+	archer5_potion["hp"] = 30
+	archer5_potion["max_hp"] = 95
+	archer5_potion["alive"] = true
+	var extra_potion_data := _setup_battle([archer5_potion], _combat_rules({"rpg_consumables_enabled": true}), 111, true)
+	var extra_potion_battle = extra_potion_data["battle"]
+	extra_potion_battle.start()
+	extra_potion_battle.advance(0.85)
+	_check(_events_of_type(extra_potion_data["events"], "consumable_used").size() == 1, "battle consumable: archer 5 drinks potion in round 1")
+	_check(_events_of_type(extra_potion_data["events"], "hero_attack").size() == 2, "battle consumable: extra attack still applies after potion")
+
+	# --- Zero-heal spell does not block the potion in the same round (stage 18) ---
+	var zero_potion_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (zero_potion_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_mending_light":
+			(entry as Dictionary)["healing_dice"] = "1d1-5"
+	var zero_potion_rules := _combat_rules({"rpg_consumables_enabled": true, "rpg_spells_enabled": true, "rpg_abilities_enabled": false})
+	var zero_potion_support := _clone_hero("h004")
+	zero_potion_support["hp"] = 20
+	zero_potion_support["max_hp"] = 105
+	zero_potion_support["alive"] = true
+	var zero_potion_battle = BattleManager.new(113)
+	zero_potion_battle.setup([zero_potion_support], 1, zero_potion_rules, zero_potion_catalog)
+	var zero_potion_events: Array = []
+	zero_potion_battle.battle_event.connect(func(event: Dictionary) -> void:
+		zero_potion_events.append(event.duplicate(true))
+	)
+	zero_potion_battle.start()
+	zero_potion_battle.advance(0.85)
+	_check(_events_of_type(zero_potion_events, "spell_cast").is_empty(), "battle consumable: zero-heal spell casts nothing")
+	_check(_events_of_type(zero_potion_events, "consumable_used").size() == 1, "battle consumable: potion used after zero-heal spell")
+	_check(_events_of_type(zero_potion_events, "hero_attack").size() == 1, "battle consumable: attack happens after potion in zero-heal spell round")
+	_check(int(zero_potion_battle.party[0]["rpg_spells"]["slots_remaining"]["1"]) == 2, "battle consumable: zero-heal spell keeps slot")
 
 	# --- Rollback and missing catalogs ---
 	var no_consumable := _clone_hero("h002")

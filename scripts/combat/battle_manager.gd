@@ -259,13 +259,15 @@ func _process_round() -> void:
 		# «Рывок действия» / атакующее заклинание → обычная атака. Коды результата:
 		# 0 — не применено, 1 — применено без расхода действия, 2 — действие израсходовано.
 		# Если лечение не применилось (например, нулевой бросок), цепочка продолжается.
+		# Расходник с этапа 18 возвращает 1 (не тратит действие), поэтому после него
+		# цепочка продолжается к «Рывку действия»/атакующему заклинанию/обычной атаке.
 		if ability_is_heal:
 			result = _process_rpg_ability(hero, ability_decision)
 		if result == 0 and spell_action == "spell" and spell_category == "heal":
 			result = _process_rpg_spell(hero, spell_decision)
 		if result == 0 and String(consumable_decision.get("action", "")) == "consumable":
 			result = _process_rpg_consumable(hero, consumable_decision)
-		if result == 0:
+		if result != 2:
 			if String(ability_decision.get("action", "")) == "ability" and not ability_is_heal:
 				result = _process_rpg_ability(hero, ability_decision)
 			elif spell_action == "spell" and spell_category == "damage":
@@ -659,9 +661,14 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 			battle_event.emit({"type": "enemy_defeated", "target": String(target.get("name", ""))})
 	return 2
 
-## Расходник лечит владельца по `heal_dice` предмета и расходует действие героя
-## (обычная атака в этом ходу пропускается). Возвращает код результата:
-## 0 — не применено, 2 — действие израсходовано.
+## Расходник лечит владельца по `heal_dice` предмета. С этапа 18 (балансовый
+## проход, `docs/BALANCE_PASS.md` / `docs/RPG_INVENTORY_CONSUMABLES.md`) приём
+## расходника не расходует действие героя (адаптация: «зелье — бонусное
+## действие»): после него герой в этом же ходу может применить «Рывок
+## действия»/атакующее заклинание/обычную атаку; лечащая способность или
+## лечащее заклинание с `activation: "action"` по-прежнему тратят действие и
+## заменяют расходник в цепочке приоритетов. Возвращает код результата:
+## 0 — не применено, 1 — применено без расхода действия.
 func _process_rpg_consumable(hero: Dictionary, decision: Dictionary) -> int:
 	if not rpg_consumables_enabled or not hero.has("rpg_consumables"):
 		return 0
@@ -704,7 +711,7 @@ func _process_rpg_consumable(hero: Dictionary, decision: Dictionary) -> int:
 		"decision_reason": String(decision.get("reason", "")),
 		"explanation": String(decision.get("explanation", ""))
 	})
-	return 2
+	return 1
 
 func _record_consumable_use(hero_id: String, item_id: String) -> void:
 	var normalized_hero_id := hero_id.strip_edges()
