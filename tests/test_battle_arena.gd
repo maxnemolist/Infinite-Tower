@@ -3,6 +3,7 @@ extends SceneTree
 ## AssetLibrary, раскладка слотов, детерминированная анимация событий боя,
 ## интеграция в UI (idle/бой/финал) и границы слоёв.
 
+const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 const ProceduralArt = preload("res://scripts/presentation/ui/procedural_art.gd")
 const AssetLibrary = preload("res://scripts/presentation/ui/asset_library.gd")
 const BattleArena = preload("res://scripts/presentation/ui/battle_arena.gd")
@@ -767,7 +768,26 @@ func _scene_root_add(node: Node) -> void:
 		get_root().add_child(_root_node)
 	_root_node.add_child(node)
 
+## Легаси-сохранение (без solo_start): 5 героев, гильдия открыта. UI-проверки
+## арены ожидают полный отряд из 5 спрайтов и прежние групповые бои.
+func _write_legacy_save() -> bool:
+	var heroes := HeroContentLoader.new().load_starting_party()
+	var payload := {
+		"version": 1,
+		"schema_version": 2,
+		"heroes": heroes,
+		"floor": 1,
+		"gold": 100
+	}
+	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(JSON.stringify(payload))
+	file.close()
+	return true
+
 func _spawn_game(viewport_size: Vector2i) -> Dictionary:
+	_write_legacy_save()
 	var viewport := SubViewport.new()
 	viewport.size = viewport_size
 	_scene_root_add(viewport)
@@ -904,6 +924,19 @@ func _test_ui_integration_six_enemies_fit() -> void:
 	var view = game.view
 	var arena = view.battle_arena
 	_check(view.enemy_scroll != null and view.enemy_scroll.is_ancestor_of(game.enemy_container), "%s: enemy list wrapped in scroll" % label)
+	# Новые правила: enemy_count_max = 5, поэтому реальный групповой этаж 9
+	# ограничен пятью врагами (3 + 9/3 = 6 обрезается до 5).
+	_check(int(game.battle_rules.get("enemy_count_max", 0)) == 5, "%s: real rules cap enemy_count_max at 5" % label)
+	var capped_battle := BattleManager.new(1)
+	var capped_party: Array[Dictionary] = []
+	for hero in game.heroes:
+		capped_party.append(hero.duplicate(true))
+	capped_battle.setup(capped_party, 9, game.battle_rules, {})
+	_check(capped_battle.enemies.size() == 5, "%s: real rules give 5 enemies on floor 9 (got %d)" % [label, capped_battle.enemies.size()])
+	# Раскладка арены по-прежнему проверяется на шести врагах (как если бы
+	# лимит контента был выше): временно поднимаем cap в копии правил боя.
+	game.battle_rules = game.battle_rules.duplicate(true)
+	game.battle_rules["enemy_count_max"] = 6
 	# Этаж 9: 3 + 9/3 = 6 врагов (имена дублируются: e0/e3, e1/e4, e2/e5).
 	game.floor_number = 9
 	game.battle_seed = 1

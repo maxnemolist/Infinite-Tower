@@ -45,7 +45,8 @@ const GACHA_FAILURE_LABELS := {
 	"gold_limit": "запас золота достиг предела",
 	"duplicate_limit": "счётчик дубликатов достиг предела",
 	"roll_failed": "не удалось выполнить призыв",
-	"hero_template_missing": "шаблон героя призыва не найден"
+	"hero_template_missing": "шаблон героя призыва не найден",
+	"guild_locked": "сначала пройдите сольные этажи"
 }
 const PURCHASE_FAILURE_LABELS := {
 	"invalid_quantity": "некорректное количество",

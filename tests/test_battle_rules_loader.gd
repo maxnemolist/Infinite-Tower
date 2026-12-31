@@ -24,6 +24,7 @@ func _run_tests() -> void:
 	_test_missing_file()
 	_test_invalid_cases()
 	_test_custom_rules_are_normalized()
+	_test_fallback_rules()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -94,12 +95,27 @@ func _test_real_rules_file() -> void:
 	_check(int(rules.get("enemy_count_base", 0)) == 3, "real rules: enemy count base")
 	_check(int(rules.get("reward_base_gold", 0)) == 30, "real rules: reward base gold")
 	_check(int(rules.get("reward_gold_per_floor", 0)) == 5, "real rules: reward per floor")
-	_check(int(rules.get("reward_base_xp", 0)) == 80, "real rules: reward base xp")
-	_check(int(rules.get("reward_xp_per_floor", 0)) == 30, "real rules: reward xp per floor")
-	# Балансовые проходы (этапы 17, 21 и 27, docs/BALANCE_PASS.md): параметры врагов зафиксированы (hp_per_floor 12→10→12→11).
+	# Одиночный старт (этап 37): XP-награда поднята (100 + 45×этаж), чтобы
+	# призванные после рубежа герои догоняли отряд; максимум врагов — 5.
+	_check(int(rules.get("reward_base_xp", 0)) == 100, "real rules: reward base xp 100")
+	_check(int(rules.get("reward_xp_per_floor", 0)) == 45, "real rules: reward xp per floor 45")
+	_check(int(rules.get("enemy_count_max", 0)) == 5, "real rules: enemy count max 5")
+	# Сольные этажи 1..5 (data-driven).
+	_check(int(rules.get("solo_floor_limit", 0)) == 5, "real rules: solo floor limit 5")
+	_check(int(rules.get("solo_enemy_count", 0)) == 1, "real rules: solo enemy count 1")
+	_check(int(rules.get("solo_enemy_hp_base", 0)) == 48, "real rules: solo enemy hp base 48")
+	_check(int(rules.get("solo_enemy_hp_per_floor", 0)) == 16, "real rules: solo enemy hp per floor 16")
+	_check(int(rules.get("solo_enemy_attack_base", 0)) == 7, "real rules: solo enemy attack base 7")
+	_check(int(rules.get("solo_enemy_attack_per_floor", 0)) == 1, "real rules: solo enemy attack per floor 1")
+	_check(int(rules.get("solo_enemy_defense_base", 0)) == 1, "real rules: solo enemy defense base 1")
+	_check(int(rules.get("solo_enemy_defense_per_floor", 0)) == 1, "real rules: solo enemy defense per floor 1")
+	_check(int(rules.get("solo_reward_gold_bonus", 0)) == 40, "real rules: solo reward gold bonus 40")
+	_check(int(rules.get("solo_reward_xp_bonus", 0)) == 20, "real rules: solo reward xp bonus 20")
+	# Балансовые проходы (этапы 17, 21, 27 и 37, docs/BALANCE_PASS.md): параметры врагов
+	# зафиксированы (hp_per_floor 12→10→12→11→13, enemy_count_max 6→5 — группа 6+).
 	_check(int(rules.get("enemy_attack_base", 0)) == 8, "real rules: enemy attack base 8")
 	_check(int(rules.get("enemy_attack_per_floor", 0)) == 1, "real rules: enemy attack per floor 1")
-	_check(int(rules.get("enemy_hp_per_floor", 0)) == 11, "real rules: enemy hp per floor 11")
+	_check(int(rules.get("enemy_hp_per_floor", 0)) == 13, "real rules: enemy hp per floor 13")
 	_check(typeof(rules.get("rpg_abilities_enabled", null)) == TYPE_BOOL and bool(rules.get("rpg_abilities_enabled", false)), "real rules: rpg abilities enabled bool")
 	_check(typeof(rules.get("rpg_equipment_enabled", null)) == TYPE_BOOL and bool(rules.get("rpg_equipment_enabled", false)), "real rules: rpg equipment enabled bool")
 	_check(typeof(rules.get("rpg_consumables_enabled", null)) == TYPE_BOOL and bool(rules.get("rpg_consumables_enabled", false)), "real rules: rpg consumables enabled bool")
@@ -112,6 +128,31 @@ func _test_real_rules_file() -> void:
 	_check(typeof(names) == TYPE_ARRAY and (names as Array).size() == 3, "real rules: three enemy names")
 	if typeof(names) == TYPE_ARRAY and (names as Array).size() == 3:
 		_check(String((names as Array)[0]) == "Пещерный зверь", "real rules: first enemy name")
+
+# Встроенные fallback-правила (используются при недоступном data/battle_rules.json)
+# должны совпадать с актуальными данными, чтобы гейтинг/бой/награды не расходились.
+func _test_fallback_rules() -> void:
+	var loader = BattleRulesLoader.new()
+	var loaded: Dictionary = loader.load_rules()
+	var fallback: Dictionary = BattleRulesLoader.fallback_rules()
+	_check(not fallback.is_empty(), "fallback rules: not empty")
+	_check(fallback.size() == loaded.size(), "fallback rules: same key count as real data (%d vs %d)" % [fallback.size(), loaded.size()])
+	var matches := true
+	for key in loaded.keys():
+		if not fallback.has(key) or JSON.stringify(fallback[key]) != JSON.stringify(loaded[key]):
+			matches = false
+			printerr("fallback rules mismatch: %s" % String(key))
+	_check(matches, "fallback rules: values match data/battle_rules.json")
+	fallback["solo_floor_limit"] = 99
+	fallback["enemy_names"].append("Лишний враг")
+	var fresh: Dictionary = BattleRulesLoader.fallback_rules()
+	_check(int(fresh.get("solo_floor_limit", 0)) == 5, "fallback rules: fresh copy each call (solo limit)")
+	_check((fresh.get("enemy_names", []) as Array).size() == 3, "fallback rules: fresh copy each call (names)")
+	var mutation_error := ""
+	for field in ["turn_interval", "hero_damage_spread", "enemy_count_max", "reward_base_xp", "rpg_abilities_enabled", "solo_floor_limit", "solo_reward_xp_bonus"]:
+		if not fresh.has(field):
+			mutation_error = field
+	_check(mutation_error.is_empty(), "fallback rules: all required fields present")
 
 func _test_missing_file() -> void:
 	var loader = BattleRulesLoader.new()
@@ -219,6 +260,22 @@ func _test_invalid_cases() -> void:
 	var wrong_names := _valid_rules()
 	wrong_names["enemy_names"] = "Враг"
 	cases.append({"name": "enemy names not array", "payload": wrong_names})
+	# Необязательные поля сольного режима: при наличии проверяются строго.
+	var negative_solo_limit := _valid_rules()
+	negative_solo_limit["solo_floor_limit"] = -1
+	cases.append({"name": "negative solo_floor_limit", "payload": negative_solo_limit})
+	var fractional_solo_count := _valid_rules()
+	fractional_solo_count["solo_enemy_count"] = 1.5
+	cases.append({"name": "fractional solo_enemy_count", "payload": fractional_solo_count})
+	var zero_solo_count := _valid_rules()
+	zero_solo_count["solo_enemy_count"] = 0
+	cases.append({"name": "zero solo_enemy_count", "payload": zero_solo_count})
+	var string_solo_bonus := _valid_rules()
+	string_solo_bonus["solo_reward_gold_bonus"] = "40"
+	cases.append({"name": "string solo_reward_gold_bonus", "payload": string_solo_bonus})
+	var negative_solo_bonus := _valid_rules()
+	negative_solo_bonus["solo_reward_xp_bonus"] = -5
+	cases.append({"name": "negative solo_reward_xp_bonus", "payload": negative_solo_bonus})
 	for test_case in cases:
 		if not _write_case(test_case["payload"]):
 			continue
@@ -258,3 +315,22 @@ func _test_custom_rules_are_normalized() -> void:
 	_check(typeof(rules.get("max_rounds_per_advance")) == TYPE_INT and int(rules.get("max_rounds_per_advance", 0)) == 1, "custom: integral float normalized")
 	var names: Variant = rules.get("enemy_names", [])
 	_check(typeof(names) == TYPE_ARRAY and (names as Array).size() == 1 and String((names as Array)[0]) == "Тестовый враг", "custom: enemy name trimmed")
+	# Старые пользовательские правила без полей сольного режима получают
+	# безопасные значения по умолчанию: сольный режим выключен.
+	_check(int(rules.get("solo_floor_limit", -1)) == 0, "custom: missing solo_floor_limit defaults to 0")
+	_check(int(rules.get("solo_enemy_count", 0)) == 1, "custom: missing solo_enemy_count defaults to 1")
+	_check(int(rules.get("solo_enemy_hp_base", 0)) == 55, "custom: missing solo_enemy_hp_base defaults to 55")
+	_check(int(rules.get("solo_enemy_hp_per_floor", 0)) == 11, "custom: missing solo_enemy_hp_per_floor defaults to 11")
+	_check(int(rules.get("solo_reward_gold_bonus", -1)) == 0, "custom: missing solo_reward_gold_bonus defaults to 0")
+	_check(int(rules.get("solo_reward_xp_bonus", -1)) == 0, "custom: missing solo_reward_xp_bonus defaults to 0")
+	# Явные значения сольного режима сохраняются и нормализуются (int float).
+	var solo_payload := _valid_rules()
+	solo_payload["solo_floor_limit"] = 3.0
+	solo_payload["solo_enemy_count"] = 2
+	solo_payload["solo_reward_gold_bonus"] = 15
+	if _write_case(solo_payload):
+		var solo_rules: Dictionary = loader.load_rules(TEST_PATH)
+		_check(not solo_rules.is_empty(), "custom solo: loaded")
+		_check(typeof(solo_rules.get("solo_floor_limit")) == TYPE_INT and int(solo_rules.get("solo_floor_limit", 0)) == 3, "custom solo: integral float normalized")
+		_check(int(solo_rules.get("solo_enemy_count", 0)) == 2, "custom solo: explicit count kept")
+		_check(int(solo_rules.get("solo_reward_gold_bonus", 0)) == 15, "custom solo: explicit bonus kept")

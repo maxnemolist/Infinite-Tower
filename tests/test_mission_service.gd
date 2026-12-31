@@ -28,6 +28,76 @@ func _run_tests() -> void:
 	_test_claim_mission()
 	_test_claim_completed()
 	_test_inputs_not_mutated_and_determinism()
+	_test_summon_and_roster_events()
+
+# Одиночный старт: цели `summon_heroes` (событие summon_result) и
+# `party_size` (событие roster_update) из data/missions.json.
+func _test_summon_and_roster_events() -> void:
+	var service = MissionServiceScript.new()
+	var missions: Array = [
+		{"id": "m_summon2", "title": "Два призыва", "description": "Описание.", "objective": {"type": "summon_heroes", "required": 2}, "rewards": {"gold": 60}},
+		{"id": "m_party3", "title": "Отряд из трёх", "description": "Описание.", "objective": {"type": "party_size", "required": 3}, "rewards": {"gold": 80}},
+		{"id": "m_win1", "title": "Победа", "description": "Описание.", "objective": {"type": "win_battles", "required": 1}, "rewards": {"gold": 40}}
+	]
+	var initial: Dictionary = service.default_state()
+	var view: Array[Dictionary] = service.list_missions(missions, initial)
+	_check(view.size() == 3, "summon/roster: list includes new objective types")
+	if view.size() == 3:
+		_check(String(view[0].get("objective_type", "")) == "summon_heroes", "summon/roster: summon objective listed")
+		_check(String(view[1].get("objective_type", "")) == "party_size", "summon/roster: party size objective listed")
+	# summon_result: +count с ограничением required; другие события не трогают цель.
+	var state := {"progress": {}, "claimed": {}}
+	var summon_one: Dictionary = service.apply_event(missions, state, {"type": "summon_result", "count": 1})
+	_check(bool(summon_one.get("ok", false)) and bool(summon_one.get("changed", false)), "summon event: applied")
+	var summon_entry := _progress_entry(summon_one.get("progressed", []), "m_summon2")
+	_check(int(summon_entry.get("progress", 0)) == 1 and not bool(summon_entry.get("completed", true)), "summon event: progress 1/2, not completed")
+	_check((summon_one.get("state", {}) as Dictionary)["progress"].has("m_summon2"), "summon event: state updated")
+	_check(not (summon_one.get("state", {}) as Dictionary)["progress"].has("m_party3"), "summon event: party size objective untouched")
+	state = summon_one["state"]
+	var summon_two: Dictionary = service.apply_event(missions, state, {"type": "summon_result", "count": 5})
+	var summon_done := _progress_entry(summon_two.get("progressed", []), "m_summon2")
+	_check(int(summon_done.get("progress", 0)) == 2 and bool(summon_done.get("completed", false)), "summon event: clamped to required and completed")
+	_check((summon_two.get("completed", []) as Array).size() == 1, "summon event: one completion reported")
+	# Повторное событие после клэмпа не меняет прогресс и не даёт повторного завершения.
+	var summon_again: Dictionary = service.apply_event(missions, summon_two["state"], {"type": "summon_result", "count": 3})
+	_check(bool(summon_again.get("ok", false)) and not bool(summon_again.get("changed", true)) and (summon_again.get("completed", []) as Array).is_empty(), "summon event: saturated progress is idempotent")
+	# roster_update: party_size = max(progress, party_size), ограничение required; reserve_size проверяется.
+	var roster_init := {"progress": {}, "claimed": {}}
+	var roster_two: Dictionary = service.apply_event(missions, roster_init, {"type": "roster_update", "party_size": 2, "reserve_size": 0})
+	var roster_entry := _progress_entry(roster_two.get("progressed", []), "m_party3")
+	_check(bool(roster_two.get("ok", false)) and int(roster_entry.get("progress", 0)) == 2 and not bool(roster_entry.get("completed", true)), "roster event: party size 2/3")
+	_check(not (roster_two.get("state", {}) as Dictionary)["progress"].has("m_summon2"), "roster event: summon objective untouched")
+	var roster_same: Dictionary = service.apply_event(missions, roster_two["state"], {"type": "roster_update", "party_size": 1})
+	_check(bool(roster_same.get("ok", false)) and not bool(roster_same.get("changed", true)), "roster event: smaller party does not reduce progress")
+	var roster_full: Dictionary = service.apply_event(missions, roster_two["state"], {"type": "roster_update", "party_size": 5, "reserve_size": 3})
+	var roster_done := _progress_entry(roster_full.get("progressed", []), "m_party3")
+	_check(int(roster_done.get("progress", 0)) == 3 and bool(roster_done.get("completed", false)), "roster event: clamped to required and completed")
+	# Некорректные события отклоняются без изменения состояния.
+	var invalid_events: Array[Dictionary] = [
+		{"type": "summon_result"},
+		{"type": "summon_result", "count": 0},
+		{"type": "summon_result", "count": 1.5},
+		{"type": "summon_result", "count": "1"},
+		{"type": "roster_update"},
+		{"type": "roster_update", "party_size": 0},
+		{"type": "roster_update", "party_size": 2.5},
+		{"type": "roster_update", "party_size": 2, "reserve_size": -1},
+		{"type": "roster_update", "party_size": 2, "reserve_size": "0"}
+	]
+	for event in invalid_events:
+		var invalid_result: Dictionary = service.apply_event(missions, roster_two["state"], event)
+		_check(not bool(invalid_result.get("ok", true)) and String(invalid_result.get("reason", "")) == "invalid_event", "invalid event rejected: %s" % JSON.stringify(event))
+		_check(JSON.stringify(invalid_result.get("state", {})) == JSON.stringify(roster_two["state"]), "invalid event leaves state unchanged: %s" % JSON.stringify(event))
+	# Цель summon_heroes не реагирует на battle_victory/guild_day, party_size — на summon_result.
+	var victory: Dictionary = service.apply_event(missions, roster_two["state"], {"type": "battle_victory", "floor": 4})
+	_check(bool(victory.get("ok", false)) and bool(victory.get("changed", false)) and _progress_entry(victory.get("progressed", []), "m_win1").size() > 0, "battle victory still progresses win_battles")
+	for entry in (victory.get("progressed", []) as Array):
+		var progressed_id := String((entry as Dictionary).get("mission_id", ""))
+		_check(progressed_id == "m_win1", "battle victory does not progress summon/party objectives (%s)" % progressed_id)
+	# Claimed-задания не получают прогресс повторно.
+	var claimed_state := {"progress": {}, "claimed": {"m_summon2": true}}
+	var claimed_event: Dictionary = service.apply_event(missions, claimed_state, {"type": "summon_result", "count": 1})
+	_check(bool(claimed_event.get("ok", false)) and not (claimed_event.get("state", {}) as Dictionary)["progress"].has("m_summon2"), "claimed summon mission skipped")
 
 func _missions() -> Array:
 	return [

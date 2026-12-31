@@ -1,6 +1,7 @@
 extends SceneTree
 
 const GameSession = preload("res://scripts/application/game_session.gd")
+const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 
 const TEST_DIR := "user://progression_tests"
 const TEST_PATH := "user://progression_tests/session_progression.json"
@@ -81,10 +82,23 @@ func _event_for(result: Dictionary, hero_id: String) -> Dictionary:
 			return event
 	return {}
 
-func _test_victory_xp_and_level_up_persist() -> void:
-	_cleanup()
+func _legacy_party() -> Array[Dictionary]:
+	return HeroContentLoader.new().load_starting_party()
+
+# Legacy (pre solo-start) state: 5 fixed content heroes and unlocked guild.
+func _legacy_session():
 	var session = GameSession.new(TEST_PATH)
 	session.load_or_create()
+	session.heroes.clear()
+	for hero in _legacy_party():
+		session.heroes.append(hero.duplicate(true))
+	session.solo_start = false
+	session.starter_seed = 0
+	return session
+
+func _test_victory_xp_and_level_up_persist() -> void:
+	_cleanup()
+	var session = _legacy_session()
 	_check(session.heroes.size() == 5, "xp: new session has five heroes")
 	_check(session.floor_number == 1 and session.gold == 100, "xp: initial floor and gold")
 
@@ -156,8 +170,7 @@ func _test_victory_xp_and_level_up_persist() -> void:
 
 func _test_custom_rules_multi_level_jump_and_max() -> void:
 	_cleanup()
-	var session = GameSession.new(TEST_PATH)
-	session.load_or_create()
+	var session = _legacy_session()
 	var rules := {
 		"reward_base_gold": 10,
 		"reward_gold_per_floor": 0,
@@ -223,9 +236,9 @@ func _test_custom_rules_multi_level_jump_and_max() -> void:
 
 func _test_broken_catalogs_skips_progression() -> void:
 	_cleanup()
-	var session = GameSession.new(TEST_PATH)
-	session.load_or_create()
+	var session = _legacy_session()
 	session._rpg_loader = BrokenRpgLoader.new()
+	session._rpg_catalogs = {}
 	var result: Dictionary = session.apply_battle_result(true)
 	_check(int(result.get("gold_reward", 0)) == 35, "broken catalogs: battle gold still awarded")
 	_check(bool(result.get("xp_skipped", false)), "broken catalogs: progression marked skipped")
@@ -240,10 +253,10 @@ func _test_broken_catalogs_skips_progression() -> void:
 
 func _test_broken_catalogs_both_loaders() -> void:
 	_cleanup()
-	var session = GameSession.new(TEST_PATH)
-	session.load_or_create()
+	var session = _legacy_session()
 	_check(session.heroes.size() == 5, "both broken: new session loaded")
 	session._rpg_loader = BrokenRpgLoader.new()
+	session._rpg_catalogs = {}
 	session.save_manager._rpg_loader = BrokenRpgLoader.new()
 	var result: Dictionary = session.apply_battle_result(true)
 	_check(int(result.get("gold_reward", 0)) == 35, "both broken: gold still awarded in memory")

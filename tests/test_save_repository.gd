@@ -1,6 +1,7 @@
 extends SceneTree
 
 const GameSession = preload("res://scripts/application/game_session.gd")
+const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 const SaveManagerScript = preload("res://scripts/core/save_manager.gd")
 const SaveRepository = preload("res://scripts/infrastructure/save_repository.gd")
 
@@ -112,13 +113,23 @@ func _test_game_session_repository_injection() -> void:
 	_check(session.save_repository == repository, "injection: setter keeps repository reference")
 	_cleanup()
 
+func _legacy_party() -> Array[Dictionary]:
+	return HeroContentLoader.new().load_starting_party()
+
 func _test_game_session_with_in_memory_repository() -> void:
 	_cleanup()
 	var repository = InMemoryRepository.new()
 	var session = GameSession.new(TEST_PATH)
 	session.save_repository = repository
+	session.new_game_seed = 424242
 	session.load_or_create()
-	_check(session.heroes.size() == 5, "in-memory: new session creates party from content")
+	_check(session.heroes.size() == 1, "in-memory: new session creates one generated starter hero")
+	_check(session.solo_start and session.starter_seed == 424242, "in-memory: new session is a solo start")
+	_check(session.reserve.is_empty(), "in-memory: new session reserve is empty")
+	if session.heroes.size() == 1:
+		var starter_id := String(session.heroes[0].get("id", ""))
+		_check(starter_id.begins_with("hero_") and starter_id.length() == 13, "in-memory: starter id is generated (%s)" % starter_id)
+		_check(not starter_id in ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"], "in-memory: starter is not from fixed roster")
 	_check(repository.last_load_status == SaveRepository.LOAD_NOT_FOUND, "in-memory: missing snapshot status")
 	_check(session.load_notice.is_empty(), "in-memory: no notice for clean new game")
 	session.floor_number = 3
@@ -127,15 +138,32 @@ func _test_game_session_with_in_memory_repository() -> void:
 	_check(session.save_progress(), "in-memory: save_progress uses repository")
 	_check(int((repository.store.get("floor", 0))) == 3 and int(repository.store.get("gold", 0)) == 220, "in-memory: state stored")
 	_check(int(repository.store.get("guild_time", 0)) == 6, "in-memory: guild_time stored")
-	_check((repository.store.get("heroes", []) as Array).size() == 5, "in-memory: heroes stored")
+	_check((repository.store.get("heroes", []) as Array).size() == 1, "in-memory: starter hero stored")
+	_check(bool(repository.store.get("solo_start", false)) and int(repository.store.get("starter_seed", 0)) == 424242, "in-memory: solo start fields stored")
 	_check(not FileAccess.file_exists(TEST_PATH), "in-memory: no disk save written")
 	_check(session.save_manager == null, "in-memory: custom repository clears stale save_manager")
 	repository.next_load_status = SaveRepository.LOAD_RECOVERED_FROM_BACKUP
 	var loaded = GameSession.new(TEST_PATH, repository)
 	loaded.load_or_create()
 	_check(int(loaded.floor_number) == 3 and int(loaded.gold) == 220 and int(loaded.guild_time) == 6, "in-memory: session loads from repository")
-	_check(loaded.heroes.size() == 5, "in-memory: heroes loaded")
+	_check(loaded.heroes.size() == 1, "in-memory: generated starter loaded")
+	_check(loaded.solo_start and loaded.starter_seed == 424242, "in-memory: solo start flags loaded")
 	_check(not loaded.load_notice.is_empty() and loaded.load_notice.contains("резервная копия"), "in-memory: recovered notice built from repository status")
+	# Legacy snapshot (5 content heroes, no solo_start/starter_seed) loads as before.
+	var legacy_repository = InMemoryRepository.new()
+	legacy_repository.store = {
+		"heroes": _legacy_party(),
+		"reserve": [],
+		"floor": 2,
+		"gold": 130,
+		"guild_time": 1
+	}
+	var legacy = GameSession.new(TEST_PATH, legacy_repository)
+	legacy.load_or_create()
+	_check(legacy.heroes.size() == 5, "in-memory legacy: five content heroes loaded")
+	_check(not legacy.solo_start and legacy.starter_seed == 0, "in-memory legacy: not a solo start")
+	_check(int(legacy.floor_number) == 2 and int(legacy.gold) == 130, "in-memory legacy: progress restored")
+	_check(not legacy.is_guild_locked(), "in-memory legacy: guild never locked")
 	var failing = GameSession.new(TEST_PATH, SaveRepository.new())
 	_check(not failing.save_progress(), "in-memory: failing repository propagates false")
 	_check(not failing.save_repository.last_save_error.is_empty(), "in-memory: failing repository exposes error")

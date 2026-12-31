@@ -1,0 +1,548 @@
+{
+  "schema_version": 1,
+  "rarity_weights": [
+    {
+      "rarity": "N",
+      "weight": 55
+    },
+    {
+      "rarity": "R",
+      "weight": 45
+    }
+  ],
+  "rarity_bonuses": {
+    "N": {
+      "hp": 0,
+      "attack": 0,
+      "defense": 0
+    },
+    "R": {
+      "hp": 10,
+      "attack": 2,
+      "defense": 0
+    }
+  },
+  "class_ids": [
+    "class_warrior",
+    "class_archer",
+    "class_mage",
+    "class_support",
+    "class_guardian"
+  ],
+  "race_ids": [
+    "race_human",
+    "race_elf",
+    "race_dwarf",
+    "race_halfling",
+    "race_half_orc",
+    "race_gnome",
+    "race_tiefling"
+  ],
+  "background_ids": [
+    "background_veteran_guard",
+    "background_library_apprentice",
+    "background_soldier",
+    "background_sage",
+    "background_criminal",
+    "background_hermit",
+    "background_folk_hero",
+    "background_merchant",
+    "background_acolyte",
+    "background_entertainer"
+  ],
+  "standard_array": [
+    15,
+    14,
+    13,
+    12,
+    10,
+    8
+  ],
+  "primary_ability_count": 2,
+  "personality_score_min": 20,
+  "personality_score_max": 90,
+  "appearance": {
+    "min_height_cm": 152,
+    "max_height_cm": 196,
+    "hair_colors": [
+      "тёмно-русые",
+      "каштановые",
+      "медные",
+      "пепельные",
+      "чёрные",
+      "золотистые",
+      "рыжеватые",
+      "серебристые"
+    ],
+    "eye_colors": [
+      "серые",
+      "зелёные",
+      "карие",
+      "голубые",
+      "янтарные",
+      "тёмно-карие",
+      "серо-зелёные"
+    ],
+    "builds": [
+      "жилистая",
+      "стройная",
+      "крепкая",
+      "подвижная",
+      "плотная",
+      "высокая"
+    ],
+    "features": [
+      "шрам на брови",
+      "веснушки",
+      "короткая коса",
+      "седина у виска",
+      "татуировка на запястье",
+      "лёгкая хромота",
+      "родинка на щеке",
+      "обветренное лицо"
+    ]
+  },
+  "potion_item_id": "item_restoration_draught",
+  "potion_quantity": 2,
+  "name_onsets": [
+    "б",
+    "в",
+    "г",
+    "д",
+    "ж",
+    "з",
+    "к",
+    "л",
+    "м",
+    "н",
+    "п",
+    "р",
+    "с",
+    "т",
+    "ф",
+    "х",
+    "ц",
+    "ч",
+    "ш",
+    "щ",
+    "бр",
+    "вл",
+    "гр",
+    "др",
+    "кл",
+    "кр",
+    "мл",
+    "пр",
+    "сл",
+    "тр",
+    "фл",
+    "хл",
+    "ск",
+    "ст"
+  ],
+  "name_vowels": [
+    "а",
+    "е",
+    "и",
+    "о",
+    "у",
+    "я",
+    "э",
+    "ю"
+  ],
+  "name_codas": [
+    "",
+    "н",
+    "р",
+    "л",
+    "с",
+    "т",
+    "к",
+    "м",
+    "в",
+    "ль",
+    "нь",
+    "рь"
+  ],
+  "max_name_attempts": 60,
+  "forbidden_names": [
+    "Рейн",
+    "Лира",
+    "Элвин",
+    "Мира",
+    "Бран",
+    "Тим",
+    "Кай",
+    "Ная",
+    "Вейла",
+    "Гэндальф",
+    "Фродо",
+    "Арагорн",
+    "Леголас",
+    "Гимли",
+    "Саурон",
+    "Гарри",
+    "Гермиона",
+    "Люк",
+    "Лея",
+    "Вейдер",
+    "Геральт",
+    "Цири",
+    "Конан",
+    "Артур",
+    "Мерлин",
+    "Ариэль",
+    "Эльза",
+    "Мулан",
+    "Симба",
+    "Аладдин",
+    "Дриззт",
+    "Танис",
+    "Раистлин",
+    "Эльминстер",
+    "Кэтнисс",
+    "Питер",
+    "Эдмунд",
+    "Люси",
+    "Сьюзен",
+    "Каспиан",
+    "Алиса",
+    "Дороти"
+  ],
+  "personality": {
+    "bios": [
+      "Детство прошло в поселении у подножия Башни, где о её этажах рассказывали больше, чем о соседних городах. Теперь пришло время проверить эти рассказы.",
+      "Путь в гильдию начался с работы в лавке: {background} научило считать, слушать и держать слово.",
+      "Родные хотели спокойной жизни, но тяга к странствиям оказалась сильнее. Первым шагом стала служба гильдии.",
+      "О прошлом известно немного: несколько дорог, пара долгов и твёрдое решение начать всё заново.",
+      "Наставник говорил, что настоящий {class} сначала учится ждать. Эти слова вспоминаются на каждом этаже.",
+      "Поворот в судьбе случился после ночи в дороге: костёр погас, а решение идти к Башне осталось.",
+      "Небольшая община дала основы ремесла и умение обходиться малым. Остальному предстоит научиться в Башне.",
+      "В гильдейских списках это имя появилось недавно, но почерк в записи твёрдый: решение принято надолго.",
+      "Слухи о Зове Башни казались сказкой, пока в дороге не пришлось выбирать сторону.",
+      "Прежнее ремесло ({background}) кормило, но не отвечало на главный вопрос. Ответ ищется на этажах Башни.",
+      "{name} — имя из старой семейной записи, где сказано: дорога важнее места назначения.",
+      "Говорят, у подножия Башни встречаются те, кому есть что доказывать. Эта история — из таких."
+    ],
+    "strengths": [
+      "Стойкость в бою",
+      "Верность товарищам",
+      "Наблюдательность",
+      "Терпение",
+      "Глубокий ум",
+      "Упорство в исследованиях",
+      "Сострадание",
+      "Умение слушать",
+      "Надёжность",
+      "Хладнокровие",
+      "Быстрая реакция",
+      "Умение читать следы",
+      "Спокойствие в опасности",
+      "Ясная память",
+      "Трезвый расчёт",
+      "Самообладание"
+    ],
+    "weaknesses": [
+      "Недооценивает осторожность",
+      "Тяжело переживает поражения",
+      "Скучает без движения",
+      "Не любит жёсткую субординацию",
+      "Гордыня",
+      "Скрытность",
+      "Берёт чужие переживания на себя",
+      "Не любит насилие без нужды",
+      "Негибок в решениях",
+      "Не любит перемены",
+      "Недостаточно опыта",
+      "Спешит с выводами",
+      "Упрямство",
+      "Излишняя осторожность",
+      "Теряется в шуме",
+      "Долго прощает себя"
+    ],
+    "preferences": [
+      "Фронтовой бой",
+      "Честная дуэль",
+      "Разведка",
+      "Дальний бой",
+      "Изучение местности",
+      "Древние знания",
+      "Тишина",
+      "Эксперименты",
+      "Забота о раненых",
+      "Тихие беседы",
+      "Травы и настои",
+      "Оборона",
+      "Распорядок",
+      "Проверенное снаряжение",
+      "Дальние прогулки",
+      "Новые знакомства",
+      "Точный расчёт",
+      "Рассветные часы"
+    ]
+  },
+  "goal_templates": [
+    {
+      "id_suffix": "first_step",
+      "title": "Закрепиться на первых этажах",
+      "description": "Пройти сольные этажи Башни и доказать, что {class} способен на это в одиночку.",
+      "trigger": "battle_victory",
+      "progress_per_trigger": 20
+    },
+    {
+      "id_suffix": "map",
+      "title": "Нанести на карту окрестности Башни",
+      "description": "Собрать сведения о тропах и переходах вокруг подножия.",
+      "trigger": "explore",
+      "progress_per_trigger": 20
+    },
+    {
+      "id_suffix": "notes",
+      "title": "Разобрать старые записи",
+      "description": "Понять, что известно о первых этажах Башни.",
+      "trigger": "study",
+      "progress_per_trigger": 20
+    },
+    {
+      "id_suffix": "form",
+      "title": "Держать себя в форме",
+      "description": "Не пропускать тренировки даже в тихие дни.",
+      "trigger": "training",
+      "progress_per_trigger": 25
+    },
+    {
+      "id_suffix": "bonds",
+      "title": "Найти надёжных товарищей",
+      "description": "Собрать вокруг себя тех, кому можно доверять.",
+      "trigger": "social",
+      "progress_per_trigger": 20
+    },
+    {
+      "id_suffix": "rest",
+      "title": "Беречь силы",
+      "description": "Научиться вовремя отдыхать, чтобы не выгореть.",
+      "trigger": "rest",
+      "progress_per_trigger": 25
+    },
+    {
+      "id_suffix": "word",
+      "title": "Сдержать слово",
+      "description": "Довести начатое до конца, несмотря на трудности.",
+      "trigger": "battle_victory",
+      "progress_per_trigger": 20
+    },
+    {
+      "id_suffix": "patience",
+      "title": "Учиться терпению",
+      "description": "Спокойно принимать и победы, и поражения.",
+      "trigger": "social",
+      "progress_per_trigger": 20
+    }
+  ],
+  "class_templates": {
+    "class_warrior": {
+      "base_hp": 138,
+      "base_attack": 20,
+      "base_defense": 7,
+      "ability_priority": [
+        "STR",
+        "CON",
+        "DEX",
+        "WIS",
+        "CHA",
+        "INT"
+      ],
+      "weapon_pool": [
+        "item_guard_blade",
+        "item_warhammer",
+        "item_shortsword",
+        "item_spear",
+        "item_handaxe",
+        "item_rapier"
+      ],
+      "armor_pool": [
+        "item_leather_armor",
+        "item_studded_leather"
+      ],
+      "trinket_pool": [
+        "item_scout_lantern",
+        "item_backpack",
+        "item_rope",
+        "item_bedroll",
+        "item_rations"
+      ],
+      "spell_pool": [],
+      "guaranteed_spells": [],
+      "spell_pick": 0,
+      "ability_pool": [
+        "ability_second_wind"
+      ],
+      "ability_pick": 1
+    },
+    "class_archer": {
+      "base_hp": 88,
+      "base_attack": 22,
+      "base_defense": 3,
+      "ability_priority": [
+        "DEX",
+        "CON",
+        "WIS",
+        "STR",
+        "INT",
+        "CHA"
+      ],
+      "weapon_pool": [
+        "item_scout_bow",
+        "item_longbow",
+        "item_shortsword",
+        "item_spear"
+      ],
+      "armor_pool": [
+        "item_leather_armor",
+        "item_studded_leather"
+      ],
+      "trinket_pool": [
+        "item_scout_lantern",
+        "item_backpack",
+        "item_rope",
+        "item_bedroll",
+        "item_rations"
+      ],
+      "spell_pool": [],
+      "guaranteed_spells": [],
+      "spell_pick": 0,
+      "ability_pool": [
+        "ability_favored_enemy"
+      ],
+      "ability_pick": 1
+    },
+    "class_mage": {
+      "base_hp": 86,
+      "base_attack": 24,
+      "base_defense": 3,
+      "ability_priority": [
+        "INT",
+        "CON",
+        "DEX",
+        "WIS",
+        "CHA",
+        "STR"
+      ],
+      "weapon_pool": [
+        "item_dagger",
+        "item_quarterstaff",
+        "item_mace"
+      ],
+      "armor_pool": [],
+      "trinket_pool": [
+        "item_scout_lantern",
+        "item_backpack",
+        "item_rope",
+        "item_bedroll",
+        "item_rations"
+      ],
+      "spell_pool": [
+        "spell_ember_bolt",
+        "spell_ray_of_frost",
+        "spell_magic_missile",
+        "spell_warding_veil",
+        "spell_shocking_grasp",
+        "spell_frostbite",
+        "spell_thunderwave",
+        "spell_witch_bolt"
+      ],
+      "guaranteed_spells": [
+        "spell_ember_bolt",
+        "spell_warding_veil"
+      ],
+      "spell_pick": 3,
+      "ability_pool": [
+        "ability_arcane_recovery"
+      ],
+      "ability_pick": 1
+    },
+    "class_support": {
+      "base_hp": 104,
+      "base_attack": 15,
+      "base_defense": 5,
+      "ability_priority": [
+        "WIS",
+        "CON",
+        "CHA",
+        "DEX",
+        "STR",
+        "INT"
+      ],
+      "weapon_pool": [
+        "item_mace",
+        "item_quarterstaff",
+        "item_dagger"
+      ],
+      "armor_pool": [
+        "item_leather_armor",
+        "item_studded_leather"
+      ],
+      "trinket_pool": [
+        "item_scout_lantern",
+        "item_backpack",
+        "item_rope",
+        "item_bedroll",
+        "item_rations"
+      ],
+      "spell_pool": [
+        "spell_mending_light",
+        "spell_shield_of_faith",
+        "spell_guiding_bolt",
+        "spell_sacred_flame",
+        "spell_inflict_wounds"
+      ],
+      "guaranteed_spells": [
+        "spell_mending_light",
+        "spell_guiding_bolt"
+      ],
+      "spell_pick": 3,
+      "ability_pool": [
+        "ability_mending_prayer"
+      ],
+      "ability_pick": 1
+    },
+    "class_guardian": {
+      "base_hp": 172,
+      "base_attack": 14,
+      "base_defense": 10,
+      "ability_priority": [
+        "CON",
+        "STR",
+        "WIS",
+        "CHA",
+        "DEX",
+        "INT"
+      ],
+      "weapon_pool": [
+        "item_guard_blade",
+        "item_warhammer",
+        "item_spear",
+        "item_mace"
+      ],
+      "armor_pool": [
+        "item_guard_shield",
+        "item_leather_armor",
+        "item_studded_leather"
+      ],
+      "trinket_pool": [
+        "item_scout_lantern",
+        "item_backpack",
+        "item_rope",
+        "item_bedroll",
+        "item_rations"
+      ],
+      "spell_pool": [],
+      "guaranteed_spells": [],
+      "spell_pick": 0,
+      "ability_pool": [
+        "ability_lay_on_hands"
+      ],
+      "ability_pick": 1
+    }
+  }
+}

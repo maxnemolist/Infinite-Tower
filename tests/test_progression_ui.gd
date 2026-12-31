@@ -1,5 +1,6 @@
 extends SceneTree
 
+const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 const SaveManagerScript = preload("res://scripts/core/save_manager.gd")
 const SAVE_DIR := "user://progression_ui_tests"
 const SAVE_PATH := "user://progression_ui_tests/progression_ui_save.json"
@@ -42,7 +43,23 @@ func _cleanup() -> void:
 	for file_name in dir.get_files():
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_DIR + "/" + file_name))
 
+# Seeds a legacy (pre solo-start) save with the five fixed content heroes so the
+# progression UI is exercised on the legacy roster (unlocked guild, 5 cards).
+func _write_legacy_save(path: String) -> bool:
+	var party: Array[Dictionary] = HeroContentLoader.new().load_starting_party()
+	if party.size() != 5:
+		return false
+	var manager = SaveManagerScript.new(path)
+	return manager.save_game({
+		"heroes": party,
+		"reserve": [],
+		"floor": 1,
+		"gold": 100,
+		"guild_time": 0
+	})
+
 func _test_ui() -> void:
+	_check(_write_legacy_save(SAVE_PATH), "ui: legacy five-hero save seeded")
 	var scene: PackedScene = load("res://scenes/main.tscn")
 	_check(scene != null, "ui: main scene loads")
 	if scene == null:
@@ -100,6 +117,7 @@ func _test_ui() -> void:
 	game.queue_free()
 	await process_frame
 	_cleanup()
+	_check(_write_legacy_save(SAVE_PATH), "ui broken: legacy five-hero save seeded")
 
 	var broken = scene.instantiate()
 	broken.save_manager.save_path = SAVE_PATH

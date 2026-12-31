@@ -617,7 +617,18 @@ func _rebuild_hub_actions(raw_actions: Variant) -> void:
 			var action: Dictionary = raw_action
 			var command := String(action.get("command", "")).strip_edges()
 			var label := String(action.get("label", "")).strip_edges()
-			if command.is_empty() or label.is_empty():
+			if label.is_empty():
+				continue
+			# Действие без команды — информационная (недоступная) кнопка,
+			# например подпись закрытой точки хаба «Откроется после этажа N».
+			if command.is_empty():
+				var hint_button := Button.new()
+				hint_button.text = label
+				hint_button.disabled = true
+				hint_button.focus_mode = Control.FOCUS_NONE
+				hint_button.custom_minimum_size = Vector2(0, UiTheme.MIN_TOUCH_TARGET)
+				hub_actions_row.add_child(hint_button)
+				added += 1
 				continue
 			var button := _make_button(label, command, String(action.get("icon", "")).strip_edges())
 			button.disabled = bool(action.get("disabled", false))
@@ -995,11 +1006,14 @@ func _safe_int(value: Variant, fallback: int) -> int:
 
 func _hero_card_text(hero: Dictionary) -> String:
 	var hero_name := String(hero.get("name", "Герой"))
-	var hero_class := String(hero.get("class", "Герой"))
+	var hero_class := _safe_text(hero.get("class", ""), "Герой")
+	var raw_rarity: Variant = hero.get("rarity", "")
+	var rarity: String = String(raw_rarity).strip_edges() if typeof(raw_rarity) == TYPE_STRING else ""
+	var identity := hero_class if rarity.is_empty() else "%s · %s" % [hero_class, rarity]
 	var alive_text := "В строю" if bool(hero.get("alive", true)) else "Выведен из строя"
 	return "%s · %s\nУР. %d   ОПЫТ %d   HP %d/%d   ATK %d   DEF %d\n%s" % [
 		hero_name,
-		hero_class,
+		identity,
 		int(hero.get("level", 0)),
 		int(hero.get("xp", 0)),
 		int(hero.get("hp", 0)),

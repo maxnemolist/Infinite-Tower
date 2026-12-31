@@ -141,9 +141,11 @@ var hub_actions_row: HBoxContainer:
 		return view.hub_actions_row if view != null else null
 
 func _ready() -> void:
-	battle_rules = battle_rules_loader.load_rules()
 	input_adapter.command_requested.connect(_on_command_requested)
 	session.load_or_create()
+	# Правила боя — из сессии (единый источник с гейтингом и наградами;
+	# при недоступном файле используется согласованный fallback).
+	battle_rules = session.get_battle_rules()
 	_build_ui()
 	_refresh_ui()
 	if not session.load_notice.is_empty():
@@ -226,7 +228,10 @@ func _refresh_ui() -> void:
 	if view == null:
 		return
 	_ensure_selected_hero()
-	view.set_status("Этаж %d   •   Золото %d   •   Гильдия: день %d" % [floor_number, gold, session.guild_time])
+	if session.is_solo_phase():
+		view.set_status("Сольный этаж %d/%d   •   Этаж %d   •   Золото %d   •   Гильдия: день %d" % [floor_number, session.get_solo_floor_limit(), floor_number, gold, session.guild_time])
+	else:
+		view.set_status("Этаж %d   •   Золото %d   •   Гильдия: день %d" % [floor_number, gold, session.guild_time])
 	if battle != null and battle_running:
 		_refresh_hero_cards(battle.party)
 		_update_enemies(battle.enemies)
@@ -261,11 +266,18 @@ func _refresh_controls() -> void:
 	speed_button.disabled = not battle_running
 	focus_button.disabled = not battle_running or (battle != null and battle.focus_order)
 	guild_day_button.disabled = battle_running
-	summon_button.disabled = battle_running
-	summon_multi_button.disabled = battle_running
+	var guild_locked: bool = session.is_guild_locked()
+	var lock_hint: String = session.guild_lock_hint()
+	summon_button.disabled = battle_running or guild_locked
+	summon_multi_button.disabled = battle_running or guild_locked
+	summon_button.text = _locked_caption(_summon_button_caption(false), guild_locked)
+	summon_multi_button.text = _locked_caption(_summon_button_caption(true), guild_locked)
+	summon_button.tooltip_text = lock_hint if guild_locked else ""
+	summon_multi_button.tooltip_text = lock_hint if guild_locked else ""
 	var claimable_missions := session.get_claimable_mission_count()
-	claim_missions_button.text = _claim_missions_caption(claimable_missions)
-	claim_missions_button.disabled = battle_running or claimable_missions <= 0
+	claim_missions_button.text = _locked_caption(_claim_missions_caption(claimable_missions), guild_locked)
+	claim_missions_button.disabled = battle_running or guild_locked or claimable_missions <= 0
+	claim_missions_button.tooltip_text = lock_hint if guild_locked else ""
 	var selected_hero := _selected_hero()
 	var selected_id := _hero_id(selected_hero)
 	var selected_in_party := _selected_hero_in_party()
@@ -280,10 +292,20 @@ func _refresh_controls() -> void:
 	reprimand_button.disabled = hero_action_disabled
 	rest_button.disabled = hero_action_disabled
 	var selection_missing := selected_hero.is_empty() or selected_id.is_empty()
-	promote_button.disabled = battle_running or selection_missing or not selected_in_reserve or session.heroes.size() >= SaveManager.MAX_PARTY_SIZE
-	demote_button.disabled = battle_running or selection_missing or not selected_in_party or session.heroes.size() <= 1 or session.reserve.size() >= SaveManager.MAX_RESERVE_SIZE
+	promote_button.disabled = battle_running or guild_locked or selection_missing or not selected_in_reserve or session.heroes.size() >= SaveManager.MAX_PARTY_SIZE
+	demote_button.disabled = battle_running or guild_locked or selection_missing or not selected_in_party or session.heroes.size() <= 1 or session.reserve.size() >= SaveManager.MAX_RESERVE_SIZE
+	promote_button.text = _locked_caption("Взять в отряд", guild_locked)
+	demote_button.text = _locked_caption("В резерв", guild_locked)
+	promote_button.tooltip_text = lock_hint if guild_locked else ""
+	demote_button.tooltip_text = lock_hint if guild_locked else ""
 	if hub_toggle_button != null:
 		hub_toggle_button.disabled = battle_running
+
+# Подпись кнопки, закрытой до открытия гильдии: «<действие> (после этажа N)».
+func _locked_caption(base_caption: String, guild_locked: bool) -> String:
+	if not guild_locked:
+		return base_caption
+	return "%s (после этажа %d)" % [base_caption, session.get_solo_floor_limit()]
 
 func _refresh_hero_cards(display_heroes: Array[Dictionary]) -> void:
 	if view == null:
@@ -481,7 +503,18 @@ func _on_hub_location_selected(location_id: String) -> void:
 # «Прогресс сохранён.» в журнал) и обновляет оверлей. При отказе домена
 # выводит причину и не меняет состояние.
 func _select_hub_location(location_id: String, announce: bool) -> void:
-	var result: Dictionary = session.visit_hub_location(location_id)
+	var requested_id := location_id.strip_edges()
+	# Закрытую точку (до открытия гильдии) можно выбрать для просмотра
+	# подсказки, но она не отмечается посещённой и не пишется в сейв/журнал.
+	var preview_view: Dictionary = session.get_hub_view()
+	var raw_preview_locations: Variant = preview_view.get("locations", [])
+	var preview_locations: Array = raw_preview_locations if typeof(raw_preview_locations) == TYPE_ARRAY else []
+	var preview_entry := _hub_location_entry(preview_locations, requested_id)
+	if not preview_entry.is_empty() and bool(preview_entry.get("locked", false)):
+		hub_selected_location = requested_id
+		_refresh_hub()
+		return
+	var result: Dictionary = session.visit_hub_location(requested_id)
 	if not bool(result.get("ok", false)):
 		if announce:
 			_append_log("[color=#ff9d9d]Не удалось открыть точку хаба: %s[/color]" % hub_formatter.failure_label(String(result.get("reason", ""))))
@@ -505,7 +538,21 @@ func _hub_default_location() -> String:
 	var raw_locations: Variant = hub_view.get("locations", [])
 	var locations: Array = raw_locations if typeof(raw_locations) == TYPE_ARRAY else []
 	var last_location := String(hub_view.get("last_location", "")).strip_edges()
-	if not _hub_location_entry(locations, last_location).is_empty():
+	var last_entry := _hub_location_entry(locations, last_location)
+	if not last_entry.is_empty() and not bool(last_entry.get("locked", false)):
+		return last_location
+	# По умолчанию выбирается первая ДОСТУПНАЯ точка (в сольной фазе —
+	# таверна, а не закрытый Круг Призыва).
+	for raw_location in locations:
+		if typeof(raw_location) != TYPE_DICTIONARY:
+			continue
+		var location: Dictionary = raw_location
+		if bool(location.get("locked", false)):
+			continue
+		var location_id := String(location.get("id", "")).strip_edges()
+		if not location_id.is_empty():
+			return location_id
+	if not last_entry.is_empty():
 		return last_location
 	for raw_location in locations:
 		if typeof(raw_location) != TYPE_DICTIONARY:
@@ -571,12 +618,18 @@ func _refresh_hub() -> void:
 			"actions": []
 		})
 		return
-	var actions: Array[Dictionary] = hub_formatter.action_buttons(String(entry.get("action", "none")))
-	for action in actions:
-		action["disabled"] = _hub_action_disabled(String(action.get("command", "")))
+	var solo_limit: int = session.get_solo_floor_limit()
+	var entry_locked := bool(entry.get("locked", false))
+	var actions: Array[Dictionary] = []
+	if entry_locked:
+		actions = hub_formatter.locked_actions(solo_limit)
+	else:
+		actions = hub_formatter.action_buttons(String(entry.get("action", "none")))
+		for action in actions:
+			action["disabled"] = _hub_action_disabled(String(action.get("command", "")))
 	view.set_hub_selection(hub_selected_location, {
 		"name": hub_formatter.location_name(entry),
-		"description": hub_formatter.format_description(entry),
+		"description": hub_formatter.format_locked_description(entry, solo_limit) if entry_locked else hub_formatter.format_description(entry),
 		"residents": hub_formatter.format_residents(entry),
 		"actions": actions
 	})
@@ -590,19 +643,22 @@ func _hub_action_disabled(command: String) -> bool:
 	var selected_in_party := _selected_hero_in_party()
 	var selected_in_reserve := _selected_hero_in_reserve()
 	var hero_action_disabled := battle_running or selection_missing or not selected_in_party
+	var guild_locked: bool = session.is_guild_locked()
 	match command:
-		InputAdapter.CMD_SUMMON, InputAdapter.CMD_SUMMON_MULTI, InputAdapter.CMD_GUILD_DAY, InputAdapter.CMD_START_BATTLE:
+		InputAdapter.CMD_SUMMON, InputAdapter.CMD_SUMMON_MULTI:
+			return battle_running or guild_locked
+		InputAdapter.CMD_GUILD_DAY, InputAdapter.CMD_START_BATTLE:
 			return battle_running
 		InputAdapter.CMD_REST, InputAdapter.CMD_BUY_ITEM, InputAdapter.CMD_SELL_ITEM:
 			return hero_action_disabled
 		InputAdapter.CMD_TRANSFER_ITEM:
 			return hero_action_disabled or session.heroes.size() < 2 or _next_transfer_target_id(selected_id).is_empty()
 		InputAdapter.CMD_CLAIM_MISSIONS:
-			return battle_running or session.get_claimable_mission_count() <= 0
+			return battle_running or guild_locked or session.get_claimable_mission_count() <= 0
 		InputAdapter.CMD_PROMOTE_RESERVE:
-			return battle_running or selection_missing or not selected_in_reserve or session.heroes.size() >= SaveManager.MAX_PARTY_SIZE
+			return battle_running or guild_locked or selection_missing or not selected_in_reserve or session.heroes.size() >= SaveManager.MAX_PARTY_SIZE
 		InputAdapter.CMD_DEMOTE_PARTY:
-			return battle_running or selection_missing or not selected_in_party or session.heroes.size() <= 1 or session.reserve.size() >= SaveManager.MAX_RESERVE_SIZE
+			return battle_running or guild_locked or selection_missing or not selected_in_party or session.heroes.size() <= 1 or session.reserve.size() >= SaveManager.MAX_RESERVE_SIZE
 	return false
 
 func _on_start_battle() -> void:
@@ -765,6 +821,8 @@ func _on_battle_finished(victory: bool) -> void:
 	var completed := int(result.get("goals_completed", 0))
 	if progressed > 0 or completed > 0:
 		_append_log("Личные цели отряда: прогресс %d, завершено %d." % [progressed, completed])
+	if victory and bool(result.get("guild_unlocked_now", false)):
+		_append_log("[color=#7ed8e8]Гильдия открыта! Теперь доступны Круг Призыва, Шатёр отряда и Доска заказов: призовите героев и соберите отряд до %d.[/color]" % SaveManager.MAX_PARTY_SIZE)
 	_on_save()
 	_refresh_ui()
 	if view != null:
@@ -831,6 +889,8 @@ func _on_summon(multi: bool) -> void:
 			var line := event_log_formatter.format_gacha_result(entry)
 			if not line.is_empty():
 				_append_log(line)
+	_log_mission_events(result.get("missions", null))
+	_log_mission_events(result.get("roster_missions", null))
 	_on_save()
 
 # Подпись кнопки получения наград за задания: с числом готовых наград, если они есть.
@@ -975,6 +1035,7 @@ func _on_promote_reserve() -> void:
 	var line := hero_collection_formatter.format_roster_change(result)
 	if not line.is_empty():
 		_append_log(line)
+	_log_mission_events(result.get("missions", null))
 	_on_save()
 
 # Перевод выбранного героя отряда в резерв; отказ (последний герой в отряде,
@@ -998,6 +1059,7 @@ func _on_demote_party() -> void:
 	var line := hero_collection_formatter.format_roster_change(result)
 	if not line.is_empty():
 		_append_log(line)
+	_log_mission_events(result.get("missions", null))
 	_on_save()
 
 func _on_commander_action(action: String) -> void:

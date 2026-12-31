@@ -82,6 +82,13 @@ func setup(source_party: Array[Dictionary], source_floor: int, source_rules: Dic
 		hero_copy.erase("rpg_conditions")
 		party.append(hero_copy)
 	enemies.clear()
+	var enemy_names := _rule_names()
+	# Сольные этажи 1..solo_floor_limit: пока отряд состоит из одного героя,
+	# враги масштабируются по отдельным data-driven параметрам (слабее
+	# групповых); старые сейвы с отрядом > 1 и этажи после рубежа используют
+	# прежние групповые формулы.
+	var solo_limit := _rule_int("solo_floor_limit", 0)
+	var solo_phase := solo_limit > 0 and floor_number <= solo_limit and party.size() <= 1
 	var count_base := _rule_int("enemy_count_base", 3)
 	var count_divisor := maxi(1, _rule_int("enemy_count_floor_divisor", 3))
 	var count_max := maxi(1, _rule_int("enemy_count_max", 6))
@@ -92,8 +99,20 @@ func setup(source_party: Array[Dictionary], source_floor: int, source_rules: Dic
 	var attack_per_floor := _rule_int("enemy_attack_per_floor", ENEMY_ATTACK_PER_FLOOR)
 	var defense_base := _rule_int("enemy_defense_base", ENEMY_BASE_DEFENSE)
 	var defense_per_floor := _rule_int("enemy_defense_per_floor", ENEMY_DEFENSE_PER_FLOOR)
-	var enemy_names := _rule_names()
 	var enemy_count := mini(count_base + int(floor_number / count_divisor), count_max)
+	if solo_phase:
+		enemy_count = maxi(1, _rule_int("solo_enemy_count", 1))
+		hp_base = _rule_int("solo_enemy_hp_base", ENEMY_BASE_HP)
+		hp_per_floor = _rule_int("solo_enemy_hp_per_floor", ENEMY_HP_PER_FLOOR)
+		hp_per_index = 0
+		attack_base = _rule_int("solo_enemy_attack_base", ENEMY_BASE_ATTACK)
+		attack_per_floor = _rule_int("solo_enemy_attack_per_floor", ENEMY_ATTACK_PER_FLOOR)
+		defense_base = _rule_int("solo_enemy_defense_base", ENEMY_BASE_DEFENSE)
+		defense_per_floor = _rule_int("solo_enemy_defense_per_floor", ENEMY_DEFENSE_PER_FLOOR)
+	elif solo_limit > 0 and floor_number > solo_limit and party.size() < 5:
+		# Групповые этажи после рубежа: отряд меньше 5 героев получает
+		# пропорционально меньше врагов (полный отряд из 5 — как раньше).
+		enemy_count = maxi(1, enemy_count - (5 - party.size()))
 	for i in range(enemy_count):
 		var hp := hp_base + floor_number * hp_per_floor + i * hp_per_index
 		enemies.append({

@@ -83,10 +83,13 @@ func _test_real_content() -> void:
 	var loader = MissionsLoader.new()
 	var missions: Array[Dictionary] = loader.load_missions()
 	_check(loader.last_error.is_empty(), "real: no load error")
-	_check(missions.size() == 6, "real: six missions")
+	_check(missions.size() == 9, "real: nine missions")
 	var expected_ids := [
 		"mission_first_victory",
 		"mission_floor_3",
+		"mission_solo_milestone",
+		"mission_first_summon",
+		"mission_party_of_three",
 		"mission_guild_life",
 		"mission_scouts",
 		"mission_five_victories",
@@ -96,7 +99,7 @@ func _test_real_content() -> void:
 		_check(String(missions[index].get("id", "")) == expected_ids[index], "real: mission %d id is %s" % [index + 1, expected_ids[index]])
 		_check(not String(missions[index].get("title", "")).strip_edges().is_empty(), "real: mission %d has title" % (index + 1))
 		_check(not String(missions[index].get("description", "")).strip_edges().is_empty(), "real: mission %d has description" % (index + 1))
-	if missions.size() == 6:
+	if missions.size() == 9:
 		var first: Dictionary = missions[0]
 		_check(String(first.get("title", "")) == "Первый шаг к вершине", "real: first mission title")
 		var first_objective: Dictionary = first.get("objective", {})
@@ -104,6 +107,29 @@ func _test_real_content() -> void:
 		_check(typeof(first_objective.get("required", null)) == TYPE_INT and int(first_objective.get("required", 0)) == 1, "real: first mission required int 1")
 		var first_rewards: Dictionary = first.get("rewards", {})
 		_check(typeof(first_rewards.get("gold", null)) == TYPE_INT and int(first_rewards.get("gold", -1)) == 40, "real: first mission reward gold 40")
+		var expected_content := {
+			"mission_floor_3": {"title": "Третий рубеж", "type": "reach_floor", "required": 3, "gold": 60},
+			"mission_solo_milestone": {"title": "Сольный рубеж", "type": "reach_floor", "required": 6, "gold": 80},
+			"mission_first_summon": {"title": "Зов Башни", "type": "summon_heroes", "required": 1, "gold": 60},
+			"mission_party_of_three": {"title": "Собранный отряд", "type": "party_size", "required": 3, "gold": 80},
+			"mission_guild_life": {"title": "Жизнь гильдии", "type": "guild_days", "required": 3, "gold": 45},
+			"mission_scouts": {"title": "Глаза гильдии", "type": "explore_successes", "required": 2, "gold": 35},
+			"mission_five_victories": {"title": "Проверка отряда", "type": "win_battles", "required": 5, "gold": 120},
+			"mission_floor_8": {"title": "Глубина Башни", "type": "reach_floor", "required": 8, "gold": 180}
+		}
+		for index in range(1, missions.size()):
+			var mission: Dictionary = missions[index]
+			var mission_id := String(mission.get("id", ""))
+			_check(expected_content.has(mission_id), "real: known mission id %s" % mission_id)
+			if not expected_content.has(mission_id):
+				continue
+			var expected: Dictionary = expected_content[mission_id]
+			var mission_objective: Dictionary = mission.get("objective", {})
+			var mission_rewards: Dictionary = mission.get("rewards", {})
+			_check(String(mission.get("title", "")) == String(expected["title"]), "real: %s title" % mission_id)
+			_check(String(mission_objective.get("type", "")) == String(expected["type"]), "real: %s objective type %s" % [mission_id, String(expected["type"])])
+			_check(int(mission_objective.get("required", 0)) == int(expected["required"]), "real: %s required %d" % [mission_id, int(expected["required"])])
+			_check(int(mission_rewards.get("gold", -1)) == int(expected["gold"]), "real: %s reward gold %d" % [mission_id, int(expected["gold"])])
 		var types := {}
 		var total_reward := 0
 		for mission in missions:
@@ -113,8 +139,9 @@ func _test_real_content() -> void:
 			var rewards: Dictionary = mission.get("rewards", {})
 			_check(typeof(rewards.get("gold", null)) == TYPE_INT and int(rewards.get("gold", -1)) >= 0, "real: %s gold non-negative int" % String(mission.get("id", "")))
 			total_reward += int(rewards.get("gold", 0))
-		_check(types.has("win_battles") and types.has("reach_floor") and types.has("guild_days") and types.has("explore_successes"), "real: all four objective types are covered")
-		_check(total_reward == 480, "real: total mission reward is 480 gold")
+		_check(types.has("win_battles") and types.has("reach_floor") and types.has("guild_days") and types.has("explore_successes"), "real: four base objective types are covered")
+		_check(types.has("summon_heroes") and types.has("party_size"), "real: summon_heroes and party_size objective types are covered")
+		_check(total_reward == 700, "real: total mission reward is 700 gold")
 
 func _test_missing_and_invalid_files() -> void:
 	var loader = MissionsLoader.new()
@@ -209,7 +236,14 @@ func _test_invalid_objective() -> void:
 		[_mission({"objective": {"type": "win_battles", "required": "2"}}), "string required"],
 		[_mission({"objective": {"type": "win_battles", "required": true}}), "bool required"],
 		[_mission({"objective": {"type": "win_battles", "required": 100001}}), "required above max"],
-		[_mission({"objective": {"type": "win_battles", "required": 2147483648}}), "required beyond int32"]
+		[_mission({"objective": {"type": "win_battles", "required": 2147483648}}), "required beyond int32"],
+		[_mission({"objective": {"type": "summon_heroes", "required": 0}}), "summon_heroes required zero"],
+		[_mission({"objective": {"type": "summon_heroes", "required": -1}}), "summon_heroes negative required"],
+		[_mission({"objective": {"type": "party_size", "required": 0}}), "party_size required zero"],
+		[_mission({"objective": {"type": "party_size", "required": 1.5}}), "party_size fractional required"],
+		[_mission({"objective": {"type": "party_size", "required": "3"}}), "party_size string required"],
+		[_mission({"objective": {"type": "party_size", "required": true}}), "party_size bool required"],
+		[_mission({"objective": {"type": "party_size", "required": 100001}}), "party_size required above max"]
 	]
 	for case in cases:
 		var result := _load_mission(case[0])
@@ -251,6 +285,6 @@ func _test_valid_variants() -> void:
 		_check(int(objective.get("required", 0)) == 100000 and typeof(objective.get("required", null)) == TYPE_INT, "valid: integral float required normalized to int")
 		var rewards: Dictionary = mission.get("rewards", {})
 		_check(int(rewards.get("gold", -1)) == 0 and typeof(rewards.get("gold", null)) == TYPE_INT, "valid: zero gold allowed and normalized to int")
-	for objective_type in ["win_battles", "reach_floor", "guild_days", "explore_successes"]:
+	for objective_type in ["win_battles", "reach_floor", "guild_days", "explore_successes", "summon_heroes", "party_size"]:
 		var typed := _load_mission(_mission({"objective": {"type": objective_type, "required": 1}}))
 		_check((typed["missions"] as Array).size() == 1 and String(typed["error"]).is_empty(), "valid: objective type %s accepted" % objective_type)

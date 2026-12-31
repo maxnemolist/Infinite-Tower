@@ -1,10 +1,13 @@
 extends RefCounted
 
 const BattleResultService = preload("res://scripts/application/battle_result_service.gd")
+const BattleRulesLoader = preload("res://scripts/infrastructure/battle_rules_loader.gd")
 const CharacterInitiativeService = preload("res://scripts/domain/character/character_initiative_service.gd")
 const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
 const CharacterLifeService = preload("res://scripts/domain/character/character_life_service.gd")
 const GachaContentLoader = preload("res://scripts/infrastructure/gacha_content_loader.gd")
+const HeroGenerator = preload("res://scripts/domain/heroes/hero_generator.gd")
+const HeroGeneratorConfigLoader = preload("res://scripts/infrastructure/hero_generator_config_loader.gd")
 const GachaService = preload("res://scripts/domain/gacha/gacha_service.gd")
 const GuildActivitiesLoader = preload("res://scripts/infrastructure/guild_activities_loader.gd")
 const GuildSimulationService = preload("res://scripts/domain/guild/guild_simulation_service.gd")
@@ -35,6 +38,9 @@ const CONSUMABLE_RESTOCK_ITEM_ID := "item_restoration_draught"
 const ROSTER_ACTION_PROMOTE := "promote"
 const ROSTER_ACTION_DEMOTE := "demote"
 const ROSTER_ACTION_SWAP := "swap"
+# Одиночный старт: если правила боя недоступны, используется встроенный
+# fallback `BattleRulesLoader.fallback_rules()` (сольный рубеж 5).
+const SOLO_FLOOR_LIMIT_FALLBACK := 5
 
 var save_manager: SaveManager
 var save_repository: SaveRepository:
@@ -45,8 +51,17 @@ var save_repository: SaveRepository:
 		else:
 			save_manager = null
 var battle_result_service := BattleResultService.new()
+var battle_rules_loader = BattleRulesLoader.new()
 var character_life_service := CharacterLifeService.new()
 var character_initiative_service := CharacterInitiativeService.new()
+var hero_generator = HeroGenerator.new()
+var hero_generator_config_loader = HeroGeneratorConfigLoader.new()
+var _hero_generator_config: Dictionary = {}
+var _hero_generator_config_error := ""
+var _hero_generator_config_attempted := false
+var _battle_rules: Dictionary = {}
+var _battle_rules_error := ""
+var _battle_rules_attempted := false
 var rpg_progression_service := RpgProgressionService.new()
 var rpg_skill_check_service := RpgSkillCheckService.new()
 var guild_activities_loader = GuildActivitiesLoader.new()
@@ -86,6 +101,12 @@ var hub_state: Dictionary = {"visited": {}, "last_location": ""}
 var floor_number := 1
 var gold := 100
 var load_notice := ""
+# Одиночный старт: seed генерации стартового героя (0 — случайный при новой
+# игре; ненулевой — детерминированный для тестов/симуляторов) и признак того,
+# что партия создана новым стартом с одним героем (старые сейвы — false).
+var new_game_seed := 0
+var starter_seed := 0
+var solo_start := false
 
 func _init(save_path: String = "", repository: SaveRepository = null) -> void:
 	if repository != null:
@@ -102,6 +123,8 @@ func load_or_create() -> void:
 	guild_time = 0
 	floor_number = 1
 	gold = 100
+	starter_seed = 0
+	solo_start = false
 	reserve.clear()
 	gacha_state = gacha_service.default_state()
 	_gacha_content = {}
@@ -115,6 +138,12 @@ func load_or_create() -> void:
 	_hub_content = {}
 	_hub_content_error = ""
 	_hub_content_attempted = false
+	_hero_generator_config = {}
+	_hero_generator_config_error = ""
+	_hero_generator_config_attempted = false
+	_battle_rules = {}
+	_battle_rules_error = ""
+	_battle_rules_attempted = false
 	_content_heroes_attempted = false
 	if not is_same(_content_loader_owner, hero_content_loader):
 		_content_lives.clear()
@@ -149,6 +178,9 @@ func load_or_create() -> void:
 	floor_number = maxi(1, int(saved.get("floor", 1)))
 	gold = maxi(0, int(saved.get("gold", 100)))
 	guild_time = maxi(0, int(saved.get("guild_time", 0)))
+	starter_seed = maxi(0, int(saved.get("starter_seed", 0)))
+	var raw_solo_start: Variant = saved.get("solo_start", false)
+	solo_start = bool(raw_solo_start) if typeof(raw_solo_start) == TYPE_BOOL else false
 	if save_repository.last_load_status == SaveRepository.LOAD_RECOVERED_FROM_BACKUP:
 		load_notice = _build_load_notice()
 
@@ -161,8 +193,83 @@ func save_progress() -> bool:
 		"hub": _hub_state_for_save(),
 		"floor": floor_number,
 		"gold": gold,
-		"guild_time": guild_time
+		"guild_time": guild_time,
+		"starter_seed": starter_seed,
+		"solo_start": solo_start
 	})
+
+# --- Одиночный старт и сольные этажи ---------------------------------------
+
+## Правила боя (data/battle_rules.json): ленивая загрузка и кэш. Используются
+## для рубежа сольных этажей (`solo_floor_limit`).
+func _get_battle_rules() -> Dictionary:
+	if _battle_rules_attempted:
+		return _battle_rules
+	var loaded: Dictionary = battle_rules_loader.load_rules()
+	if not loaded.is_empty():
+		_battle_rules = loaded
+		_battle_rules_attempted = true
+		_battle_rules_error = ""
+		return _battle_rules
+	var rules_error := String(battle_rules_loader.last_error).strip_edges()
+	_battle_rules_error = rules_error if not rules_error.is_empty() else "правила боя недоступны"
+	push_warning("Battle rules unavailable (%s); using built-in fallback rules." % _battle_rules_error)
+	# Fallback согласован с гейтингом и сольными наградами (этапы 1..5).
+	_battle_rules = BattleRulesLoader.fallback_rules()
+	return _battle_rules
+
+func get_battle_rules() -> Dictionary:
+	return _get_battle_rules().duplicate(true)
+
+func get_battle_rules_error() -> String:
+	_get_battle_rules()
+	return _battle_rules_error
+
+## Рубеж сольных этажей (data-driven `solo_floor_limit`; при недоступных
+## правилах — консервативный fallback 5).
+func get_solo_floor_limit() -> int:
+	var rules := _get_battle_rules()
+	if rules.is_empty():
+		return SOLO_FLOOR_LIMIT_FALLBACK
+	return maxi(0, int(rules.get("solo_floor_limit", SOLO_FLOOR_LIMIT_FALLBACK)))
+
+## Идёт ли одиночный старт: новая игра с одним героем до прохождения рубежа.
+## Инвариант одиночной фазы включает состав (отряд ≤ 1 герой, резерв пуст):
+## при рассинхроне сейва (solo_start и >1 герой на этаже ≤ рубежа) состояние
+## трактуется как обычная групповая игра — UI, гейтинг и бой согласованы.
+func is_solo_phase() -> bool:
+	if not solo_start:
+		return false
+	if floor_number > get_solo_floor_limit():
+		return false
+	return heroes.size() <= 1 and reserve.is_empty()
+
+## Закрыта ли гильдия (призыв, состав отряда, доска заказов): в одиночной фазе.
+func is_guild_locked() -> bool:
+	return is_solo_phase()
+
+## Подсказка для закрытых гильдейских точек/кнопок.
+func guild_lock_hint() -> String:
+	var limit := get_solo_floor_limit()
+	if limit <= 0:
+		return ""
+	return "Откроется после этажа %d" % maxi(1, limit)
+
+## Представление одиночного старта для UI/тестов.
+func get_solo_start_view() -> Dictionary:
+	var limit := get_solo_floor_limit()
+	var solo_phase := is_solo_phase()
+	var locked := is_guild_locked()
+	return {
+		"solo_start": solo_start,
+		"solo_phase": solo_phase,
+		"guild_locked": locked,
+		"solo_floor_limit": limit,
+		"current_floor": floor_number,
+		"floors_remaining": maxi(0, limit - floor_number + 1) if solo_phase else 0,
+		"guild_unlocked": not locked,
+		"lock_hint": guild_lock_hint()
+	}
 
 # Состояние заданий для записи в сейв: при доступном контенте неизвестные id
 # (не входящие в текущий каталог) отбрасываются, чтобы ограничение
@@ -270,14 +377,34 @@ func get_hub_view() -> Dictionary:
 		all_heroes.append(hero)
 	for hero in reserve:
 		all_heroes.append(hero)
-	var residents := hub_service.residents_by_location(all_heroes, locations)
+	# Гейтинг одиночного старта: точки с `requires_solo_clear` закрыты, пока
+	# гильдия не открыта; жилые закрытые точки не расселяют героев (в начале
+	# игры единственный герой живёт в доступной таверне).
+	var guild_locked := is_guild_locked()
+	var lock_hint := guild_lock_hint()
+	var residents_locations: Array = []
+	var locked_flags := {}
+	for raw_location in locations:
+		if typeof(raw_location) != TYPE_DICTIONARY:
+			continue
+		var location_copy: Dictionary = (raw_location as Dictionary).duplicate(true)
+		var location_id := String(location_copy.get("id", "")).strip_edges()
+		var location_locked := guild_locked and bool(location_copy.get("requires_solo_clear", false))
+		locked_flags[location_id] = location_locked
+		if location_locked:
+			location_copy["heroes_reside"] = false
+		residents_locations.append(location_copy)
+	var residents := hub_service.residents_by_location(all_heroes, residents_locations)
 	var locations_view: Array = []
 	for raw_location in locations:
 		if typeof(raw_location) != TYPE_DICTIONARY:
 			continue
 		var location_entry: Dictionary = (raw_location as Dictionary).duplicate(true)
 		var location_id := String(location_entry.get("id", "")).strip_edges()
+		var location_locked := bool(locked_flags.get(location_id, false))
 		location_entry["visited"] = visited.has(location_id)
+		location_entry["locked"] = location_locked
+		location_entry["locked_hint"] = lock_hint if location_locked else ""
 		var raw_residents: Variant = residents.get(location_id, [])
 		location_entry["residents"] = _copy_residents(raw_residents)
 		locations_view.append(location_entry)
@@ -332,6 +459,7 @@ func visit_hub_location(location_id: String) -> Dictionary:
 	return result
 
 func apply_battle_result(victory: bool, rules: Dictionary = {}, consumable_usage: Dictionary = {}) -> Dictionary:
+	var guild_locked_before := is_guild_locked()
 	var floor_before := floor_number
 	var result: Dictionary = battle_result_service.apply_battle_result(heroes, floor_number, gold, victory, rules)
 	floor_number = int(result.get("floor", floor_number))
@@ -401,6 +529,9 @@ func apply_battle_result(victory: bool, rules: Dictionary = {}, consumable_usage
 		result["missions"] = _apply_mission_event({"type": "battle_victory", "floor": floor_number})
 	else:
 		result["missions"] = _mission_noop_result("battle_defeat")
+	# Одиночный старт: победа на рубеже сольных этажей открывает гильдию.
+	result["guild_unlocked_now"] = guild_locked_before and not is_guild_locked()
+	result["solo_floor_limit"] = get_solo_floor_limit()
 	return result
 
 # Выдаёт по 1 «Настою восстановления» героям с валидным `hero.rpg` (непустой
@@ -1258,8 +1389,12 @@ func summon_heroes(banner_id: String = "", multi: bool = false, seed: int = 0) -
 		"new_hero_count": 0,
 		"duplicate_count": 0,
 		"duplicate_gold_total": 0,
-		"pity": {}
+		"pity": {},
+		"missions": {}
 	}
+	if is_guild_locked():
+		result["reason"] = "guild_locked"
+		return result
 	var content := _get_gacha_content()
 	if content.is_empty():
 		result["reason"] = "gacha_content_unavailable"
@@ -1416,6 +1551,11 @@ func summon_heroes(banner_id: String = "", multi: bool = false, seed: int = 0) -
 	result["duplicate_gold_total"] = duplicate_gold_total
 	result["gold_after"] = gold
 	result["pity"] = gacha_service.banner_pity(resolved_banner_id, gacha_state)
+	# Задания гильдии: успешный призыв засчитывает цель `summon_heroes`;
+	# новые герои в отряде обновляют цель `party_size` (событие состава).
+	result["missions"] = _apply_mission_event({"type": "summon_result", "count": pull_count})
+	if not new_party_heroes.is_empty():
+		result["roster_missions"] = _apply_mission_event({"type": "roster_update", "party_size": heroes.size(), "reserve_size": reserve.size()})
 	return result
 
 # --- Состав отряда и коллекция героев (TD-45, срез 2) ----------------------
@@ -1434,6 +1574,9 @@ func summon_heroes(banner_id: String = "", multi: bool = false, seed: int = 0) -
 func promote_reserve_hero(hero_id: String) -> Dictionary:
 	var normalized_id := hero_id.strip_edges()
 	var result := _roster_result(ROSTER_ACTION_PROMOTE, normalized_id)
+	if is_guild_locked():
+		result["reason"] = "guild_locked"
+		return result
 	if normalized_id.is_empty():
 		result["reason"] = "invalid_hero_id"
 		return result
@@ -1461,6 +1604,7 @@ func promote_reserve_hero(hero_id: String) -> Dictionary:
 	result["reserve_index"] = reserve_index
 	result["party_size"] = heroes.size()
 	result["reserve_size"] = reserve.size()
+	result["missions"] = _apply_mission_event({"type": "roster_update", "party_size": heroes.size(), "reserve_size": reserve.size()})
 	return result
 
 # Перевод героя из отряда в резерв (в конец резерва). В отряде должен остаться
@@ -1470,6 +1614,9 @@ func promote_reserve_hero(hero_id: String) -> Dictionary:
 func demote_party_hero(hero_id: String) -> Dictionary:
 	var normalized_id := hero_id.strip_edges()
 	var result := _roster_result(ROSTER_ACTION_DEMOTE, normalized_id)
+	if is_guild_locked():
+		result["reason"] = "guild_locked"
+		return result
 	if normalized_id.is_empty():
 		result["reason"] = "invalid_hero_id"
 		return result
@@ -1500,6 +1647,7 @@ func demote_party_hero(hero_id: String) -> Dictionary:
 	result["reserve_index"] = reserve.size() - 1
 	result["party_size"] = heroes.size()
 	result["reserve_size"] = reserve.size()
+	result["missions"] = _apply_mission_event({"type": "roster_update", "party_size": heroes.size(), "reserve_size": reserve.size()})
 	return result
 
 # Атомарный обмен: герой из резерва занимает место указанного героя отряда
@@ -1512,6 +1660,9 @@ func swap_reserve_and_party(reserve_hero_id: String, party_hero_id: String) -> D
 	var normalized_party := party_hero_id.strip_edges()
 	var result := _roster_result(ROSTER_ACTION_SWAP, normalized_reserve)
 	result["party_hero_id"] = normalized_party
+	if is_guild_locked():
+		result["reason"] = "guild_locked"
+		return result
 	if normalized_reserve.is_empty() or normalized_party.is_empty():
 		result["reason"] = "invalid_hero_id"
 		return result
@@ -1548,6 +1699,7 @@ func swap_reserve_and_party(reserve_hero_id: String, party_hero_id: String) -> D
 	result["reserve_index"] = reserve_index
 	result["party_size"] = heroes.size()
 	result["reserve_size"] = reserve.size()
+	result["missions"] = _apply_mission_event({"type": "roster_update", "party_size": heroes.size(), "reserve_size": reserve.size()})
 	return result
 
 func _roster_result(action: String, hero_id: String) -> Dictionary:
@@ -1784,6 +1936,9 @@ func claim_mission(mission_id: String) -> Dictionary:
 		"reward_gold": 0,
 		"gold": gold
 	}
+	if is_guild_locked():
+		result["reason"] = "guild_locked"
+		return result
 	var missions := _get_missions()
 	if missions.is_empty():
 		result["reason"] = "missions_unavailable"
@@ -1823,6 +1978,9 @@ func claim_completed_missions() -> Dictionary:
 		"total_gold": 0,
 		"gold": gold
 	}
+	if is_guild_locked():
+		result["reason"] = "guild_locked"
+		return result
 	var missions := _get_missions()
 	if missions.is_empty():
 		result["reason"] = "missions_unavailable"
@@ -2031,19 +2189,67 @@ func _ensure_guild_activities() -> void:
 		{"id": "guild_explore", "type": "explore", "label": "Разведка", "description": "Исследовать окрестности."}
 	]
 
+# Новая игра: ровно один СЛУЧАЙНО СГЕНЕРИРОВАННЫЙ герой (не из фиксированного
+# ростера h001–h005/g101–g104). Seed выбирается случайно (или инъектируется
+# через `new_game_seed` для тестов/симуляторов) и сохраняется в сейве.
 func _create_starting_party() -> void:
-	var loaded_heroes: Array[Dictionary] = hero_content_loader.load_starting_party()
-	if not loaded_heroes.is_empty():
-		heroes = loaded_heroes
-		return
-	push_warning("Hero content failed (%s); using built-in fallback party." % hero_content_loader.last_error)
-	heroes = [
-		_make_hero("h001", "Рейн", "Воин", 145, 22, 8),
-		_make_hero("h002", "Лира", "Лучник", 95, 27, 3),
-		_make_hero("h003", "Элвин", "Маг", 82, 31, 2),
-		_make_hero("h004", "Мира", "Поддержка", 105, 12, 4),
-		_make_hero("h005", "Бран", "Страж", 190, 15, 13)
-	]
+	heroes.clear()
+	var used_seed := _generate_new_game_seed()
+	# Инъектированный seed потребляется один раз (фактический сохраняется в starter_seed).
+	new_game_seed = 0
+	var starter_hero: Dictionary = {}
+	var catalogs := _get_rpg_catalogs()
+	var config := _get_hero_generator_config()
+	if catalogs.is_empty():
+		push_warning("Hero generator skipped: RPG catalogs unavailable (%s)" % _rpg_catalogs_error)
+	elif config.is_empty():
+		push_warning("Hero generator skipped: config unavailable (%s)" % _hero_generator_config_error)
+	else:
+		var generated: Dictionary = hero_generator.generate(used_seed, catalogs, config)
+		if bool(generated.get("ok", false)):
+			var candidate: Variant = generated.get("hero", {})
+			if typeof(candidate) == TYPE_DICTIONARY:
+				starter_hero = candidate
+		else:
+			push_warning("Hero generator failed (%s); using fallback starter." % String(generated.get("error", "")))
+	if starter_hero.is_empty():
+		var fallback: Dictionary = hero_generator.generate_fallback(used_seed)
+		var fallback_hero: Variant = fallback.get("hero", {})
+		if typeof(fallback_hero) == TYPE_DICTIONARY:
+			starter_hero = fallback_hero
+	if starter_hero.is_empty():
+		# Последний рубеж: минимальная валидная запись героя без RPG-блока.
+		starter_hero = _make_hero("hero_00000001", "Путник", "Воин", 100, 12, 5)
+		starter_hero["rarity"] = "N"
+		starter_hero["life"] = _life_model.default_life()
+	heroes.append(starter_hero)
+	starter_seed = used_seed
+	solo_start = true
+
+func _generate_new_game_seed() -> int:
+	if new_game_seed != 0:
+		var forced := absi(new_game_seed) & 0x7fffffff
+		return forced if forced != 0 else 1
+	var generated := int(Time.get_ticks_usec()) ^ (int(randi()) << 1) ^ absi(int(randi()))
+	generated = generated & 0x7fffffff
+	if generated == 0:
+		generated = 1
+	return generated
+
+func _get_hero_generator_config() -> Dictionary:
+	if _hero_generator_config_attempted:
+		return _hero_generator_config
+	var loaded: Dictionary = hero_generator_config_loader.load_config()
+	if not loaded.is_empty():
+		_hero_generator_config = loaded
+		_hero_generator_config_attempted = true
+		_hero_generator_config_error = ""
+		return _hero_generator_config
+	_hero_generator_config = {}
+	var loader_error := String(hero_generator_config_loader.last_error).strip_edges()
+	_hero_generator_config_error = loader_error if not loader_error.is_empty() else "конфигурация генератора недоступна"
+	push_warning("Hero generator config unavailable: %s" % _hero_generator_config_error)
+	return _hero_generator_config
 
 func _build_load_notice() -> String:
 	match save_repository.last_load_status:

@@ -6,6 +6,7 @@ extends SceneTree
 ## маркеров, hit-testing, отрисовка) и интеграция в игровой UI (кнопка «Хаб»,
 ## оверлей, выбор точки, действия через InputAdapter, жители, журнал).
 
+const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 const HubLoader = preload("res://scripts/infrastructure/hub_loader.gd")
 const HubService = preload("res://scripts/domain/hub/hub_service.gd")
 const HubFormatter = preload("res://scripts/presentation/hub_formatter.gd")
@@ -53,6 +54,7 @@ func _run() -> void:
 	_test_save_validation()
 	_test_lobby_layout_rules()
 	_test_layer_boundaries()
+	await _test_ui_new_game_locked()
 	await _test_ui_wide()
 	await _test_ui_compact()
 	await _test_ui_unavailable()
@@ -89,6 +91,21 @@ func _write_text(path: String, text: String) -> bool:
 	file.close()
 	return true
 
+## Легаси-сохранение (без solo_start): 5 фиксированных героев data/heroes.json,
+## открытая гильдия — прежнее поведение хаба (жители в таверне и шатре).
+func _legacy_save_payload() -> Dictionary:
+	var heroes := HeroContentLoader.new().load_starting_party()
+	return {
+		"version": 1,
+		"schema_version": 2,
+		"heroes": heroes,
+		"floor": 1,
+		"gold": 100
+	}
+
+func _write_legacy_save(path: String = TEST_PATH) -> bool:
+	return _write_text(path, JSON.stringify(_legacy_save_payload()))
+
 # --- 1. Загрузчик: реальный контент -----------------------------------------
 
 func _test_loader_real_content() -> void:
@@ -107,6 +124,7 @@ func _test_loader_real_content() -> void:
 	var ids: Dictionary = {}
 	var residence_count := 0
 	var actions: Dictionary = {}
+	var solo_clear_required: Dictionary = {}
 	for raw_location in locations:
 		var location: Dictionary = raw_location
 		var location_id := String(location.get("id", ""))
@@ -122,9 +140,15 @@ func _test_loader_real_content() -> void:
 		_check(typeof(location.get("heroes_reside", null)) == TYPE_BOOL, "loader real: heroes_reside bool %s" % location_id)
 		if bool(location.get("heroes_reside", false)):
 			residence_count += 1
+		_check(location.has("requires_solo_clear") and typeof(location.get("requires_solo_clear", null)) == TYPE_BOOL, "loader real: requires_solo_clear bool %s" % location_id)
+		solo_clear_required[location_id] = bool(location.get("requires_solo_clear", false))
 		actions[String(location.get("action", ""))] = true
 	_check(locations.size() > 0 and String((locations[0] as Dictionary).get("id", "")) == "hub_summon_circle", "loader real: first location is summon circle")
 	_check(residence_count == 2, "loader real: two residential locations (got %d)" % residence_count)
+	for expected_locked_id in ["hub_summon_circle", "hub_barracks", "hub_mission_board"]:
+		_check(bool(solo_clear_required.get(expected_locked_id, false)), "loader real: %s requires solo clear" % expected_locked_id)
+	for expected_open_id in ["hub_tavern", "hub_merchant", "hub_tower_gate"]:
+		_check(solo_clear_required.has(expected_open_id) and not bool(solo_clear_required[expected_open_id]), "loader real: %s available during solo floors" % expected_open_id)
 	for expected_action in ["summon", "tavern", "merchant", "missions", "barracks", "tower"]:
 		_check(actions.has(expected_action), "loader real: action %s present" % expected_action)
 	# Контент не содержит отсылок к сторонним играм/сеттингам.
@@ -201,6 +225,9 @@ func _test_loader_validation() -> void:
 	root = _base_hub_root(); locs = root["locations"]; first_loc = locs[0]; first_loc["anchor_y"] = true; cases.append([root, "anchor y bool"])
 	root = _base_hub_root(); locs = root["locations"]; first_loc = locs[0]; first_loc["heroes_reside"] = "yes"; cases.append([root, "heroes_reside not bool"])
 	root = _base_hub_root(); locs = root["locations"]; first_loc = locs[0]; first_loc["heroes_reside"] = false; cases.append([root, "no residence location"])
+	root = _base_hub_root(); locs = root["locations"]; first_loc = locs[0]; first_loc["requires_solo_clear"] = "yes"; cases.append([root, "requires_solo_clear not bool (string)"])
+	root = _base_hub_root(); locs = root["locations"]; first_loc = locs[0]; first_loc["requires_solo_clear"] = 1; cases.append([root, "requires_solo_clear not bool (int)"])
+	root = _base_hub_root(); locs = root["locations"]; first_loc = locs[0]; first_loc["requires_solo_clear"] = []; cases.append([root, "requires_solo_clear not bool (array)"])
 	for case in cases:
 		var candidate: Dictionary = case[0]
 		var result := _load_root(candidate)
@@ -222,9 +249,23 @@ func _test_loader_validation() -> void:
 		var location_a: Dictionary = (valid_content["locations"] as Array)[0]
 		_check(is_equal_approx(float(location_a.get("anchor_x", -1.0)), 0.0), "loader: int anchor normalized to float 0.0")
 		_check(is_equal_approx(float(location_a.get("anchor_y", -1.0)), 1.0), "loader: int anchor normalized to float 1.0")
+		_check(location_a.has("requires_solo_clear") and typeof(location_a.get("requires_solo_clear", null)) == TYPE_BOOL and not bool(location_a.get("requires_solo_clear", true)), "loader: absent requires_solo_clear normalized to false")
 		var location_b: Dictionary = (valid_content["locations"] as Array)[1]
 		_check(String(location_b.get("action", "")) == "none", "loader: action none kept")
 		_check(String(location_b.get("description", "")).length() == HubLoader.MAX_TEXT_LENGTH, "loader: long description capped")
+	# Явные bool-значения requires_solo_clear сохраняются в нормализованных точках.
+	root = _base_hub_root()
+	var solo_locs: Array = root["locations"]
+	(solo_locs[0] as Dictionary)["requires_solo_clear"] = true
+	(solo_locs[1] as Dictionary)["requires_solo_clear"] = false
+	var solo_result := _load_root(root)
+	var solo_content: Dictionary = solo_result.get("content", {})
+	_check(solo_content.size() > 0, "loader accepts optional requires_solo_clear booleans")
+	if solo_content.size() > 0:
+		var solo_location_a: Dictionary = (solo_content["locations"] as Array)[0]
+		var solo_location_b: Dictionary = (solo_content["locations"] as Array)[1]
+		_check(bool(solo_location_a.get("requires_solo_clear", false)), "loader: requires_solo_clear true kept")
+		_check(solo_location_b.has("requires_solo_clear") and not bool(solo_location_b.get("requires_solo_clear", true)), "loader: requires_solo_clear false kept")
 	# Максимум локаций допустим.
 	root = _base_hub_root()
 	var max_locations: Array = []
@@ -401,6 +442,20 @@ func _test_formatter() -> void:
 	_check(formatter.failure_label("location_not_found") == "точка хаба не найдена", "formatter: failure label known")
 	_check(formatter.failure_label("hub_unavailable") == "хаб недоступен", "formatter: hub unavailable label")
 	_check(formatter.failure_label("other") == "other", "formatter: failure label passthrough")
+	# Подписи закрытых гильдейских точек до прохождения сольных этажей.
+	_check(HubFormatter.LOCKED_ACTION_ICON == "lock", "formatter: locked action icon is lock")
+	_check(formatter.locked_hint(5) == "Откроется после этажа 5", "formatter: locked hint uses solo limit")
+	_check(formatter.locked_hint(0) == "Откроется после этажа 1", "formatter: locked hint clamps limit to 1")
+	var locked_buttons: Array[Dictionary] = formatter.locked_actions(5)
+	_check(locked_buttons.size() == 1, "formatter: locked actions is a single hint button")
+	if locked_buttons.size() == 1:
+		_check(String(locked_buttons[0].get("command", "x")) == "", "formatter: locked hint has empty command")
+		_check(String(locked_buttons[0].get("label", "")) == "Откроется после этажа 5", "formatter: locked hint label")
+		_check(String(locked_buttons[0].get("icon", "")) == HubFormatter.LOCKED_ACTION_ICON, "formatter: locked hint icon")
+		_check(bool(locked_buttons[0].get("disabled", false)), "formatter: locked hint is disabled")
+	var locked_desc := formatter.format_locked_description({"description": "Текст"}, 5)
+	_check(locked_desc == "Текст\nОткроется после этажа 5.", "formatter: locked description appends hint (got '%s')" % locked_desc)
+	_check(formatter.format_locked_description({}, 5).contains("недоступно") and formatter.format_locked_description({}, 5).contains("Откроется после этажа 5."), "formatter: locked description fallback keeps hint")
 	var expected_commands := {
 		"summon": [InputAdapter.CMD_SUMMON, InputAdapter.CMD_SUMMON_MULTI],
 		"tavern": [InputAdapter.CMD_GUILD_DAY, InputAdapter.CMD_REST],
@@ -446,20 +501,41 @@ func _test_persistence() -> void:
 	var session = GameSession.new(TEST_PATH)
 	session.load_or_create()
 	_check(session.hub_state == {"visited": {}, "last_location": ""}, "persist: default hub state on fresh session")
+	_check(session.solo_start and session.heroes.size() == 1 and session.reserve.is_empty(), "persist: fresh session is solo new game with one generated hero")
 	var hub_view: Dictionary = session.get_hub_view()
 	_check(not hub_view.is_empty() and (hub_view.get("locations", []) as Array).size() == 6, "persist: hub view has 6 locations")
 	var summary: Dictionary = hub_view.get("summary", {})
 	_check(int(summary.get("total", 0)) == 6 and int(summary.get("visited", -1)) == 0, "persist: initial summary")
-	# Жители: все 5 стартовых героев живут в таверне/шатре.
+	# Одиночный старт: гильдейские точки закрыты (locked + locked_hint),
+	# единственный стартовый герой живёт в доступной таверне, а закрытый
+	# Шатёр отряда не заселяется.
+	var expected_locked := {
+		"hub_summon_circle": true, "hub_tavern": false, "hub_merchant": false,
+		"hub_barracks": true, "hub_mission_board": true, "hub_tower_gate": false
+	}
 	var residents_total := 0
+	var tavern_residents := 0
+	var barracks_residents := -1
 	for raw_location in (hub_view.get("locations", []) as Array):
 		var location: Dictionary = raw_location
-		if bool(location.get("heroes_reside", false)):
-			_check((location.get("residents", []) as Array).size() > 0, "persist: residence %s has residents" % String(location.get("id", "")))
-			residents_total += (location.get("residents", []) as Array).size()
+		var location_id := String(location.get("id", ""))
+		_check(location.has("locked") and typeof(location.get("locked", null)) == TYPE_BOOL, "persist: location %s exposes locked bool" % location_id)
+		var location_locked := bool(location.get("locked", false))
+		_check(location_locked == bool(expected_locked.get(location_id, false)), "persist: location %s locked state during solo start" % location_id)
+		if location_locked:
+			_check(String(location.get("locked_hint", "")) == "Откроется после этажа 5", "persist: locked location %s hint" % location_id)
+			_check((location.get("residents", []) as Array).is_empty(), "persist: locked location %s has no residents" % location_id)
 		else:
-			_check((location.get("residents", []) as Array).is_empty(), "persist: non-residence %s has no residents" % String(location.get("id", "")))
-	_check(residents_total == 5, "persist: five starting heroes housed (got %d)" % residents_total)
+			_check(String(location.get("locked_hint", "x")) == "", "persist: unlocked location %s has empty hint" % location_id)
+		if not bool(location.get("heroes_reside", false)):
+			_check((location.get("residents", []) as Array).is_empty(), "persist: non-residence %s has no residents" % location_id)
+		var residents_count := (location.get("residents", []) as Array).size()
+		residents_total += residents_count
+		if location_id == "hub_tavern":
+			tavern_residents = residents_count
+		elif location_id == "hub_barracks":
+			barracks_residents = residents_count
+	_check(residents_total == 1 and tavern_residents == 1 and barracks_residents == 0, "persist: single starter lives in tavern while locked barracks is empty (total %d, tavern %d, barracks %d)" % [residents_total, tavern_residents, barracks_residents])
 	# Глубокая копия представления.
 	hub_view["locations"][0]["name"] = "Изменено"
 	_check(String((session.get_hub_view()["locations"] as Array)[0].get("name", "")) == "Круг Призыва", "persist: hub view returned as deep copy")
@@ -483,13 +559,34 @@ func _test_persistence() -> void:
 	_check(loaded.hub_state["visited"].has("hub_tavern"), "persist: visited restored")
 	_check(String(loaded.hub_state["last_location"]) == "hub_tavern", "persist: last_location restored")
 	_check(int(loaded.get_hub_view().get("summary", {}).get("visited", 0)) == 1, "persist: summary restored")
-	# Старый сейв без hub загружается с пустым состоянием.
-	var legacy_payload: Dictionary = saved.duplicate(true)
+	# Старый сейв (без solo_start и hub): 5 героев, открытая гильдия, жители
+	# распределены по обеим жилым точкам, пустое состояние хаба.
+	var legacy_payload: Dictionary = _legacy_save_payload()
 	legacy_payload.erase("hub")
 	_check(_write_text(TEST_PATH, JSON.stringify(legacy_payload)), "persist: write legacy payload")
 	var legacy = GameSession.new(TEST_PATH)
 	legacy.load_or_create()
 	_check(legacy.hub_state == {"visited": {}, "last_location": ""} and legacy.heroes.size() == 5, "persist: legacy save without hub loads with default state")
+	_check(not legacy.solo_start and not legacy.is_guild_locked(), "persist: legacy save is not solo and guild is unlocked")
+	var legacy_view: Dictionary = legacy.get_hub_view()
+	var legacy_total := 0
+	var legacy_tavern := 0
+	var legacy_barracks := 0
+	var legacy_all_open := true
+	for raw_location in (legacy_view.get("locations", []) as Array):
+		var location: Dictionary = raw_location
+		if bool(location.get("locked", true)) or String(location.get("locked_hint", "x")) != "":
+			legacy_all_open = false
+		var location_id := String(location.get("id", ""))
+		var count := (location.get("residents", []) as Array).size()
+		legacy_total += count
+		if location_id == "hub_tavern":
+			legacy_tavern = count
+		elif location_id == "hub_barracks":
+			legacy_barracks = count
+	_check(legacy_all_open, "persist: legacy save has all hub locations unlocked with empty hints")
+	_check(legacy_total == 5, "persist: legacy save houses all 5 content heroes (got %d)" % legacy_total)
+	_check(legacy_tavern > 0 and legacy_barracks > 0, "persist: legacy residents split over tavern and barracks (%d/%d)" % [legacy_tavern, legacy_barracks])
 	# Неизвестные id точек отбрасываются при сохранении при доступном контенте.
 	legacy.hub_state = {"visited": {"hub_tavern": true, "hub_unknown": true}, "last_location": "hub_unknown"}
 	_check(legacy.save_progress(), "persist: save with unknown hub ids")
@@ -632,7 +729,11 @@ func _test_lobby_layout_rules() -> void:
 
 # --- 9. UI: широкая раскладка и полный сценарий ----------------------------
 
-func _spawn_game(viewport_size: Vector2i) -> Dictionary:
+func _spawn_game(viewport_size: Vector2i, use_legacy_save: bool = true) -> Dictionary:
+	if use_legacy_save:
+		_write_legacy_save()
+	else:
+		_cleanup()
 	var viewport := SubViewport.new()
 	viewport.size = viewport_size
 	root.add_child(viewport)
@@ -665,6 +766,110 @@ func _button_by_text(row: Node, text: String) -> Button:
 		if child is Button and (child as Button).text == text:
 			return child as Button
 	return null
+
+func _row_buttons(row: Node) -> Array:
+	var result: Array = []
+	for child in row.get_children():
+		if child is Button:
+			result.append(child)
+	return result
+
+# --- 8c. UI: одиночный старт — закрытые точки хаба ---------------------------
+
+func _test_ui_new_game_locked() -> void:
+	_cleanup()
+	var spawned := _spawn_game(Vector2i(1280, 720), false)
+	var viewport: SubViewport = spawned["viewport"]
+	var game = spawned["game"]
+	await process_frame
+	await process_frame
+	var view = game.view
+	var label := "solo locked"
+	_check(game.session.solo_start and game.heroes.size() == 1, "%s: new game has solo start and one generated hero" % label)
+	_check(game.status_label.text.begins_with("Сольный этаж 1/5"), "%s: status shows solo floor 1/5 (got '%s')" % [label, game.status_label.text])
+	_check(game.summon_button.disabled and game.summon_button.text.contains("(после этажа 5)"), "%s: summon button locked in solo" % label)
+	game.hub_toggle_button.pressed.emit()
+	await process_frame
+	await process_frame
+	_check(view.is_hub_visible() and game.hub_selected_location == "hub_tavern", "%s: hub opens on available tavern, not locked circle" % label)
+	_check(not view.hub_location_desc_label.text.contains("Откроется после этажа 5"), "%s: default tavern has no lock hint" % label)
+	_check(not game.session.hub_state["visited"].has("hub_summon_circle"), "%s: locked circle not marked visited on open" % label)
+	_check(game.session.hub_state["visited"].has("hub_tavern"), "%s: available tavern marked visited on open" % label)
+	# Закрытый Круг Призыва можно выбрать для просмотра подсказки (без визита).
+	game.hub_lobby.select_at(game.hub_lobby.marker_rect("hub_summon_circle").get_center())
+	await process_frame
+	_check(game.hub_selected_location == "hub_summon_circle", "%s: locked summon circle selectable for preview" % label)
+	_check(view.hub_location_desc_label.text.contains("Откроется после этажа 5"), "%s: locked summon circle description hint (got '%s')" % [label, view.hub_location_desc_label.text])
+	var summon_row_buttons := _row_buttons(game.hub_actions_row)
+	_check(summon_row_buttons.size() == 1 and (summon_row_buttons[0] as Button).disabled and (summon_row_buttons[0] as Button).text == "Откроется после этажа 5", "%s: locked summon circle shows single disabled hint button" % label)
+	_check(_action_commands(game.hub_actions_row) == [""], "%s: locked summon circle has no command buttons" % label)
+	_check(not game.session.hub_state["visited"].has("hub_summon_circle") and game.session.hub_state["last_location"] != "hub_summon_circle", "%s: locked circle preview does not mark visited or last_location" % label)
+	# locations() в HubLobby нормализует locked и locked_hint.
+	var lobby_locked := {}
+	var lobby_hints_ok := true
+	for location in game.hub_lobby.locations():
+		if not location.has("locked") or not location.has("locked_hint") or typeof(location.get("locked", null)) != TYPE_BOOL:
+			lobby_hints_ok = false
+			continue
+		var location_id := String(location.get("id", ""))
+		lobby_locked[location_id] = bool(location.get("locked", false))
+		if bool(location.get("locked", false)):
+			if String(location.get("locked_hint", "")) != "Откроется после этажа 5":
+				lobby_hints_ok = false
+		elif String(location.get("locked_hint", "x")) != "":
+			lobby_hints_ok = false
+	_check(lobby_hints_ok, "%s: HubLobby exposes locked/locked_hint keys" % label)
+	_check(bool(lobby_locked.get("hub_summon_circle", false)) and bool(lobby_locked.get("hub_barracks", false)) and bool(lobby_locked.get("hub_mission_board", false)), "%s: guild locations locked in lobby" % label)
+	_check(lobby_locked.has("hub_tavern") and not bool(lobby_locked["hub_tavern"]) and lobby_locked.has("hub_merchant") and not bool(lobby_locked["hub_merchant"]) and lobby_locked.has("hub_tower_gate") and not bool(lobby_locked["hub_tower_gate"]), "%s: tavern, merchant and tower gate unlocked in lobby" % label)
+	# Таверна доступна: один стартовый герой живёт там, действия дня гильдии/отдыха.
+	game.hub_lobby.select_at(game.hub_lobby.marker_rect("hub_tavern").get_center())
+	await process_frame
+	_check(game.hub_selected_location == "hub_tavern", "%s: tavern selectable" % label)
+	_check(not view.hub_location_desc_label.text.contains("Откроется после этажа 5"), "%s: tavern description has no lock hint" % label)
+	var starter_name := String((game.heroes[0] as Dictionary).get("name", ""))
+	_check(view.hub_residents_label.text.begins_with("Живут здесь: ") and view.hub_residents_label.text.contains(starter_name), "%s: starter lives in tavern (got '%s')" % [label, view.hub_residents_label.text])
+	_check(_action_commands(game.hub_actions_row) == [InputAdapter.CMD_GUILD_DAY, InputAdapter.CMD_REST], "%s: tavern actions available" % label)
+	_check(_button_by_text(game.hub_actions_row, "Прожить день в гильдии") != null and not _button_by_text(game.hub_actions_row, "Прожить день в гильдии").disabled, "%s: guild day enabled during solo" % label)
+	_check(_button_by_text(game.hub_actions_row, "Дать отдых герою") != null and not _button_by_text(game.hub_actions_row, "Дать отдых герою").disabled, "%s: rest enabled during solo" % label)
+	# Торговец доступен: покупка/продажа для единственного героя отряда.
+	game.hub_lobby.select_at(game.hub_lobby.marker_rect("hub_merchant").get_center())
+	await process_frame
+	_check(_action_commands(game.hub_actions_row) == [InputAdapter.CMD_BUY_ITEM, InputAdapter.CMD_SELL_ITEM, InputAdapter.CMD_TRANSFER_ITEM], "%s: merchant actions" % label)
+	_check(_button_by_text(game.hub_actions_row, "Купить настой") != null and not _button_by_text(game.hub_actions_row, "Купить настой").disabled, "%s: merchant buy enabled during solo" % label)
+	_check(_button_by_text(game.hub_actions_row, "Продать настой") != null and not _button_by_text(game.hub_actions_row, "Продать настой").disabled, "%s: merchant sell enabled during solo" % label)
+	_check(_button_by_text(game.hub_actions_row, "Передать настой") != null and _button_by_text(game.hub_actions_row, "Передать настой").disabled, "%s: transfer disabled with single hero" % label)
+	# Закрытый Шатёр отряда: подсказка, жителей нет, действий-команд нет.
+	game.hub_lobby.select_at(game.hub_lobby.marker_rect("hub_barracks").get_center())
+	await process_frame
+	_check(game.hub_selected_location == "hub_barracks", "%s: locked barracks selectable" % label)
+	_check(view.hub_location_desc_label.text.contains("Откроется после этажа 5"), "%s: locked barracks description hint" % label)
+	_check((view.hub_residents_label.text == "Пока никто не живёт." or view.hub_residents_label.text == "Герои здесь не живут."), "%s: locked barracks has no residents (got '%s')" % [label, view.hub_residents_label.text])
+	var barracks_row_buttons := _row_buttons(game.hub_actions_row)
+	_check(barracks_row_buttons.size() == 1 and (barracks_row_buttons[0] as Button).disabled and (barracks_row_buttons[0] as Button).text == "Откроется после этажа 5", "%s: locked barracks shows single hint button" % label)
+	# Закрытая Доска заказов и открытые Врата Башни.
+	game.hub_lobby.select_at(game.hub_lobby.marker_rect("hub_mission_board").get_center())
+	await process_frame
+	_check(view.hub_location_desc_label.text.contains("Откроется после этажа 5") and _row_buttons(game.hub_actions_row).size() == 1, "%s: locked mission board hint" % label)
+	game.hub_lobby.select_at(game.hub_lobby.marker_rect("hub_tower_gate").get_center())
+	await process_frame
+	_check(_action_commands(game.hub_actions_row) == [InputAdapter.CMD_START_BATTLE], "%s: tower gate action available during solo" % label)
+	_check(_button_by_text(game.hub_actions_row, "Войти в Башню") != null and not _button_by_text(game.hub_actions_row, "Войти в Башню").disabled, "%s: tower gate battle enabled during solo" % label)
+	# После открытия гильдии (этаж 6) точки разблокируются, подписи возвращаются.
+	game.floor_number = 6
+	game._refresh_ui()
+	await process_frame
+	_check(not game.session.is_guild_locked(), "%s: floor 6 unlocks guild" % label)
+	_check(not game.summon_button.disabled and not game.summon_button.text.contains("(после этажа 5)") and game.summon_button.tooltip_text == "", "%s: summon captions restored after unlock (got '%s')" % [label, game.summon_button.text])
+	_check(game.status_label.text.begins_with("Этаж 6") and not game.status_label.text.contains("Сольный этаж"), "%s: status reverts to normal after unlock (got '%s')" % [label, game.status_label.text])
+	game.hub_lobby.select_at(game.hub_lobby.marker_rect("hub_summon_circle").get_center())
+	await process_frame
+	_check(_action_commands(game.hub_actions_row) == [InputAdapter.CMD_SUMMON, InputAdapter.CMD_SUMMON_MULTI], "%s: summon circle actions restored after unlock" % label)
+	_check(not view.hub_location_desc_label.text.contains("Откроется после этажа 5"), "%s: unlocked summon circle has no lock hint" % label)
+	var restored_buttons := _row_buttons(game.hub_actions_row)
+	_check(restored_buttons.size() == 2 and not (restored_buttons[0] as Button).disabled and not (restored_buttons[1] as Button).disabled, "%s: unlocked summon buttons enabled" % label)
+	viewport.queue_free()
+	await process_frame
+	await process_frame
 
 # --- 8b. Границы слоёв (статические проверки новых файлов) -------------------
 
@@ -832,7 +1037,12 @@ func _test_ui_wide() -> void:
 	game._refresh_ui()
 	await process_frame
 	# Доска заказов: награды недоступны без готовых заданий, после прогресса —
-	# доступны и выдаются из хаба.
+	# доступны и выдаются из хаба. Действия с составом выше могли завершить
+	# новые задания (например, «Собранный отряд»), поэтому начинаем с чистого
+	# состояния прогресса заданий.
+	game.session.missions_state = {"progress": {}, "claimed": {}}
+	game._refresh_ui()
+	await process_frame
 	game.hub_lobby.select_at(game.hub_lobby.marker_rect("hub_mission_board").get_center())
 	await process_frame
 	_check(game.hub_selected_location == "hub_mission_board" and _action_commands(game.hub_actions_row) == [InputAdapter.CMD_CLAIM_MISSIONS], "ui %s: mission board actions" % label)

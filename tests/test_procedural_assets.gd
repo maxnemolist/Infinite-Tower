@@ -3,6 +3,7 @@ extends SceneTree
 ## fallback-загрузчик и подключение в UI (портреты героев/врагов, фон
 ## Башни, иконки) — без внешних изображений и сетевых зависимостей.
 
+const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 const ProceduralArt = preload("res://scripts/presentation/ui/procedural_art.gd")
 const AssetLibrary = preload("res://scripts/presentation/ui/asset_library.gd")
 const UiLayout = preload("res://scripts/presentation/ui/ui_layout.gd")
@@ -438,7 +439,26 @@ func _test_asset_library() -> void:
 
 # --- 7. Подключение в UI ---------------------------------------------------
 
+## Легаси-сохранение (без solo_start): полный отряд из 5 контентных героев,
+## чтобы UI-проверки портретов карточек проверяли h001–h005, как раньше.
+func _write_legacy_save() -> bool:
+	var heroes := HeroContentLoader.new().load_starting_party()
+	var payload := {
+		"version": 1,
+		"schema_version": 2,
+		"heroes": heroes,
+		"floor": 1,
+		"gold": 100
+	}
+	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(JSON.stringify(payload))
+	file.close()
+	return true
+
 func _spawn_game(viewport_size: Vector2i) -> Dictionary:
+	_write_legacy_save()
 	var root := SubViewport.new()
 	root.size = viewport_size
 	_scene_root_add(root)

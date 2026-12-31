@@ -2,6 +2,7 @@ extends SceneTree
 ## TD-14/TD-09: адаптивная раскладка, safe area, визуальная тема и границы
 ## представления (GameView) vs контроллера (game.gd).
 
+const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 const UiLayout = preload("res://scripts/presentation/ui/ui_layout.gd")
 const UiTheme = preload("res://scripts/presentation/ui/ui_theme.gd")
 
@@ -236,7 +237,26 @@ func _test_presentation_boundaries() -> void:
 	var theme_source := FileAccess.get_file_as_string("res://scripts/presentation/ui/ui_theme.gd")
 	_check(not theme_source.contains("GameSession") and not theme_source.contains("save_manager") and not theme_source.contains("FileAccess"), "boundary: ui_theme.gd has no game logic")
 
+## Легаси-сохранение (без solo_start): 5 фиксированных героев из data/heroes.json,
+## гильдия открыта — раскладка проверяется на прежнем полном отряде.
+func _write_legacy_save() -> bool:
+	var heroes := HeroContentLoader.new().load_starting_party()
+	var payload := {
+		"version": 1,
+		"schema_version": 2,
+		"heroes": heroes,
+		"floor": 1,
+		"gold": 100
+	}
+	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(JSON.stringify(payload))
+	file.close()
+	return true
+
 func _spawn_game(viewport_size: Vector2i) -> Dictionary:
+	_write_legacy_save()
 	var viewport := SubViewport.new()
 	viewport.size = viewport_size
 	root.add_child(viewport)
@@ -430,6 +450,7 @@ func _test_window_reachability() -> void:
 	root.size = Vector2i(1280, 720)
 	root.content_scale_factor = 1.0
 	await process_frame
+	_write_legacy_save()
 	var scene: PackedScene = load("res://scenes/main.tscn")
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH

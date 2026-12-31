@@ -1,6 +1,7 @@
 extends SceneTree
 
 const GameSession = preload("res://scripts/application/game_session.gd")
+const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 const MissionsLoader = preload("res://scripts/infrastructure/missions_loader.gd")
 const SaveManagerScript = preload("res://scripts/core/save_manager.gd")
 
@@ -96,9 +97,32 @@ func _save_direct(payload: Dictionary) -> Dictionary:
 	var ok: bool = manager.save_game(payload)
 	return {"ok": ok, "error": manager.last_save_error, "exists": FileAccess.file_exists(TEST_PATH)}
 
+# Legacy-состояние (старый сейв): 5 фиксированных героев, гильдия открыта,
+# задания и награды работают на любом этаже. Новая игра (solo start) создаёт
+# одного сгенерированного героя и блокирует гильдию до этажа 6.
+func _apply_legacy_party(session: GameSession) -> void:
+	var party: Array[Dictionary] = HeroContentLoader.new().load_starting_party()
+	session.heroes.clear()
+	for hero in party:
+		session.heroes.append(hero.duplicate(true))
+	session.reserve.clear()
+	session.solo_start = false
+	session.starter_seed = 0
+	session.floor_number = 1
+	session.gold = 100
+
 func _new_session(path: String = TEST_PATH) -> GameSession:
 	_cleanup()
 	var session = GameSession.new(path)
+	session.new_game_seed = 424242
+	session.load_or_create()
+	_apply_legacy_party(session)
+	return session
+
+func _new_solo_session(path: String = TEST_PATH, seed_value: int = 424242) -> GameSession:
+	_cleanup()
+	var session = GameSession.new(path)
+	session.new_game_seed = seed_value
 	session.load_or_create()
 	return session
 
@@ -119,6 +143,7 @@ func _run_tests() -> void:
 	_test_missions_unavailable_and_cache()
 	_test_persistence_after_claim()
 	_test_unknown_keys_limit_does_not_break_save()
+	_test_solo_start_gating_and_new_missions()
 
 func _test_save_manager_validation() -> void:
 	var default_load := _load_raw(_base_payload())
@@ -221,13 +246,16 @@ func _test_session_defaults_and_roundtrip() -> void:
 	var session = _new_session()
 	_check(session.missions_state == {"progress": {}, "claimed": {}}, "session: default missions state")
 	var content: Array[Dictionary] = session.get_missions()
-	_check(content.size() == 6, "session: real mission content loads (6)")
+	_check(content.size() == 9, "session: real mission content loads (9)")
 	_check(session.get_missions_error().is_empty(), "session: no missions error")
 	var view: Array[Dictionary] = session.get_missions_view()
-	_check(view.size() == 6, "session: view has six missions")
+	_check(view.size() == 9, "session: view has nine missions")
 	_check(session.get_claimable_mission_count() == 0, "session: nothing claimable initially")
-	if view.size() == 6:
+	if view.size() == 9:
 		_check(String(view[0].get("mission_id", "")) == "mission_first_victory" and int(view[0].get("progress", -1)) == 0, "session: first view entry initial")
+		_check(String(view[2].get("mission_id", "")) == "mission_solo_milestone" and int(view[2].get("required", -1)) == 6, "session: third view entry is solo milestone (required 6)")
+		_check(String(view[3].get("mission_id", "")) == "mission_first_summon" and String(view[3].get("objective_type", "")) == "summon_heroes", "session: fourth view entry is first summon")
+		_check(String(view[4].get("mission_id", "")) == "mission_party_of_three" and String(view[4].get("objective_type", "")) == "party_size", "session: fifth view entry is party of three")
 	# Save and reload empty state through SaveManager.
 	_check(session.save_progress(), "session: save with default missions")
 	var reloaded = _new_session()
@@ -242,7 +270,7 @@ func _test_session_defaults_and_roundtrip() -> void:
 	_check(int((legacy_session.missions_state["progress"] as Dictionary).get("unknown_mission", 0)) == 4, "session: unknown progress key preserved")
 	_check(bool((legacy_session.missions_state["claimed"] as Dictionary).get("unknown_mission", false)), "session: unknown claimed key preserved")
 	_check(legacy_session.get_claimable_mission_count() == 1, "session: known completed mission still recognized")
-	_check(legacy_session.get_missions_view().size() == 6, "session: view ignores unknown mission ids")
+	_check(legacy_session.get_missions_view().size() == 9, "session: view ignores unknown mission ids")
 	# Unknown ids are dropped when the state is saved with available content.
 	_check(legacy_session.save_progress(), "session: save with unknown ids succeeds")
 	var after_prune = _reload_session()
@@ -263,7 +291,8 @@ func _test_legacy_saves() -> void:
 	var v1_session = GameSession.new(TEST_PATH)
 	v1_session.load_or_create()
 	_check(v1_session.missions_state == {"progress": {}, "claimed": {}}, "legacy: v1 save without missions gets default state")
-	_check(v1_session.get_missions().size() == 6, "legacy: v1 save still sees mission content")
+	_check(v1_session.get_missions().size() == 9, "legacy: v1 save still sees mission content")
+	_check(not v1_session.solo_start and not v1_session.is_guild_locked(), "legacy: v1 save is not guild locked")
 	_check(v1_session.save_progress(), "legacy: v1 save re-saved")
 	var manager = SaveManagerScript.new(TEST_PATH)
 	var saved: Dictionary = manager.load_game()
@@ -283,7 +312,9 @@ func _test_battle_progress() -> void:
 	var progress: Dictionary = session.missions_state["progress"]
 	_check(int(progress.get("mission_first_victory", 0)) == 1 and int(progress.get("mission_floor_3", 0)) == 2 and int(progress.get("mission_five_victories", 0)) == 1, "battle: progress stored after victory")
 	_check(int(progress.get("mission_floor_8", 0)) == 2, "battle: deeper floor mission advances to reached floor")
+	_check(int(progress.get("mission_solo_milestone", 0)) == 2, "battle: solo milestone advances to reached floor")
 	_check(not progress.has("mission_guild_life") and not progress.has("mission_scouts"), "battle: guild missions untouched")
+	_check(not progress.has("mission_first_summon") and not progress.has("mission_party_of_three"), "battle: summon and party missions untouched")
 	# Defeat changes nothing.
 	var state_before: String = JSON.stringify(session.missions_state)
 	var defeat: Dictionary = session.apply_battle_result(false, {})
@@ -295,13 +326,16 @@ func _test_battle_progress() -> void:
 	var completed2: Array = result2.get("missions", {}).get("completed", [])
 	_check(completed2.size() == 1 and String((completed2[0] as Dictionary).get("mission_id", "")) == "mission_floor_3", "battle: floor 3 mission completed on second victory")
 	_check(int(session.missions_state["progress"].get("mission_five_victories", 0)) == 2, "battle: win counter increments")
+	_check(int(session.missions_state["progress"].get("mission_solo_milestone", 0)) == 3, "battle: solo milestone tracks floor 3")
 	for victory in range(3):
 		session.apply_battle_result(true, {})
 	_check(int(session.missions_state["progress"].get("mission_five_victories", 0)) == 5, "battle: five victories mission reaches required")
+	_check(int(session.missions_state["progress"].get("mission_solo_milestone", 0)) == 6, "battle: solo milestone reaches floor 6")
 	var sixth: Dictionary = session.apply_battle_result(true, {})
 	var sixth_progressed: Array = sixth.get("missions", {}).get("progressed", [])
 	for entry in sixth_progressed:
 		_check(String((entry as Dictionary).get("mission_id", "")) != "mission_five_victories", "battle: clamp prevents progress above required")
+		_check(String((entry as Dictionary).get("mission_id", "")) != "mission_solo_milestone", "battle: clamp prevents solo milestone above required")
 
 func _test_guild_progress() -> void:
 	var session = _new_session()
@@ -316,6 +350,7 @@ func _test_guild_progress() -> void:
 			successes1 += 1
 	_check(int(session.missions_state["progress"].get("mission_scouts", 0)) == mini(2, successes1), "guild: explore successes counted (%d)" % successes1)
 	_check(int(session.missions_state["progress"].get("mission_first_victory", 0)) == 0, "guild: battle missions untouched by guild day")
+	_check(not (session.missions_state["progress"] as Dictionary).has("mission_first_summon") and not (session.missions_state["progress"] as Dictionary).has("mission_party_of_three"), "guild: summon and party missions untouched by guild day")
 	session.simulate_guild_cycle(1)
 	var report3: Dictionary = session.simulate_guild_cycle(1)
 	_check(int(session.missions_state["progress"].get("mission_guild_life", 0)) == 3, "guild: three days complete guild mission")
@@ -419,6 +454,7 @@ func _test_gold_limit() -> void:
 
 func _test_missions_unavailable_and_cache() -> void:
 	var session = _new_session()
+	_check(session.save_progress(), "unavailable: legacy session saved before reload")
 	var fake_loader = FakeMissionsLoader.new()
 	session.missions_loader = fake_loader
 	session.load_or_create()
@@ -438,7 +474,7 @@ func _test_missions_unavailable_and_cache() -> void:
 	# Retry with a working loader succeeds (failure was not cached).
 	session.missions_loader = MissionsLoader.new()
 	var content: Array[Dictionary] = session.get_missions()
-	_check(content.size() == 6 and session.get_missions_error().is_empty(), "unavailable: retry with working loader succeeds")
+	_check(content.size() == 9 and session.get_missions_error().is_empty(), "unavailable: retry with working loader succeeds")
 	# Fake loader with valid custom content is supported.
 	var custom_session = GameSession.new(TEST_PATH)
 	var custom_loader = FakeMissionsLoader.new()
@@ -463,7 +499,7 @@ func _test_missions_unavailable_and_cache() -> void:
 func check_retry_after_reset_success() -> void:
 	var session = _new_session()
 	var mutable: Array[Dictionary] = session.get_missions()
-	_check(mutable.size() == 6, "cache: real content loaded")
+	_check(mutable.size() == 9, "cache: real content loaded")
 	mutable[0]["title"] = "Изменено"
 	_check(String(session.get_missions()[0].get("title", "")) == "Первый шаг к вершине", "cache: cached content protected from caller mutation")
 
@@ -483,7 +519,7 @@ func _test_persistence_after_claim() -> void:
 	_check(String(reloaded_claim.get("reason", "")) == "already_claimed", "persist: claimed mission remains claimed after reload")
 	var view: Array[Dictionary] = reloaded.get_missions_view()
 	_check(bool(view[0].get("claimed", false)) and not bool(view[0].get("claimable", true)), "persist: view shows claimed mission")
-	_check(view.size() == 6 and int(view[1].get("progress", -1)) == 2, "persist: second mission progress survives reload")
+	_check(view.size() == 9 and int(view[1].get("progress", -1)) == 2, "persist: second mission progress survives reload")
 
 func _test_unknown_keys_limit_does_not_break_save() -> void:
 	_cleanup()
@@ -513,3 +549,122 @@ func _test_unknown_keys_limit_does_not_break_save() -> void:
 	_check(not (reloaded.missions_state["claimed"] as Dictionary).has("unknown_0"), "limit: unknown claimed keys pruned")
 	_check(int(reloaded.missions_state["progress"].get("mission_first_victory", 0)) == 1, "limit: known progress persisted")
 	_check(bool(reloaded.missions_state["claimed"].get("mission_first_victory", false)), "limit: known claim persisted")
+
+func _test_solo_start_gating_and_new_missions() -> void:
+	var session := _new_solo_session(TEST_PATH, 424242)
+	_check(session.heroes.size() == 1, "solo: new game has one generated hero (got %d)" % session.heroes.size())
+	_check(session.reserve.is_empty(), "solo: reserve empty on new game")
+	_check(session.floor_number == 1 and session.gold == 100, "solo: floor 1 and 100 gold on new game")
+	_check(session.solo_start and session.starter_seed == 424242, "solo: solo flag and injected starter seed")
+	_check(session.missions_state == {"progress": {}, "claimed": {}}, "solo: default missions state")
+	_check(session.get_missions().size() == 9 and session.get_missions_view().size() == 9, "solo: nine missions available")
+	var hero_id := ""
+	if not session.heroes.is_empty():
+		hero_id = String(session.heroes[0].get("id", ""))
+		_check(hero_id.begins_with("hero_") and hero_id.length() == 13, "solo: generated starter id format (%s)" % hero_id)
+		_check(not ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"].has(hero_id), "solo: starter not from fixed roster")
+	_check(session.is_guild_locked(), "solo: guild locked at start")
+	# Гильдейские операции отклоняются без изменений состояния.
+	var before_state := JSON.stringify({
+		"heroes": session.heroes,
+		"reserve": session.reserve,
+		"gold": session.gold,
+		"missions": session.missions_state,
+		"gacha": session.gacha_state
+	})
+	var summon_blocked: Dictionary = session.summon_heroes("", false, 777)
+	_check(not bool(summon_blocked.get("ok", true)) and String(summon_blocked.get("reason", "")) == "guild_locked", "solo: summon refused with guild_locked")
+	var promote_blocked: Dictionary = session.promote_reserve_hero("any")
+	_check(not bool(promote_blocked.get("ok", true)) and String(promote_blocked.get("reason", "")) == "guild_locked", "solo: promote refused with guild_locked")
+	var demote_blocked: Dictionary = session.demote_party_hero(hero_id)
+	_check(not bool(demote_blocked.get("ok", true)) and String(demote_blocked.get("reason", "")) == "guild_locked", "solo: demote refused with guild_locked")
+	var swap_blocked: Dictionary = session.swap_reserve_and_party("a", "b")
+	_check(not bool(swap_blocked.get("ok", true)) and String(swap_blocked.get("reason", "")) == "guild_locked", "solo: swap refused with guild_locked")
+	var claim_blocked: Dictionary = session.claim_mission("mission_first_victory")
+	_check(not bool(claim_blocked.get("ok", true)) and String(claim_blocked.get("reason", "")) == "guild_locked", "solo: single claim refused with guild_locked")
+	var claim_all_blocked: Dictionary = session.claim_completed_missions()
+	_check(not bool(claim_all_blocked.get("ok", true)) and String(claim_all_blocked.get("reason", "")) == "guild_locked", "solo: claim all refused with guild_locked")
+	_check(JSON.stringify({
+		"heroes": session.heroes,
+		"reserve": session.reserve,
+		"gold": session.gold,
+		"missions": session.missions_state,
+		"gacha": session.gacha_state
+	}) == before_state, "solo: refused guild operations change nothing")
+	# Сольные этажи копят прогресс заданий.
+	var victory1: Dictionary = session.apply_battle_result(true, {})
+	_check(bool(victory1.get("missions", {}).get("ok", false)), "solo: battle mission report ok")
+	_check(not bool(victory1.get("guild_unlocked_now", true)), "solo: guild not unlocked after floor 1")
+	var progress1: Dictionary = session.missions_state["progress"]
+	_check(int(progress1.get("mission_first_victory", 0)) == 1, "solo: first victory mission progressed")
+	_check(int(progress1.get("mission_floor_3", 0)) == 2, "solo: floor 3 mission tracks reached floor 2")
+	_check(int(progress1.get("mission_solo_milestone", 0)) == 2, "solo: solo milestone tracks reached floor 2")
+	_check(int(progress1.get("mission_five_victories", 0)) == 1, "solo: win counter progressed")
+	_check(not progress1.has("mission_first_summon") and not progress1.has("mission_party_of_three"), "solo: summon/party missions untouched by battle")
+	# Награды за задания закрыты до открытия гильдии.
+	var blocked_claim: Dictionary = session.claim_mission("mission_first_victory")
+	_check(String(blocked_claim.get("reason", "")) == "guild_locked", "solo: completed mission claim refused while locked")
+	var blocked_all: Dictionary = session.claim_completed_missions()
+	_check(String(blocked_all.get("reason", "")) == "guild_locked", "solo: completed missions claim refused while locked")
+	_check(session.gold == 100 + int(victory1.get("gold_reward", 0)) and (session.missions_state.get("claimed", {}) as Dictionary).is_empty(), "solo: refused claim adds no gold and marks nothing")
+	# Победы на этажах 2..5 открывают гильдию ровно один раз.
+	var unlock_events := 0
+	var last_step: Dictionary = {}
+	for floor_cleared in range(2, 6):
+		var step: Dictionary = session.apply_battle_result(true, {})
+		if bool(step.get("guild_unlocked_now", false)):
+			unlock_events += 1
+		if floor_cleared == 5:
+			last_step = step
+	_check(unlock_events == 1 and bool(last_step.get("guild_unlocked_now", false)), "solo: guild unlock event fires once on floor 5")
+	_check(session.floor_number == 6 and not session.is_guild_locked(), "solo: guild unlocked at floor 6")
+	var solo_view := {}
+	for entry in session.get_missions_view():
+		solo_view[String(entry.get("mission_id", ""))] = entry
+	_check(int((solo_view.get("mission_solo_milestone", {}) as Dictionary).get("progress", 0)) == 6 and bool((solo_view.get("mission_solo_milestone", {}) as Dictionary).get("completed", false)), "solo: solo milestone completed at floor 6")
+	_check(bool((solo_view.get("mission_five_victories", {}) as Dictionary).get("completed", false)), "solo: five victories mission completed")
+	_check(bool((solo_view.get("mission_floor_8", {}) as Dictionary).get("completed", true)) == false and int((solo_view.get("mission_floor_8", {}) as Dictionary).get("progress", 0)) == 6, "solo: floor 8 mission tracks floor 6 without completing")
+	# Первые награды после открытия: 40 + 60 + 80 + 120 = 300.
+	var claim: Dictionary = session.claim_completed_missions()
+	_check(bool(claim.get("ok", false)) and int(claim.get("total_gold", -1)) == 300, "solo: claimable missions total 300 gold after unlock (got %d)" % int(claim.get("total_gold", -1)))
+	_check(int(claim.get("count", -1)) == 4, "solo: four missions claimed after unlock")
+	# Призыв после открытия продвигает summon_heroes и party_size.
+	var gold_before_summon: int = session.gold
+	var summon: Dictionary = session.summon_heroes("", false, 20260101)
+	_check(bool(summon.get("ok", false)) and session.gold == gold_before_summon - 100, "solo: summon works after unlock and costs 100 (%s)" % String(summon.get("reason", "")))
+	var summon_report: Variant = summon.get("missions", null)
+	_check(typeof(summon_report) == TYPE_DICTIONARY and bool((summon_report as Dictionary).get("ok", false)), "solo: summon reports mission event")
+	var roster_report: Variant = summon.get("roster_missions", null)
+	_check(typeof(roster_report) == TYPE_DICTIONARY and bool((roster_report as Dictionary).get("ok", false)), "solo: summon reports roster mission event when hero joins party")
+	var party_size_after_summon := session.heroes.size()
+	_check(party_size_after_summon >= 2, "solo: summoned hero joins party (%d)" % party_size_after_summon)
+	var after_summon := {}
+	for entry in session.get_missions_view():
+		after_summon[String(entry.get("mission_id", ""))] = entry
+	_check(int((after_summon.get("mission_first_summon", {}) as Dictionary).get("progress", 0)) == 1, "solo: first summon mission progressed")
+	_check(bool((after_summon.get("mission_first_summon", {}) as Dictionary).get("completed", false)), "solo: first summon mission completed")
+	_check(int((after_summon.get("mission_party_of_three", {}) as Dictionary).get("progress", 0)) == party_size_after_summon, "solo: party size mission tracks party size")
+	# Добираем отряд до трёх героев детерминированными призывами.
+	var attempts := 0
+	while session.heroes.size() < 3 and attempts < 12:
+		attempts += 1
+		var extra: Dictionary = session.summon_heroes("", false, 3000000 + attempts)
+		if not bool(extra.get("ok", false)):
+			break
+	_check(session.heroes.size() == 3, "solo: party reaches three heroes by summons (%d)" % session.heroes.size())
+	var after_three := {}
+	for entry in session.get_missions_view():
+		after_three[String(entry.get("mission_id", ""))] = entry
+	_check(int((after_three.get("mission_party_of_three", {}) as Dictionary).get("progress", 0)) == 3, "solo: party of three mission reaches 3")
+	_check(bool((after_three.get("mission_party_of_three", {}) as Dictionary).get("completed", false)), "solo: party of three mission completed")
+	# Demote/promote возвращают отчёт по событиям состава.
+	var last_id := String(session.heroes[session.heroes.size() - 1].get("id", ""))
+	var demote: Dictionary = session.demote_party_hero(last_id)
+	var demote_report: Variant = demote.get("missions", null)
+	_check(bool(demote.get("ok", false)) and typeof(demote_report) == TYPE_DICTIONARY and bool((demote_report as Dictionary).get("ok", false)), "solo: demote works and reports roster mission event")
+	var promote: Dictionary = session.promote_reserve_hero(last_id)
+	var promote_report: Variant = promote.get("missions", null)
+	_check(bool(promote.get("ok", false)) and typeof(promote_report) == TYPE_DICTIONARY and bool((promote_report as Dictionary).get("ok", false)), "solo: promote works and reports roster mission event")
+	# Награды за призыв и отряд (60 + 80) доступны после открытия.
+	var claim_after: Dictionary = session.claim_completed_missions()
+	_check(bool(claim_after.get("ok", false)) and int(claim_after.get("total_gold", -1)) == 60 + 80, "solo: summon and party missions claim 140 gold (got %d)" % int(claim_after.get("total_gold", -1)))

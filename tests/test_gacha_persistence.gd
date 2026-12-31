@@ -98,12 +98,29 @@ func _content_with(banner: Dictionary, extra_heroes: Dictionary = {}) -> Diction
 		heroes[hero_id] = extra_heroes[hero_id]
 	return {"banners": [banner], "heroes": heroes}
 
+# Legacy-состояние (старый сейв): 5 фиксированных героев, гильдия открыта,
+# призыв доступен на любом этаже. Новая игра (solo start) создаёт одного
+# сгенерированного героя и блокирует призыв до этажа 6.
+func _apply_legacy_party(session: GameSession) -> void:
+	var party: Array[Dictionary] = HeroContentLoader.new().load_starting_party()
+	session.heroes.clear()
+	for hero in party:
+		session.heroes.append(hero.duplicate(true))
+	session.reserve.clear()
+	session.solo_start = false
+	session.starter_seed = 0
+	session.floor_number = 1
+	session.gold = 100
+
 func _new_session(content: Dictionary, path: String = TEST_PATH) -> GameSession:
 	var session = GameSession.new(path)
-	var fake_loader = FakeGachaLoader.new()
-	fake_loader.content = content
-	session.gacha_content_loader = fake_loader
+	if not content.is_empty():
+		var fake_loader = FakeGachaLoader.new()
+		fake_loader.content = content
+		session.gacha_content_loader = fake_loader
+	session.new_game_seed = 424242
 	session.load_or_create()
+	_apply_legacy_party(session)
 	return session
 
 func _cleanup_path(path: String) -> void:
@@ -146,21 +163,38 @@ func _base_payload() -> Dictionary:
 func _test_session_defaults_and_real_content() -> void:
 	_cleanup()
 	var session = GameSession.new(TEST_PATH)
+	session.new_game_seed = 424242
 	session.load_or_create()
 	_check(session.reserve.is_empty(), "defaults: reserve empty on new game")
 	var gacha_state: Dictionary = session.gacha_state
 	_check(int(gacha_state.get("total_pulls", -1)) == 0 and (gacha_state.get("banners", {}) as Dictionary).is_empty() and (gacha_state.get("duplicates", {}) as Dictionary).is_empty(), "defaults: gacha state empty")
-	_check(session.heroes.size() == 5, "defaults: party of five")
+	_check(session.heroes.size() == 1, "defaults: new game solo start has one generated hero")
+	_check(session.solo_start and session.starter_seed == 424242, "defaults: new game is solo start with injected seed")
+	_check(session.floor_number == 1 and session.gold == 100, "defaults: new game floor 1 and 100 gold")
+	_check(session.is_guild_locked(), "defaults: guild locked on new game")
+	if session.heroes.size() == 1:
+		var starter_id := String(session.heroes[0].get("id", ""))
+		_check(starter_id.begins_with("hero_") and starter_id.length() == 13, "defaults: generated starter id format (%s)" % starter_id)
+		_check(not ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"].has(starter_id), "defaults: generated starter not from fixed roster")
 	var content: Dictionary = session.get_gacha_content()
 	_check(not content.is_empty(), "defaults: real gacha content loads")
 	var banners: Array = content.get("banners", [])
 	_check(banners.size() == 1 and String((banners[0] as Dictionary).get("id", "")) == "banner_tower_call", "defaults: real banner available")
 	_check(session._gacha_content_error.is_empty(), "defaults: no content error")
+	# Legacy-состояние (старый сейв с 5 фиксированными героями) работает как раньше.
+	_cleanup()
+	var legacy_manager = SaveManagerScript.new(TEST_PATH)
+	var starting_party: Array[Dictionary] = HeroContentLoader.new().load_starting_party()
+	_check(legacy_manager.save_game({"heroes": starting_party, "reserve": [], "floor": 1, "gold": 100}), "defaults: legacy save written")
+	var legacy = GameSession.new(TEST_PATH)
+	legacy.load_or_create()
+	_check(legacy.heroes.size() == 5 and not legacy.solo_start and not legacy.is_guild_locked(), "defaults: legacy save keeps five unlocked heroes")
+	_check(String(legacy.heroes[0].get("id", "")) == "h001" and String(legacy.heroes[4].get("id", "")) == "h005", "defaults: legacy party ids")
+	_check(legacy.starter_seed == 0 and legacy.floor_number == 1 and legacy.gold == 100, "defaults: legacy save fields")
 
 func _test_save_roundtrip_and_legacy_compat() -> void:
 	_cleanup()
-	var session = GameSession.new(TEST_PATH)
-	session.load_or_create()
+	var session = _new_session({})
 	session.gold = 500
 	var pull: Dictionary = session.summon_heroes("", false, 424242)
 	_check(bool(pull.get("ok", false)), "roundtrip: real summon succeeds")
@@ -168,6 +202,7 @@ func _test_save_roundtrip_and_legacy_compat() -> void:
 	var manager = SaveManagerScript.new(TEST_PATH)
 	var loaded: Dictionary = manager.load_game()
 	_check(manager.last_load_status == SaveManagerScript.LOAD_OK, "roundtrip: save loads OK")
+	_check(bool(loaded.get("solo_start", true)) == false and int(loaded.get("starter_seed", -1)) == 0, "roundtrip: legacy payload keeps solo_start false and starter_seed 0")
 	_check(typeof(loaded.get("reserve", null)) == TYPE_ARRAY and typeof(loaded.get("gacha", null)) == TYPE_DICTIONARY, "roundtrip: reserve and gacha persisted")
 	_check((loaded.get("reserve", []) as Array).size() == session.reserve.size(), "roundtrip: reserve size persisted")
 	var loaded_gacha: Dictionary = loaded.get("gacha", {})
@@ -613,7 +648,9 @@ func _test_summon_content_unavailable() -> void:
 	broken.content = {}
 	broken.last_error = "fake gacha failure"
 	session.gacha_content_loader = broken
+	session.new_game_seed = 424242
 	session.load_or_create()
+	_apply_legacy_party(session)
 	session.gold = 100
 	var result: Dictionary = session.summon_heroes("", false, 1)
 	_check(not bool(result.get("ok", true)) and String(result.get("reason", "")) == "gacha_content_unavailable", "content unavailable: reason")
@@ -624,7 +661,9 @@ func _test_summon_content_unavailable() -> void:
 	var empty_loader = FakeGachaLoader.new()
 	empty_loader.content = {}
 	session2.gacha_content_loader = empty_loader
+	session2.new_game_seed = 424242
 	session2.load_or_create()
+	_apply_legacy_party(session2)
 	var result2: Dictionary = session2.summon_heroes("", false, 1)
 	_check(not bool(result2.get("ok", true)) and String(result2.get("reason", "")) == "gacha_content_unavailable", "content unavailable: empty loader rejected")
 

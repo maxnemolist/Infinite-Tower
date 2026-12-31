@@ -16,6 +16,7 @@ func _run_tests() -> void:
 	_test_heroes_are_restored_after_battle()
 	_test_floor_is_clamped()
 	_test_custom_rules()
+	_test_solo_floor_bonus()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -94,3 +95,36 @@ func _test_custom_rules() -> void:
 	_check(int(result.get("xp_reward", 0)) == 70, "custom rules: reported xp reward")
 	var defaults := {"reward_base_gold": 10, "reward_gold_per_floor": 2}
 	_check(service.victory_xp_reward(1, defaults) == 110, "custom rules: xp falls back to defaults")
+
+# Одиночный старт: на этажах 1..solo_floor_limit к награде добавляется
+# data-driven бонус; после рубежа и без solo_floor_limit — прежние формулы.
+func _test_solo_floor_bonus() -> void:
+	var service = BattleResultService.new()
+	var rules := {
+		"reward_base_gold": 30,
+		"reward_gold_per_floor": 5,
+		"reward_base_xp": 100,
+		"reward_xp_per_floor": 45,
+		"solo_floor_limit": 5,
+		"solo_reward_gold_bonus": 40,
+		"solo_reward_xp_bonus": 20
+	}
+	for floor_number in range(1, 6):
+		_check(service.victory_gold_reward(floor_number, rules) == 30 + 5 * floor_number + 40, "solo bonus: floor %d gold reward" % floor_number)
+		_check(service.victory_xp_reward(floor_number, rules) == 100 + 45 * floor_number + 20, "solo bonus: floor %d xp reward" % floor_number)
+	_check(service.victory_gold_reward(6, rules) == 30 + 5 * 6, "solo bonus: floor 6 has no solo gold bonus")
+	_check(service.victory_xp_reward(6, rules) == 100 + 45 * 6, "solo bonus: floor 6 has no solo xp bonus")
+	_check(service.victory_gold_reward(5, rules) == 95, "solo bonus: floor 5 gold 95")
+	_check(service.victory_xp_reward(5, rules) == 345, "solo bonus: floor 5 xp 345")
+	var no_solo := rules.duplicate(true)
+	no_solo.erase("solo_floor_limit")
+	_check(service.victory_gold_reward(1, no_solo) == 35, "solo bonus: zero limit disables gold bonus")
+	_check(service.victory_xp_reward(1, no_solo) == 145, "solo bonus: zero limit disables xp bonus")
+	var zero_bonus := rules.duplicate(true)
+	zero_bonus["solo_reward_gold_bonus"] = 0
+	zero_bonus["solo_reward_xp_bonus"] = 0
+	_check(service.victory_gold_reward(2, zero_bonus) == 40, "solo bonus: zero bonus keeps base formula")
+	_check(service.victory_xp_reward(2, zero_bonus) == 190, "solo bonus: zero xp bonus keeps base formula")
+	var negative_limit := rules.duplicate(true)
+	negative_limit["solo_floor_limit"] = 0
+	_check(service.victory_gold_reward(1, negative_limit) == 35, "solo bonus: disabled when limit is 0")

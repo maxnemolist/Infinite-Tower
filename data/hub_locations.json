@@ -14,7 +14,8 @@
       "description": "Мерцающий круг на площади, где откликаются на Зов Башни новые герои. Здесь можно призвать одного героя или сразу десятерых.",
       "anchor_x": 0.14,
       "anchor_y": 0.72,
-      "heroes_reside": false
+      "heroes_reside": false,
+      "requires_solo_clear": true
     },
     {
       "id": "hub_tavern",
@@ -24,7 +25,8 @@
       "description": "Очаг, горячий суп и разговоры до рассвета. Здесь герои отдыхают, делятся новостями и набираются сил перед новым днём.",
       "anchor_x": 0.32,
       "anchor_y": 0.58,
-      "heroes_reside": true
+      "heroes_reside": true,
+      "requires_solo_clear": false
     },
     {
       "id": "hub_merchant",
@@ -32,9 +34,10 @@
       "icon": "hub_merchant",
       "action": "merchant",
       "description": "Скрипучие полки, настои и честный торг. Лавочник продаёт лечебные настои, скупает лишнее и помогает передать припасы товарищам.",
-      "anchor_x": 0.60,
-      "anchor_y": 0.60,
-      "heroes_reside": false
+      "anchor_x": 0.6,
+      "anchor_y": 0.6,
+      "heroes_reside": false,
+      "requires_solo_clear": false
     },
     {
       "id": "hub_barracks",
@@ -44,7 +47,8 @@
       "description": "Походные койки, оружейные стойки и знамёна отряда. Здесь решается, кто отправится в бой, а кто подождёт в резерве.",
       "anchor_x": 0.79,
       "anchor_y": 0.55,
-      "heroes_reside": true
+      "heroes_reside": true,
+      "requires_solo_clear": true
     },
     {
       "id": "hub_mission_board",
@@ -54,7 +58,8 @@
       "description": "Свитки и записки от жителей окрестностей. За выполненные поручения гильдии положена награда золотом.",
       "anchor_x": 0.88,
       "anchor_y": 0.74,
-      "heroes_reside": false
+      "heroes_reside": false,
+      "requires_solo_clear": true
     },
     {
       "id": "hub_tower_gate",
@@ -62,9 +67,10 @@
       "icon": "hub_gate",
       "action": "tower",
       "description": "Каменная арка на тропе к Башне. За ней начинаются этажи испытаний, где отряд ждут сражения и добыча.",
-      "anchor_x": 0.50,
+      "anchor_x": 0.5,
       "anchor_y": 0.42,
-      "heroes_reside": false
+      "heroes_reside": false,
+      "requires_solo_clear": false
     }
   ]
 }

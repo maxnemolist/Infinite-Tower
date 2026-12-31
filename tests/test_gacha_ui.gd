@@ -1,6 +1,7 @@
 extends SceneTree
 
 const EventLogFormatter = preload("res://scripts/presentation/event_log_formatter.gd")
+const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 const InputAdapter = preload("res://scripts/input/input_adapter.gd")
 const SaveManagerScript = preload("res://scripts/core/save_manager.gd")
 
@@ -23,6 +24,7 @@ func _run() -> void:
 	await process_frame
 	_test_formatters()
 	await _test_ui()
+	await _test_solo_ui()
 	_cleanup()
 	print("\nGachaUI tests: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
@@ -45,6 +47,13 @@ func _load_saved() -> Dictionary:
 	var manager = SaveManagerScript.new(SAVE_PATH)
 	var loaded: Dictionary = manager.load_game()
 	return loaded if manager.last_load_status == SaveManagerScript.LOAD_OK else {}
+
+# Legacy-сейв (старый формат без solo_start): 5 фиксированных героев, гильдия
+# открыта, призыв доступен на любом этаже.
+func _write_legacy_save() -> bool:
+	var manager = SaveManagerScript.new(SAVE_PATH)
+	var party: Array[Dictionary] = HeroContentLoader.new().load_starting_party()
+	return manager.save_game({"heroes": party, "reserve": [], "floor": 1, "gold": 100})
 
 func _test_formatters() -> void:
 	var formatter = EventLogFormatter.new()
@@ -109,10 +118,12 @@ func _test_ui() -> void:
 	_check(scene != null, "ui: main scene loads")
 	if scene == null:
 		return
+	_check(_write_legacy_save(), "ui: legacy save pre-written")
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
 	root.add_child(game)
 	await process_frame
+	_check(not game.session.solo_start and not game.session.is_guild_locked(), "ui: legacy save loads unlocked")
 	_check(game.hero_container.get_child_count() == 5, "ui: five hero cards")
 	_check(game.summon_button != null and game.summon_button.text.contains("100"), "ui: summon button shows single cost")
 	_check(game.summon_multi_button != null and game.summon_multi_button.text.contains("900"), "ui: multi summon button shows cost")
@@ -180,5 +191,32 @@ func _test_ui() -> void:
 	game.battle_running = false
 	game._refresh_controls()
 	_check(not game.summon_button.disabled and not game.summon_multi_button.disabled, "ui: summon buttons enabled after battle")
+	game.queue_free()
+	await process_frame
+
+func _test_solo_ui() -> void:
+	_cleanup()
+	var scene: PackedScene = load("res://scenes/main.tscn")
+	_check(scene != null, "solo ui: main scene loads")
+	if scene == null:
+		return
+	var game = scene.instantiate()
+	game.save_manager.save_path = SAVE_PATH
+	game.session.new_game_seed = 424242
+	root.add_child(game)
+	await process_frame
+	_check(game.session.heroes.size() == 1 and game.session.solo_start, "solo ui: new game has one generated hero")
+	_check(game.session.is_guild_locked(), "solo ui: guild locked on new game")
+	_check(game.hero_container.get_child_count() == 1, "solo ui: one hero card rendered")
+	_check(game.summon_button.disabled and game.summon_button.text == "Призвать героя (100) (после этажа 5)", "solo ui: single summon disabled with lock caption (%s)" % game.summon_button.text)
+	_check(game.summon_button.tooltip_text == "Откроется после этажа 5", "solo ui: single summon tooltip explains lock")
+	_check(game.summon_multi_button.disabled and game.summon_multi_button.text == "Призыв ×10 (900) (после этажа 5)", "solo ui: multi summon disabled with lock caption (%s)" % game.summon_multi_button.text)
+	_check(game.summon_multi_button.tooltip_text == "Откроется после этажа 5", "solo ui: multi summon tooltip explains lock")
+	game.log_box.clear()
+	game.summon_button.pressed.emit()
+	await process_frame
+	var locked_log: String = game.log_box.get_parsed_text()
+	_check(locked_log.contains("Призыв не удался: сначала пройдите сольные этажи"), "solo ui: locked summon logs guild_locked reason")
+	_check(game.session.gold == 100 and game.heroes.size() == 1 and game.session.reserve.is_empty() and int(game.session.gacha_state.get("total_pulls", -1)) == 0, "solo ui: locked summon changes nothing")
 	game.queue_free()
 	await process_frame
