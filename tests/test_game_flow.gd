@@ -22,6 +22,7 @@ func _run() -> void:
 	await process_frame
 	await _test_full_flow()
 	await _test_consumable_persistence_ui()
+	await _test_restock_ui()
 	_cleanup()
 	print("\nGameFlow tests: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
@@ -59,6 +60,77 @@ func _first_damaged_hero(heroes: Array) -> bool:
 		if int(hero.get("hp", 0)) < int(hero.get("max_hp", 0)):
 			return true
 	return false
+
+func _test_restock_ui() -> void:
+	_cleanup()
+	var scene: PackedScene = load("res://scenes/main.tscn")
+	_check(scene != null, "restock UI: main scene loads")
+	if scene == null:
+		return
+	var game = scene.instantiate()
+	game.save_manager.save_path = SAVE_PATH
+	root.add_child(game)
+	await process_frame
+	game.session.floor_number = 3
+	(game.session.heroes[1]["rpg"] as Dictionary)["inventory"] = []
+	(game.session.heroes[0]["rpg"] as Dictionary)["inventory"] = [{"item_id": "item_restoration_draught", "quantity": 2}]
+	# Мира (h004) с низким здоровьем пьёт настой в бою (способности отключены), чтобы
+	# проверить порядок строк «израсходовано» → «получено» и что h004 с оставшимся
+	# настоем пополнение не получает.
+	var support: Dictionary = (game.session.heroes[3] as Dictionary).duplicate(true)
+	support["hp"] = 40
+	support["max_hp"] = 105
+	support["alive"] = true
+	var rules := {
+		"turn_interval": 0.85,
+		"max_advance_delta": 1.0,
+		"max_rounds_per_advance": 4,
+		"hero_damage_spread": 0,
+		"enemy_damage_spread": 0,
+		"enemy_count_base": 1,
+		"enemy_count_floor_divisor": 100,
+		"enemy_count_max": 1,
+		"enemy_hp_base": 1000,
+		"enemy_hp_per_floor": 0,
+		"enemy_hp_per_index": 0,
+		"enemy_attack_base": 0,
+		"enemy_attack_per_floor": 0,
+		"enemy_defense_base": 0,
+		"enemy_defense_per_floor": 0,
+		"enemy_names": ["Манекен"],
+		"rpg_abilities_enabled": false,
+		"rpg_equipment_enabled": false,
+		"rpg_consumables_enabled": true
+	}
+	var battle = BattleManagerScript.new(131)
+	battle.setup([support], 1, rules, game.session.get_rpg_catalogs())
+	battle.start()
+	battle.advance(0.85)
+	game.battle = battle
+	game._on_battle_finished(true)
+	await process_frame
+	_check(int(game.session.floor_number) == 4, "restock UI: floor advanced from 3 to 4")
+	var log_text: String = game.log_box.get_parsed_text()
+	_check(log_text.contains("Мира: израсходовано «Настой восстановления» ×1."), "restock UI: spent draught logged")
+	_check(log_text.contains("Лира: получено «Настой восстановления» ×1."), "restock UI: granted draught logged")
+	var spent_index := log_text.find("Мира: израсходовано «Настой восстановления» ×1.")
+	var granted_index := log_text.find("Лира: получено «Настой восстановления» ×1.")
+	_check(spent_index >= 0 and granted_index > spent_index, "restock UI: spent line precedes granted line")
+	var h002_inventory: Array = game.session.heroes[1]["rpg"]["inventory"]
+	_check(h002_inventory.size() == 1 and String((h002_inventory[0] as Dictionary).get("item_id", "")) == "item_restoration_draught" and int((h002_inventory[0] as Dictionary).get("quantity", 0)) == 1, "restock UI: hero without consumables gets draught")
+	_check(int(((game.session.heroes[0]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 2, "restock UI: stocked hero untouched")
+	var h004_inventory: Array = game.session.heroes[3]["rpg"]["inventory"]
+	_check(h004_inventory.size() == 1 and int((h004_inventory[0] as Dictionary).get("quantity", 0)) == 1, "restock UI: hero who spent one of two draughts does not get restocked")
+	var saved := _load_saved()
+	var saved_heroes: Array = saved.get("heroes", [])
+	var saved_ok := saved_heroes.size() == 5
+	if saved_ok:
+		var saved_inventory: Array = (saved_heroes[1]["rpg"] as Dictionary).get("inventory", [])
+		saved_ok = saved_inventory.size() == 1 and String((saved_inventory[0] as Dictionary).get("item_id", "")) == "item_restoration_draught" and int((saved_inventory[0] as Dictionary).get("quantity", 0)) == 1
+	_check(saved_ok, "restock UI: granted draught autosaved with item id and quantity")
+	game.queue_free()
+	await process_frame
+	_cleanup()
 
 func _test_consumable_persistence_ui() -> void:
 	_cleanup()

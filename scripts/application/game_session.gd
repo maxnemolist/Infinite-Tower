@@ -18,6 +18,11 @@ const COMMANDER_ACTION_EVENTS := {
 	"reprimand": "commander_unfair",
 	"rest": "rest"
 }
+# Пополнение расходников (TD-44): победа на этаже, кратном шагу, выдаёт герою
+# без лечебных расходников 1 «Настой восстановления» (если предмет валиден в
+# каталоге и в инвентаре есть место).
+const CONSUMABLE_RESTOCK_FLOOR_STEP := 3
+const CONSUMABLE_RESTOCK_ITEM_ID := "item_restoration_draught"
 
 var save_manager: SaveManager
 var save_repository: SaveRepository:
@@ -98,6 +103,7 @@ func save_progress() -> bool:
 	return save_repository.save_game({"heroes": heroes, "floor": floor_number, "gold": gold, "guild_time": guild_time})
 
 func apply_battle_result(victory: bool, rules: Dictionary = {}, consumable_usage: Dictionary = {}) -> Dictionary:
+	var floor_before := floor_number
 	var result: Dictionary = battle_result_service.apply_battle_result(heroes, floor_number, gold, victory, rules)
 	floor_number = int(result.get("floor", floor_number))
 	gold = int(result.get("gold", gold))
@@ -147,7 +153,94 @@ func apply_battle_result(victory: bool, rules: Dictionary = {}, consumable_usage
 		spent_total += int((spent_entry as Dictionary).get("quantity", 0))
 	result["consumables_spent"] = spent
 	result["consumables_spent_total"] = spent_total
+	# Пополнение расходников: победа на каждом CONSUMABLE_RESTOCK_FLOOR_STEP-м
+	# этаже (этаж победы — floor_before) выдаёт героям без лечебных расходников
+	# по 1 «Настою восстановления». Идёт после списания usage, поэтому герой,
+	# израсходовавший последний настой в этом бою, получает новый.
+	var granted: Array = []
+	if victory and CONSUMABLE_RESTOCK_FLOOR_STEP > 0 and floor_before > 0 and floor_before % CONSUMABLE_RESTOCK_FLOOR_STEP == 0:
+		granted = _restock_rpg_consumables()
+	var granted_total := 0
+	for granted_entry in granted:
+		granted_total += int((granted_entry as Dictionary).get("quantity", 0))
+	result["consumables_granted"] = granted
+	result["consumables_granted_total"] = granted_total
 	return result
+
+# Выдаёт по 1 «Настою восстановления» героям с валидным `hero.rpg` (непустой
+# словарь) без лечебных расходников в `inventory`. Пропускаются: герои без
+# непустого `id`, без `rpg`/с пустым `rpg`/с не-массивом `inventory`, герои с
+# любым лечебным расходником (`RpgProfileModel.is_healing_consumable`: предмет
+# каталога `potion` + тег `consumable` + непустой `heal_dice`), герои с полным
+# инвентарём (`MAX_INVENTORY_ITEMS`). Отсутствующий `inventory` создаётся как `[]`.
+# Возвращает список выданных записей `{hero_id, hero_name, item_id, item_name,
+# quantity}` (пустой, если каталоги недоступны или предмет каталога невалиден).
+func _restock_rpg_consumables() -> Array:
+	var granted: Array = []
+	var catalogs := _get_rpg_catalogs()
+	if catalogs.is_empty():
+		return granted
+	var items_index := {}
+	var raw_items: Variant = catalogs.get("items", [])
+	if typeof(raw_items) == TYPE_ARRAY:
+		for item_entry in (raw_items as Array):
+			if typeof(item_entry) == TYPE_DICTIONARY and typeof(item_entry.get("id")) == TYPE_STRING:
+				items_index[String(item_entry["id"]).strip_edges()] = item_entry
+	if not items_index.has(CONSUMABLE_RESTOCK_ITEM_ID):
+		return granted
+	var restock_item: Dictionary = items_index[CONSUMABLE_RESTOCK_ITEM_ID]
+	if not _is_healing_consumable_item(restock_item):
+		return granted
+	var item_name := String(restock_item.get("name", CONSUMABLE_RESTOCK_ITEM_ID)).strip_edges()
+	if item_name.is_empty():
+		item_name = CONSUMABLE_RESTOCK_ITEM_ID
+	for hero in heroes:
+		var hero_id := String(hero.get("id", "")).strip_edges()
+		if hero_id.is_empty():
+			continue
+		var raw_rpg: Variant = hero.get("rpg", null)
+		if typeof(raw_rpg) != TYPE_DICTIONARY:
+			continue
+		var rpg: Dictionary = raw_rpg
+		if rpg.is_empty():
+			continue
+		var raw_inventory: Variant = rpg.get("inventory", null)
+		var inventory: Array = []
+		if raw_inventory != null:
+			if typeof(raw_inventory) != TYPE_ARRAY:
+				continue
+			inventory = raw_inventory
+		var has_healing_consumable := false
+		for entry_value in inventory:
+			if typeof(entry_value) != TYPE_DICTIONARY:
+				continue
+			var entry: Dictionary = entry_value
+			var entry_item_id := String(entry.get("item_id", "")).strip_edges()
+			if entry_item_id.is_empty():
+				continue
+			if entry_item_id == CONSUMABLE_RESTOCK_ITEM_ID:
+				has_healing_consumable = true
+				break
+			if items_index.has(entry_item_id) and _is_healing_consumable_item(items_index[entry_item_id]):
+				has_healing_consumable = true
+				break
+		if has_healing_consumable:
+			continue
+		if inventory.size() >= RpgProfileModel.MAX_INVENTORY_ITEMS:
+			continue
+		inventory.append({"item_id": CONSUMABLE_RESTOCK_ITEM_ID, "quantity": 1})
+		rpg["inventory"] = inventory
+		granted.append({
+			"hero_id": hero_id,
+			"hero_name": String(hero.get("name", "Герой")),
+			"item_id": CONSUMABLE_RESTOCK_ITEM_ID,
+			"item_name": item_name,
+			"quantity": 1
+		})
+	return granted
+
+func _is_healing_consumable_item(item: Dictionary) -> bool:
+	return _rpg_model.is_healing_consumable(item)
 
 # Decrements hero.rpg.inventory quantities according to battle usage:
 # usage = {hero_id: {item_id: used_count}}. Unknown heroes, items missing from

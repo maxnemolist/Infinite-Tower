@@ -1,6 +1,6 @@
 # RPG Equipment — этап 5 D&D-inspired слоя (экипировка в бою, первый срез)
 
-**Статус:** этап 5 плана `docs/DND_CONTENT_AUDIT.md` §9 выполнен частично: боевые модификаторы от надетой экипировки в `BattleManager`; инвентарь `hero.rpg.inventory` и расходники в бою — отдельный срез `docs/RPG_INVENTORY_CONSUMABLES.md`. Безделушки с эффектами, выбор экипировки в UI, персистентный расход/выдача предметов и учёт свойств оружия/типов урона не реализованы (TD-44).
+**Статус:** этап 5 плана `docs/DND_CONTENT_AUDIT.md` §9 выполнен частично: боевые модификаторы от надетой экипировки в `BattleManager`; инвентарь `hero.rpg.inventory`, расходники в бою, списание израсходованного и пополнение расходников (победа на этаже, кратном 3) — отдельные срезы `docs/RPG_INVENTORY_CONSUMABLES.md`. Безделушки с эффектами, выбор экипировки в UI, выдача/покупка/передача предметов, расход вне боя и учёт свойств оружия/типов урона не реализованы (TD-44).
 **Дата:** 2026-12-31.
 **Связанные документы:** `docs/RPG_CONTENT_SLICE.md`, `docs/RPG_PROFILE_INTEGRATION.md`, `docs/HERO_PROGRESSION.md`, `docs/RPG_COMBAT_ADAPTATION.md`, `docs/ROADMAP.md`, `docs/TECHNICAL_DEBT.md`.
 

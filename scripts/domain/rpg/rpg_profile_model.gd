@@ -233,12 +233,8 @@ func validate(raw: Variant, catalogs: Dictionary, hero_level: Variant, label: St
 			if not items_catalog.has(item_id):
 				return _fail_result(label, "inventory[%d]: неизвестный предмет %s" % [index, item_id])
 			var item_entry: Dictionary = items_catalog[item_id]
-			var item_tags: Variant = item_entry.get("tags", [])
-			var is_consumable := String(item_entry.get("item_type", "")) == "potion" and typeof(item_tags) == TYPE_ARRAY and (item_tags as Array).has("consumable")
-			if not is_consumable:
-				return _fail_result(label, "inventory[%d]: предмет %s не является расходуемым" % [index, item_id])
-			if not _is_nonempty_string(item_entry.get("heal_dice")):
-				return _fail_result(label, "inventory[%d]: у предмета %s нет heal_dice" % [index, item_id])
+			if not is_healing_consumable(item_entry):
+				return _fail_result(label, "inventory[%d]: предмет %s не является лечебным расходуемым" % [index, item_id])
 			var quantity_value: Variant = entry["quantity"]
 			if not _is_integral_number(quantity_value):
 				return _fail_result(label, "inventory[%d].quantity должно быть целым" % index)
@@ -365,6 +361,16 @@ func _check_keys(dict: Dictionary, allowed: Array, required: Array) -> String:
 		if not dict.has(key):
 			return "отсутствует поле %s" % key
 	return ""
+
+# Единый предикат лечебного расходуемого предмета: `potion` с тегом `consumable`
+# и непустым `heal_dice` (используется валидацией inventory и пополнением расходников).
+func is_healing_consumable(item_entry: Dictionary) -> bool:
+	if String(item_entry.get("item_type", "")) != "potion":
+		return false
+	var tags: Variant = item_entry.get("tags", [])
+	if typeof(tags) != TYPE_ARRAY or not (tags as Array).has("consumable"):
+		return false
+	return _is_nonempty_string(item_entry.get("heal_dice"))
 
 func _is_nonempty_string(value: Variant) -> bool:
 	return typeof(value) == TYPE_STRING and not String(value).strip_edges().is_empty()
