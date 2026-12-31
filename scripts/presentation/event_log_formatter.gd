@@ -39,7 +39,16 @@ const PURCHASE_FAILURE_LABELS := {
 	"total_cost_limit": "сумма покупки слишком велика",
 	"not_enough_gold": "недостаточно золота",
 	"quantity_limit": "превышен предел количества",
-	"inventory_full": "инвентарь заполнен"
+	"inventory_full": "инвентарь заполнен",
+	"item_not_allowed": "предмет недоступен для этой операции",
+	"not_enough_item": "недостаточно предметов",
+	"gold_limit": "запас золота достиг предела",
+	"same_hero": "нельзя передать предмет самому себе",
+	"target_hero_not_found": "герой-получатель не найден",
+	"target_hero_without_rpg": "у получателя нет RPG-профиля",
+	"target_invalid_inventory": "инвентарь получателя повреждён",
+	"target_quantity_limit": "у получателя превышен предел количества",
+	"target_inventory_full": "инвентарь получателя заполнен"
 }
 
 func format_battle_event(event: Dictionary) -> String:
@@ -160,7 +169,42 @@ func format_item_purchased(result: Dictionary) -> String:
 	var gold := maxi(0, int(result.get("gold", 0)))
 	return "%s: куплено «%s» ×%d за %d золота (осталось %d)." % [hero_name, item_name, quantity, total_cost, gold]
 
+# Продажа лечебного расходника: `<герой>: продано «<предмет>» ×N за M золота (осталось G).`
+func format_item_sold(result: Dictionary) -> String:
+	var hero_name := String(result.get("hero_name", "")).strip_edges()
+	if hero_name.is_empty():
+		hero_name = "Герой"
+	var item_name := String(result.get("item_name", "")).strip_edges()
+	if item_name.is_empty():
+		item_name = "Предмет"
+	var quantity := maxi(0, int(result.get("quantity", 0)))
+	if quantity <= 0:
+		return ""
+	var total_gold := maxi(0, int(result.get("total_gold", 0)))
+	var gold := maxi(0, int(result.get("gold", 0)))
+	return "%s: продано «%s» ×%d за %d золота (осталось %d)." % [hero_name, item_name, quantity, total_gold, gold]
+
+# Передача лечебного расходника: `<откуда> → <куда>: передано «<предмет>» ×N.`
+func format_item_transferred(result: Dictionary) -> String:
+	var from_name := String(result.get("from_hero_name", "")).strip_edges()
+	if from_name.is_empty():
+		from_name = "Герой"
+	var to_name := String(result.get("to_hero_name", "")).strip_edges()
+	if to_name.is_empty():
+		to_name = "Герой"
+	var item_name := String(result.get("item_name", "")).strip_edges()
+	if item_name.is_empty():
+		item_name = "Предмет"
+	var quantity := maxi(0, int(result.get("quantity", 0)))
+	if quantity <= 0:
+		return ""
+	return "%s → %s: передано «%s» ×%d." % [from_name, to_name, item_name, quantity]
+
 func purchase_failure_label(reason: String) -> String:
+	return String(PURCHASE_FAILURE_LABELS.get(reason, reason))
+
+# Единые подписи причин для операций с инвентарём (покупка/продажа/передача/выдача).
+func item_failure_label(reason: String) -> String:
 	return String(PURCHASE_FAILURE_LABELS.get(reason, reason))
 
 func format_skill_check(check: Dictionary) -> String:

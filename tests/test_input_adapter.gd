@@ -18,6 +18,7 @@ func _run_tests() -> void:
 	_test_send_command()
 	_test_guild_day_command()
 	_test_buy_command()
+	_test_item_commands()
 	_test_commander_commands()
 	_test_key_bindings()
 
@@ -95,6 +96,24 @@ func _test_buy_command() -> void:
 	button.free()
 	_check(InputAdapter.CMD_BUY_ITEM == "buy_item", "buy item: constant name")
 
+func _test_item_commands() -> void:
+	_commands.clear()
+	var adapter = InputAdapter.new()
+	adapter.command_requested.connect(_record)
+	var sell_button := Button.new()
+	adapter.bind_button(sell_button, InputAdapter.CMD_SELL_ITEM)
+	sell_button.pressed.emit()
+	var transfer_button := Button.new()
+	adapter.bind_button(transfer_button, InputAdapter.CMD_TRANSFER_ITEM)
+	transfer_button.pressed.emit()
+	_check(_commands.size() == 2 and String(_commands[0]["command"]) == "sell_item" and String(_commands[1]["command"]) == "transfer_item", "item commands: buttons emit sell/transfer")
+	sell_button.free()
+	transfer_button.free()
+	_commands.clear()
+	_check(adapter.handle_key_event(_make_key_event(KEY_V)) and _commands.size() == 1 and String(_commands[0]["command"]) == "sell_item", "item commands: key V emits sell")
+	_check(adapter.handle_key_event(_make_key_event(KEY_N)) and _commands.size() == 2 and String(_commands[1]["command"]) == "transfer_item", "item commands: key N emits transfer")
+	_check(not adapter.handle_key_event(_make_key_event(KEY_V, true, true)) and _commands.size() == 2, "item commands: key repeat ignored")
+
 func _test_commander_commands() -> void:
 	_commands.clear()
 	var adapter = InputAdapter.new()
@@ -127,6 +146,9 @@ func _test_key_bindings() -> void:
 	_check(adapter.key_bindings.get(KEY_2, "") == InputAdapter.CMD_REPRIMAND, "keys: 2 maps to reprimand")
 	_check(adapter.key_bindings.get(KEY_3, "") == InputAdapter.CMD_REST, "keys: 3 maps to rest")
 	_check(adapter.key_bindings.get(KEY_B, "") == InputAdapter.CMD_BUY_ITEM, "keys: B maps to buy item")
+	_check(adapter.key_bindings.get(KEY_V, "") == InputAdapter.CMD_SELL_ITEM, "keys: V maps to sell item")
+	_check(adapter.key_bindings.get(KEY_N, "") == InputAdapter.CMD_TRANSFER_ITEM, "keys: N maps to transfer item")
+	_check(InputAdapter.CMD_SELL_ITEM == "sell_item" and InputAdapter.CMD_TRANSFER_ITEM == "transfer_item", "keys: sell/transfer command constants")
 	_check(adapter.key_bindings.get(KEY_SPACE, "") == InputAdapter.CMD_TOGGLE_PAUSE, "keys: Space maps to pause")
 	_check(adapter.key_bindings.get(KEY_ENTER, "") == InputAdapter.CMD_START_BATTLE, "keys: Enter maps to start battle")
 	_check(adapter.key_bindings.get(KEY_F, "") == InputAdapter.CMD_FOCUS_TARGET, "keys: F maps to focus order")

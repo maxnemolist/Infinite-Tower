@@ -25,6 +25,7 @@ func _run() -> void:
 	await _test_consumable_persistence_ui()
 	await _test_restock_ui()
 	await _test_purchase_ui()
+	await _test_item_ui()
 	_cleanup()
 	print("\nGameFlow tests: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
@@ -194,6 +195,133 @@ func _test_purchase_ui() -> void:
 	game.battle_running = false
 	game._refresh_controls()
 	_check(not game.buy_button.disabled, "purchase UI: buy button enabled outside battle")
+	game.queue_free()
+	await process_frame
+	_cleanup()
+
+func _test_item_ui() -> void:
+	_cleanup()
+	var scene: PackedScene = load("res://scenes/main.tscn")
+	_check(scene != null, "item UI: main scene loads")
+	if scene == null:
+		return
+	var game = scene.instantiate()
+	game.save_manager.save_path = SAVE_PATH
+	root.add_child(game)
+	await process_frame
+	_check(game.sell_button != null and game.sell_button.focus_mode == Control.FOCUS_NONE, "item UI: sell button created without focus")
+	_check(game.transfer_button != null and game.transfer_button.focus_mode == Control.FOCUS_NONE, "item UI: transfer button created without focus")
+	_check(not game.sell_button.disabled and not game.transfer_button.disabled, "item UI: sell/transfer buttons enabled initially")
+	# Продажа: выбран h002 (1 настой) → стек удалён, золото 100 → 125.
+	(game.hero_container.get_child(1) as Button).pressed.emit()
+	await process_frame
+	game.sell_button.pressed.emit()
+	await process_frame
+	_check(int(game.gold) == 125, "item UI: sell adds 25 gold")
+	_check(game.log_box.get_parsed_text().contains("Лира: продано «Настой восстановления» ×1 за 25 золота (осталось 125)."), "item UI: sold line logged")
+	_check((game.session.heroes[1]["rpg"]["inventory"] as Array).is_empty(), "item UI: sold stack removed")
+	var saved := _load_saved()
+	_check(int(saved.get("gold", -1)) == 125, "item UI: sold gold autosaved")
+	var saved_inv_ok := false
+	var saved_heroes: Array = saved.get("heroes", [])
+	if saved_heroes.size() == 5:
+		var saved_inv: Array = (saved_heroes[1]["rpg"] as Dictionary).get("inventory", [])
+		saved_inv_ok = saved_inv.is_empty()
+	_check(saved_inv_ok, "item UI: sold inventory autosaved")
+	_check(game.hero_detail_label.text.contains("Инвентарь: —"), "item UI: hero detail shows empty inventory after sell")
+	game.sell_button.pressed.emit()
+	await process_frame
+	_check(int(game.gold) == 125 and game.log_box.get_parsed_text().contains("Не удалось продать предмет: недостаточно предметов"), "item UI: failed sell logged without changes")
+	# Передача: выбран h001 (1 настой) → следующий герой h002 (пустой) получает 1.
+	(game.hero_container.get_child(0) as Button).pressed.emit()
+	await process_frame
+	game.transfer_button.pressed.emit()
+	await process_frame
+	_check((game.session.heroes[0]["rpg"]["inventory"] as Array).is_empty(), "item UI: transfer removes source stack")
+	var h002_inv: Array = game.session.heroes[1]["rpg"]["inventory"]
+	_check(h002_inv.size() == 1 and int((h002_inv[0] as Dictionary).get("quantity", 0)) == 1, "item UI: transfer adds to next hero")
+	_check(game.log_box.get_parsed_text().contains("Рейн → Лира: передано «Настой восстановления» ×1."), "item UI: transfer line logged")
+	_check(game.hero_detail_label.text.contains("Инвентарь: —"), "item UI: source detail updated after transfer")
+	var saved2 := _load_saved()
+	var saved2_ok := false
+	var saved2_heroes: Array = saved2.get("heroes", [])
+	if saved2_heroes.size() == 5:
+		saved2_ok = (saved2_heroes[0]["rpg"]["inventory"] as Array).is_empty() and int(((saved2_heroes[1]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 1
+	_check(saved2_ok, "item UI: transfer autosaved")
+	# Клавиша V продаёт у выбранного h002 (1 → 0, золото 125 → 150).
+	game._select_hero("h002")
+	await process_frame
+	var sell_key := InputEventKey.new()
+	sell_key.keycode = KEY_V
+	sell_key.pressed = true
+	game._unhandled_input(sell_key)
+	await process_frame
+	_check(int(game.gold) == 150 and (game.session.heroes[1]["rpg"]["inventory"] as Array).is_empty(), "item UI: keyboard V sells for selected hero")
+	# Клавиша N передаёт от выбранного h004 (2 → 1) следующему h005 (1 → 2).
+	game._select_hero("h004")
+	await process_frame
+	var transfer_key := InputEventKey.new()
+	transfer_key.keycode = KEY_N
+	transfer_key.pressed = true
+	game._unhandled_input(transfer_key)
+	await process_frame
+	var h004_inv: Array = game.session.heroes[3]["rpg"]["inventory"]
+	var h005_inv: Array = game.session.heroes[4]["rpg"]["inventory"]
+	_check(h004_inv.size() == 1 and int((h004_inv[0] as Dictionary).get("quantity", 0)) == 1, "item UI: keyboard N transfers from selected hero")
+	_check(h005_inv.size() == 1 and int((h005_inv[0] as Dictionary).get("quantity", 0)) == 2, "item UI: keyboard N targets next hero")
+	_check(game.log_box.get_parsed_text().contains("Мира → Бран: передано «Настой восстановления» ×1."), "item UI: keyboard transfer logged")
+	# Замыкание передачи: h005 (2) → h001 (пустой) → 1.
+	game._select_hero("h005")
+	await process_frame
+	game.transfer_button.pressed.emit()
+	await process_frame
+	var h001_wrap_inv: Array = game.session.heroes[0]["rpg"]["inventory"]
+	_check(h001_wrap_inv.size() == 1 and int((h001_wrap_inv[0] as Dictionary).get("quantity", 0)) == 1, "item UI: transfer wraps from last hero to first")
+	_check(game.log_box.get_parsed_text().contains("Бран → Рейн: передано «Настой восстановления» ×1."), "item UI: wrap transfer logged")
+	_check(game._next_transfer_target_id("h005") == "h001" and game._next_transfer_target_id("") == "" and game._next_transfer_target_id(" h005 ") == "h001", "item UI: transfer target resolution (wrap, empty, trimmed)")
+	# Нет валидного получателя (у остальных пустые id) → кнопка недоступна.
+	var saved_ids: Array = []
+	for hero in game.session.heroes:
+		saved_ids.append(String(hero.get("id", "")))
+	game._select_hero("h001")
+	for index in range(1, game.session.heroes.size()):
+		game.session.heroes[index]["id"] = "  "
+	game._refresh_controls()
+	_check(game.transfer_button.disabled, "item UI: transfer disabled when no valid recipient")
+	for index in range(game.session.heroes.size()):
+		game.session.heroes[index]["id"] = String(saved_ids[index])
+	game._select_hero("h001")
+	game._refresh_controls()
+	_check(not game.transfer_button.disabled, "item UI: transfer enabled after ids restored")
+	# Один герой в отряде → передача недоступна.
+	var party_snapshot: Array[Dictionary] = []
+	for hero in game.session.heroes:
+		party_snapshot.append(hero)
+	var single_party: Array[Dictionary] = [party_snapshot[0]]
+	game.session.heroes = single_party
+	game._refresh_controls()
+	_check(game.transfer_button.disabled, "item UI: transfer disabled with single hero")
+	game.session.heroes = party_snapshot
+	game._select_hero("h002")
+	game._refresh_controls()
+	_check(not game.transfer_button.disabled, "item UI: transfer enabled after party restored")
+	# Недоступность без выбранного героя и в бою.
+	game._select_hero("missing")
+	_check(game.sell_button.disabled and game.transfer_button.disabled, "item UI: sell/transfer disabled for unknown selection")
+	game._select_hero("h002")
+	_check(not game.sell_button.disabled and not game.transfer_button.disabled, "item UI: sell/transfer enabled for selected hero")
+	game.battle_running = true
+	game._refresh_controls()
+	_check(game.sell_button.disabled and game.transfer_button.disabled, "item UI: sell/transfer disabled during battle")
+	var battle_sell_key := InputEventKey.new()
+	battle_sell_key.keycode = KEY_V
+	battle_sell_key.pressed = true
+	game._unhandled_input(battle_sell_key)
+	await process_frame
+	_check(int(game.gold) == 150, "item UI: keyboard V ignored during battle")
+	game.battle_running = false
+	game._refresh_controls()
+	_check(not game.sell_button.disabled and not game.transfer_button.disabled, "item UI: sell/transfer enabled outside battle")
 	game.queue_free()
 	await process_frame
 	_cleanup()

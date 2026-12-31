@@ -21,6 +21,7 @@ func _run_tests() -> void:
 	_test_event_log_guild()
 	_test_event_log_commander()
 	_test_event_log_purchase()
+	_test_event_log_item_operations()
 	_test_event_log_skill_check()
 
 func _check(condition: bool, message: String) -> void:
@@ -296,6 +297,42 @@ func _test_event_log_purchase() -> void:
 	_check(formatter.purchase_failure_label("invalid_quantity") == "некорректное количество", "purchase: invalid quantity label")
 	_check(formatter.purchase_failure_label("total_cost_limit") == "сумма покупки слишком велика", "purchase: total cost limit label")
 	_check(formatter.purchase_failure_label("custom") == "custom", "purchase: unknown failure passthrough")
+
+func _test_event_log_item_operations() -> void:
+	var formatter = EventLogFormatter.new()
+	var sold: String = formatter.format_item_sold({
+		"hero_name": "Мира",
+		"item_name": "Настой восстановления",
+		"quantity": 2,
+		"total_gold": 50,
+		"gold": 150
+	})
+	_check(sold == "Мира: продано «Настой восстановления» ×2 за 50 золота (осталось 150).", "sell: formatted line")
+	var sold_fallback: String = formatter.format_item_sold({"quantity": 1})
+	_check(sold_fallback == "Герой: продано «Предмет» ×1 за 0 золота (осталось 0).", "sell: fallback names and numbers")
+	_check(formatter.format_item_sold({"quantity": 0, "total_gold": 25}) == "", "sell: zero quantity returns empty")
+	_check(formatter.format_item_sold({}) == "", "sell: empty entry returns empty")
+	var transferred: String = formatter.format_item_transferred({
+		"from_hero_name": "Рейн",
+		"to_hero_name": "Лира",
+		"item_name": "Настой восстановления",
+		"quantity": 1
+	})
+	_check(transferred == "Рейн → Лира: передано «Настой восстановления» ×1.", "transfer: formatted line")
+	var transferred_fallback: String = formatter.format_item_transferred({"quantity": 2})
+	_check(transferred_fallback == "Герой → Герой: передано «Предмет» ×2.", "transfer: fallback names")
+	_check(formatter.format_item_transferred({"quantity": 0}) == "", "transfer: zero quantity returns empty")
+	_check(formatter.format_item_transferred({}) == "", "transfer: empty entry returns empty")
+	_check(formatter.item_failure_label("not_enough_item") == "недостаточно предметов", "item failure: not enough item label")
+	_check(formatter.item_failure_label("same_hero") == "нельзя передать предмет самому себе", "item failure: same hero label")
+	_check(formatter.item_failure_label("gold_limit") == "запас золота достиг предела", "item failure: gold limit label")
+	_check(formatter.item_failure_label("item_not_allowed") == "предмет недоступен для этой операции", "item failure: item not allowed label")
+	_check(formatter.item_failure_label("target_hero_not_found") == "герой-получатель не найден", "item failure: target not found label")
+	_check(formatter.item_failure_label("target_hero_without_rpg") == "у получателя нет RPG-профиля", "item failure: target without rpg label")
+	_check(formatter.item_failure_label("target_invalid_inventory") == "инвентарь получателя повреждён", "item failure: target invalid inventory label")
+	_check(formatter.item_failure_label("target_quantity_limit") == "у получателя превышен предел количества", "item failure: target quantity limit label")
+	_check(formatter.item_failure_label("target_inventory_full") == "инвентарь получателя заполнен", "item failure: target inventory full label")
+	_check(formatter.item_failure_label("unknown_reason") == "unknown_reason", "item failure: unknown passthrough")
 
 func _test_event_log_skill_check() -> void:
 	var formatter = EventLogFormatter.new()

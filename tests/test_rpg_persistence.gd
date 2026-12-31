@@ -41,6 +41,7 @@ func _run_tests() -> void:
 	_test_game_session_consumes_inventory()
 	_test_restock_inventory()
 	_test_purchase_inventory()
+	_test_item_transfer_sell_grant()
 	_test_broken_rpg_catalogs()
 	_test_level_cap()
 	_test_null_rpg_on_disk()
@@ -760,6 +761,257 @@ func _test_purchase_inventory() -> void:
 	_check(reloaded.gold == 50, "purchase roundtrip: gold persists")
 	var reloaded_inventory: Array = (reloaded.heroes[1]["rpg"] as Dictionary).get("inventory", [])
 	_check(reloaded_inventory.size() == 1 and String((reloaded_inventory[0] as Dictionary).get("item_id", "")) == "item_restoration_draught" and int((reloaded_inventory[0] as Dictionary).get("quantity", 0)) == 2, "purchase roundtrip: bought draught persists")
+	_cleanup()
+
+func _test_item_transfer_sell_grant() -> void:
+	# 1) grant: выдача без оплаты.
+	_cleanup()
+	var grant_session = GameSession.new(TEST_PATH_SESSION)
+	grant_session.load_or_create()
+	var grant1: Dictionary = grant_session.grant_item("h001")
+	_check(bool(grant1.get("ok", false)) and String(grant1.get("reason", "")) == "", "grant: basic grant ok")
+	_check(String(grant1.get("hero_id", "")) == "h001" and String(grant1.get("hero_name", "")) == "Рейн", "grant: hero fields")
+	_check(String(grant1.get("item_id", "")) == "item_restoration_draught" and String(grant1.get("item_name", "")) == "Настой восстановления", "grant: item fields")
+	_check(int(grant1.get("quantity", 0)) == 1 and int(grant1.get("quantity_after", 0)) == 2 and grant_session.gold == 100, "grant: stack incremented without gold change")
+	_check(not grant1.has("gold"), "grant: result has no gold field")
+	(grant_session.heroes[1]["rpg"] as Dictionary)["inventory"] = []
+	var grant2: Dictionary = grant_session.grant_item(" h002 ", " item_restoration_draught ", 2.0)
+	_check(bool(grant2.get("ok", false)) and int(grant2.get("quantity", 0)) == 2 and int(grant2.get("quantity_after", 0)) == 2, "grant: quantity 2 into empty inventory with trimmed ids")
+	(grant_session.heroes[2]["rpg"] as Dictionary).erase("inventory")
+	var grant3: Dictionary = grant_session.grant_item("h003")
+	_check(bool(grant3.get("ok", false)) and int(grant3.get("quantity_after", 0)) == 1, "grant: missing inventory created")
+	var created_inventory: Variant = (grant_session.heroes[2]["rpg"] as Dictionary).get("inventory", null)
+	_check(typeof(created_inventory) == TYPE_ARRAY and (created_inventory as Array).size() == 1, "grant: created inventory holds one stack")
+	_check(grant_session.gold == 100, "grant: gold never changes")
+	for bad_quantity in [0, -1, 1.5, "1", true, null, 100]:
+		_check(String(grant_session.grant_item("h001", "item_restoration_draught", bad_quantity).get("reason", "")) == "invalid_quantity", "grant: invalid quantity rejected (%s)" % str(bad_quantity))
+	_check(String(grant_session.grant_item("h999").get("reason", "")) == "hero_not_found", "grant: unknown hero rejected")
+	_check(String(grant_session.grant_item("   ").get("reason", "")) == "hero_not_found", "grant: blank hero id rejected")
+	grant_session.heroes[3].erase("rpg")
+	_check(String(grant_session.grant_item("h004").get("reason", "")) == "hero_without_rpg", "grant: hero without rpg rejected")
+	grant_session.heroes[3]["rpg"] = {}
+	_check(String(grant_session.grant_item("h004").get("reason", "")) == "hero_without_rpg", "grant: empty rpg rejected")
+	_check(String(grant_session.grant_item("h001", "item_missing").get("reason", "")) == "item_not_found", "grant: unknown item rejected")
+	_check(String(grant_session.grant_item("h001", "item_guard_blade").get("reason", "")) == "item_not_allowed", "grant: weapon not allowed")
+	_check(String(grant_session.grant_item("h001", "item_scout_lantern").get("reason", "")) == "item_not_allowed", "grant: gear not allowed")
+	var grant_bulk: Dictionary = grant_session.grant_item("h001", "item_restoration_draught", 97)
+	_check(bool(grant_bulk.get("ok", false)) and int(grant_bulk.get("quantity_after", 0)) == 99, "grant: stack reaches 99")
+	_check(String(grant_session.grant_item("h001", "item_restoration_draught", 1).get("reason", "")) == "quantity_limit", "grant: stack limit rejected")
+	_check(String(grant_session.grant_item("h002", "item_restoration_draught", 98).get("reason", "")) == "quantity_limit", "grant: stack limit rejected for quantity 98 on stack 2")
+	# grant: полный инвентарь (8 позиций) и повреждённый инвентарь.
+	var base_catalogs: Dictionary = (grant_session.get_rpg_catalogs() as Dictionary).duplicate(true)
+	for index in range(8):
+		(base_catalogs["items"] as Array).append({"id": "item_test_potion_%d" % index, "name": "Тестовый настой %d" % index, "item_type": "potion", "tags": ["consumable"], "heal_dice": "1d4", "stackable": true, "value_gp": 10})
+	var full_catalogs: Dictionary = base_catalogs.duplicate(true)
+	grant_session._rpg_catalogs = full_catalogs
+	var full_inventory: Array = []
+	for index in range(8):
+		full_inventory.append({"item_id": "item_test_potion_%d" % index, "quantity": 1})
+	(grant_session.heroes[4]["rpg"] as Dictionary)["inventory"] = full_inventory
+	_check(String(grant_session.grant_item("h005").get("reason", "")) == "inventory_full", "grant: full inventory rejected")
+	_check((grant_session.heroes[4]["rpg"]["inventory"] as Array).size() == 8, "grant: full inventory unchanged")
+	(grant_session.heroes[4]["rpg"] as Dictionary)["inventory"] = [{"item_id": "item_test_potion_0", "quantity": 1}]
+	var other_potion_grant: Dictionary = grant_session.grant_item("h005", "item_restoration_draught", 1)
+	_check(bool(other_potion_grant.get("ok", false)) and int(other_potion_grant.get("quantity_after", 0)) == 1, "grant: second healing item appended")
+	_check((grant_session.heroes[4]["rpg"]["inventory"] as Array).size() == 2, "grant: second stack added")
+	for bad_inventory in ["bad", null, [1], [{"item_id": "item_restoration_draught"}], [{"item_id": "item_restoration_draught", "quantity": 0}], [{"item_id": "item_restoration_draught", "quantity": 1}, {"item_id": "item_restoration_draught", "quantity": 1}]]:
+		if bad_inventory == null:
+			continue
+		(grant_session.heroes[0]["rpg"] as Dictionary)["inventory"] = bad_inventory
+		_check(String(grant_session.grant_item("h001").get("reason", "")) == "invalid_inventory", "grant: malformed inventory rejected (%s)" % str(bad_inventory))
+	(grant_session.heroes[0]["rpg"] as Dictionary)["inventory"] = "bad"
+	_check(String(grant_session.grant_item("h001").get("reason", "")) == "invalid_inventory", "grant: non-array inventory rejected")
+	# Хранимый id героя с пробелами находится (trim с обеих сторон).
+	(grant_session.heroes[4]["rpg"] as Dictionary)["inventory"] = [{"item_id": "item_restoration_draught", "quantity": 1}]
+	grant_session.heroes[4]["id"] = " h005 "
+	var spaced_grant: Dictionary = grant_session.grant_item("h005")
+	_check(bool(spaced_grant.get("ok", false)) and String(spaced_grant.get("hero_id", "")) == "h005" and String(spaced_grant.get("hero_name", "")) == "Бран", "grant: stored hero id with spaces is matched")
+	grant_session.heroes[4]["id"] = "h005"
+	grant_session._rpg_catalogs = {}
+	grant_session._rpg_loader = BrokenRpgLoader.new()
+	_check(String(grant_session.grant_item("h002").get("reason", "")) == "catalogs_unavailable", "grant: unavailable catalogs rejected")
+	_cleanup()
+
+	# 2) sell: продажа лечебного расходника за половину цены.
+	var sell_session = GameSession.new(TEST_PATH_SESSION)
+	sell_session.load_or_create()
+	var sell1: Dictionary = sell_session.sell_item("h004")
+	_check(bool(sell1.get("ok", false)) and String(sell1.get("reason", "")) == "", "sell: basic sell ok")
+	_check(String(sell1.get("hero_id", "")) == "h004" and String(sell1.get("hero_name", "")) == "Мира", "sell: hero fields")
+	_check(String(sell1.get("item_id", "")) == "item_restoration_draught" and String(sell1.get("item_name", "")) == "Настой восстановления", "sell: item fields")
+	_check(int(sell1.get("quantity", 0)) == 1 and int(sell1.get("unit_price", 0)) == 25 and int(sell1.get("total_gold", 0)) == 25, "sell: price fields (half of 50)")
+	_check(int(sell1.get("gold", -1)) == 125 and sell_session.gold == 125 and int(sell1.get("quantity_after", -1)) == 1, "sell: gold added and stack decremented")
+	var h004_inv: Array = sell_session.heroes[3]["rpg"]["inventory"]
+	_check(h004_inv.size() == 1 and int((h004_inv[0] as Dictionary).get("quantity", 0)) == 1, "sell: stack quantity updated")
+	var sell2: Dictionary = sell_session.sell_item(" h004 ", " item_restoration_draught ", 1.0)
+	_check(bool(sell2.get("ok", false)) and int(sell2.get("quantity_after", -1)) == 0 and sell_session.gold == 150, "sell: integral float and trimmed ids; last item sold")
+	_check((sell_session.heroes[3]["rpg"]["inventory"] as Array).is_empty(), "sell: last item removes stack")
+	var sell_none: Dictionary = sell_session.sell_item("h004")
+	_check(String(sell_none.get("reason", "")) == "not_enough_item" and sell_session.gold == 150, "sell: not enough item rejected")
+	# h002 (1 настой): продажа 2 шт. → not_enough_item, без изменений.
+	var sell_too_many: Dictionary = sell_session.sell_item("h002", "item_restoration_draught", 2)
+	_check(String(sell_too_many.get("reason", "")) == "not_enough_item" and sell_session.gold == 150, "sell: selling more than stack rejected")
+	_check(int(((sell_session.heroes[1]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 1, "sell: failed sell keeps stack")
+	(sell_session.heroes[0]["rpg"] as Dictionary).erase("inventory")
+	_check(String(sell_session.sell_item("h001").get("reason", "")) == "not_enough_item", "sell: missing inventory means not enough item")
+	for bad_quantity in [0, -1, 1.5, "1", true, null, 100]:
+		_check(String(sell_session.sell_item("h002", "item_restoration_draught", bad_quantity).get("reason", "")) == "invalid_quantity", "sell: invalid quantity rejected (%s)" % str(bad_quantity))
+	_check(String(sell_session.sell_item("h999").get("reason", "")) == "hero_not_found", "sell: unknown hero rejected")
+	_check(String(sell_session.sell_item("   ").get("reason", "")) == "hero_not_found", "sell: blank hero id rejected")
+	sell_session.heroes[3].erase("rpg")
+	_check(String(sell_session.sell_item("h004").get("reason", "")) == "hero_without_rpg", "sell: hero without rpg rejected")
+	sell_session.heroes[3]["rpg"] = {}
+	_check(String(sell_session.sell_item("h004").get("reason", "")) == "hero_without_rpg", "sell: empty rpg rejected")
+	_check(String(sell_session.sell_item("h002", "item_missing").get("reason", "")) == "item_not_found", "sell: unknown item rejected")
+	_check(String(sell_session.sell_item("h002", "item_guard_blade").get("reason", "")) == "item_not_allowed", "sell: weapon not allowed")
+	_check(String(sell_session.sell_item("h002", "item_scout_lantern").get("reason", "")) == "item_not_allowed", "sell: gear not allowed")
+	# sell: повреждённый инвентарь.
+	(sell_session.heroes[1]["rpg"] as Dictionary)["inventory"] = "bad"
+	_check(String(sell_session.sell_item("h002").get("reason", "")) == "invalid_inventory", "sell: non-array inventory rejected")
+	(sell_session.heroes[1]["rpg"] as Dictionary)["inventory"] = [{"item_id": "item_restoration_draught", "quantity": 0}]
+	_check(String(sell_session.sell_item("h002").get("reason", "")) == "invalid_inventory", "sell: malformed stack rejected")
+	(sell_session.heroes[1]["rpg"] as Dictionary)["inventory"] = [{"item_id": "item_restoration_draught", "quantity": 1}]
+	# sell: переполнение золота.
+	sell_session.gold = 2147483647
+	_check(String(sell_session.sell_item("h002").get("reason", "")) == "gold_limit" and sell_session.gold == 2147483647, "sell: gold limit rejected")
+	_check(int(((sell_session.heroes[1]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 1, "sell: gold limit keeps stack")
+	sell_session.gold = 2147483622
+	var sell_cap: Dictionary = sell_session.sell_item("h002")
+	_check(bool(sell_cap.get("ok", false)) and sell_session.gold == 2147483647 and int(sell_cap.get("gold", -1)) == 2147483647, "sell: reaches int32 gold cap")
+	# sell: кастомные каталоги — цена продажи (минимум 1) и некорректные цены.
+	sell_session.gold = 100
+	(sell_session.heroes[1]["rpg"] as Dictionary)["inventory"] = [{"item_id": "item_restoration_draught", "quantity": 3}]
+	var sell_base_catalogs: Dictionary = (sell_session.get_rpg_catalogs() as Dictionary).duplicate(true)
+	for bad_price in [0, -5, 1.5, "50", true, null, 3000000000, NAN, INF]:
+		var price_catalogs: Dictionary = sell_base_catalogs.duplicate(true)
+		for entry in (price_catalogs["items"] as Array):
+			if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "item_restoration_draught":
+				(entry as Dictionary)["value_gp"] = bad_price
+		sell_session._rpg_catalogs = price_catalogs
+		_check(String(sell_session.sell_item("h002").get("reason", "")) == "item_not_allowed", "sell: invalid price rejected (%s)" % str(bad_price))
+	var low_price_catalogs: Dictionary = sell_base_catalogs.duplicate(true)
+	for entry in (low_price_catalogs["items"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "item_restoration_draught":
+			(entry as Dictionary)["value_gp"] = 1
+	sell_session._rpg_catalogs = low_price_catalogs
+	var sell_min: Dictionary = sell_session.sell_item("h002", "item_restoration_draught", 2)
+	_check(bool(sell_min.get("ok", false)) and int(sell_min.get("unit_price", 0)) == 1 and int(sell_min.get("total_gold", 0)) == 2 and sell_session.gold == 102, "sell: minimum price is 1")
+	# Дубликат id в каталоге: используется последняя запись (как в RpgProfileModel).
+	var dup_catalogs: Dictionary = sell_base_catalogs.duplicate(true)
+	(dup_catalogs["items"] as Array).append({"id": "item_restoration_draught", "name": "Настой восстановления", "item_type": "potion", "tags": ["consumable"], "heal_dice": "1d4", "stackable": true, "value_gp": 10})
+	sell_session._rpg_catalogs = dup_catalogs
+	(sell_session.heroes[1]["rpg"] as Dictionary)["inventory"] = [{"item_id": "item_restoration_draught", "quantity": 1}]
+	sell_session.gold = 100
+	var dup_sell: Dictionary = sell_session.sell_item("h002")
+	_check(bool(dup_sell.get("ok", false)) and int(dup_sell.get("unit_price", 0)) == 5 and sell_session.gold == 105, "sell: duplicate catalog id uses last entry")
+	sell_session._rpg_catalogs = {}
+	sell_session._rpg_loader = BrokenRpgLoader.new()
+	_check(String(sell_session.sell_item("h002").get("reason", "")) == "catalogs_unavailable", "sell: unavailable catalogs rejected")
+	_cleanup()
+
+	# 3) transfer: передача между героями.
+	var transfer_session = GameSession.new(TEST_PATH_SESSION)
+	transfer_session.load_or_create()
+	transfer_session.heroes[0]["id"] = " h001 "
+	var transfer1: Dictionary = transfer_session.transfer_item(" h001 ", " h002 ", " item_restoration_draught ", 1.0)
+	transfer_session.heroes[0]["id"] = "h001"
+	_check(bool(transfer1.get("ok", false)) and String(transfer1.get("reason", "")) == "", "transfer: basic transfer ok")
+	_check(String(transfer1.get("from_hero_id", "")) == "h001" and String(transfer1.get("from_hero_name", "")) == "Рейн", "transfer: source fields")
+	_check(String(transfer1.get("to_hero_id", "")) == "h002" and String(transfer1.get("to_hero_name", "")) == "Лира", "transfer: target fields")
+	_check(String(transfer1.get("item_id", "")) == "item_restoration_draught" and String(transfer1.get("item_name", "")) == "Настой восстановления", "transfer: item fields")
+	_check(int(transfer1.get("quantity", 0)) == 1 and int(transfer1.get("from_quantity_after", -1)) == 0 and int(transfer1.get("to_quantity_after", -1)) == 2, "transfer: quantities updated")
+	_check((transfer_session.heroes[0]["rpg"]["inventory"] as Array).is_empty(), "transfer: source stack removed")
+	var h002_inv: Array = transfer_session.heroes[1]["rpg"]["inventory"]
+	_check(h002_inv.size() == 1 and int((h002_inv[0] as Dictionary).get("quantity", 0)) == 2, "transfer: target stack incremented")
+	# перенос в пустой инвентарь и в отсутствующий inventory (создаётся).
+	(transfer_session.heroes[4]["rpg"] as Dictionary)["inventory"] = []
+	var transfer2: Dictionary = transfer_session.transfer_item("h004", "h005", "item_restoration_draught", 1)
+	_check(bool(transfer2.get("ok", false)) and int(transfer2.get("from_quantity_after", -1)) == 1 and int(transfer2.get("to_quantity_after", -1)) == 1, "transfer: to empty inventory")
+	(transfer_session.heroes[2]["rpg"] as Dictionary).erase("inventory")
+	var transfer3: Dictionary = transfer_session.transfer_item("h002", "h003", "item_restoration_draught", 1)
+	_check(bool(transfer3.get("ok", false)) and int(transfer3.get("to_quantity_after", -1)) == 1, "transfer: missing target inventory created")
+	var created_to: Variant = (transfer_session.heroes[2]["rpg"] as Dictionary).get("inventory", null)
+	_check(typeof(created_to) == TYPE_ARRAY and (created_to as Array).size() == 1 and int(((created_to as Array)[0] as Dictionary).get("quantity", 0)) == 1, "transfer: created target inventory holds one stack")
+	# same hero / неизвестные герои.
+	_check(String(transfer_session.transfer_item("h001", " h001 ").get("reason", "")) == "same_hero", "transfer: same hero rejected")
+	_check(String(transfer_session.transfer_item("h999", "h001").get("reason", "")) == "hero_not_found", "transfer: unknown source rejected")
+	_check(String(transfer_session.transfer_item("  ", "h001").get("reason", "")) == "hero_not_found", "transfer: blank source rejected")
+	_check(String(transfer_session.transfer_item("h001", "h999").get("reason", "")) == "target_hero_not_found", "transfer: unknown target rejected")
+	_check(String(transfer_session.transfer_item("h001", "  ").get("reason", "")) == "target_hero_not_found", "transfer: blank target rejected")
+	# герой без rpg (источник и получатель).
+	transfer_session.heroes[3].erase("rpg")
+	_check(String(transfer_session.transfer_item("h004", "h001").get("reason", "")) == "hero_without_rpg", "transfer: source without rpg rejected")
+	transfer_session.heroes[3]["rpg"] = {}
+	_check(String(transfer_session.transfer_item("h004", "h001").get("reason", "")) == "hero_without_rpg", "transfer: empty source rpg rejected")
+	_check(String(transfer_session.transfer_item("h001", "h004").get("reason", "")) == "target_hero_without_rpg", "transfer: target without rpg rejected")
+	transfer_session.heroes[3]["rpg"] = {"inventory": [{"item_id": "item_restoration_draught", "quantity": 1}]}
+	# невалидное количество.
+	for bad_quantity in [0, -1, 1.5, "1", true, null, 100]:
+		_check(String(transfer_session.transfer_item("h001", "h002", "item_restoration_draught", bad_quantity).get("reason", "")) == "invalid_quantity", "transfer: invalid quantity rejected (%s)" % str(bad_quantity))
+	# неизвестный предмет / нелечебный предмет.
+	_check(String(transfer_session.transfer_item("h001", "h002", "item_missing").get("reason", "")) == "item_not_found", "transfer: unknown item rejected")
+	_check(String(transfer_session.transfer_item("h001", "h002", "item_guard_blade").get("reason", "")) == "item_not_allowed", "transfer: weapon not allowed")
+	# недостаточно предметов у источника.
+	_check(String(transfer_session.transfer_item("h001", "h002", "item_restoration_draught", 1).get("reason", "")) == "not_enough_item", "transfer: empty source stack rejected")
+	_check(String(transfer_session.transfer_item("h002", "h003", "item_restoration_draught", 2).get("reason", "")) == "not_enough_item", "transfer: source stack smaller than quantity rejected")
+	# повреждённые инвентари.
+	(transfer_session.heroes[0]["rpg"] as Dictionary)["inventory"] = "bad"
+	_check(String(transfer_session.transfer_item("h001", "h002").get("reason", "")) == "invalid_inventory", "transfer: non-array source inventory rejected")
+	(transfer_session.heroes[0]["rpg"] as Dictionary)["inventory"] = [{"item_id": "item_restoration_draught", "quantity": 0}]
+	_check(String(transfer_session.transfer_item("h001", "h002").get("reason", "")) == "invalid_inventory", "transfer: malformed source inventory rejected")
+	(transfer_session.heroes[0]["rpg"] as Dictionary)["inventory"] = [{"item_id": "item_restoration_draught", "quantity": 1}]
+	(transfer_session.heroes[4]["rpg"] as Dictionary)["inventory"] = "bad"
+	_check(String(transfer_session.transfer_item("h001", "h005").get("reason", "")) == "target_invalid_inventory", "transfer: non-array target inventory rejected")
+	(transfer_session.heroes[4]["rpg"] as Dictionary)["inventory"] = [{"item_id": "item_restoration_draught", "quantity": 0}]
+	_check(String(transfer_session.transfer_item("h001", "h005").get("reason", "")) == "target_invalid_inventory", "transfer: malformed target inventory rejected")
+	_check(int(((transfer_session.heroes[0]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 1, "transfer: target inventory error keeps source stack")
+	# лимит стека получателя (99) и полный инвентарь получателя (8 позиций).
+	(transfer_session.heroes[0]["rpg"] as Dictionary)["inventory"] = [{"item_id": "item_restoration_draught", "quantity": 2}]
+	(transfer_session.heroes[4]["rpg"] as Dictionary)["inventory"] = [{"item_id": "item_restoration_draught", "quantity": 99}]
+	var target_limit: Dictionary = transfer_session.transfer_item("h001", "h005", "item_restoration_draught", 1)
+	_check(String(target_limit.get("reason", "")) == "target_quantity_limit", "transfer: target stack limit rejected")
+	_check(int(((transfer_session.heroes[0]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 2 and int(((transfer_session.heroes[4]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 99, "transfer: target limit keeps both stacks")
+	var transfer_base_catalogs: Dictionary = (transfer_session.get_rpg_catalogs() as Dictionary).duplicate(true)
+	for index in range(8):
+		(transfer_base_catalogs["items"] as Array).append({"id": "item_test_potion_%d" % index, "name": "Тестовый настой %d" % index, "item_type": "potion", "tags": ["consumable"], "heal_dice": "1d4", "stackable": true, "value_gp": 10})
+	transfer_session._rpg_catalogs = transfer_base_catalogs
+	var target_full_inventory: Array = []
+	for index in range(8):
+		target_full_inventory.append({"item_id": "item_test_potion_%d" % index, "quantity": 1})
+	(transfer_session.heroes[4]["rpg"] as Dictionary)["inventory"] = target_full_inventory
+	var target_full: Dictionary = transfer_session.transfer_item("h001", "h005", "item_restoration_draught", 1)
+	_check(String(target_full.get("reason", "")) == "target_inventory_full", "transfer: full target inventory rejected")
+	_check(int(((transfer_session.heroes[0]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 2 and (transfer_session.heroes[4]["rpg"]["inventory"] as Array).size() == 8, "transfer: full target keeps inventories")
+	# перенос другого лечебного расходника из кастомного каталога.
+	(transfer_session.heroes[0]["rpg"] as Dictionary)["inventory"] = [{"item_id": "item_test_potion_0", "quantity": 3}]
+	(transfer_session.heroes[4]["rpg"] as Dictionary)["inventory"] = []
+	var transfer_other: Dictionary = transfer_session.transfer_item("h001", "h005", "item_test_potion_0", 2)
+	_check(bool(transfer_other.get("ok", false)) and int(transfer_other.get("from_quantity_after", -1)) == 1 and int(transfer_other.get("to_quantity_after", -1)) == 2, "transfer: other healing item moved")
+	# недоступные каталоги.
+	transfer_session._rpg_catalogs = {}
+	transfer_session._rpg_loader = BrokenRpgLoader.new()
+	_check(String(transfer_session.transfer_item("h001", "h002").get("reason", "")) == "catalogs_unavailable", "transfer: unavailable catalogs rejected")
+	_cleanup()
+
+	# 4) Roundtrip: выдача, продажа и передача сохраняются и переживают загрузку.
+	var roundtrip = GameSession.new(TEST_PATH_SESSION)
+	roundtrip.load_or_create()
+	var rt_grant: Dictionary = roundtrip.grant_item("h001", "item_restoration_draught", 1)
+	var rt_sell: Dictionary = roundtrip.sell_item("h002", "item_restoration_draught", 1)
+	var rt_transfer: Dictionary = roundtrip.transfer_item("h004", "h005", "item_restoration_draught", 1)
+	_check(bool(rt_grant.get("ok", false)) and bool(rt_sell.get("ok", false)) and bool(rt_transfer.get("ok", false)), "item ops roundtrip: operations ok")
+	_check(roundtrip.gold == 125 and roundtrip.save_progress(), "item ops roundtrip: sell gold and save ok")
+	var reloaded = GameSession.new(TEST_PATH_SESSION)
+	reloaded.load_or_create()
+	_check(reloaded.gold == 125, "item ops roundtrip: gold persists")
+	var r_h001: Array = reloaded.heroes[0]["rpg"]["inventory"]
+	var r_h002: Array = reloaded.heroes[1]["rpg"]["inventory"]
+	var r_h004: Array = reloaded.heroes[3]["rpg"]["inventory"]
+	var r_h005: Array = reloaded.heroes[4]["rpg"]["inventory"]
+	_check(r_h001.size() == 1 and int((r_h001[0] as Dictionary).get("quantity", 0)) == 2, "item ops roundtrip: granted stack persists")
+	_check(r_h002.is_empty(), "item ops roundtrip: sold stack persists empty")
+	_check(r_h004.size() == 1 and int((r_h004[0] as Dictionary).get("quantity", 0)) == 1, "item ops roundtrip: transfer source persists")
+	_check(r_h005.size() == 1 and int((r_h005[0] as Dictionary).get("quantity", 0)) == 2, "item ops roundtrip: transfer target persists")
 	_cleanup()
 
 func _test_broken_rpg_catalogs() -> void:
