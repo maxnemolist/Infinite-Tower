@@ -16,6 +16,7 @@ func _run_tests() -> void:
 	_test_missing_life_migrates_to_defaults()
 	_test_valid_partial_life_is_normalized()
 	_test_ensure_life_fallbacks()
+	_test_neutral_placeholder()
 	_test_invalid_cases()
 
 func _check(condition: bool, message: String) -> void:
@@ -120,6 +121,36 @@ func _test_ensure_life_fallbacks() -> void:
 	var valid_hero := {"id": "h001", "life": valid_life}
 	var kept: Dictionary = _model.ensure_life(valid_hero)
 	_check(int(kept["state"]["mood"]) == 77, "ensure: valid life preserved")
+
+func _test_neutral_placeholder() -> void:
+	var model = CharacterLifeModel.new()
+	var default_life: Dictionary = model.default_life()
+	_check(model.is_neutral_placeholder(default_life), "placeholder: default life is neutral")
+	_check(not model.is_neutral_placeholder(null), "placeholder: null is not neutral")
+	_check(not model.is_neutral_placeholder("life"), "placeholder: string is not neutral")
+	var changed_trait: Dictionary = default_life.duplicate(true)
+	changed_trait["personality"]["traits"]["courage"] = 60
+	_check(not model.is_neutral_placeholder(changed_trait), "placeholder: changed trait is not neutral")
+	var changed_value: Dictionary = default_life.duplicate(true)
+	changed_value["personality"]["values"]["loyalty"] = 70
+	_check(not model.is_neutral_placeholder(changed_value), "placeholder: changed value is not neutral")
+	var with_bio: Dictionary = default_life.duplicate(true)
+	with_bio["personality"]["bio"] = "История"
+	_check(not model.is_neutral_placeholder(with_bio), "placeholder: non-empty bio is not neutral")
+	for field in ["strengths", "weaknesses", "preferences"]:
+		var with_list: Dictionary = default_life.duplicate(true)
+		with_list["personality"][field] = ["Пункт"]
+		_check(not model.is_neutral_placeholder(with_list), "placeholder: non-empty %s is not neutral" % field)
+	var non_array_list: Dictionary = default_life.duplicate(true)
+	non_array_list["personality"]["strengths"] = "не массив"
+	_check(not model.is_neutral_placeholder(non_array_list), "placeholder: non-array list is not neutral")
+	var with_goal: Dictionary = default_life.duplicate(true)
+	with_goal["goals"] = [{"id": "g", "title": "Цель"}]
+	_check(not model.is_neutral_placeholder(with_goal), "placeholder: goal is not neutral")
+	var with_memory: Dictionary = default_life.duplicate(true)
+	with_memory["state"]["mood"] = 30
+	with_memory["memories"] = [{"type": "victory", "participants": [], "game_time": 1, "valence": 10, "importance": 10, "context": "legacy"}]
+	_check(model.is_neutral_placeholder(with_memory), "placeholder: state/memories do not affect neutrality")
 
 func _test_invalid_cases() -> void:
 	var cases: Array[Dictionary] = []
