@@ -55,6 +55,7 @@ func _run_tests() -> void:
 	_test_forged_rpg_abilities_rejected()
 	_test_attack_rolls()
 	_test_attack_rolls_interactions()
+	_test_conditions()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -1838,9 +1839,20 @@ func _test_spells() -> void:
 	var support := _clone_hero("h004")
 	var support_state: Dictionary = _combat.spell_state(support, _catalogs)
 	var support_spells: Dictionary = support_state.get("spells", {})
-	_check(support_spells.size() == 2 and support_spells.has("spell_mending_light") and support_spells.has("spell_warding_veil"), "spells state: support knows mending light and warding veil")
+	_check(support_spells.size() == 4 and support_spells.has("spell_mending_light") and support_spells.has("spell_warding_veil") and support_spells.has("spell_shield_of_faith") and support_spells.has("spell_guiding_bolt"), "spells state: support knows mending light, warding veil, shield of faith and guiding bolt")
 	_check(String(support_state.get("casting_ability", "")) == "WIS" and int(support_state.get("casting_modifier", 0)) == 3, "spells state: support casting WIS +3")
 	_check(String((support_spells.get("spell_mending_light", {}) as Dictionary).get("healing_dice", "")) == "1d8", "spells state: mending light healing dice")
+	var shield_spell_state: Dictionary = support_spells.get("spell_shield_of_faith", {})
+	_check(String(shield_spell_state.get("casting_time", "")) == "action" and String(shield_spell_state.get("condition_target", "")) == "self", "spells state: shield of faith action self condition")
+	var shield_conditions: Array = shield_spell_state.get("conditions", [])
+	_check(shield_conditions.size() == 1 and String((shield_conditions[0] as Dictionary).get("id", "")) == "condition_shielded" and int((shield_conditions[0] as Dictionary).get("defense_bonus", 0)) == 2 and int((shield_conditions[0] as Dictionary).get("duration_rounds", 0)) == 10, "spells state: shield of faith applies shielded +2 defense 10 rounds")
+	var guided_spell_state: Dictionary = support_spells.get("spell_guiding_bolt", {})
+	_check(String(guided_spell_state.get("damage_dice", "")) == "4d6" and String(guided_spell_state.get("condition_target", "")) == "enemy", "spells state: guiding bolt 4d6 enemy condition")
+	var guided_conditions: Array = guided_spell_state.get("conditions", [])
+	_check(guided_conditions.size() == 1 and String((guided_conditions[0] as Dictionary).get("id", "")) == "condition_helped" and bool((guided_conditions[0] as Dictionary).get("attack_advantage", false)) and int((guided_conditions[0] as Dictionary).get("duration_rounds", 0)) == 0, "spells state: guiding bolt applies helped advantage until consumed")
+	var conditions_off_state: Dictionary = _combat.spell_state(support, _catalogs, {"conditions_enabled": false})
+	var conditions_off_spells: Dictionary = conditions_off_state.get("spells", {})
+	_check(conditions_off_spells.size() == 2 and conditions_off_spells.has("spell_mending_light") and conditions_off_spells.has("spell_warding_veil"), "spells state: conditions disabled skips condition spells")
 	_check(_combat.spell_state(_clone_hero("h001"), _catalogs).is_empty(), "spells state: warrior non-caster empty")
 	var invalid_mage := _clone_hero("h003")
 	(invalid_mage["rpg"] as Dictionary).erase("race_id")
@@ -1896,13 +1908,33 @@ func _test_spells() -> void:
 	_check(String(support_choice.get("action", "")) == "spell" and String(support_choice.get("spell_id", "")) == "spell_mending_light" and String(support_choice.get("category", "")) == "heal", "spell decision: wounded support heals")
 	_check(String(support_choice.get("reason", "")) == "wounded_self" and String(support_choice.get("explanation", "")) == "Здоровье 38% не выше порога 50%.", "spell decision: mending light explanation")
 	support["hp"] = 53
-	_check(String(_decision.choose_rpg_spell(support, [], enemies_one, {"spells": support_state}).get("action", "")) == "none", "spell decision: support above threshold does nothing")
+	support.erase("rpg_conditions")
+	var support_buff: Dictionary = _decision.choose_rpg_spell(support, [], enemies_one, {"spells": support_state})
+	_check(String(support_buff.get("action", "")) == "spell" and String(support_buff.get("spell_id", "")) == "spell_shield_of_faith" and String(support_buff.get("category", "")) == "buff" and String(support_buff.get("reason", "")) == "defense_buff", "spell decision: healthy support casts shield of faith")
+	_check(String(support_buff.get("explanation", "")).contains("Щит веры"), "spell decision: shield of faith explanation")
+	_check(is_equal_approx(float(support_buff.get("score", 0.0)), 96.0), "spell decision: shield of faith score above area spell")
+	support["rpg_conditions"] = {"condition_shielded": null}
+	_check(String(_decision.choose_rpg_spell(support, [], enemies_one, {"spells": support_state}).get("spell_id", "")) == "spell_shield_of_faith", "spell decision: null condition entry is not an active shield")
+	support["rpg_conditions"] = {"condition_shielded": {}}
+	_check(String(_decision.choose_rpg_spell(support, [], enemies_one, {"spells": support_state}).get("spell_id", "")) == "spell_shield_of_faith", "spell decision: empty condition entry is not an active shield")
+	support["rpg_conditions"] = {"condition_shielded": {"id": "condition_shielded", "remaining_rounds": 7}}
+	var support_guided: Dictionary = _decision.choose_rpg_spell(support, [], enemies_one, {"spells": support_state})
+	_check(String(support_guided.get("action", "")) == "spell" and String(support_guided.get("spell_id", "")) == "spell_guiding_bolt" and String(support_guided.get("category", "")) == "damage" and String(support_guided.get("reason", "")) == "guided_strike" and not bool(support_guided.get("area", true)), "spell decision: shielded support casts guiding bolt")
+	_check(String(support_guided.get("explanation", "")).contains("Путеводный луч"), "spell decision: guiding bolt explanation")
+	support.erase("rpg_conditions")
 	support["hp"] = 40
 	var support_override: Dictionary = _decision.choose_rpg_spell(support, [], enemies_one, {"spells": support_state, "spell_heal_threshold": 0.3})
-	_check(String(support_override.get("action", "")) == "none", "spell decision: spell heal threshold override")
+	_check(String(support_override.get("spell_id", "")) == "spell_shield_of_faith", "spell decision: spell heal threshold override falls through to shield of faith")
 	var support_no_slots: Dictionary = support_state.duplicate(true)
 	support_no_slots["slots_remaining"] = {}
+	support.erase("rpg_conditions")
 	_check(String(_decision.choose_rpg_spell(support, [], enemies_one, {"spells": support_no_slots}).get("action", "")) == "none", "spell decision: support without slots does nothing")
+	support["hp"] = 53
+	support["rpg_conditions"] = {"condition_shielded": {"id": "condition_shielded", "remaining_rounds": 5}}
+	var support_no_slots_guard: Dictionary = support_state.duplicate(true)
+	support_no_slots_guard["slots_remaining"] = {"1": 0}
+	_check(String(_decision.choose_rpg_spell(support, [], enemies_one, {"spells": support_no_slots_guard}).get("action", "")) == "none", "spell decision: active shield with zero slots does nothing")
+	support.erase("rpg_conditions")
 
 	# --- Battle: mage ember bolt (cantrip, no slot) ---
 	var spell_rules := _combat_rules({"rpg_spells_enabled": true})
@@ -2131,7 +2163,9 @@ func _test_spells() -> void:
 	_check(not bad_meta_mage_spells.has("spell_cinder_fan"), "spells state: non-action casting time skipped")
 	_check(bad_meta_mage_spells.has("spell_ember_bolt") and String((bad_meta_mage_spells["spell_ember_bolt"] as Dictionary).get("name", "")) == "spell_ember_bolt", "spells state: empty name falls back to id")
 	_check(not bool((bad_meta_mage_spells["spell_ember_bolt"] as Dictionary).get("requires_attack_roll", true)), "spells state: non-bool requires_attack_roll is false")
-	_check(_combat.spell_state(support, bad_meta_catalog).is_empty(), "spells state: non-integral level skipped")
+	var bad_meta_support_spells: Dictionary = _combat.spell_state(support, bad_meta_catalog).get("spells", {})
+	_check(not bad_meta_support_spells.has("spell_mending_light") and not bad_meta_support_spells.has("spell_warding_veil"), "spells state: non-integral level skipped")
+	_check(bad_meta_support_spells.has("spell_shield_of_faith") and bad_meta_support_spells.has("spell_guiding_bolt"), "spells state: valid condition spells kept when other spells invalid")
 	var bad_level_catalog: Dictionary = _catalogs.duplicate(true)
 	for entry in (bad_level_catalog["spells"] as Array):
 		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_cinder_fan":
@@ -3220,3 +3254,624 @@ func _test_attack_rolls_interactions() -> void:
 			defeated_ok = defeat_event.has("attack_roll") and int(defeat_event.get("attack_roll", 0)) >= 2
 			break
 	_check(defeated_found and defeated_ok, "attack rolls: hero_defeated event carries attack_roll")
+
+func _test_conditions() -> void:
+	# --- _roll_attack_d20: преимущество/помеха/взаимное гашение ---
+	var roller = BattleManager.new(12345)
+	var advantage_ok := true
+	var disadvantage_ok := true
+	var normal_ok := true
+	var cancel_ok := true
+	for _index in range(200):
+		var adv: Dictionary = roller._roll_attack_d20(true, false)
+		var adv_rolls: Array = adv.get("rolls", [])
+		if String(adv.get("mode", "")) != "advantage" or adv_rolls.size() != 2 or int(adv["roll"]) != maxi(int(adv_rolls[0]), int(adv_rolls[1])):
+			advantage_ok = false
+		var dis: Dictionary = roller._roll_attack_d20(false, true)
+		var dis_rolls: Array = dis.get("rolls", [])
+		if String(dis.get("mode", "")) != "disadvantage" or dis_rolls.size() != 2 or int(dis["roll"]) != mini(int(dis_rolls[0]), int(dis_rolls[1])):
+			disadvantage_ok = false
+		var norm: Dictionary = roller._roll_attack_d20(false, false)
+		var norm_rolls: Array = norm.get("rolls", [])
+		if String(norm.get("mode", "")) != "" or norm_rolls.size() != 1 or int(norm["roll"]) != int(norm_rolls[0]):
+			normal_ok = false
+		var cancel: Dictionary = roller._roll_attack_d20(true, true)
+		var cancel_rolls: Array = cancel.get("rolls", [])
+		if String(cancel.get("mode", "")) != "" or cancel_rolls.size() != 1 or int(cancel["roll"]) != int(cancel_rolls[0]):
+			cancel_ok = false
+	_check(advantage_ok, "conditions: advantage keeps best of two d20")
+	_check(disadvantage_ok, "conditions: disadvantage keeps worst of two d20")
+	_check(normal_ok, "conditions: normal roll is a single d20")
+	_check(cancel_ok, "conditions: advantage and disadvantage cancel to single d20")
+
+	# --- helpers: defense bonus / advantage flags по активным состояниям ---
+	var helper = BattleManager.new(1)
+	helper.rpg_conditions_enabled = true
+	var shielded_unit := {"name": "Цель", "defense": 10, "rpg_conditions": {"condition_shielded": {"id": "condition_shielded", "remaining_rounds": 10, "duration_rounds": 10, "defense_bonus": 2, "attack_advantage": false, "attack_disadvantage": false}}}
+	_check(helper._effective_defense(shielded_unit) == 12, "conditions: shielded adds +2 defense")
+	_check(not helper._condition_attack_advantage(shielded_unit) and not helper._condition_attack_disadvantage(shielded_unit), "conditions: shielded has no advantage flags")
+	var helped_unit := {"name": "Цель", "defense": 10, "rpg_conditions": {"condition_helped": {"defense_bonus": 0, "attack_advantage": true, "attack_disadvantage": false}}}
+	_check(helper._condition_attack_advantage(helped_unit) and not helper._condition_attack_disadvantage(helped_unit) and helper._effective_defense(helped_unit) == 10, "conditions: helped grants advantage against unit")
+	var frightened_unit := {"name": "Цель", "defense": 10, "rpg_conditions": {"condition_frightened": {"defense_bonus": 0, "attack_advantage": false, "attack_disadvantage": true}}}
+	_check(helper._condition_attack_disadvantage(frightened_unit) and not helper._condition_attack_advantage(frightened_unit), "conditions: frightened imposes attack disadvantage")
+	var multi_unit := {"name": "Цель", "defense": 5, "rpg_conditions": {"a": {"defense_bonus": 2}, "b": {"defense_bonus": 3}, "bad": "x"}}
+	_check(helper._effective_defense(multi_unit) == 10, "conditions: defense bonuses sum and malformed entries ignored")
+	helper.rpg_conditions_enabled = false
+	_check(helper._effective_defense(shielded_unit) == 10 and not helper._condition_attack_advantage(helped_unit) and not helper._condition_attack_disadvantage(frightened_unit), "conditions: disabled rule ignores condition effects")
+	helper.rpg_conditions_enabled = true
+	var no_conditions_unit := {"name": "Цель", "defense": 7}
+	_check(helper._effective_defense(no_conditions_unit) == 7 and not helper._condition_attack_advantage(no_conditions_unit), "conditions: unit without conditions unaffected")
+
+	# --- forged runtime conditions из входа отбрасываются в setup ---
+	var forged_hero := _clone_hero("h002")
+	forged_hero["rpg_conditions"] = {"condition_shielded": {"id": "condition_shielded", "remaining_rounds": 99, "duration_rounds": 99, "defense_bonus": 99, "attack_advantage": true, "attack_disadvantage": true}}
+	var forged_rules := _combat_rules({"rpg_abilities_enabled": false, "rpg_conditions_enabled": true, "rpg_attack_rolls_enabled": true})
+	var forged_data := _setup_battle([forged_hero], forged_rules, 5, false)
+	var forged_battle = forged_data["battle"]
+	_check(not (forged_battle.party[0] as Dictionary).has("rpg_conditions") and forged_battle._effective_defense(forged_battle.party[0]) == int(forged_battle.party[0].defense), "conditions: forged rpg_conditions dropped in setup")
+	forged_battle.start()
+	forged_battle.advance(0.85)
+	var forged_attacks := _events_of_type(forged_data["events"], "hero_attack")
+	_check(forged_attacks.size() == 1 and not (forged_attacks[0] as Dictionary).has("attack_mode") and ((forged_attacks[0] as Dictionary).get("attack_rolls", []) as Array).size() == 1, "conditions: forged input does not grant advantage or disadvantage")
+
+	# --- «Щит веры»: Поддержка накладывает «Под защитой» (+2 защиты), 10 раундов ---
+	# В сценариях состояний из known_spells убрана «Мерцающая завеса», чтобы
+	# реакция не перехватывала ячейки и не искажала проверку щита/помочи.
+	var support := _clone_hero("h004")
+	support["hp"] = 105
+	support["max_hp"] = 105
+	support["alive"] = true
+	(support["rpg"] as Dictionary)["known_spells"] = ["spell_mending_light", "spell_shield_of_faith", "spell_guiding_bolt"]
+	var support_defense := int(support.get("defense", 0))
+	# Порог попадания врага без щита: бросок >= 2; со щитом (+2): бросок >= 4.
+	# Урон: без щита 8, со щитом 6.
+	var shield_rules := _combat_rules({
+		"rpg_abilities_enabled": false,
+		"rpg_spells_enabled": true,
+		"rpg_conditions_enabled": true,
+		"rpg_attack_rolls_enabled": true,
+		"enemy_attack_base": support_defense + 8,
+		"enemy_defense_base": 0,
+		"enemy_hp_base": 1000
+	})
+	var shield_cast_found := false
+	var shield_applied_found := false
+	var shielded_miss_found := false
+	var shielded_hit_found := false
+	var shield_invariant_ok := true
+	for candidate in range(1, 400):
+		var shield_data := _setup_battle([support.duplicate(true)], shield_rules, candidate, true)
+		var shield_battle = shield_data["battle"]
+		shield_battle.start()
+		shield_battle.advance(0.85)
+		var cast_found := false
+		for spell_event in _events_of_type(shield_data["events"], "spell_cast"):
+			var se: Dictionary = spell_event
+			if String(se.get("spell_id", "")) == "spell_shield_of_faith" and String(se.get("category", "")) == "buff":
+				cast_found = true
+				if int(se.get("slot_remaining", -1)) != 1:
+					shield_invariant_ok = false
+		if not cast_found:
+			shield_invariant_ok = false
+		var applied := _events_of_type(shield_data["events"], "condition_applied")
+		if applied.size() == 1 and String((applied[0] as Dictionary).get("condition_id", "")) == "condition_shielded" and String((applied[0] as Dictionary).get("target", "")) == String(support.get("name", "")) and int((applied[0] as Dictionary).get("duration_rounds", 0)) == 10:
+			shield_applied_found = true
+		elif not applied.is_empty():
+			shield_invariant_ok = false
+		if cast_found and applied.size() == 1:
+			shield_cast_found = true
+		var hero_conditions: Variant = shield_battle.party[0].get("rpg_conditions", {})
+		if typeof(hero_conditions) != TYPE_DICTIONARY or not (hero_conditions as Dictionary).has("condition_shielded") or int(((hero_conditions as Dictionary)["condition_shielded"] as Dictionary).get("remaining_rounds", -1)) != 9:
+			shield_invariant_ok = false
+		var enemy_attacks := _events_of_type(shield_data["events"], "enemy_attack")
+		if enemy_attacks.size() != 1:
+			shield_invariant_ok = false
+		else:
+			var enemy_event: Dictionary = enemy_attacks[0]
+			var enemy_roll := int(enemy_event.get("attack_roll", 0))
+			if bool(enemy_event.get("miss", false)):
+				if enemy_roll < 1 or enemy_roll > 3 or int(enemy_event.get("damage", -1)) != 0 or int(enemy_event.get("target_hp", -1)) != 105:
+					shield_invariant_ok = false
+				elif enemy_roll >= 2:
+					shielded_miss_found = true
+			else:
+				if enemy_roll < 4 or int(enemy_event.get("damage", 0)) != 6 or int(enemy_event.get("target_hp", -1)) != 99:
+					shield_invariant_ok = false
+				shielded_hit_found = true
+		if shielded_miss_found and shielded_hit_found:
+			break
+	_check(shield_cast_found and shield_invariant_ok, "conditions: shield of faith casts buff, spends slot and applies shielded")
+	_check(shield_applied_found, "conditions: condition_applied event for shielded with 10 rounds")
+	_check(shielded_miss_found, "conditions: shielded raises hit threshold by 2")
+	_check(shielded_hit_found, "conditions: shielded reduces incoming damage by 2")
+
+	# --- Длительность 10 раундов: истечение в конце 10-го раунда ---
+	var long_support := _clone_hero("h004")
+	long_support["hp"] = 5000
+	long_support["max_hp"] = 5000
+	long_support["alive"] = true
+	var duration_rules := _combat_rules({
+		"rpg_abilities_enabled": false,
+		"rpg_spells_enabled": true,
+		"rpg_conditions_enabled": true,
+		"enemy_attack_base": 0,
+		"enemy_defense_base": 0,
+		"enemy_hp_base": 100000
+	})
+	var duration_data := _setup_battle([long_support], duration_rules, 9, true)
+	var duration_battle = duration_data["battle"]
+	duration_battle.start()
+	var active_after_nine := false
+	for round_index in range(9):
+		duration_battle.advance(0.85)
+		if round_index == 8:
+			var cond_after_nine: Variant = duration_battle.party[0].get("rpg_conditions", {})
+			active_after_nine = typeof(cond_after_nine) == TYPE_DICTIONARY and (cond_after_nine as Dictionary).has("condition_shielded") and int(((cond_after_nine as Dictionary)["condition_shielded"] as Dictionary).get("remaining_rounds", 0)) == 1
+	duration_battle.advance(0.85)
+	var cond_after_ten: Variant = duration_battle.party[0].get("rpg_conditions", {})
+	var expired_after_ten := typeof(cond_after_ten) == TYPE_DICTIONARY and not (cond_after_ten as Dictionary).has("condition_shielded")
+	var shield_expired_events := 0
+	for expired_event in _events_of_type(duration_data["events"], "condition_expired"):
+		if String((expired_event as Dictionary).get("condition_id", "")) == "condition_shielded" and String((expired_event as Dictionary).get("reason", "")) == "expired":
+			shield_expired_events += 1
+	_check(active_after_nine, "conditions: shielded still active after 9 rounds with 1 round left")
+	_check(expired_after_ten and shield_expired_events == 1, "conditions: shielded expires at end of round 10")
+
+	# --- «Путеводный луч»: Поддержка накладывает «Наведённую цель»; состояние
+	#     сохраняется до первого броска атаки по цели (без ограничения по раундам,
+	#     аудит M-1) и расходуется следующей же атакой ---
+	var solo_rules := _combat_rules({
+		"rpg_abilities_enabled": false,
+		"rpg_spells_enabled": true,
+		"rpg_conditions_enabled": true,
+		"rpg_attack_rolls_enabled": true,
+		"enemy_attack_base": 0,
+		"enemy_defense_base": 0,
+		"enemy_hp_base": 100000
+	})
+	var solo_data := _setup_battle([support.duplicate(true)], solo_rules, 11, true)
+	var solo_battle = solo_data["battle"]
+	solo_battle.start()
+	solo_battle.advance(0.85)
+	var solo_round_one_applied := _events_of_type(solo_data["events"], "condition_applied")
+	solo_battle.advance(0.85)
+	var solo_round_two_applied := _events_of_type(solo_data["events"], "condition_applied")
+	var solo_helped_event := {}
+	for applied_event in solo_round_two_applied:
+		if String((applied_event as Dictionary).get("condition_id", "")) == "condition_helped":
+			solo_helped_event = applied_event
+	var solo_round_two_casts := _events_of_type(solo_data["events"], "spell_cast")
+	var solo_guiding_cast := false
+	for cast_event in solo_round_two_casts:
+		if String((cast_event as Dictionary).get("spell_id", "")) == "spell_guiding_bolt" and String((cast_event as Dictionary).get("category", "")) == "damage" and int((cast_event as Dictionary).get("damage", 0)) > 0:
+			solo_guiding_cast = true
+	# Конец 2-го раунда: по цели не били — «Наведённая цель» сохраняется
+	# (duration_rounds 0 — до расхода или конца боя).
+	var solo_enemy_conditions_after: Variant = solo_battle.enemies[0].get("rpg_conditions", {})
+	var solo_helped_persisted := typeof(solo_enemy_conditions_after) == TYPE_DICTIONARY and (solo_enemy_conditions_after as Dictionary).has("condition_helped")
+	# 3-й раунд: Поддержка (без ячеек) бьёт обычной атакой — преимущество
+	# расходуется ею же, атака идёт с двумя d20.
+	solo_battle.advance(0.85)
+	var solo_round_three_attacks := _events_of_type(solo_data["events"], "hero_attack")
+	var solo_round_three_advantage := solo_round_three_attacks.size() == 1 and String((solo_round_three_attacks[0] as Dictionary).get("attack_mode", "")) == "advantage" and ((solo_round_three_attacks[0] as Dictionary).get("attack_rolls", []) as Array).size() == 2
+	var solo_enemy_after_attack: Variant = solo_battle.enemies[0].get("rpg_conditions", {})
+	var solo_consumed_after_attack := typeof(solo_enemy_after_attack) == TYPE_DICTIONARY and not (solo_enemy_after_attack as Dictionary).has("condition_helped")
+	var solo_expired_reasons: Array = []
+	for expired_event in _events_of_type(solo_data["events"], "condition_expired"):
+		if String((expired_event as Dictionary).get("condition_id", "")) == "condition_helped":
+			solo_expired_reasons.append(String((expired_event as Dictionary).get("reason", "")))
+	_check(solo_round_one_applied.size() == 1 and String((solo_round_one_applied[0] as Dictionary).get("condition_id", "")) == "condition_shielded", "conditions: round one applies only shielded")
+	_check(solo_guiding_cast and not solo_helped_event.is_empty() and String(solo_helped_event.get("target", "")) == String(solo_battle.enemies[0].get("name", "")) and int(solo_helped_event.get("duration_rounds", 0)) == 0, "conditions: guiding bolt damages and applies helped to enemy")
+	_check(solo_helped_persisted and solo_round_three_advantage and solo_consumed_after_attack and solo_expired_reasons == ["consumed"], "conditions: helped persists until the next attack roll and is consumed by it")
+
+	# --- «Наведённая цель» + второй боец: преимущество на следующий бросок атаки ---
+	var archer := _clone_hero("h002")
+	archer["hp"] = 120
+	archer["max_hp"] = 120
+	archer["alive"] = true
+	var helped_found := false
+	var helped_consumed_found := false
+	var helped_nat1_kept_found := false
+	var helped_ok := true
+	var helped_nat1_miss_ok := true
+	for candidate in range(1, 400):
+		var pair_data := _setup_battle([support.duplicate(true), archer.duplicate(true)], solo_rules, candidate, true)
+		var pair_battle = pair_data["battle"]
+		pair_battle.start()
+		pair_battle.advance(0.85)
+		pair_battle.advance(0.85)
+		var hero_attacks := _events_of_type(pair_data["events"], "hero_attack")
+		var helped_attack := {}
+		for attack_event in hero_attacks:
+			var ae: Dictionary = attack_event
+			if String(ae.get("attack_mode", "")) == "advantage":
+				helped_attack = ae
+		if helped_attack.is_empty():
+			continue
+		helped_found = true
+		var rolls: Array = helped_attack.get("attack_rolls", [])
+		if rolls.size() != 2 or int(helped_attack.get("attack_roll", 0)) != maxi(int(rolls[0]), int(rolls[1])) or String(helped_attack.get("actor", "")) != String(archer.get("name", "")):
+			helped_ok = false
+		if rolls.has(1) and maxi(int(rolls[0]), int(rolls[1])) >= 2 and not bool(helped_attack.get("miss", false)) and int(helped_attack.get("damage", 0)) > 0:
+			helped_nat1_kept_found = true
+		if rolls.has(1) and maxi(int(rolls[0]), int(rolls[1])) == 1:
+			if not bool(helped_attack.get("miss", false)) or int(helped_attack.get("damage", -1)) != 0:
+				helped_nat1_miss_ok = false
+		var enemy_conditions: Variant = pair_battle.enemies[0].get("rpg_conditions", {})
+		if typeof(enemy_conditions) == TYPE_DICTIONARY and (enemy_conditions as Dictionary).has("condition_helped"):
+			helped_ok = false
+		for expired_event in _events_of_type(pair_data["events"], "condition_expired"):
+			if String((expired_event as Dictionary).get("condition_id", "")) == "condition_helped" and String((expired_event as Dictionary).get("reason", "")) == "consumed":
+				helped_consumed_found = true
+		if helped_found and helped_nat1_kept_found:
+			break
+	_check(helped_found and helped_ok and helped_nat1_miss_ok, "conditions: helped grants advantage (best of two d20) to next hero attack")
+	_check(helped_consumed_found, "conditions: helped consumed after the attack roll")
+	_check(helped_nat1_kept_found, "conditions: natural 1 die with advantage does not auto-miss when the other die hits")
+
+	# --- Помеха (Испуг): атака героя с помехой ---
+	var fright_rules := _combat_rules({"rpg_abilities_enabled": false, "rpg_conditions_enabled": true, "rpg_attack_rolls_enabled": true})
+	var fright_data := _setup_battle([archer.duplicate(true)], fright_rules, 31, false)
+	var fright_battle = fright_data["battle"]
+	fright_battle._apply_condition(fright_battle.party[0], {"id": "condition_frightened", "name": "Испуг", "duration_rounds": 10, "defense_bonus": 0, "attack_advantage": false, "attack_disadvantage": true}, "")
+	fright_battle.start()
+	fright_battle.advance(0.85)
+	var fright_applied := _events_of_type(fright_data["events"], "condition_applied")
+	var fright_attacks := _events_of_type(fright_data["events"], "hero_attack")
+	var fright_mode_ok := fright_attacks.size() == 1
+	if fright_mode_ok:
+		var fright_attack: Dictionary = fright_attacks[0]
+		var fright_rolls: Array = fright_attack.get("attack_rolls", [])
+		fright_mode_ok = String(fright_attack.get("attack_mode", "")) == "disadvantage" and fright_rolls.size() == 2 and int(fright_attack.get("attack_roll", 0)) == mini(int(fright_rolls[0]), int(fright_rolls[1]))
+	_check(fright_applied.size() == 1 and String((fright_applied[0] as Dictionary).get("condition_id", "")) == "condition_frightened", "conditions: frightened condition_applied event")
+	_check(fright_mode_ok, "conditions: frightened hero attacks with disadvantage (worst of two d20)")
+
+	# --- Взаимное гашение: помеха героя + преимущество по цели → один d20 ---
+	var cancel_data := _setup_battle([archer.duplicate(true)], fright_rules, 37, false)
+	var cancel_battle = cancel_data["battle"]
+	cancel_battle._apply_condition(cancel_battle.party[0], {"id": "condition_frightened", "name": "Испуг", "duration_rounds": 10, "defense_bonus": 0, "attack_advantage": false, "attack_disadvantage": true}, "")
+	cancel_battle._apply_condition(cancel_battle.enemies[0], {"id": "condition_helped", "name": "Наведённая цель", "duration_rounds": 1, "defense_bonus": 0, "attack_advantage": true, "attack_disadvantage": false}, "")
+	cancel_battle.start()
+	cancel_battle.advance(0.85)
+	var cancel_attacks := _events_of_type(cancel_data["events"], "hero_attack")
+	var cancel_consumed := false
+	for expired_event in _events_of_type(cancel_data["events"], "condition_expired"):
+		if String((expired_event as Dictionary).get("condition_id", "")) == "condition_helped" and String((expired_event as Dictionary).get("reason", "")) == "consumed":
+			cancel_consumed = true
+	var cancel_enemy_conditions: Variant = cancel_battle.enemies[0].get("rpg_conditions", {})
+	_check(cancel_attacks.size() == 1 and not (cancel_attacks[0] as Dictionary).has("attack_mode") and ((cancel_attacks[0] as Dictionary).get("attack_rolls", []) as Array).size() == 1, "conditions: advantage and disadvantage cancel to single d20 in battle")
+	_check(cancel_consumed and typeof(cancel_enemy_conditions) == TYPE_DICTIONARY and not (cancel_enemy_conditions as Dictionary).has("condition_helped"), "conditions: helped consumed after roll even when cancelled")
+
+	# --- Помеха врага: атака врага с помехой ---
+	var enemy_fright_rules := _combat_rules({"rpg_abilities_enabled": false, "rpg_conditions_enabled": true, "rpg_attack_rolls_enabled": true, "enemy_attack_base": 20, "enemy_defense_base": 0, "enemy_hp_base": 1000})
+	var enemy_fright_data := _setup_battle([_clone_hero("h001")], enemy_fright_rules, 41, false)
+	var enemy_fright_battle = enemy_fright_data["battle"]
+	enemy_fright_battle._apply_condition(enemy_fright_battle.enemies[0], {"id": "condition_frightened", "name": "Испуг", "duration_rounds": 10, "defense_bonus": 0, "attack_advantage": false, "attack_disadvantage": true}, "")
+	enemy_fright_battle.start()
+	enemy_fright_battle.advance(0.85)
+	var enemy_fright_attacks := _events_of_type(enemy_fright_data["events"], "enemy_attack")
+	var enemy_fright_ok := enemy_fright_attacks.size() == 1
+	if enemy_fright_ok:
+		var enemy_fright_attack: Dictionary = enemy_fright_attacks[0]
+		var enemy_fright_rolls: Array = enemy_fright_attack.get("attack_rolls", [])
+		enemy_fright_ok = String(enemy_fright_attack.get("attack_mode", "")) == "disadvantage" and enemy_fright_rolls.size() == 2 and int(enemy_fright_attack.get("attack_roll", 0)) == mini(int(enemy_fright_rolls[0]), int(enemy_fright_rolls[1]))
+	_check(enemy_fright_ok, "conditions: frightened enemy attacks with disadvantage")
+
+	# --- правила выключены: состояния не накладываются и не влияют ---
+	var off_rules := _combat_rules({"rpg_abilities_enabled": false, "rpg_conditions_enabled": false, "rpg_attack_rolls_enabled": true})
+	var off_data := _setup_battle([archer.duplicate(true)], off_rules, 43, false)
+	var off_battle = off_data["battle"]
+	off_battle._apply_condition(off_battle.party[0], {"id": "condition_frightened", "name": "Испуг", "duration_rounds": 10, "defense_bonus": 0, "attack_advantage": false, "attack_disadvantage": true}, "")
+	off_battle.start()
+	off_battle.advance(0.85)
+	var off_attacks := _events_of_type(off_data["events"], "hero_attack")
+	var off_applied := _events_of_type(off_data["events"], "condition_applied")
+	_check(off_applied.is_empty() and not (off_battle.party[0] as Dictionary).has("rpg_conditions") and off_attacks.size() == 1 and not (off_attacks[0] as Dictionary).has("attack_mode") and ((off_attacks[0] as Dictionary).get("attack_rolls", []) as Array).size() == 1, "conditions: disabled rule ignores applied conditions and keeps normal rolls")
+
+	# --- малформленные/неподдержанные состояния в каталоге: заклинание пропускается ---
+	var bad_cond_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (bad_cond_catalog["conditions"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "condition_shielded":
+			(entry as Dictionary)["effects"] = [{"type": "unknown_effect"}]
+	var bad_cond_spells: Dictionary = _combat.spell_state(_clone_hero("h004"), bad_cond_catalog).get("spells", {})
+	_check(not bad_cond_spells.has("spell_shield_of_faith") and bad_cond_spells.has("spell_guiding_bolt"), "conditions: condition with unknown effect skips applying spell")
+	var missing_cond_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (missing_cond_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_guiding_bolt":
+			(entry as Dictionary)["condition_ids"] = ["condition_helped", "condition_missing"]
+	_check(not (_combat.spell_state(_clone_hero("h004"), missing_cond_catalog).get("spells", {}) as Dictionary).has("spell_guiding_bolt"), "conditions: unknown condition id skips spell")
+	var duplicate_cond_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (duplicate_cond_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_guiding_bolt":
+			(entry as Dictionary)["condition_ids"] = ["condition_helped", "condition_helped"]
+	_check(not (_combat.spell_state(_clone_hero("h004"), duplicate_cond_catalog).get("spells", {}) as Dictionary).has("spell_guiding_bolt"), "conditions: duplicate condition id skips spell")
+	var malformed_ids_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (malformed_ids_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_guiding_bolt":
+			(entry as Dictionary)["condition_ids"] = "condition_helped"
+	_check(not (_combat.spell_state(_clone_hero("h004"), malformed_ids_catalog).get("spells", {}) as Dictionary).has("spell_guiding_bolt"), "conditions: non-array condition_ids skips spell")
+	var slowed_spell_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (slowed_spell_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_shield_of_faith":
+			(entry as Dictionary)["condition_ids"] = ["condition_slowed"]
+	var slowed_spells: Dictionary = _combat.spell_state(_clone_hero("h004"), slowed_spell_catalog).get("spells", {})
+	_check(not slowed_spells.has("spell_shield_of_faith"), "conditions: unsupported spell condition (slowed) skips spell")
+	var slowed_catalog_index := {}
+	for entry in (_catalogs["conditions"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "condition_slowed":
+			slowed_catalog_index["condition_slowed"] = entry
+	var slowed_runtime: Dictionary = _combat._spell_condition_entry("condition_slowed", slowed_catalog_index)
+	_check(not slowed_runtime.is_empty() and int(slowed_runtime.get("defense_bonus", -1)) == 0 and not bool(slowed_runtime.get("attack_advantage", true)) and not bool(slowed_runtime.get("attack_disadvantage", true)), "conditions: movement-only condition normalizes without combat effect")
+
+	# --- «Наведённая цель» сохраняется до первого броска атаки, даже если
+	#     Поддержка последняя в отряде (порядок [Лучник, Поддержка]) ---
+	var late_data := _setup_battle([archer.duplicate(true), support.duplicate(true)], solo_rules, 13, true)
+	var late_battle = late_data["battle"]
+	late_battle.start()
+	late_battle.advance(0.85)
+	late_battle.advance(0.85)
+	var late_enemy_after_two: Variant = late_battle.enemies[0].get("rpg_conditions", {})
+	var late_persisted := typeof(late_enemy_after_two) == TYPE_DICTIONARY and (late_enemy_after_two as Dictionary).has("condition_helped")
+	late_battle.advance(0.85)
+	var late_attacks := _events_of_type(late_data["events"], "hero_attack")
+	var late_advantage_found := false
+	for attack_event in late_attacks:
+		var late_attack: Dictionary = attack_event
+		if String(late_attack.get("actor", "")) == String(archer.get("name", "")) and String(late_attack.get("attack_mode", "")) == "advantage":
+			var late_rolls: Array = late_attack.get("attack_rolls", [])
+			if late_rolls.size() == 2 and int(late_attack.get("attack_roll", 0)) == maxi(int(late_rolls[0]), int(late_rolls[1])):
+				late_advantage_found = true
+	var late_enemy_after: Variant = late_battle.enemies[0].get("rpg_conditions", {})
+	var late_consumed := typeof(late_enemy_after) == TYPE_DICTIONARY and not (late_enemy_after as Dictionary).has("condition_helped")
+	_check(late_persisted and late_advantage_found and late_consumed, "conditions: helped persists to the next round and is consumed by the next attack (support last in party)")
+
+	# --- Преимущество расходуется и при промахе ---
+	var weak_archer := _clone_hero("h002")
+	weak_archer["attack"] = 0
+	weak_archer["hp"] = 120
+	weak_archer["max_hp"] = 120
+	var miss_adv_rules := _combat_rules({
+		"rpg_abilities_enabled": false,
+		"rpg_conditions_enabled": true,
+		"rpg_attack_rolls_enabled": true,
+		"enemy_defense_base": 1000,
+		"enemy_hp_base": 1000
+	})
+	var miss_adv_found := false
+	var miss_adv_consumed := false
+	var miss_adv_ok := true
+	for candidate in range(1, 300):
+		var ma_data := _setup_battle([weak_archer.duplicate(true)], miss_adv_rules, candidate, false)
+		var ma_battle = ma_data["battle"]
+		ma_battle._apply_condition(ma_battle.enemies[0], {"id": "condition_helped", "name": "Наведённая цель", "duration_rounds": 0, "defense_bonus": 0, "attack_advantage": true, "attack_disadvantage": false}, "")
+		ma_battle.start()
+		ma_battle.advance(0.85)
+		var ma_attacks := _events_of_type(ma_data["events"], "hero_attack")
+		if ma_attacks.size() != 1:
+			continue
+		var ma_attack: Dictionary = ma_attacks[0]
+		if not bool(ma_attack.get("miss", false)) or int(ma_attack.get("attack_roll", 0)) >= 20:
+			continue
+		miss_adv_found = true
+		var ma_rolls: Array = ma_attack.get("attack_rolls", [])
+		if String(ma_attack.get("attack_mode", "")) != "advantage" or ma_rolls.size() != 2 or int(ma_attack.get("attack_roll", 0)) != maxi(int(ma_rolls[0]), int(ma_rolls[1])) or int(ma_attack.get("damage", -1)) != 0:
+			miss_adv_ok = false
+		for expired_event in _events_of_type(ma_data["events"], "condition_expired"):
+			if String((expired_event as Dictionary).get("condition_id", "")) == "condition_helped" and String((expired_event as Dictionary).get("reason", "")) == "consumed":
+				miss_adv_consumed = true
+		break
+	_check(miss_adv_found and miss_adv_ok and miss_adv_consumed, "conditions: helped is consumed on a miss too")
+
+	# --- Убийство цели «Путеводным лучом» не накладывает «Наведённую цель» ---
+	var killer_support := _clone_hero("h004")
+	(killer_support["rpg"] as Dictionary)["known_spells"] = ["spell_guiding_bolt"]
+	killer_support["hp"] = 105
+	killer_support["max_hp"] = 105
+	killer_support["alive"] = true
+	var kill_rules := _combat_rules({
+		"rpg_abilities_enabled": false,
+		"rpg_spells_enabled": true,
+		"rpg_conditions_enabled": true,
+		"enemy_hp_base": 1,
+		"enemy_defense_base": 0
+	})
+	var kill_data := _setup_battle([killer_support], kill_rules, 17, true)
+	var kill_battle = kill_data["battle"]
+	kill_battle.start()
+	kill_battle.advance(0.85)
+	var kill_applied := _events_of_type(kill_data["events"], "condition_applied")
+	var kill_defeated := _events_of_type(kill_data["events"], "enemy_defeated")
+	var kill_casts := _events_of_type(kill_data["events"], "spell_cast")
+	_check(kill_defeated.size() == 1 and kill_casts.size() == 1 and String((kill_casts[0] as Dictionary).get("spell_id", "")) == "spell_guiding_bolt" and kill_applied.is_empty(), "conditions: guiding bolt killing the target applies no condition")
+
+	# --- rpg_conditions_enabled=false при включённых заклинаниях: остаются
+	#     только «Тёплый свет» и «Мерцающая завеса» ---
+	var no_cond_rules := _combat_rules({"rpg_abilities_enabled": false, "rpg_spells_enabled": true, "rpg_conditions_enabled": false, "enemy_attack_base": 25})
+	var no_cond_support := _clone_hero("h004")
+	no_cond_support["hp"] = 105
+	no_cond_support["max_hp"] = 105
+	no_cond_support["alive"] = true
+	var no_cond_data := _setup_battle([no_cond_support], no_cond_rules, 19, true)
+	var no_cond_battle = no_cond_data["battle"]
+	no_cond_battle.start()
+	no_cond_battle.advance(0.85)
+	var no_cond_casts := _events_of_type(no_cond_data["events"], "spell_cast")
+	var no_cond_ok := no_cond_casts.size() == 1 and String((no_cond_casts[0] as Dictionary).get("spell_id", "")) == "spell_warding_veil" and _events_of_type(no_cond_data["events"], "condition_applied").is_empty() and _events_of_type(no_cond_data["events"], "hero_attack").size() == 1
+	_check(no_cond_ok, "conditions: disabled conditions with spells enabled keeps only mending light and warding veil")
+
+	# --- «Под защитой» + реакция «Мерцающая завеса»: эффективная защита
+	#     складывается в пороге попадания и уроне ---
+	var combo_support := _clone_hero("h004")
+	combo_support["hp"] = 105
+	combo_support["max_hp"] = 105
+	combo_support["alive"] = true
+	var combo_defense := int(combo_support.get("defense", 0))
+	# Атака врага = защита + 10. Со щитом (+2) порог попадания — бросок >= 2;
+	# с завесой (+5, всего +7) — бросок >= 7, урон 3.
+	var combo_rules := _combat_rules({
+		"rpg_abilities_enabled": false,
+		"rpg_spells_enabled": true,
+		"rpg_conditions_enabled": true,
+		"rpg_attack_rolls_enabled": true,
+		"enemy_attack_base": combo_defense + 10,
+		"enemy_defense_base": 0,
+		"enemy_hp_base": 1000
+	})
+	var combo_deflected := false
+	var combo_hit_found := false
+	var combo_ok := true
+	for candidate in range(1, 500):
+		var combo_data := _setup_battle([combo_support.duplicate(true)], combo_rules, candidate, true)
+		var combo_battle = combo_data["battle"]
+		combo_battle.start()
+		combo_battle.advance(0.85)
+		var combo_casts := _events_of_type(combo_data["events"], "spell_cast")
+		var combo_buff_casts := 0
+		var combo_veil_casts := 0
+		for cast_event in combo_casts:
+			var combo_cast: Dictionary = cast_event
+			if String(combo_cast.get("spell_id", "")) == "spell_shield_of_faith":
+				combo_buff_casts += 1
+			elif String(combo_cast.get("spell_id", "")) == "spell_warding_veil":
+				combo_veil_casts += 1
+		if combo_buff_casts != 1:
+			combo_ok = false
+		var combo_attacks := _events_of_type(combo_data["events"], "enemy_attack")
+		if combo_attacks.size() != 1:
+			combo_ok = false
+		else:
+			var combo_attack: Dictionary = combo_attacks[0]
+			var combo_roll := int(combo_attack.get("attack_roll", 0))
+			if bool(combo_attack.get("miss", false)):
+				if combo_roll <= 1:
+					if combo_veil_casts != 0 or int(combo_attack.get("target_hp", -1)) != 105:
+						combo_ok = false
+				elif combo_roll <= 6:
+					if combo_veil_casts != 1 or int(combo_attack.get("damage", -1)) != 0 or int(combo_attack.get("target_hp", -1)) != 105:
+						combo_ok = false
+					combo_deflected = true
+				else:
+					combo_ok = false
+			else:
+				if combo_roll < 7 or combo_veil_casts != 1 or int(combo_attack.get("damage", 0)) != 3 or int(combo_attack.get("target_hp", -1)) != 102:
+					combo_ok = false
+				combo_hit_found = true
+		if combo_deflected and combo_hit_found:
+			break
+	_check(combo_ok and combo_deflected and combo_hit_found, "conditions: shielded and warding veil stack in hit threshold and damage")
+
+	# --- состояния заклинаний: цель и совместимость (аудит M-2) ---
+	# 1) Заклинание урона с помехой на врага (condition_frightened): цель enemy, применяется.
+	var fright_spell_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (fright_spell_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_guiding_bolt":
+			(entry as Dictionary)["condition_ids"] = ["condition_frightened"]
+	var fright_spell_state: Dictionary = _combat.spell_state(_clone_hero("h004"), fright_spell_catalog).get("spells", {})
+	var fright_spell: Dictionary = fright_spell_state.get("spell_guiding_bolt", {})
+	_check(String(fright_spell.get("condition_target", "")) == "enemy" and (fright_spell.get("conditions", []) as Array).size() == 1 and bool((fright_spell["conditions"][0] as Dictionary).get("attack_disadvantage", false)), "conditions: damage spell with frightened targets enemy")
+	var fright_apply_rules := _combat_rules({"rpg_abilities_enabled": false, "rpg_spells_enabled": true, "rpg_conditions_enabled": true, "rpg_attack_rolls_enabled": true, "enemy_attack_base": 20, "enemy_defense_base": 0, "enemy_hp_base": 1000})
+	var fright_caster := _clone_hero("h004")
+	(fright_caster["rpg"] as Dictionary)["known_spells"] = ["spell_guiding_bolt"]
+	fright_caster["hp"] = 105
+	fright_caster["max_hp"] = 105
+	fright_caster["alive"] = true
+	var fright_apply_battle = BattleManager.new(23)
+	var fright_party: Array[Dictionary] = [fright_caster.duplicate(true)]
+	fright_apply_battle.setup(fright_party, 1, fright_apply_rules, fright_spell_catalog)
+	var fright_apply_events: Array = []
+	fright_apply_battle.battle_event.connect(func(event: Dictionary) -> void:
+		fright_apply_events.append(event.duplicate(true))
+	)
+	fright_apply_battle.start()
+	fright_apply_battle.advance(0.85)
+	var fright_apply_applied := _events_of_type(fright_apply_events, "condition_applied")
+	var fright_apply_attacks := _events_of_type(fright_apply_events, "enemy_attack")
+	_check(fright_apply_applied.size() == 1 and String((fright_apply_applied[0] as Dictionary).get("condition_id", "")) == "condition_frightened" and String((fright_apply_applied[0] as Dictionary).get("target", "")) == String(fright_apply_battle.enemies[0].get("name", "")) and fright_apply_attacks.size() == 1 and String((fright_apply_attacks[0] as Dictionary).get("attack_mode", "")) == "disadvantage", "conditions: guiding bolt with frightened debuffs enemy attack")
+	# 2) Заклинание лечения с self-состоянием (condition_shielded): лечит и накладывает щит.
+	var heal_cond_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (heal_cond_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_mending_light":
+			(entry as Dictionary)["condition_ids"] = ["condition_shielded"]
+	var heal_cond_state: Dictionary = _combat.spell_state(_clone_hero("h004"), heal_cond_catalog).get("spells", {})
+	var heal_cond_spell: Dictionary = heal_cond_state.get("spell_mending_light", {})
+	_check(String(heal_cond_spell.get("condition_target", "")) == "self" and (heal_cond_spell.get("conditions", []) as Array).size() == 1, "conditions: heal spell keeps self condition")
+	var heal_caster := _clone_hero("h004")
+	heal_caster["hp"] = 40
+	heal_caster["max_hp"] = 105
+	heal_caster["alive"] = true
+	var heal_apply_rules := _combat_rules({"rpg_abilities_enabled": false, "rpg_spells_enabled": true, "rpg_conditions_enabled": true, "enemy_attack_base": 0, "enemy_defense_base": 0, "enemy_hp_base": 100000})
+	var heal_apply_battle = BattleManager.new(29)
+	var heal_party: Array[Dictionary] = [heal_caster.duplicate(true)]
+	heal_apply_battle.setup(heal_party, 1, heal_apply_rules, heal_cond_catalog)
+	var heal_apply_events: Array = []
+	heal_apply_battle.battle_event.connect(func(event: Dictionary) -> void:
+		heal_apply_events.append(event.duplicate(true))
+	)
+	heal_apply_battle.start()
+	heal_apply_battle.advance(0.85)
+	var heal_apply_casts := _events_of_type(heal_apply_events, "spell_cast")
+	var heal_apply_applied := _events_of_type(heal_apply_events, "condition_applied")
+	_check(heal_apply_casts.size() == 1 and String((heal_apply_casts[0] as Dictionary).get("category", "")) == "heal" and heal_apply_applied.size() == 1 and String((heal_apply_applied[0] as Dictionary).get("condition_id", "")) == "condition_shielded" and String((heal_apply_applied[0] as Dictionary).get("target", "")) == String(heal_caster.get("name", "")), "conditions: heal spell applies self condition after healing")
+	# 3) Смешанный список состояний → заклинание не подключается.
+	var mixed_cond_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (mixed_cond_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_guiding_bolt":
+			(entry as Dictionary)["condition_ids"] = ["condition_helped", "condition_shielded"]
+	_check(not (_combat.spell_state(_clone_hero("h004"), mixed_cond_catalog).get("spells", {}) as Dictionary).has("spell_guiding_bolt"), "conditions: mixed self and enemy conditions skip spell")
+	# 4) Урон с self-состоянием и лечение с enemy-состоянием отклоняются.
+	var damage_self_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (damage_self_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_cinder_fan":
+			(entry as Dictionary)["condition_ids"] = ["condition_shielded"]
+	_check(not (_combat.spell_state(_clone_hero("h003"), damage_self_catalog).get("spells", {}) as Dictionary).has("spell_cinder_fan"), "conditions: damage spell with self condition skips spell")
+	var heal_enemy_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (heal_enemy_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_mending_light":
+			(entry as Dictionary)["condition_ids"] = ["condition_helped"]
+	_check(not (_combat.spell_state(_clone_hero("h004"), heal_enemy_catalog).get("spells", {}) as Dictionary).has("spell_mending_light"), "conditions: heal spell with enemy condition skips spell")
+	# 5) Заклинание без кубиков с enemy-состоянием (только дебафф) не подключается.
+	var debuff_only_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (debuff_only_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_shield_of_faith":
+			(entry as Dictionary)["condition_ids"] = ["condition_helped"]
+	_check(not (_combat.spell_state(_clone_hero("h004"), debuff_only_catalog).get("spells", {}) as Dictionary).has("spell_shield_of_faith"), "conditions: debuff-only action spell skips")
+
+	# --- защитная проверка buff-ветки: правило выключено после setup (аудит L-5) ---
+	var guard_support := _clone_hero("h004")
+	(guard_support["rpg"] as Dictionary)["known_spells"] = ["spell_shield_of_faith", "spell_guiding_bolt"]
+	guard_support["hp"] = 105
+	guard_support["max_hp"] = 105
+	guard_support["alive"] = true
+	var guard_rules := _combat_rules({"rpg_abilities_enabled": false, "rpg_spells_enabled": true, "rpg_conditions_enabled": true, "enemy_hp_base": 1000})
+	var guard_data := _setup_battle([guard_support], guard_rules, 33, true)
+	var guard_battle = guard_data["battle"]
+	guard_battle.rpg_conditions_enabled = false
+	var guard_result: int = guard_battle._process_rpg_spell(guard_battle.party[0], {"spell_id": "spell_shield_of_faith", "category": "buff", "reason": "defense_buff", "explanation": ""})
+	var guard_slots: Dictionary = (guard_battle.party[0]["rpg_spells"] as Dictionary).get("slots_remaining", {})
+	_check(guard_result == 0 and int(guard_slots.get("1", 0)) == 2 and _events_of_type(guard_data["events"], "spell_cast").is_empty() and not (guard_battle.party[0] as Dictionary).has("rpg_conditions"), "conditions: buff cast rejected when conditions rule disabled after setup")
+
+	# --- опция conditions_enabled: только bool (аудит N-6) ---
+	var strict_bool_state: Dictionary = _combat.spell_state(_clone_hero("h004"), _catalogs, {"conditions_enabled": "false"})
+	_check((strict_bool_state.get("spells", {}) as Dictionary).has("spell_shield_of_faith") and (strict_bool_state.get("spells", {}) as Dictionary).has("spell_guiding_bolt"), "conditions: non-bool conditions_enabled ignored (default true)")
+
+	# --- тик состояний: малформленные ключи и погибшие юниты (аудит N-1) ---
+	var tick_battle = BattleManager.new(3)
+	tick_battle.rpg_conditions_enabled = true
+	var tick_events: Array = []
+	tick_battle.battle_event.connect(func(event: Dictionary) -> void:
+		tick_events.append(event.duplicate(true))
+	)
+	var tick_unit := {"id": "x", "name": "Цель", "hp": 10, "alive": true, "rpg_conditions": {"condition_shielded": {"id": "condition_shielded", "name": "Под защитой", "remaining_rounds": 1, "duration_rounds": 10, "defense_bonus": 2, "attack_advantage": false, "attack_disadvantage": false}, 7: "bad"}}
+	tick_battle._tick_unit_conditions(tick_unit)
+	var tick_conditions: Variant = tick_unit.get("rpg_conditions", {})
+	_check(typeof(tick_conditions) == TYPE_DICTIONARY and (tick_conditions as Dictionary).is_empty() and _events_of_type(tick_events, "condition_expired").size() == 2, "conditions: tick removes expired and malformed non-string entries")
+	var dead_tick_battle = BattleManager.new(3)
+	dead_tick_battle.rpg_conditions_enabled = true
+	var dead_tick_events: Array = []
+	dead_tick_battle.battle_event.connect(func(event: Dictionary) -> void:
+		dead_tick_events.append(event.duplicate(true))
+	)
+	var dead_unit := {"id": "y", "name": "Павший", "hp": 0, "alive": false, "rpg_conditions": {"condition_shielded": {"id": "condition_shielded", "name": "Под защитой", "remaining_rounds": 1, "duration_rounds": 10, "defense_bonus": 2}}}
+	dead_tick_battle._tick_unit_conditions(dead_unit)
+	var dead_conditions: Variant = dead_unit.get("rpg_conditions", {})
+	_check(typeof(dead_conditions) == TYPE_DICTIONARY and (dead_conditions as Dictionary).has("condition_shielded") and int(((dead_conditions as Dictionary)["condition_shielded"] as Dictionary).get("remaining_rounds", -1)) == 1 and dead_tick_events.is_empty(), "conditions: tick skips dead units")

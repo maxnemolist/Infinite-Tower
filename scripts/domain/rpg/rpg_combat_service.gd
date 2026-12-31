@@ -17,13 +17,21 @@ extends RefCounted
 ## Вне боя: ability_favored_enemy (навыковые проверки, +2 к Выживанию) подключена
 ## через RpgSkillCheckService (`scripts/domain/rpg/rpg_skill_check_service.gd`);
 ## в бою способность не действует и в passive_state не входит. Остаются
-## AC/d20-проверки попадания/преимущество и состояния — TD-43.
+## проверка попадания заклинаний, остальные классы/подклассы и спасброски — TD-43.
+## Состояния в бою (срез 11): заклинания с `condition_ids` (`spell_shield_of_faith` →
+## `condition_shielded`, `spell_guiding_bolt` → `condition_helped`); нормализация
+## эффектов состояний (`defense_bonus`, `attack_advantage`, `attack_disadvantage`,
+## `movement` без боевого эффекта) выполняется здесь, применение и длительность
+## раундов — в BattleManager. Цель состояний: `enemy` (attack_advantage/
+## attack_disadvantage) или `self` (defense_bonus); смешанные/несовместимые с
+## типом заклинания комбинации не подключаются.
 ## Расходники в бою (consumable_state): предметы из `hero.rpg.inventory`
 ## (в срезе — только `potion` с `heal_dice`) дают лечение по кубику предмета;
 ## невалидные записи инвентаря отсекаются валидацией профиля, а предметы
 ## каталога с отсутствующим/невалидным `heal_dice` пропускаются в состоянии.
 ## Заклинания в бою (spell_state): поддерживаемые заклинания из `hero.rpg.known_spells`
-## (`spell_ember_bolt`, `spell_cinder_fan`, `spell_mending_light` — действие;
+## (`spell_ember_bolt`, `spell_cinder_fan`, `spell_mending_light`,
+## `spell_shield_of_faith`, `spell_guiding_bolt` — действие;
 ## `spell_warding_veil` — реакция, бонус защиты) и ячейки заклинаний из
 ## `data/rpg/progression.json` на текущий бой.
 ## Не зависит от UI/файлов; при отсутствии/невалидности `hero.rpg` или каталогов
@@ -36,9 +44,16 @@ const SUPPORTED_SPELL_IDS := [
 	"spell_ember_bolt",
 	"spell_cinder_fan",
 	"spell_mending_light",
-	"spell_warding_veil"
+	"spell_warding_veil",
+	"spell_shield_of_faith",
+	"spell_guiding_bolt"
 ]
 const MAX_SPELL_DEFENSE_BONUS := 20
+const SUPPORTED_SPELL_CONDITION_IDS := [
+	"condition_shielded",
+	"condition_helped",
+	"condition_frightened"
+]
 const SUPPORTED_ABILITY_IDS := [
 	"ability_second_wind",
 	"ability_action_surge",
@@ -117,7 +132,9 @@ func consumable_state(hero: Variant, catalogs: Dictionary) -> Dictionary:
 ## заклинания из каталога), `slots_remaining`/`slots_max` (ячейки по уровням
 ## из progression.json), `casting_ability`/`casting_modifier`. Пустой словарь,
 ## если герой не кастер, не знает поддерживаемых заклинаний или данные невалидны.
-func spell_state(hero: Variant, catalogs: Dictionary) -> Dictionary:
+## Опции: `conditions_enabled` (bool, по умолчанию true) — включать заклинания
+## с `condition_ids`; при false такие заклинания пропускаются (откат условий).
+func spell_state(hero: Variant, catalogs: Dictionary, options: Dictionary = {}) -> Dictionary:
 	if typeof(hero) != TYPE_DICTIONARY or catalogs.is_empty():
 		return {}
 	var hero_dict: Dictionary = hero
@@ -142,6 +159,10 @@ func spell_state(hero: Variant, catalogs: Dictionary) -> Dictionary:
 	if casting_ability.is_empty():
 		return {}
 	var spells_catalog := _index_catalog(catalogs, "spells")
+	var conditions_catalog := _index_catalog(catalogs, "conditions")
+	var conditions_enabled := true
+	if options.has("conditions_enabled") and typeof(options["conditions_enabled"]) == TYPE_BOOL:
+		conditions_enabled = bool(options["conditions_enabled"])
 	var known_spells: Variant = profile.get("known_spells", [])
 	if typeof(known_spells) != TYPE_ARRAY:
 		return {}
@@ -166,20 +187,53 @@ func spell_state(hero: Variant, catalogs: Dictionary) -> Dictionary:
 		var spell_level := int(level_value)
 		if spell_level < 0 or spell_level > 9:
 			continue
-		# В бою исполняются заклинания с действием (action: урон/лечение по кубикам)
-		# и реакции защиты (reaction: `defense_bonus` из effects); бонусные действия
-		# и прочие типы не поддерживаются и пропускаются.
+		# Состояния заклинания (`condition_ids`): только поддерживаемые условия
+		# из каталога `conditions` с известными эффектами; при отключённых
+		# условиях или неизвестном состоянии заклинание не подключается.
+		var raw_condition_ids: Variant = entry.get("condition_ids", [])
+		if typeof(raw_condition_ids) != TYPE_ARRAY:
+			continue
+		var has_condition_ids: bool = not (raw_condition_ids as Array).is_empty()
+		var spell_conditions: Array = []
+		var spell_condition_ids: Array = []
+		if conditions_enabled:
+			var parsed_conditions := _spell_conditions(entry, conditions_catalog)
+			spell_conditions = parsed_conditions["conditions"]
+			spell_condition_ids = parsed_conditions["ids"]
+		# Заклинания с состояниями не подключаются, если состояния выключены
+		# (откат) или состояние/эффект не поддержаны каталогом.
+		if has_condition_ids and spell_conditions.is_empty():
+			continue
+		# Цель состояний заклинания: все состояния одного типа — "enemy"
+		# (дебафф на цель: attack_advantage/attack_disadvantage) или "self"
+		# (бафф на заклинателя: defense_bonus); смешанные/неопределённые
+		# комбинации не подключаются.
+		var condition_target := _spell_condition_target(spell_conditions)
+		if not spell_conditions.is_empty() and condition_target.is_empty():
+			continue
+		# В бою исполняются заклинания с действием (action: урон/лечение по кубикам
+		# либо бафф-состояние на себя) и реакции защиты (reaction: `defense_bonus`
+		# из effects); бонусные действия и прочие типы не поддерживаются и
+		# пропускаются. Несовместимые с типом исполнения состояния отклоняются:
+		# лечение не накладывает вражеские состояния, урон — self-состояния,
+		# заклинание без кубиков — только self-бафф.
 		var casting_time := _optional_string(entry, "casting_time")
 		if casting_time.is_empty():
 			casting_time = "action"
 		var stored_defense_bonus := defense_bonus
 		if casting_time == "action":
-			if damage_dice.is_empty() and healing_dice.is_empty():
+			if damage_dice.is_empty() and healing_dice.is_empty() and spell_conditions.is_empty():
+				continue
+			if damage_dice.is_empty() and healing_dice.is_empty() and condition_target != "self":
+				continue
+			if not healing_dice.is_empty() and condition_target == "enemy":
+				continue
+			if not damage_dice.is_empty() and condition_target == "self":
 				continue
 			# `defense_bonus` относится только к реакциям; у action-заклинаний поле 0.
 			stored_defense_bonus = 0
 		elif casting_time == "reaction":
-			if defense_bonus <= 0:
+			if defense_bonus <= 0 or not spell_conditions.is_empty():
 				continue
 		else:
 			continue
@@ -196,7 +250,10 @@ func spell_state(hero: Variant, catalogs: Dictionary) -> Dictionary:
 			"damage_dice": damage_dice,
 			"healing_dice": healing_dice,
 			"defense_bonus": stored_defense_bonus,
-			"requires_attack_roll": requires_attack_roll
+			"requires_attack_roll": requires_attack_roll,
+			"condition_ids": spell_condition_ids,
+			"conditions": spell_conditions,
+			"condition_target": condition_target
 		}
 	if spells_state.is_empty():
 		return {}
@@ -233,6 +290,117 @@ func _spell_defense_bonus(entry: Dictionary) -> int:
 		if amount >= 1 and amount <= MAX_SPELL_DEFENSE_BONUS and amount > best:
 			best = amount
 	return best
+
+# Состояния заклинания из `condition_ids`: только поддерживаемые id
+# (`SUPPORTED_SPELL_CONDITION_IDS`) и только состояния каталога `conditions`
+# с известными эффектами. Любая неизвестная/малформленная ссылка обнуляет
+# список (заклинание не подключается). Возвращает `{conditions, ids}`.
+func _spell_conditions(entry: Dictionary, conditions_catalog: Dictionary) -> Dictionary:
+	var empty_result := {"conditions": [], "ids": []}
+	var raw_ids: Variant = entry.get("condition_ids", [])
+	if typeof(raw_ids) != TYPE_ARRAY:
+		return empty_result
+	var result := {"conditions": [], "ids": []}
+	var seen := {}
+	for value in (raw_ids as Array):
+		if typeof(value) != TYPE_STRING:
+			return empty_result
+		var condition_id := String(value).strip_edges()
+		if condition_id.is_empty() or seen.has(condition_id):
+			return empty_result
+		if not SUPPORTED_SPELL_CONDITION_IDS.has(condition_id):
+			return empty_result
+		var condition_entry := _spell_condition_entry(condition_id, conditions_catalog)
+		if condition_entry.is_empty():
+			return empty_result
+		seen[condition_id] = true
+		(result["ids"] as Array).append(condition_id)
+		(result["conditions"] as Array).append(condition_entry)
+	return result
+
+# Нормализованное состояние для боя: `id`, `name`, `duration_rounds`,
+# `defense_bonus` (сумма defense_bonus), `attack_advantage`,
+# `attack_disadvantage`. `movement` в бою не моделируется и сохраняется без
+# эффекта. Неподдерживаемые типы эффектов или малформленные поля → {}.
+func _spell_condition_entry(condition_id: String, conditions_catalog: Dictionary) -> Dictionary:
+	if not conditions_catalog.has(condition_id):
+		return {}
+	var raw_entry: Variant = conditions_catalog[condition_id]
+	if typeof(raw_entry) != TYPE_DICTIONARY:
+		return {}
+	var entry: Dictionary = raw_entry
+	var raw_effects: Variant = entry.get("effects", [])
+	if typeof(raw_effects) != TYPE_ARRAY or (raw_effects as Array).is_empty():
+		return {}
+	var defense_bonus := 0
+	var attack_advantage := false
+	var attack_disadvantage := false
+	for effect in (raw_effects as Array):
+		if typeof(effect) != TYPE_DICTIONARY:
+			return {}
+		var effect_dict: Dictionary = effect
+		var effect_type := String(effect_dict.get("type", ""))
+		match effect_type:
+			"defense_bonus":
+				var amount_value: Variant = effect_dict.get("amount", null)
+				if not _is_integral_number(amount_value):
+					return {}
+				var amount := int(amount_value)
+				if amount < -99 or amount > 99:
+					return {}
+				defense_bonus += amount
+			"attack_advantage":
+				attack_advantage = true
+			"attack_disadvantage":
+				attack_disadvantage = true
+			"movement":
+				pass
+			_:
+				return {}
+	var duration_value: Variant = entry.get("duration_rounds", 0)
+	if not _is_integral_number(duration_value):
+		return {}
+	var duration_rounds := int(duration_value)
+	if duration_rounds < 0 or duration_rounds > 600:
+		return {}
+	var condition_name := _optional_string(entry, "name")
+	if condition_name.is_empty():
+		condition_name = condition_id
+	return {
+		"id": condition_id,
+		"name": condition_name,
+		"duration_rounds": duration_rounds,
+		"defense_bonus": defense_bonus,
+		"attack_advantage": attack_advantage,
+		"attack_disadvantage": attack_disadvantage
+	}
+
+# Цель набора состояний заклинания: "enemy" — все состояния дебаффы на цель
+# (attack_advantage/attack_disadvantage без defense_bonus), "self" — все баффы
+# на заклинателя (defense_bonus без attack_*); пустой список → ""; смешанные,
+# пустые по боевому эффекту (только movement) или малформленные → "".
+func _spell_condition_target(conditions: Array) -> String:
+	if conditions.is_empty():
+		return ""
+	var target := ""
+	for condition in conditions:
+		if typeof(condition) != TYPE_DICTIONARY:
+			return ""
+		var entry: Dictionary = condition
+		var is_enemy: bool = bool(entry.get("attack_advantage", false)) or bool(entry.get("attack_disadvantage", false))
+		var is_self: bool = int(entry.get("defense_bonus", 0)) != 0
+		var condition_kind := ""
+		if is_enemy and not is_self:
+			condition_kind = "enemy"
+		elif is_self and not is_enemy:
+			condition_kind = "self"
+		else:
+			return ""
+		if target.is_empty():
+			target = condition_kind
+		elif target != condition_kind:
+			return ""
+	return target
 
 func _optional_string(entry: Dictionary, key: String) -> String:
 	var value: Variant = entry.get(key, null)

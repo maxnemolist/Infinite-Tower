@@ -113,6 +113,66 @@
         "area",
         "fire"
       ]
+    },
+    {
+      "id": "spell_shield_of_faith",
+      "name": "Щит веры",
+      "description": "Мерцающий щит света окутывает заклинателя: +2 к защите на 10 раундов.",
+      "level": 1,
+      "school": "abjuration",
+      "casting_time": "action",
+      "range_ft": 60,
+      "components": [
+        "V",
+        "S",
+        "M"
+      ],
+      "concentration": true,
+      "duration_rounds": 10,
+      "damage_dice": null,
+      "damage_type": null,
+      "healing_dice": null,
+      "saving_throw": null,
+      "requires_attack_roll": false,
+      "condition_ids": [
+        "condition_shielded"
+      ],
+      "area_radius_ft": 0,
+      "effects": [],
+      "tags": [
+        "buff",
+        "defense",
+        "radiant"
+      ]
+    },
+    {
+      "id": "spell_guiding_bolt",
+      "name": "Путеводный луч",
+      "description": "Сноп света обжигает цель и указывает путь союзникам: следующая атака по цели совершается с преимуществом.",
+      "level": 1,
+      "school": "evocation",
+      "casting_time": "action",
+      "range_ft": 120,
+      "components": [
+        "V",
+        "S"
+      ],
+      "concentration": false,
+      "duration_rounds": 0,
+      "damage_dice": "4d6",
+      "damage_type": "radiant",
+      "healing_dice": null,
+      "saving_throw": null,
+      "requires_attack_roll": true,
+      "condition_ids": [
+        "condition_helped"
+      ],
+      "area_radius_ft": 0,
+      "effects": [],
+      "tags": [
+        "offense",
+        "radiant"
+      ]
     }
   ]
 }

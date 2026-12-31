@@ -99,6 +99,8 @@ const EFFECT_FIELDS := {
 	"resource_grant": ["type", "value", "amount", "note"],
 	"skill_choice": ["type", "value", "amount", "note"],
 	"save_advantage": ["type", "value", "note"],
+	"attack_advantage": ["type", "note"],
+	"attack_disadvantage": ["type", "note"],
 	"damage_resistance": ["type", "value", "note"],
 	"sense": ["type", "value", "amount", "note"],
 	"expertise_conditional": ["type", "value", "note"],
@@ -110,6 +112,9 @@ const REF_EFFECT_CATALOGS := {
 	"spell_grant": "spells",
 	"spellcasting": "abilities",
 }
+# Эффекты, допустимые только в каталоге `conditions` (исполняются боевым
+# runtime-ом состояний): в остальных каталогах отклоняются загрузчиком.
+const CONDITION_ONLY_EFFECTS := ["attack_advantage", "attack_disadvantage"]
 
 var last_error := ""
 
@@ -1274,6 +1279,9 @@ func _validate_effects(raw: Variant, label: String, id_sets: Dictionary, allow_e
 		var effect_type := String(effect["type"])
 		if not EFFECT_FIELDS.has(effect_type):
 			_fail("%s: недопустимый тип эффекта %s" % [effect_label, effect_type])
+			return []
+		if CONDITION_ONLY_EFFECTS.has(effect_type) and not label.begins_with("conditions."):
+			_fail("%s: эффект %s допустим только в каталоге conditions" % [effect_label, effect_type])
 			return []
 		var allowed_fields: Array = EFFECT_FIELDS[effect_type]
 		if not _check_keys(effect, allowed_fields, ["type"], effect_label):

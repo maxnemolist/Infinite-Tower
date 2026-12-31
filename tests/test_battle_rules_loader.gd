@@ -79,7 +79,8 @@ func _valid_rules() -> Dictionary:
 		"rpg_consumables_enabled": true,
 		"rpg_critical_enabled": true,
 		"rpg_spells_enabled": true,
-		"rpg_attack_rolls_enabled": true
+		"rpg_attack_rolls_enabled": true,
+		"rpg_conditions_enabled": true
 	}
 
 func _test_real_rules_file() -> void:
@@ -104,6 +105,7 @@ func _test_real_rules_file() -> void:
 	_check(typeof(rules.get("rpg_critical_enabled", null)) == TYPE_BOOL and bool(rules.get("rpg_critical_enabled", false)), "real rules: rpg critical enabled bool")
 	_check(typeof(rules.get("rpg_spells_enabled", null)) == TYPE_BOOL and bool(rules.get("rpg_spells_enabled", false)), "real rules: rpg spells enabled bool")
 	_check(typeof(rules.get("rpg_attack_rolls_enabled", null)) == TYPE_BOOL and bool(rules.get("rpg_attack_rolls_enabled", false)), "real rules: rpg attack rolls enabled bool")
+	_check(typeof(rules.get("rpg_conditions_enabled", null)) == TYPE_BOOL and bool(rules.get("rpg_conditions_enabled", false)), "real rules: rpg conditions enabled bool")
 	var names: Variant = rules.get("enemy_names", [])
 	_check(typeof(names) == TYPE_ARRAY and (names as Array).size() == 3, "real rules: three enemy names")
 	if typeof(names) == TYPE_ARRAY and (names as Array).size() == 3:
@@ -191,6 +193,12 @@ func _test_invalid_cases() -> void:
 	var non_bool_attack_rolls_flag := _valid_rules()
 	non_bool_attack_rolls_flag["rpg_attack_rolls_enabled"] = 1
 	cases.append({"name": "non-bool rpg_attack_rolls_enabled", "payload": non_bool_attack_rolls_flag})
+	var missing_conditions_flag := _valid_rules()
+	missing_conditions_flag.erase("rpg_conditions_enabled")
+	cases.append({"name": "missing rpg_conditions_enabled", "payload": missing_conditions_flag})
+	var non_bool_conditions_flag := _valid_rules()
+	non_bool_conditions_flag["rpg_conditions_enabled"] = "yes"
+	cases.append({"name": "non-bool rpg_conditions_enabled", "payload": non_bool_conditions_flag})
 	var no_names := _valid_rules()
 	no_names.erase("enemy_names")
 	cases.append({"name": "missing enemy names", "payload": no_names})
@@ -222,6 +230,7 @@ func _test_custom_rules_are_normalized() -> void:
 	payload["rpg_critical_enabled"] = false
 	payload["rpg_spells_enabled"] = false
 	payload["rpg_attack_rolls_enabled"] = false
+	payload["rpg_conditions_enabled"] = false
 	if not _write_case(payload):
 		return
 	var loader = BattleRulesLoader.new()
@@ -234,6 +243,7 @@ func _test_custom_rules_are_normalized() -> void:
 	_check(typeof(rules.get("rpg_critical_enabled", null)) == TYPE_BOOL and not bool(rules.get("rpg_critical_enabled", true)), "custom: rpg critical flag false preserved")
 	_check(typeof(rules.get("rpg_spells_enabled", null)) == TYPE_BOOL and not bool(rules.get("rpg_spells_enabled", true)), "custom: rpg spells flag false preserved")
 	_check(typeof(rules.get("rpg_attack_rolls_enabled", null)) == TYPE_BOOL and not bool(rules.get("rpg_attack_rolls_enabled", true)), "custom: rpg attack rolls flag false preserved")
+	_check(typeof(rules.get("rpg_conditions_enabled", null)) == TYPE_BOOL and not bool(rules.get("rpg_conditions_enabled", true)), "custom: rpg conditions flag false preserved")
 	_check(is_equal_approx(float(rules.get("turn_interval", 0.0)), 0.5), "custom: float rule")
 	_check(typeof(rules.get("max_rounds_per_advance")) == TYPE_INT and int(rules.get("max_rounds_per_advance", 0)) == 1, "custom: integral float normalized")
 	var names: Variant = rules.get("enemy_names", [])

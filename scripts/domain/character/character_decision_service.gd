@@ -192,6 +192,25 @@ func choose_rpg_spell(actor: Dictionary, _allies: Array[Dictionary], enemies: Ar
 						"score": 100.0,
 						"hp_ratio": hp_ratio
 					}
+	# Защитное заклинание с состоянием на себя (Щит веры): пока состояние не
+	# активно и есть ячейка — обновляет/накладывает защиту до атакующих заклинаний.
+	var shield_spell := _spell_entry(spells, "spell_shield_of_faith")
+	if not shield_spell.is_empty() and String(shield_spell.get("condition_target", "")) == "self":
+		var shield_level := int(shield_spell.get("level", 1))
+		if _spell_slot_available(state, shield_level) and not _has_active_spell_conditions(actor, shield_spell):
+			var shield_name := String(shield_spell.get("name", "spell_shield_of_faith"))
+			return {
+				"action": "spell",
+				"actor_id": actor_id,
+				"spell_id": "spell_shield_of_faith",
+				"spell_name": shield_name,
+				"spell_level": shield_level,
+				"category": "buff",
+				"area": false,
+				"reason": "defense_buff",
+				"explanation": "Защитное состояние не активно — заклинание «%s»." % shield_name,
+				"score": 96.0
+			}
 	var cinder_spell := _spell_entry(spells, "spell_cinder_fan")
 	if not cinder_spell.is_empty():
 		var cinder_level := int(cinder_spell.get("level", 1))
@@ -208,6 +227,25 @@ func choose_rpg_spell(actor: Dictionary, _allies: Array[Dictionary], enemies: Ar
 				"reason": "area_advantage",
 				"explanation": "Живых противников: %d — заклинание по площади." % living_enemies,
 				"score": 95.0
+			}
+	# Заклинание с наведением преимущества на цель (Путеводный луч): расходует
+	# ячейку, пока они есть, раньше заговоров.
+	var guided_spell := _spell_entry(spells, "spell_guiding_bolt")
+	if not guided_spell.is_empty():
+		var guided_level := int(guided_spell.get("level", 1))
+		if _spell_slot_available(state, guided_level):
+			var guided_name := String(guided_spell.get("name", "spell_guiding_bolt"))
+			return {
+				"action": "spell",
+				"actor_id": actor_id,
+				"spell_id": "spell_guiding_bolt",
+				"spell_name": guided_name,
+				"spell_level": guided_level,
+				"category": "damage",
+				"area": false,
+				"reason": "guided_strike",
+				"explanation": "Есть живые противники — заклинание «%s»." % guided_name,
+				"score": 90.0
 			}
 	var bolt_spell := _spell_entry(spells, "spell_ember_bolt")
 	if not bolt_spell.is_empty():
@@ -260,6 +298,30 @@ func _spell_slot_available(state: Dictionary, spell_level: int) -> bool:
 	if typeof(slots) != TYPE_DICTIONARY:
 		return false
 	return int((slots as Dictionary).get(str(spell_level), 0)) > 0
+
+# Активны ли уже все состояния заклинания у героя (runtime-поле `rpg_conditions`,
+# которое ведёт BattleManager). Нет поля/пустой список состояний/малформленные
+# данные → false (заклинание доступно).
+func _has_active_spell_conditions(actor: Dictionary, spell_entry: Dictionary) -> bool:
+	var raw_conditions: Variant = actor.get("rpg_conditions", null)
+	if typeof(raw_conditions) != TYPE_DICTIONARY:
+		return false
+	var active: Dictionary = raw_conditions
+	var raw_ids: Variant = spell_entry.get("condition_ids", [])
+	if typeof(raw_ids) != TYPE_ARRAY or (raw_ids as Array).is_empty():
+		return false
+	for value in (raw_ids as Array):
+		if typeof(value) != TYPE_STRING:
+			return false
+		var condition_id := String(value)
+		if not active.has(condition_id):
+			return false
+		# Активным считается только непустая запись-словарь состояния
+		# (null/пустой словарь/мусор из внешнего контекста — не активное состояние).
+		var entry: Variant = active[condition_id]
+		if typeof(entry) != TYPE_DICTIONARY or (entry as Dictionary).is_empty():
+			return false
+	return true
 
 func _percent_text(ratio: float) -> String:
 	return "%d%%" % int(round(clampf(ratio, 0.0, 1.0) * 100.0))

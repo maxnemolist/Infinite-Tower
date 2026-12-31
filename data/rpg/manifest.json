@@ -55,7 +55,7 @@
       "file": "classes.json",
       "schema_version": 1,
       "entry_count": 5,
-      "sha256": "7d407e7f384a4379438ee7b39dbc737453cdb9ee401b884d30eaf31a862453a1"
+      "sha256": "c7146ef6772ca2247c4c755edbb3efa9fc63fdd6a84ba6bc6064ccc91ce551c0"
     },
     {
       "catalog": "subclasses",
@@ -82,8 +82,8 @@
       "catalog": "spells",
       "file": "spells.json",
       "schema_version": 1,
-      "entry_count": 4,
-      "sha256": "bc8457793b1095c9d9968ea1de4d20b6a4224df78b535e524ef028b5ad9ae940"
+      "entry_count": 6,
+      "sha256": "3c7f1f8f47af18d065da28c42994a164110c4ffbc90a89735f1f712f7382922f"
     },
     {
       "catalog": "items",
@@ -103,8 +103,8 @@
       "catalog": "conditions",
       "file": "conditions.json",
       "schema_version": 1,
-      "entry_count": 3,
-      "sha256": "8606b16d6f6ff4aeb17f97db777e055ff63fefa9253fbe7049290b4efe80d031"
+      "entry_count": 4,
+      "sha256": "c5c3ec22e492d6e0c290549ea877ef3357118dfbe4acd24d20f1dda0856e2ffe"
     },
     {
       "catalog": "progression",

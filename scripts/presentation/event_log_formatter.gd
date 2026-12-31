@@ -57,12 +57,12 @@ func format_battle_event(event: Dictionary) -> String:
 			return "Испытание этажа %d началось." % int(event.get("floor", 1))
 		"hero_attack":
 			if bool(event.get("miss", false)):
-				var miss_line := "[color=#9ed8ff]%s[/color] промахивается: %s." % [String(event.get("actor", "")), String(event.get("target", ""))]
+				var miss_line := "[color=#9ed8ff]%s[/color] промахивается: %s%s." % [String(event.get("actor", "")), String(event.get("target", "")), _attack_mode_suffix(event)]
 				var miss_reason := decision_reason_label(String(event.get("decision_reason", "")))
 				if miss_reason.is_empty():
 					return miss_line
 				return "%s (%s)" % [miss_line, miss_reason]
-			var attack_line := "[color=#9ed8ff]%s[/color] наносит %d урона: %s." % [String(event.get("actor", "")), int(event.get("damage", 0)), String(event.get("target", ""))]
+			var attack_line := "[color=#9ed8ff]%s[/color] наносит %d урона: %s%s." % [String(event.get("actor", "")), int(event.get("damage", 0)), String(event.get("target", "")), _attack_mode_suffix(event)]
 			if bool(event.get("critical", false)):
 				attack_line += " Крит!"
 			var reason_label := decision_reason_label(String(event.get("decision_reason", "")))
@@ -73,8 +73,28 @@ func format_battle_event(event: Dictionary) -> String:
 			return "[color=#f6cf83]%s повержен.[/color]" % String(event.get("target", ""))
 		"enemy_attack":
 			if bool(event.get("miss", false)):
-				return "%s промахивается: %s." % [String(event.get("actor", "")), String(event.get("target", ""))]
-			return "%s атакует %s: %d урона." % [String(event.get("actor", "")), String(event.get("target", "")), int(event.get("damage", 0))]
+				return "%s промахивается: %s%s." % [String(event.get("actor", "")), String(event.get("target", "")), _attack_mode_suffix(event)]
+			return "%s атакует %s%s: %d урона." % [String(event.get("actor", "")), String(event.get("target", "")), _attack_mode_suffix(event), int(event.get("damage", 0))]
+		"condition_applied":
+			var applied_target := String(event.get("target", "")).strip_edges()
+			if applied_target.is_empty():
+				applied_target = "Цель"
+			var applied_name := String(event.get("condition_name", "")).strip_edges()
+			if applied_name.is_empty():
+				applied_name = String(event.get("condition_id", "состояние"))
+			var applied_duration := int(event.get("duration_rounds", 0))
+			if applied_duration <= 0:
+				return "%s: состояние «%s» до конца боя." % [applied_target, applied_name]
+			return "%s: состояние «%s» (раундов: %d)." % [applied_target, applied_name, applied_duration]
+		"condition_expired":
+			var expired_target := String(event.get("target", "")).strip_edges()
+			if expired_target.is_empty():
+				expired_target = "Цель"
+			var expired_name := String(event.get("condition_name", "")).strip_edges()
+			if expired_name.is_empty():
+				expired_name = String(event.get("condition_id", "состояние"))
+			var expired_verb := "использовано" if String(event.get("reason", "")) == "consumed" else "завершилось"
+			return "%s: состояние «%s» %s." % [expired_target, expired_name, expired_verb]
 		"hero_defeated":
 			return "[color=#ff9d9d]%s выведен из строя![/color]" % String(event.get("target", ""))
 		"focus_order":
@@ -115,6 +135,8 @@ func format_battle_event(event: Dictionary) -> String:
 				spell_line = "[color=#9ed8ff]%s[/color] применяет «%s»." % [spell_actor, spell_name]
 				if spell_heal > 0:
 					spell_line += " Восстановлено HP: %d." % spell_heal
+			elif spell_category == "buff":
+				spell_line = "[color=#9ed8ff]%s[/color] применяет «%s»." % [spell_actor, spell_name]
 			else:
 				spell_line = "[color=#9ed8ff]%s[/color] применяет «%s»: %s получает %d урона." % [spell_actor, spell_name, spell_target, int(event.get("damage", 0))]
 			var spell_explanation := String(event.get("explanation", "")).strip_edges()
@@ -138,6 +160,16 @@ func format_battle_event(event: Dictionary) -> String:
 
 func decision_reason_label(reason: String) -> String:
 	return String(DECISION_REASON_LABELS.get(reason, ""))
+
+# Суффикс броска атаки с преимуществом/помехой (срез 11): пустая строка для
+# обычного броска или при отсутствии поля `attack_mode`.
+func _attack_mode_suffix(event: Dictionary) -> String:
+	match String(event.get("attack_mode", "")):
+		"advantage":
+			return " (преимущество)"
+		"disadvantage":
+			return " (помеха)"
+	return ""
 
 func format_consumable_spent(entry: Dictionary) -> String:
 	var hero_name := String(entry.get("hero_name", "")).strip_edges()
