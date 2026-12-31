@@ -9,6 +9,8 @@ const GachaService = preload("res://scripts/domain/gacha/gacha_service.gd")
 const GuildActivitiesLoader = preload("res://scripts/infrastructure/guild_activities_loader.gd")
 const GuildSimulationService = preload("res://scripts/domain/guild/guild_simulation_service.gd")
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
+const HubLoader = preload("res://scripts/infrastructure/hub_loader.gd")
+const HubService = preload("res://scripts/domain/hub/hub_service.gd")
 const MissionService = preload("res://scripts/domain/missions/mission_service.gd")
 const MissionsLoader = preload("res://scripts/infrastructure/missions_loader.gd")
 const RpgCatalogLoader = preload("res://scripts/infrastructure/rpg/rpg_catalog_loader.gd")
@@ -54,6 +56,8 @@ var gacha_content_loader = GachaContentLoader.new()
 var gacha_service := GachaService.new()
 var missions_loader = MissionsLoader.new()
 var mission_service := MissionService.new()
+var hub_loader = HubLoader.new()
+var hub_service := HubService.new()
 var _life_model := CharacterLifeModel.new()
 var _rpg_loader = RpgCatalogLoader.new()
 var _rpg_model := RpgProfileModel.new()
@@ -65,6 +69,9 @@ var _gacha_content_attempted := false
 var _missions: Array[Dictionary] = []
 var _missions_error := ""
 var _missions_attempted := false
+var _hub_content: Dictionary = {}
+var _hub_content_error := ""
+var _hub_content_attempted := false
 var _content_lives := {}
 var _content_rpgs := {}
 var _content_heroes_attempted := false
@@ -75,6 +82,7 @@ var heroes: Array[Dictionary] = []
 var reserve: Array[Dictionary] = []
 var gacha_state: Dictionary = {"total_pulls": 0, "banners": {}, "duplicates": {}}
 var missions_state: Dictionary = {"progress": {}, "claimed": {}}
+var hub_state: Dictionary = {"visited": {}, "last_location": ""}
 var floor_number := 1
 var gold := 100
 var load_notice := ""
@@ -103,6 +111,10 @@ func load_or_create() -> void:
 	_missions = []
 	_missions_error = ""
 	_missions_attempted = false
+	hub_state = hub_service.default_state()
+	_hub_content = {}
+	_hub_content_error = ""
+	_hub_content_attempted = false
 	_content_heroes_attempted = false
 	if not is_same(_content_loader_owner, hero_content_loader):
 		_content_lives.clear()
@@ -133,6 +145,7 @@ func load_or_create() -> void:
 				reserve.append((raw_reserve_hero as Dictionary).duplicate(true))
 	gacha_state = gacha_service.normalize_state(saved.get("gacha", null))
 	missions_state = mission_service.normalize_state(saved.get("missions", null))
+	hub_state = hub_service.normalize_state(saved.get("hub", null))
 	floor_number = maxi(1, int(saved.get("floor", 1)))
 	gold = maxi(0, int(saved.get("gold", 100)))
 	guild_time = maxi(0, int(saved.get("guild_time", 0)))
@@ -145,6 +158,7 @@ func save_progress() -> bool:
 		"reserve": reserve,
 		"gacha": gacha_state,
 		"missions": _missions_state_for_save(),
+		"hub": _hub_state_for_save(),
 		"floor": floor_number,
 		"gold": gold,
 		"guild_time": guild_time
@@ -179,6 +193,143 @@ func _missions_state_for_save() -> Dictionary:
 			if known_ids.has(mission_id) and bool((raw_claimed as Dictionary)[key]):
 				claimed[mission_id] = true
 	return {"progress": progress, "claimed": claimed}
+
+# --- Хаб-лобби (2D-локация гильдии у подножия Башни) ----------------------
+
+# Состояние хаба для записи в сейв: при доступном контенте неизвестные id
+# точек отбрасываются (visited/last_location), чтобы состояние не росло от
+# посторонних ключей; при недоступном контенте возвращается нормализованная
+# копия. Лимит ключей SaveManager.MAX_HUB_KEYS соблюдается.
+func _hub_state_for_save() -> Dictionary:
+	var normalized := hub_service.normalize_state(hub_state)
+	var content := _get_hub_content()
+	if content.is_empty():
+		return normalized
+	var locations: Array = content.get("locations", [])
+	if locations.is_empty():
+		return normalized
+	var known_ids := {}
+	for raw_location in locations:
+		if typeof(raw_location) != TYPE_DICTIONARY:
+			continue
+		var location_id := String((raw_location as Dictionary).get("id", "")).strip_edges()
+		if not location_id.is_empty():
+			known_ids[location_id] = true
+	var visited := {}
+	var raw_visited: Dictionary = normalized["visited"]
+	for location_id in raw_visited.keys():
+		if known_ids.has(location_id) and visited.size() < SaveManager.MAX_HUB_KEYS:
+			visited[location_id] = true
+	var last_location := String(normalized["last_location"])
+	if not known_ids.has(last_location):
+		last_location = ""
+	return {"visited": visited, "last_location": last_location}
+
+# Контент хаба (data/hub_locations.json): ленивая загрузка и кэш; наружу
+# отдаётся глубокая копия. При ошибке — пустой словарь, текст в get_hub_error().
+func get_hub_content() -> Dictionary:
+	return _get_hub_content().duplicate(true)
+
+func get_hub_error() -> String:
+	_get_hub_content()
+	return _hub_content_error
+
+func _get_hub_content() -> Dictionary:
+	if _hub_content_attempted:
+		return _hub_content
+	var loaded: Variant = hub_loader.load_hub()
+	if typeof(loaded) == TYPE_DICTIONARY and not (loaded as Dictionary).is_empty():
+		_hub_content = (loaded as Dictionary).duplicate(true)
+		_hub_content_attempted = true
+		_hub_content_error = ""
+		return _hub_content
+	_hub_content = {}
+	var loader_error := String(hub_loader.last_error).strip_edges()
+	if loader_error.is_empty():
+		loader_error = "каталог хаба недоступен"
+	_hub_content_error = loader_error
+	push_warning("Hub content unavailable: %s" % _hub_content_error)
+	return _hub_content
+
+# Представление хаба для UI/тестов: `{hub, locations, visited, last_location,
+# summary}`; каждая точка дополняется `visited` (bool) и `residents`
+# (герои отряда и резерва, живущие в этой точке: `{id, name, class, rarity}`).
+# Пустой словарь, если контент недоступен.
+func get_hub_view() -> Dictionary:
+	var content := _get_hub_content()
+	if content.is_empty():
+		return {}
+	var raw_locations: Variant = content.get("locations", [])
+	if typeof(raw_locations) != TYPE_ARRAY:
+		return {}
+	var locations: Array = raw_locations
+	var state := hub_service.normalize_state(hub_state)
+	var visited: Dictionary = state["visited"]
+	var all_heroes: Array = []
+	for hero in heroes:
+		all_heroes.append(hero)
+	for hero in reserve:
+		all_heroes.append(hero)
+	var residents := hub_service.residents_by_location(all_heroes, locations)
+	var locations_view: Array = []
+	for raw_location in locations:
+		if typeof(raw_location) != TYPE_DICTIONARY:
+			continue
+		var location_entry: Dictionary = (raw_location as Dictionary).duplicate(true)
+		var location_id := String(location_entry.get("id", "")).strip_edges()
+		location_entry["visited"] = visited.has(location_id)
+		var raw_residents: Variant = residents.get(location_id, [])
+		location_entry["residents"] = _copy_residents(raw_residents)
+		locations_view.append(location_entry)
+	var hub_meta: Dictionary = {}
+	var raw_hub: Variant = content.get("hub", {})
+	if typeof(raw_hub) == TYPE_DICTIONARY:
+		hub_meta = (raw_hub as Dictionary).duplicate(true)
+	return {
+		"hub": hub_meta,
+		"locations": locations_view,
+		"visited": visited.duplicate(true),
+		"last_location": String(state["last_location"]),
+		"summary": hub_service.summary(state, locations)
+	}
+
+func _copy_residents(raw_residents: Variant) -> Array:
+	var result: Array = []
+	if typeof(raw_residents) != TYPE_ARRAY:
+		return result
+	for raw_entry in (raw_residents as Array):
+		if typeof(raw_entry) == TYPE_DICTIONARY:
+			result.append((raw_entry as Dictionary).duplicate(true))
+	return result
+
+# Отмечает точку хаба посещённой (выбор/вход в точку). При отказе
+# (`hub_unavailable`, `location_not_found`, `visited_limit`) состояние не
+# меняется. Возвращает `{ok, reason, location_id, first_visit, changed}`.
+func visit_hub_location(location_id: String) -> Dictionary:
+	var normalized_id := location_id.strip_edges()
+	var result := {
+		"ok": false,
+		"reason": "",
+		"location_id": normalized_id,
+		"first_visit": false,
+		"changed": false
+	}
+	var content := _get_hub_content()
+	if content.is_empty():
+		result["reason"] = "hub_unavailable"
+		return result
+	var raw_locations: Variant = content.get("locations", [])
+	var locations: Array = raw_locations if typeof(raw_locations) == TYPE_ARRAY else []
+	var visit: Dictionary = hub_service.mark_visited(hub_state, normalized_id, locations)
+	if not bool(visit.get("ok", false)):
+		result["reason"] = String(visit.get("reason", "location_not_found"))
+		return result
+	hub_state = hub_service.normalize_state(visit.get("state", hub_state))
+	result["ok"] = true
+	result["location_id"] = String(visit.get("location_id", normalized_id))
+	result["first_visit"] = bool(visit.get("first_visit", false))
+	result["changed"] = bool(visit.get("changed", false))
+	return result
 
 func apply_battle_result(victory: bool, rules: Dictionary = {}, consumable_usage: Dictionary = {}) -> Dictionary:
 	var floor_before := floor_number

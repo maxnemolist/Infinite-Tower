@@ -13,6 +13,7 @@ const UiTheme = preload("res://scripts/presentation/ui/ui_theme.gd")
 const UiLayout = preload("res://scripts/presentation/ui/ui_layout.gd")
 const AssetLibrary = preload("res://scripts/presentation/ui/asset_library.gd")
 const BattleArena = preload("res://scripts/presentation/ui/battle_arena.gd")
+const HubLobby = preload("res://scripts/presentation/ui/hub_lobby.gd")
 
 const HERO_CARD_SELECTED_COLOR := Color(0.85, 1.0, 0.95)
 const HERO_CARD_DEFAULT_COLOR := Color(1, 1, 1)
@@ -37,8 +38,16 @@ const MISSION_SCROLL_HEIGHT_WIDE := 64
 # общей прокрутки на 1280×720.
 const ENEMY_SCROLL_HEIGHT_WIDE := 136
 const ENEMY_SCROLL_HEIGHT_COMPACT := 120
+# Хаб-лобби: минимальная высота сцены и журнала обратной связи в оверлее.
+const HUB_LOBBY_MIN_HEIGHT_WIDE := 170
+const HUB_LOBBY_MIN_HEIGHT_COMPACT := 96
+const HUB_LOG_HEIGHT_WIDE := 48
+const HUB_LOG_HEIGHT_COMPACT := 36
+# Журнал обратной связи хаба хранит только последние строки (ограничение роста).
+const HUB_LOG_MAX_LINES := 24
 
 signal hero_selected(hero_id: String)
+signal hub_location_selected(location_id: String)
 
 var host: Control
 var input_adapter
@@ -97,6 +106,21 @@ var reprimand_button: Button
 var rest_button: Button
 var save_button: Button
 
+# --- Хаб-лобби (2D-локация гильдии, этап 36) ---------------------------------
+var hub_toggle_button: Button
+var hub_overlay: PanelContainer
+var hub_title_label: Label
+var hub_tagline_label: Label
+var hub_summary_label: Label
+var hub_close_button: Button
+var hub_lobby: HubLobby
+var hub_location_name_label: Label
+var hub_location_desc_label: Label
+var hub_residents_label: Label
+var hub_actions_row: HBoxContainer
+var hub_log: RichTextLabel
+var _hub_log_lines: Array[String] = []
+
 var layout_mode := "wide"
 var compact_tab := "battle"
 var applied_viewport_size := Vector2.ZERO
@@ -112,6 +136,7 @@ func build(host_control: Control, adapter) -> void:
 	_apply_mobile_display_scale()
 	_build_margin_and_header()
 	_build_columns()
+	_build_hub_overlay()
 	if not host.resized.is_connected(_on_host_resized):
 		host.resized.connect(_on_host_resized)
 	# В режиме `stretch/expand` логический размер host не меняется при
@@ -235,6 +260,16 @@ func _build_margin_and_header() -> void:
 	status_label.add_theme_color_override("font_outline_color", Color(0.02, 0.03, 0.06, 0.85))
 	status_label.add_theme_constant_override("outline_size", 3)
 	header.add_child(status_label)
+	# Кнопка входа в хаб-лобби: всегда в шапке (в т.ч. в компактной раскладке),
+	# не входит в прокручиваемую колонку управления.
+	hub_toggle_button = Button.new()
+	hub_toggle_button.text = "Хаб"
+	hub_toggle_button.custom_minimum_size = Vector2(76, UiTheme.MIN_TOUCH_TARGET)
+	hub_toggle_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hub_toggle_button.focus_mode = Control.FOCUS_NONE
+	_apply_button_icon(hub_toggle_button, "hub", TAB_ICON_MAX_WIDTH)
+	input_adapter.bind_button(hub_toggle_button, InputAdapter.CMD_TOGGLE_HUB)
+	header.add_child(hub_toggle_button)
 
 	subtitle_label = Label.new()
 	subtitle_label.text = "ПЕРВЫЙ ПРОТОТИП  •  ОТРЯД ПРИЗЫВАТЕЛЯ"
@@ -424,6 +459,184 @@ func _build_columns() -> void:
 	save_button = _make_button("Сохранить", InputAdapter.CMD_SAVE, "save")
 	controls_list.add_child(save_button)
 
+# --- Хаб-лобби: сборка оверлея -----------------------------------------------
+
+## Оверлей хаба-лобби: заголовок, 2D-сцена `HubLobby` с интерактивными
+## точками, панель выбранной точки (описание, жители, кнопки действий,
+## журнал обратной связи). Скрыт по умолчанию; показывает `set_hub_visible`.
+func _build_hub_overlay() -> void:
+	hub_overlay = PanelContainer.new()
+	hub_overlay.visible = false
+	margin.add_child(hub_overlay)
+	var overlay_margin := MarginContainer.new()
+	overlay_margin.add_theme_constant_override("margin_left", 12)
+	overlay_margin.add_theme_constant_override("margin_right", 12)
+	overlay_margin.add_theme_constant_override("margin_top", 12)
+	overlay_margin.add_theme_constant_override("margin_bottom", 12)
+	hub_overlay.add_child(overlay_margin)
+	var overlay_scroll := ScrollContainer.new()
+	overlay_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	overlay_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	overlay_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	overlay_margin.add_child(overlay_scroll)
+	var overlay_box := VBoxContainer.new()
+	overlay_box.add_theme_constant_override("separation", 8)
+	overlay_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	overlay_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	overlay_scroll.add_child(overlay_box)
+
+	var header_row := HBoxContainer.new()
+	header_row.add_theme_constant_override("separation", 10)
+	header_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	overlay_box.add_child(header_row)
+	var title_box := VBoxContainer.new()
+	title_box.add_theme_constant_override("separation", 0)
+	title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header_row.add_child(title_box)
+	hub_title_label = Label.new()
+	hub_title_label.text = "Хаб гильдии"
+	hub_title_label.add_theme_font_size_override("font_size", 20)
+	hub_title_label.add_theme_color_override("font_color", UiTheme.COLOR_ACCENT)
+	hub_title_label.clip_text = true
+	title_box.add_child(hub_title_label)
+	hub_tagline_label = Label.new()
+	hub_tagline_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
+	hub_tagline_label.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
+	hub_tagline_label.clip_text = true
+	title_box.add_child(hub_tagline_label)
+	hub_close_button = Button.new()
+	hub_close_button.text = "Закрыть (Esc)"
+	hub_close_button.custom_minimum_size = Vector2(140, UiTheme.MIN_TOUCH_TARGET)
+	hub_close_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hub_close_button.focus_mode = Control.FOCUS_NONE
+	input_adapter.bind_button(hub_close_button, InputAdapter.CMD_CLOSE_HUB)
+	header_row.add_child(hub_close_button)
+
+	hub_lobby = HubLobby.new()
+	hub_lobby.set_assets(assets)
+	hub_lobby.custom_minimum_size = Vector2(0, HUB_LOBBY_MIN_HEIGHT_WIDE)
+	hub_lobby.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hub_lobby.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	hub_lobby.location_selected.connect(_on_hub_lobby_location_selected)
+	overlay_box.add_child(hub_lobby)
+
+	var detail_panel := PanelContainer.new()
+	detail_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	overlay_box.add_child(detail_panel)
+	var detail_box := VBoxContainer.new()
+	detail_box.add_theme_constant_override("separation", 4)
+	detail_panel.add_child(detail_box)
+	var detail_header := HBoxContainer.new()
+	detail_header.add_theme_constant_override("separation", 8)
+	detail_box.add_child(detail_header)
+	hub_location_name_label = Label.new()
+	hub_location_name_label.text = "Выберите точку на карте"
+	hub_location_name_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_HEADING)
+	hub_location_name_label.add_theme_color_override("font_color", UiTheme.COLOR_ACCENT)
+	hub_location_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hub_location_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	detail_header.add_child(hub_location_name_label)
+	hub_summary_label = Label.new()
+	hub_summary_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
+	hub_summary_label.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
+	hub_summary_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	detail_header.add_child(hub_summary_label)
+	hub_location_desc_label = Label.new()
+	hub_location_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hub_location_desc_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail_box.add_child(hub_location_desc_label)
+	hub_residents_label = Label.new()
+	hub_residents_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hub_residents_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
+	hub_residents_label.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
+	hub_residents_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail_box.add_child(hub_residents_label)
+	hub_actions_row = HBoxContainer.new()
+	hub_actions_row.add_theme_constant_override("separation", 8)
+	hub_actions_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail_box.add_child(hub_actions_row)
+	hub_log = RichTextLabel.new()
+	hub_log.bbcode_enabled = true
+	hub_log.scroll_following = true
+	hub_log.custom_minimum_size.y = HUB_LOG_HEIGHT_WIDE
+	hub_log.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hub_log.add_theme_font_size_override("normal_font_size", UiTheme.FONT_SIZE_SMALL)
+	detail_box.add_child(hub_log)
+
+func _on_hub_lobby_location_selected(location_id: String) -> void:
+	hub_location_selected.emit(location_id)
+
+## Показать/скрыть оверлей хаба-лобби.
+func set_hub_visible(visible_flag: bool) -> void:
+	if hub_overlay == null:
+		return
+	hub_overlay.visible = visible_flag
+
+func is_hub_visible() -> bool:
+	return hub_overlay != null and hub_overlay.visible
+
+## Данные хаба: готовое представление для сцены и
+## отформатированная шапка `{title, tagline, summary}`.
+func set_hub_data(view: Dictionary, header: Dictionary) -> void:
+	if hub_lobby != null:
+		hub_lobby.set_hub_view(view)
+	if hub_title_label != null:
+		var title := String(header.get("title", "")).strip_edges()
+		hub_title_label.text = title if not title.is_empty() else "Хаб гильдии"
+	if hub_tagline_label != null:
+		hub_tagline_label.text = String(header.get("tagline", "")).strip_edges()
+	if hub_summary_label != null:
+		hub_summary_label.text = String(header.get("summary", "")).strip_edges()
+
+## Выбранная точка и её детали `{name, description, residents, actions}`;
+## `actions` — список `{command, label, icon}` (кнопки привязываются к
+## `InputAdapter` как обычные команды игры).
+func set_hub_selection(location_id: String, detail: Dictionary) -> void:
+	if hub_lobby != null:
+		hub_lobby.set_selected(location_id)
+	if hub_location_name_label != null:
+		var title := String(detail.get("name", "")).strip_edges()
+		hub_location_name_label.text = title if not title.is_empty() else "Выберите точку на карте"
+	if hub_location_desc_label != null:
+		hub_location_desc_label.text = String(detail.get("description", "")).strip_edges()
+	if hub_residents_label != null:
+		hub_residents_label.text = String(detail.get("residents", "")).strip_edges()
+	_rebuild_hub_actions(detail.get("actions", []))
+
+## Пересобирает кнопки действий выбранной точки (или подсказку, если действий
+## нет). Кнопки — 48 px, без фокуса, с иконками, привязаны к `InputAdapter`.
+func _rebuild_hub_actions(raw_actions: Variant) -> void:
+	if hub_actions_row == null:
+		return
+	_clear_children(hub_actions_row)
+	var added := 0
+	if typeof(raw_actions) == TYPE_ARRAY:
+		for raw_action in (raw_actions as Array):
+			if typeof(raw_action) != TYPE_DICTIONARY:
+				continue
+			var action: Dictionary = raw_action
+			var command := String(action.get("command", "")).strip_edges()
+			var label := String(action.get("label", "")).strip_edges()
+			if command.is_empty() or label.is_empty():
+				continue
+			var button := _make_button(label, command, String(action.get("icon", "")).strip_edges())
+			button.disabled = bool(action.get("disabled", false))
+			hub_actions_row.add_child(button)
+			added += 1
+	if added == 0:
+		var hint := Label.new()
+		hint.text = "Здесь нечего делать — просто загляните."
+		hint.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
+		hint.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
+		hint.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		hub_actions_row.add_child(hint)
+
+## Очищает журнал обратной связи хаба (при открытии хаба и старте боя).
+func clear_hub_log() -> void:
+	_hub_log_lines.clear()
+	if hub_log != null:
+		hub_log.clear()
+
 func _make_panel(panel_title: String) -> Dictionary:
 	var heading := _make_heading(panel_title)
 	var content := VBoxContainer.new()
@@ -549,6 +762,15 @@ func _apply_layout_mode(viewport_size: Vector2) -> void:
 			battle_arena.custom_minimum_size.y = BATTLE_ARENA_HEIGHT_COMPACT
 		if enemy_scroll != null:
 			enemy_scroll.custom_minimum_size.y = ENEMY_SCROLL_HEIGHT_COMPACT
+		if hub_toggle_button != null:
+			# Touch-цель 48 dp сохраняется и в компактном режиме.
+			hub_toggle_button.custom_minimum_size = Vector2(76, UiTheme.MIN_TOUCH_TARGET)
+		if hub_title_label != null:
+			hub_title_label.add_theme_font_size_override("font_size", 18)
+		if hub_lobby != null:
+			hub_lobby.custom_minimum_size.y = HUB_LOBBY_MIN_HEIGHT_COMPACT
+		if hub_log != null:
+			hub_log.custom_minimum_size.y = HUB_LOG_HEIGHT_COMPACT
 		party_panel.custom_minimum_size.x = 0
 		controls_panel.custom_minimum_size.x = 0
 		center_panel.custom_minimum_size.x = 0
@@ -566,6 +788,14 @@ func _apply_layout_mode(viewport_size: Vector2) -> void:
 		battle_arena.custom_minimum_size.y = BATTLE_ARENA_HEIGHT_WIDE
 	if enemy_scroll != null:
 		enemy_scroll.custom_minimum_size.y = ENEMY_SCROLL_HEIGHT_WIDE
+	if hub_toggle_button != null:
+		hub_toggle_button.custom_minimum_size = Vector2(76, UiTheme.MIN_TOUCH_TARGET)
+	if hub_title_label != null:
+		hub_title_label.add_theme_font_size_override("font_size", 20)
+	if hub_lobby != null:
+		hub_lobby.custom_minimum_size.y = HUB_LOBBY_MIN_HEIGHT_WIDE
+	if hub_log != null:
+		hub_log.custom_minimum_size.y = HUB_LOG_HEIGHT_WIDE
 	var widths := UiLayout.wide_column_widths(viewport_size.x)
 	party_panel.custom_minimum_size.x = int(widths["party"])
 	controls_panel.custom_minimum_size.x = int(widths["controls"])
@@ -628,6 +858,15 @@ func set_hero_detail(text: String, hero_id: String = "", hero_class: String = ""
 func append_log(message: String) -> void:
 	if log_box != null:
 		log_box.append_text(message + "\n")
+	# Обратная связь по действиям хаба видна и в оверлее хаба, пока он открыт:
+	# кольцевой буфер последних HUB_LOG_MAX_LINES строк (рост ограничен, боевые
+	# и прочие строки вне хаба в него не попадают).
+	if hub_log != null and is_hub_visible():
+		_hub_log_lines.append(message)
+		while _hub_log_lines.size() > HUB_LOG_MAX_LINES:
+			_hub_log_lines.pop_front()
+		hub_log.clear()
+		hub_log.append_text("\n".join(_hub_log_lines) + "\n")
 
 func clear_log() -> void:
 	if log_box != null:

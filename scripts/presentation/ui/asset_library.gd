@@ -23,6 +23,7 @@ const ProceduralArt = preload("res://scripts/presentation/ui/procedural_art.gd")
 
 const BACKGROUND_KEY := "background:tower_banner"
 const ARENA_BACKGROUND_KEY := "background:battle_arena"
+const HUB_BACKGROUND_KEY := "background:hub_lobby"
 
 var _cache: Dictionary = {}
 var _disk_loads := 0
@@ -165,6 +166,20 @@ func arena_background() -> Texture2D:
 	else:
 		_disk_loads += 1
 	_cache[ARENA_BACKGROUND_KEY] = texture
+	return texture
+
+## Фон хаба-лобби (960×360): готовый PNG `assets/generated/hub/hub_background.png`,
+## иначе детерминированный fallback в памяти (`ProceduralArt.hub_background`).
+func hub_background() -> Texture2D:
+	if _cache.has(HUB_BACKGROUND_KEY):
+		return _cache[HUB_BACKGROUND_KEY] as Texture2D
+	var texture := _load_texture_from_disk(ProceduralArt.hub_background_path())
+	if texture == null:
+		texture = _texture_from_image(ProceduralArt.hub_background())
+		_fallbacks += 1
+	else:
+		_disk_loads += 1
+	_cache[HUB_BACKGROUND_KEY] = texture
 	return texture
 
 ## Сброс кеша (например, для тестов fallback-пути или горячей перезагрузки).

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "generator": "tools/build_placeholder_assets.gd",
   "note": "Original procedural placeholder art. Regenerate with tools/build_placeholder_assets.gd; runtime falls back to ProceduralArt if a file is missing.",
-  "asset_count": 49,
+  "asset_count": 57,
   "assets": [
     {
       "path": "res://assets/generated/arena/arena_background.png",
@@ -117,6 +117,14 @@
       "pixel_sha256": "10844192851014e12ceff6df9fdfe601cace4f2f8728a4bedfb9590f107498ac"
     },
     {
+      "path": "res://assets/generated/hub/hub_background.png",
+      "kind": "hub_background",
+      "width": 960,
+      "height": 360,
+      "sha256": "750c134b1dafd92df4db02df1093e5c8b65ae16ebc8386e91986be3fa589ed2c",
+      "pixel_sha256": "d7f39448aaad482f220476efc65b0b935a9957636d89b04d3099c436a2c35d64"
+    },
+    {
       "path": "res://assets/generated/icons/battle.png",
       "kind": "icon",
       "width": 32,
@@ -187,6 +195,62 @@
       "height": 32,
       "sha256": "c8b00d5efeab3e24764c04593aea7df0ab84d97218c5a3eafa82fb09978af096",
       "pixel_sha256": "3bb92c1f3969a62a96854b3d3c26580b27fe858be14722d64dc53017a6136c9e"
+    },
+    {
+      "path": "res://assets/generated/icons/hub.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "80e6299a38a9dc3fd373c0fe72963216551059ba0af3532f7f1a79d994783920",
+      "pixel_sha256": "85615c4de6491ca998f8adf3671b2d9431f3b490b140b8c0a3a48db99c27759a"
+    },
+    {
+      "path": "res://assets/generated/icons/hub_barracks.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "f33a337a373c1511a2b578be09924a531fa3733e7576578d44af13f37d12943a",
+      "pixel_sha256": "a36b2881609f7a7d5c1a29717f96b904efd16244e6b221c8be9977645a696cad"
+    },
+    {
+      "path": "res://assets/generated/icons/hub_gate.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "59a6b6e917ec7f4357732b7c263df0d18d82963fa07ac632990ab24f93bd258a",
+      "pixel_sha256": "f3af40d2a4dc843170d00a9b7cac1596d5bf5563aaea054caec6f99f82f7c3d3"
+    },
+    {
+      "path": "res://assets/generated/icons/hub_merchant.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "713b2420f79401f9a49dacbc91d446b0498cb53434360cebf7e2ee2a7d5ed80e",
+      "pixel_sha256": "79dcc65d16369045b0b8929dd9d17e20089dccb9ce2ee19447f410e9abfcf461"
+    },
+    {
+      "path": "res://assets/generated/icons/hub_missions.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "89a3e1f28d5cd5c138c0cb0e37856142c1587c56d0bd6010feec2e3f866ad7ac",
+      "pixel_sha256": "dbcce4756f9f4eb5fdf7db12f7c1076f4d94d3b4f6c5d78b06a5b7426cb3bcd4"
+    },
+    {
+      "path": "res://assets/generated/icons/hub_summon.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "8385163fd3f4ab1443aafb9d36877bb56d74cf7ed87c9d1575b3c42e3709d1b3",
+      "pixel_sha256": "567fadfc99cd205592a69b25b0270d26d8968725194cc9ff2135e33ca2b9a8f9"
+    },
+    {
+      "path": "res://assets/generated/icons/hub_tavern.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "2eb71589385cdd87f89682765646346a347a9b8e0da5453539fa41bc0487480c",
+      "pixel_sha256": "c01f986b7dbd6753d2cf72d14e3d36db0b443ba308c5bdcc3f0b88fb8ded1bf4"
     },
     {
       "path": "res://assets/generated/icons/missions.png",

@@ -19,6 +19,8 @@ const CMD_SUMMON_MULTI := "summon_multi"
 const CMD_CLAIM_MISSIONS := "claim_missions"
 const CMD_PROMOTE_RESERVE := "promote_reserve"
 const CMD_DEMOTE_PARTY := "demote_party"
+const CMD_TOGGLE_HUB := "toggle_hub"
+const CMD_CLOSE_HUB := "close_hub"
 
 const DEFAULT_KEY_BINDINGS := {
 	KEY_ENTER: CMD_START_BATTLE,
@@ -37,7 +39,9 @@ const DEFAULT_KEY_BINDINGS := {
 	KEY_M: CMD_SUMMON_MULTI,
 	KEY_C: CMD_CLAIM_MISSIONS,
 	KEY_E: CMD_PROMOTE_RESERVE,
-	KEY_Q: CMD_DEMOTE_PARTY
+	KEY_Q: CMD_DEMOTE_PARTY,
+	KEY_H: CMD_TOGGLE_HUB,
+	KEY_ESCAPE: CMD_CLOSE_HUB
 }
 
 var key_bindings := {}

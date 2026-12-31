@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "hub": {
+    "id": "hub_foothold",
+    "name": "Приют Подножия",
+    "tagline": "Лагерь гильдии у подножия Бесконечной Башни"
+  },
+  "locations": [
+    {
+      "id": "hub_summon_circle",
+      "name": "Круг Призыва",
+      "icon": "hub_summon",
+      "action": "summon",
+      "description": "Мерцающий круг на площади, где откликаются на Зов Башни новые герои. Здесь можно призвать одного героя или сразу десятерых.",
+      "anchor_x": 0.14,
+      "anchor_y": 0.72,
+      "heroes_reside": false
+    },
+    {
+      "id": "hub_tavern",
+      "name": "Таверна «Тёплый Уголёк»",
+      "icon": "hub_tavern",
+      "action": "tavern",
+      "description": "Очаг, горячий суп и разговоры до рассвета. Здесь герои отдыхают, делятся новостями и набираются сил перед новым днём.",
+      "anchor_x": 0.32,
+      "anchor_y": 0.58,
+      "heroes_reside": true
+    },
+    {
+      "id": "hub_merchant",
+      "name": "Лавка «Медный Гвоздь»",
+      "icon": "hub_merchant",
+      "action": "merchant",
+      "description": "Скрипучие полки, настои и честный торг. Лавочник продаёт лечебные настои, скупает лишнее и помогает передать припасы товарищам.",
+      "anchor_x": 0.60,
+      "anchor_y": 0.60,
+      "heroes_reside": false
+    },
+    {
+      "id": "hub_barracks",
+      "name": "Шатёр отряда",
+      "icon": "hub_barracks",
+      "action": "barracks",
+      "description": "Походные койки, оружейные стойки и знамёна отряда. Здесь решается, кто отправится в бой, а кто подождёт в резерве.",
+      "anchor_x": 0.79,
+      "anchor_y": 0.55,
+      "heroes_reside": true
+    },
+    {
+      "id": "hub_mission_board",
+      "name": "Доска заказов",
+      "icon": "hub_missions",
+      "action": "missions",
+      "description": "Свитки и записки от жителей окрестностей. За выполненные поручения гильдии положена награда золотом.",
+      "anchor_x": 0.88,
+      "anchor_y": 0.74,
+      "heroes_reside": false
+    },
+    {
+      "id": "hub_tower_gate",
+      "name": "Врата Башни",
+      "icon": "hub_gate",
+      "action": "tower",
+      "description": "Каменная арка на тропе к Башне. За ней начинаются этажи испытаний, где отряд ждут сражения и добыча.",
+      "anchor_x": 0.50,
+      "anchor_y": 0.42,
+      "heroes_reside": false
+    }
+  ]
+}

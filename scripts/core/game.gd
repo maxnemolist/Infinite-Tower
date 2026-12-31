@@ -7,6 +7,7 @@ const GameSession = preload("res://scripts/application/game_session.gd")
 const GameView = preload("res://scripts/presentation/ui/game_view.gd")
 const HeroCollectionFormatter = preload("res://scripts/presentation/hero_collection_formatter.gd")
 const HeroLifeFormatter = preload("res://scripts/presentation/hero_life_formatter.gd")
+const HubFormatter = preload("res://scripts/presentation/hub_formatter.gd")
 const MissionFormatter = preload("res://scripts/presentation/mission_formatter.gd")
 const RpgProfileFormatter = preload("res://scripts/presentation/rpg_profile_formatter.gd")
 const InputAdapter = preload("res://scripts/input/input_adapter.gd")
@@ -19,6 +20,7 @@ var battle_rules_loader := BattleRulesLoader.new()
 var event_log_formatter := EventLogFormatter.new()
 var hero_collection_formatter := HeroCollectionFormatter.new()
 var hero_life_formatter := HeroLifeFormatter.new()
+var hub_formatter := HubFormatter.new()
 var mission_formatter := MissionFormatter.new()
 var rpg_profile_formatter := RpgProfileFormatter.new()
 var view: GameView
@@ -28,6 +30,8 @@ var battle_speed := 1.0
 # Seed боя: 0 — случайный (обычная игра), ненулевой — детерминированный (тесты/реплеи).
 var battle_seed := 0
 var selected_hero_id := ""
+# Выбранная точка хаба-лобби (id из data/hub_locations.json).
+var hub_selected_location := ""
 # Арена удерживает финальный кадр боя (поверженные враги, последний удар,
 # баннер результата), пока игрок не начнёт следующее действие/бой.
 var _arena_hold_result := false
@@ -126,6 +130,15 @@ var rest_button: Button:
 var save_button: Button:
 	get:
 		return view.save_button if view != null else null
+var hub_toggle_button: Button:
+	get:
+		return view.hub_toggle_button if view != null else null
+var hub_lobby: Control:
+	get:
+		return view.hub_lobby if view != null else null
+var hub_actions_row: HBoxContainer:
+	get:
+		return view.hub_actions_row if view != null else null
 
 func _ready() -> void:
 	battle_rules = battle_rules_loader.load_rules()
@@ -150,6 +163,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _build_ui() -> void:
 	view = GameView.new()
 	view.hero_selected.connect(_select_hero)
+	view.hub_location_selected.connect(_on_hub_location_selected)
 	view.build(self, input_adapter)
 	# Подписи кнопок призыва/наград зависят от загруженного контента.
 	view.summon_button.text = _summon_button_caption(false)
@@ -200,6 +214,10 @@ func _on_command_requested(command: String, _payload: Dictionary = {}) -> void:
 			_on_commander_action("reprimand")
 		InputAdapter.CMD_REST:
 			_on_commander_action("rest")
+		InputAdapter.CMD_TOGGLE_HUB:
+			_toggle_hub()
+		InputAdapter.CMD_CLOSE_HUB:
+			_close_hub()
 		InputAdapter.CMD_SAVE:
 			_release_arena_result_hold()
 			_on_save()
@@ -222,6 +240,8 @@ func _refresh_ui() -> void:
 	_refresh_collection()
 	_refresh_missions()
 	_refresh_controls()
+	if view.is_hub_visible():
+		_refresh_hub()
 
 func _refresh_collection() -> void:
 	if view == null:
@@ -262,6 +282,8 @@ func _refresh_controls() -> void:
 	var selection_missing := selected_hero.is_empty() or selected_id.is_empty()
 	promote_button.disabled = battle_running or selection_missing or not selected_in_reserve or session.heroes.size() >= SaveManager.MAX_PARTY_SIZE
 	demote_button.disabled = battle_running or selection_missing or not selected_in_party or session.heroes.size() <= 1 or session.reserve.size() >= SaveManager.MAX_RESERVE_SIZE
+	if hub_toggle_button != null:
+		hub_toggle_button.disabled = battle_running
 
 func _refresh_hero_cards(display_heroes: Array[Dictionary]) -> void:
 	if view == null:
@@ -423,9 +445,172 @@ func _arena_enemies(source: Array) -> Array:
 		})
 	return result
 
+# --- Хаб-лобби: открытие/закрытие, выбор точки, действия --------------------
+
+func _toggle_hub() -> void:
+	if view == null:
+		return
+	if view.is_hub_visible():
+		_close_hub()
+	else:
+		_open_hub()
+
+func _open_hub() -> void:
+	if view == null or battle_running:
+		return
+	_release_arena_result_hold()
+	# Журнал хаба ведётся заново для каждого визита (без накопления истории).
+	view.clear_hub_log()
+	view.set_hub_visible(true)
+	var default_location := _hub_default_location()
+	if not default_location.is_empty():
+		_select_hub_location(default_location, true)
+	else:
+		_refresh_hub()
+
+func _close_hub() -> void:
+	if view == null or not view.is_hub_visible():
+		return
+	view.set_hub_visible(false)
+	_refresh_ui()
+
+func _on_hub_location_selected(location_id: String) -> void:
+	_select_hub_location(location_id, true)
+
+# Отмечает точку хаба выбранной/посещённой, сохраняет состояние (без записи
+# «Прогресс сохранён.» в журнал) и обновляет оверлей. При отказе домена
+# выводит причину и не меняет состояние.
+func _select_hub_location(location_id: String, announce: bool) -> void:
+	var result: Dictionary = session.visit_hub_location(location_id)
+	if not bool(result.get("ok", false)):
+		if announce:
+			_append_log("[color=#ff9d9d]Не удалось открыть точку хаба: %s[/color]" % hub_formatter.failure_label(String(result.get("reason", ""))))
+		_refresh_hub()
+		return
+	var resolved_id := String(result.get("location_id", location_id)).strip_edges()
+	hub_selected_location = resolved_id
+	if bool(result.get("changed", false)):
+		session.save_progress()
+	if announce and bool(result.get("first_visit", false)):
+		var raw_locations: Variant = session.get_hub_view().get("locations", [])
+		var locations: Array = raw_locations if typeof(raw_locations) == TYPE_ARRAY else []
+		var entry := _hub_location_entry(locations, resolved_id)
+		_append_log(hub_formatter.format_first_visit(hub_formatter.location_name(entry)))
+	_refresh_hub()
+
+func _hub_default_location() -> String:
+	var hub_view: Dictionary = session.get_hub_view()
+	if hub_view.is_empty():
+		return ""
+	var raw_locations: Variant = hub_view.get("locations", [])
+	var locations: Array = raw_locations if typeof(raw_locations) == TYPE_ARRAY else []
+	var last_location := String(hub_view.get("last_location", "")).strip_edges()
+	if not _hub_location_entry(locations, last_location).is_empty():
+		return last_location
+	for raw_location in locations:
+		if typeof(raw_location) != TYPE_DICTIONARY:
+			continue
+		var location_id := String((raw_location as Dictionary).get("id", "")).strip_edges()
+		if not location_id.is_empty():
+			return location_id
+	return ""
+
+func _hub_location_entry(locations: Array, location_id: String) -> Dictionary:
+	var normalized_id := location_id.strip_edges()
+	if normalized_id.is_empty():
+		return {}
+	for raw_location in locations:
+		if typeof(raw_location) != TYPE_DICTIONARY:
+			continue
+		var location: Dictionary = raw_location
+		if String(location.get("id", "")).strip_edges() == normalized_id:
+			return location
+	return {}
+
+# Обновляет оверлей хаба из представления сессии: шапка, точки/жители,
+# выбранная точка и её действия. Вызывается при открытии, выборе точки и
+# каждом `_refresh_ui` (включая автосохранение после действий).
+func _refresh_hub() -> void:
+	if view == null or not view.is_hub_visible():
+		return
+	var hub_view: Dictionary = session.get_hub_view()
+	if hub_view.is_empty():
+		hub_selected_location = ""
+		view.set_hub_data({}, {"title": hub_formatter.hub_name({}), "tagline": "", "summary": ""})
+		view.set_hub_selection("", {
+			"name": "Хаб недоступен",
+			"description": "Локации хаба не загружены. Проверьте data/hub_locations.json.",
+			"residents": "",
+			"actions": []
+		})
+		return
+	var hub_meta: Dictionary = {}
+	var raw_hub: Variant = hub_view.get("hub", {})
+	if typeof(raw_hub) == TYPE_DICTIONARY:
+		hub_meta = raw_hub
+	var summary: Dictionary = {}
+	var raw_summary: Variant = hub_view.get("summary", {})
+	if typeof(raw_summary) == TYPE_DICTIONARY:
+		summary = raw_summary
+	view.set_hub_data(hub_view, {
+		"title": hub_formatter.hub_name(hub_meta),
+		"tagline": hub_formatter.hub_tagline(hub_meta),
+		"summary": hub_formatter.format_summary(summary)
+	})
+	var raw_locations: Variant = hub_view.get("locations", [])
+	var locations: Array = raw_locations if typeof(raw_locations) == TYPE_ARRAY else []
+	var entry := _hub_location_entry(locations, hub_selected_location)
+	if entry.is_empty():
+		hub_selected_location = _hub_default_location()
+		entry = _hub_location_entry(locations, hub_selected_location)
+	if entry.is_empty():
+		view.set_hub_selection("", {
+			"name": "Выберите точку на карте",
+			"description": "",
+			"residents": "",
+			"actions": []
+		})
+		return
+	var actions: Array[Dictionary] = hub_formatter.action_buttons(String(entry.get("action", "none")))
+	for action in actions:
+		action["disabled"] = _hub_action_disabled(String(action.get("command", "")))
+	view.set_hub_selection(hub_selected_location, {
+		"name": hub_formatter.location_name(entry),
+		"description": hub_formatter.format_description(entry),
+		"residents": hub_formatter.format_residents(entry),
+		"actions": actions
+	})
+
+# Доступность действия хаба повторяет условия основных кнопок управления:
+# недоступные действия показываются disabled, а не «молча» игнорируются.
+func _hub_action_disabled(command: String) -> bool:
+	var selected_hero := _selected_hero()
+	var selected_id := _hero_id(selected_hero)
+	var selection_missing := selected_hero.is_empty() or selected_id.is_empty()
+	var selected_in_party := _selected_hero_in_party()
+	var selected_in_reserve := _selected_hero_in_reserve()
+	var hero_action_disabled := battle_running or selection_missing or not selected_in_party
+	match command:
+		InputAdapter.CMD_SUMMON, InputAdapter.CMD_SUMMON_MULTI, InputAdapter.CMD_GUILD_DAY, InputAdapter.CMD_START_BATTLE:
+			return battle_running
+		InputAdapter.CMD_REST, InputAdapter.CMD_BUY_ITEM, InputAdapter.CMD_SELL_ITEM:
+			return hero_action_disabled
+		InputAdapter.CMD_TRANSFER_ITEM:
+			return hero_action_disabled or session.heroes.size() < 2 or _next_transfer_target_id(selected_id).is_empty()
+		InputAdapter.CMD_CLAIM_MISSIONS:
+			return battle_running or session.get_claimable_mission_count() <= 0
+		InputAdapter.CMD_PROMOTE_RESERVE:
+			return battle_running or selection_missing or not selected_in_reserve or session.heroes.size() >= SaveManager.MAX_PARTY_SIZE
+		InputAdapter.CMD_DEMOTE_PARTY:
+			return battle_running or selection_missing or not selected_in_party or session.heroes.size() <= 1 or session.reserve.size() >= SaveManager.MAX_RESERVE_SIZE
+	return false
+
 func _on_start_battle() -> void:
 	if battle_running:
 		return
+	if view != null and view.is_hub_visible():
+		view.set_hub_visible(false)
+		view.clear_hub_log()
 	_arena_hold_result = false
 	battle = Battle.new(battle_seed)
 	battle.setup(heroes, floor_number, battle_rules, session.get_rpg_catalogs())
