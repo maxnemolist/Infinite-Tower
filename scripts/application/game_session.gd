@@ -219,6 +219,9 @@ func _find_hero(hero_id: String) -> Dictionary:
 			return hero
 	return {}
 
+func get_rpg_catalogs() -> Dictionary:
+	return _get_rpg_catalogs()
+
 func get_progression_summary(hero_id: String) -> Dictionary:
 	var hero: Dictionary = _find_hero(hero_id.strip_edges())
 	if hero.is_empty():

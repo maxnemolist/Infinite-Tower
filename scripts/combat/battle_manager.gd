@@ -1,6 +1,7 @@
 extends RefCounted
 
 const CharacterDecisionService = preload("res://scripts/domain/character/character_decision_service.gd")
+const RpgCombatService = preload("res://scripts/domain/rpg/rpg_combat_service.gd")
 
 signal battle_event(event: Dictionary)
 signal state_changed
@@ -35,7 +36,10 @@ var focus_order := false
 var finished := false
 var rng := RandomNumberGenerator.new()
 var rules: Dictionary = {}
+var rpg_abilities_enabled := true
+var rpg_catalogs: Dictionary = {}
 var decision_service := CharacterDecisionService.new()
+var rpg_service := RpgCombatService.new()
 
 func _init(seed_value: int = 0) -> void:
 	if seed_value != 0:
@@ -43,13 +47,17 @@ func _init(seed_value: int = 0) -> void:
 	else:
 		rng.randomize()
 
-func setup(source_party: Array[Dictionary], source_floor: int, source_rules: Dictionary = {}) -> void:
+func setup(source_party: Array[Dictionary], source_floor: int, source_rules: Dictionary = {}, source_rpg_catalogs: Dictionary = {}) -> void:
 	_reset_state()
 	floor_number = maxi(1, source_floor)
+	rpg_catalogs = source_rpg_catalogs
 	_apply_rules(source_rules)
 	party.clear()
 	for source_hero in source_party:
-		party.append(source_hero.duplicate(true))
+		var hero_copy: Dictionary = source_hero.duplicate(true)
+		# Runtime combat state from a previous battle must never be trusted from input.
+		hero_copy.erase("rpg_abilities")
+		party.append(hero_copy)
 	enemies.clear()
 	var count_base := _rule_int("enemy_count_base", 3)
 	var count_divisor := maxi(1, _rule_int("enemy_count_floor_divisor", 3))
@@ -75,6 +83,17 @@ func setup(source_party: Array[Dictionary], source_floor: int, source_rules: Dic
 		})
 	for hero in party:
 		hero["alive"] = int(hero.get("hp", 0)) > 0
+	_init_rpg_ability_state()
+
+func _init_rpg_ability_state() -> void:
+	for hero in party:
+		hero.erase("rpg_abilities")
+	if not rpg_abilities_enabled or rpg_catalogs.is_empty():
+		return
+	for hero in party:
+		var state: Dictionary = rpg_service.ability_state(hero, rpg_catalogs)
+		if not state.is_empty():
+			hero["rpg_abilities"] = state
 
 func _apply_rules(source_rules: Dictionary) -> void:
 	rules = source_rules.duplicate(true) if not source_rules.is_empty() else {}
@@ -83,6 +102,12 @@ func _apply_rules(source_rules: Dictionary) -> void:
 	max_rounds_per_advance = _rule_int("max_rounds_per_advance", MAX_ROUNDS_PER_ADVANCE)
 	hero_damage_spread = _rule_int("hero_damage_spread", HERO_DAMAGE_SPREAD)
 	enemy_damage_spread = _rule_int("enemy_damage_spread", ENEMY_DAMAGE_SPREAD)
+	rpg_abilities_enabled = _rule_bool("rpg_abilities_enabled", true)
+
+func _rule_bool(key: String, default_value: bool) -> bool:
+	if rules.has(key) and typeof(rules[key]) == TYPE_BOOL:
+		return bool(rules[key])
+	return default_value
 
 func _rule_float(key: String, default_value: float) -> float:
 	if rules.has(key) and (typeof(rules[key]) == TYPE_INT or typeof(rules[key]) == TYPE_FLOAT):
@@ -145,24 +170,15 @@ func _process_round() -> void:
 		living_enemies = _living(enemies)
 		if living_enemies.is_empty():
 			break
+		_process_rpg_ability(hero)
+		living_enemies = _living(enemies)
+		if living_enemies.is_empty():
+			break
 		var decision: Dictionary = decision_service.choose_attack_target(hero, party, enemies, {"focus_order": focus_order})
 		var target: Dictionary = _find_living_enemy_by_id(enemies, String(decision.get("target_id", "")))
 		if target.is_empty():
 			target = living_enemies[0]
-		var damage := maxi(1, int(hero.attack) - int(target.defense) + rng.randi_range(-hero_damage_spread, hero_damage_spread))
-		target.hp = maxi(0, int(target.hp) - damage)
-		battle_event.emit({
-			"type": "hero_attack",
-			"actor": String(hero.name),
-			"target": String(target.name),
-			"target_id": String(target.get("id", "")),
-			"damage": damage,
-			"target_hp": int(target.hp),
-			"decision_reason": String(decision.get("reason", "")),
-			"decision_score": float(decision.get("score", 0.0))
-		})
-		if int(target.hp) == 0:
-			battle_event.emit({"type": "enemy_defeated", "target": String(target.name)})
+		_perform_hero_attack(hero, target, decision)
 	for enemy in enemies:
 		if int(enemy.hp) <= 0:
 			continue
@@ -188,6 +204,91 @@ func _process_round() -> void:
 				"damage": damage,
 				"target_hp": int(target.hp)
 			})
+
+func _process_rpg_ability(hero: Dictionary) -> void:
+	if not rpg_abilities_enabled or not hero.has("rpg_abilities"):
+		return
+	var state: Variant = hero.get("rpg_abilities", {})
+	if typeof(state) != TYPE_DICTIONARY or (state as Dictionary).is_empty():
+		return
+	var abilities: Dictionary = state
+	var decision: Dictionary = decision_service.choose_rpg_ability(hero, party, enemies, {"abilities": abilities})
+	if String(decision.get("action", "")) != "ability":
+		return
+	var ability_id := String(decision.get("ability_id", ""))
+	if not abilities.has(ability_id):
+		return
+	var ability: Dictionary = abilities[ability_id]
+	if int(ability.get("uses_remaining", 0)) <= 0:
+		return
+	var ability_name := String(ability.get("name", ability_id))
+	var reason := String(decision.get("reason", ""))
+	var explanation := String(decision.get("explanation", ""))
+	if ability_id == "ability_second_wind":
+		var heal_amount: int = rpg_service.heal_roll(ability, rng)
+		if heal_amount <= 0:
+			return
+		var hp_before := int(hero.get("hp", 0))
+		var max_hp := maxi(1, int(hero.get("max_hp", hp_before)))
+		var hp_after := mini(max_hp, hp_before + heal_amount)
+		var actual_heal := hp_after - hp_before
+		if actual_heal <= 0:
+			return
+		ability["uses_remaining"] = int(ability["uses_remaining"]) - 1
+		hero["hp"] = hp_after
+		battle_event.emit({
+			"type": "ability_used",
+			"ability_id": ability_id,
+			"ability_name": ability_name,
+			"actor": String(hero.get("name", "")),
+			"target": String(hero.get("name", "")),
+			"heal": actual_heal,
+			"hp": hp_after,
+			"uses_remaining": int(ability["uses_remaining"]),
+			"decision_reason": reason,
+			"explanation": explanation
+		})
+		return
+	if ability_id == "ability_action_surge":
+		ability["uses_remaining"] = int(ability["uses_remaining"]) - 1
+		battle_event.emit({
+			"type": "ability_used",
+			"ability_id": ability_id,
+			"ability_name": ability_name,
+			"actor": String(hero.get("name", "")),
+			"target": "",
+			"heal": 0,
+			"hp": int(hero.get("hp", 0)),
+			"uses_remaining": int(ability["uses_remaining"]),
+			"decision_reason": reason,
+			"explanation": explanation
+		})
+		var living_enemies := _living(enemies)
+		if living_enemies.is_empty():
+			return
+		var extra_decision: Dictionary = decision_service.choose_attack_target(hero, party, enemies, {"focus_order": focus_order})
+		var extra_target: Dictionary = _find_living_enemy_by_id(enemies, String(extra_decision.get("target_id", "")))
+		if extra_target.is_empty():
+			extra_target = living_enemies[0]
+		_perform_hero_attack(hero, extra_target, extra_decision)
+
+func _perform_hero_attack(hero: Dictionary, target: Dictionary, decision: Dictionary) -> void:
+	if int(target.get("hp", 0)) <= 0 or not bool(target.get("alive", true)):
+		return
+	var damage := maxi(1, int(hero.attack) - int(target.defense) + rng.randi_range(-hero_damage_spread, hero_damage_spread))
+	target.hp = maxi(0, int(target.hp) - damage)
+	battle_event.emit({
+		"type": "hero_attack",
+		"actor": String(hero.name),
+		"target": String(target.name),
+		"target_id": String(target.get("id", "")),
+		"damage": damage,
+		"target_hp": int(target.hp),
+		"decision_reason": String(decision.get("reason", "")),
+		"decision_score": float(decision.get("score", 0.0))
+	})
+	if int(target.hp) == 0:
+		battle_event.emit({"type": "enemy_defeated", "target": String(target.name)})
 
 func issue_focus_order() -> void:
 	focus_order = true

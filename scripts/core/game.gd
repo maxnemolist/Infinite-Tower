@@ -335,7 +335,7 @@ func _on_start_battle() -> void:
 	if battle_running:
 		return
 	battle = Battle.new()
-	battle.setup(heroes, floor_number, battle_rules)
+	battle.setup(heroes, floor_number, battle_rules, session.get_rpg_catalogs())
 	battle.battle_event.connect(_on_battle_event)
 	battle.state_changed.connect(_on_battle_state_changed)
 	battle.battle_finished.connect(_on_battle_finished)

@@ -6,6 +6,61 @@ const LOW_ALLY_HP_RATIO := 0.5
 
 var _model := CharacterLifeModel.new()
 
+func choose_rpg_ability(actor: Dictionary, _allies: Array[Dictionary], enemies: Array[Dictionary], context: Dictionary = {}) -> Dictionary:
+	var actor_id := String(actor.get("id", ""))
+	var empty_result := {
+		"action": "none",
+		"actor_id": actor_id,
+		"ability_id": "",
+		"ability_name": "",
+		"reason": "no_ability",
+		"explanation": "",
+		"score": 0.0
+	}
+	if not bool(actor.get("alive", true)) or int(actor.get("hp", 0)) <= 0:
+		return empty_result
+	var abilities_value: Variant = context.get("abilities", {})
+	if typeof(abilities_value) != TYPE_DICTIONARY or (abilities_value as Dictionary).is_empty():
+		return empty_result
+	var abilities: Dictionary = abilities_value
+	var living_enemies := 0
+	for enemy in enemies:
+		if typeof(enemy) == TYPE_DICTIONARY and int(enemy.get("hp", 0)) > 0 and bool(enemy.get("alive", true)):
+			living_enemies += 1
+	if living_enemies <= 0:
+		return empty_result
+	var hp := int(actor.get("hp", 0))
+	var max_hp := maxi(1, int(actor.get("max_hp", 1)))
+	var threshold := clampf(float(context.get("second_wind_threshold", 0.5)), 0.0, 1.0)
+	var second_wind: Variant = abilities.get("ability_second_wind", null)
+	if typeof(second_wind) == TYPE_DICTIONARY and int((second_wind as Dictionary).get("uses_remaining", 0)) > 0:
+		var hp_ratio := float(hp) / float(max_hp)
+		if hp < max_hp and hp_ratio <= threshold:
+			var second_wind_name := String((second_wind as Dictionary).get("name", "Второе дыхание"))
+			return {
+				"action": "ability",
+				"actor_id": actor_id,
+				"ability_id": "ability_second_wind",
+				"ability_name": second_wind_name,
+				"reason": "wounded_self",
+				"explanation": "Здоровье ниже половины — применяет «%s»." % second_wind_name,
+				"score": 100.0,
+				"hp_ratio": hp_ratio
+			}
+	var action_surge: Variant = abilities.get("ability_action_surge", null)
+	if typeof(action_surge) == TYPE_DICTIONARY and int((action_surge as Dictionary).get("uses_remaining", 0)) > 0:
+		var action_surge_name := String((action_surge as Dictionary).get("name", "Рывок действия"))
+		return {
+			"action": "ability",
+			"actor_id": actor_id,
+			"ability_id": "ability_action_surge",
+			"ability_name": action_surge_name,
+			"reason": "press_advantage",
+			"explanation": "Есть противники и запас сил — применяет «%s» для дополнительной атаки." % action_surge_name,
+			"score": 80.0
+		}
+	return empty_result
+
 func choose_attack_target(actor: Dictionary, allies: Array[Dictionary], enemies: Array[Dictionary], context: Dictionary = {}) -> Dictionary:
 	var actor_id := String(actor.get("id", ""))
 	var life := _get_life(actor)

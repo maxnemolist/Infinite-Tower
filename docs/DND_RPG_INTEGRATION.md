@@ -1,6 +1,6 @@
 # D&D Integration Design — INFINITE TOWER
 
-**Статус:** утверждённое направление дизайна; этапы 0 (аудит), 1 (контентный фундамент: `data/rpg/*`, офлайн-конвертер, загрузчик, тесты — см. `docs/RPG_CONTENT_SLICE.md`), 2 (RPG-профиль героя и сохранения `schema_version=2` — см. `docs/RPG_PROFILE_INTEGRATION.md`) и 3 (прогрессия: XP/уровни/способности/ячейки по `progression.json` — см. `docs/HERO_PROGRESSION.md`) выполнены; дальнейшие этапы требуют поэтапной реализации и проверок.
+**Статус:** утверждённое направление дизайна; этапы 0 (аудит), 1 (контентный фундамент: `data/rpg/*`, офлайн-конвертер, загрузчик, тесты — см. `docs/RPG_CONTENT_SLICE.md`), 2 (RPG-профиль героя и сохранения `schema_version=2` — см. `docs/RPG_PROFILE_INTEGRATION.md`), 3 (прогрессия: XP/уровни/способности/ячейки по `progression.json` — см. `docs/HERO_PROGRESSION.md`) выполнены; этап 4 (боевая адаптация) выполнен частично первым срезом (Воин: 2 способности — см. `docs/RPG_COMBAT_ADAPTATION.md`); дальнейшие этапы требуют поэтапной реализации и проверок.
 **Дата фиксации:** 2026-12-31.
 **Связанные документы:** `TECHNICAL_SPEC.md`, `ROADMAP.md`, `CHARACTER_LIFE_SYSTEM.md`, `CHARACTER_SYSTEM_AUDIT.md`.
 
