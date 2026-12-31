@@ -200,12 +200,11 @@ func _on_start_battle() -> void:
 		return
 	battle = Battle.new()
 	battle.setup(heroes, floor_number)
-	battle.log_message.connect(_append_log)
+	battle.battle_event.connect(_on_battle_event)
 	battle.state_changed.connect(_on_battle_state_changed)
 	battle.battle_finished.connect(_on_battle_finished)
 	battle_running = true
 	log_box.clear()
-	_append_log("Испытание этажа %d началось." % floor_number)
 	_update_enemies(battle.enemies)
 	start_button.disabled = true
 	battle.start()
@@ -230,6 +229,27 @@ func _on_skill() -> void:
 		_append_log("Тактический приказ доступен во время боя.")
 		return
 	battle.issue_focus_order()
+
+func _on_battle_event(event: Dictionary) -> void:
+	var message := _format_battle_event(event)
+	if not message.is_empty():
+		_append_log(message)
+
+func _format_battle_event(event: Dictionary) -> String:
+	match String(event.get("type", "")):
+		"battle_started":
+			return "Испытание этажа %d началось." % int(event.get("floor", 1))
+		"hero_attack":
+			return "[color=#9ed8ff]%s[/color] наносит %d урона: %s." % [String(event.get("actor", "")), int(event.get("damage", 0)), String(event.get("target", ""))]
+		"enemy_defeated":
+			return "[color=#f6cf83]%s повержен.[/color]" % String(event.get("target", ""))
+		"enemy_attack":
+			return "%s атакует %s: %d урона." % [String(event.get("actor", "")), String(event.get("target", "")), int(event.get("damage", 0))]
+		"hero_defeated":
+			return "[color=#ff9d9d]%s выведен из строя![/color]" % String(event.get("target", ""))
+		"focus_order":
+			return "[color=#7ed8e8]Приказ: сосредоточить атаки на первой доступной цели![/color]"
+	return ""
 
 func _on_battle_state_changed() -> void:
 	if battle != null:

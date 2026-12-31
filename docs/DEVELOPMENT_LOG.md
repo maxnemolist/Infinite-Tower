@@ -14,6 +14,16 @@
 
 ---
 
+## 2026-12-31 — Этап 1: боевое ядро и разделение профиля
+
+- **Ветка/PR:** `feature/project-bootstrap`, PR #1 (продолжение).
+- **Сделано:** `battle_manager.gd` работает с глубокой копией отряда (`duplicate(true)`), профиль больше не мутирует во время боя (BUG-05/06); полный сброс состояния в `setup`/`start` (BUG-14); внедряемый `RandomNumberGenerator` с seed (BUG-15); ограничение `delta` и числа раундов за кадр (BUG-13); тактический приказ сохраняется до конца боя (BUG-12); BBCode удалён из домена — структурированные события `battle_event`, форматирование перенесено в `game.gd` (BUG-08). Добавлены `tests/test_battle_manager.gd` (9 групп проверок).
+- **Проверено:** `BattleManager tests: 112 passed, 0 failed` (exit 0); `SaveManager tests: 154 passed, 0 failed` (exit 0); синтаксис `game.gd`, `battle_manager.gd`, теста — exit 0; headless-загрузка сцены — exit 0.
+- **Осталось:** TD-09–TD-28 (см. `docs/TECHNICAL_DEBT.md`).
+- **Следующий этап:** выделение результатов боя/наград из `game.gd`, smoke-тест игрового потока и UI-обновления по сигналам.
+
+---
+
 ## Шаблон записи
 
 ```markdown
