@@ -4,6 +4,8 @@ const BattleResultService = preload("res://scripts/application/battle_result_ser
 const CharacterInitiativeService = preload("res://scripts/domain/character/character_initiative_service.gd")
 const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
 const CharacterLifeService = preload("res://scripts/domain/character/character_life_service.gd")
+const GachaContentLoader = preload("res://scripts/infrastructure/gacha_content_loader.gd")
+const GachaService = preload("res://scripts/domain/gacha/gacha_service.gd")
 const GuildActivitiesLoader = preload("res://scripts/infrastructure/guild_activities_loader.gd")
 const GuildSimulationService = preload("res://scripts/domain/guild/guild_simulation_service.gd")
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
@@ -41,11 +43,16 @@ var rpg_skill_check_service := RpgSkillCheckService.new()
 var guild_activities_loader = GuildActivitiesLoader.new()
 var guild_simulation_service := GuildSimulationService.new()
 var hero_content_loader = HeroContentLoader.new()
+var gacha_content_loader = GachaContentLoader.new()
+var gacha_service := GachaService.new()
 var _life_model := CharacterLifeModel.new()
 var _rpg_loader = RpgCatalogLoader.new()
 var _rpg_model := RpgProfileModel.new()
 var _rpg_catalogs: Dictionary = {}
 var _rpg_catalogs_error := ""
+var _gacha_content: Dictionary = {}
+var _gacha_content_error := ""
+var _gacha_content_attempted := false
 var _content_lives := {}
 var _content_rpgs := {}
 var _content_heroes_attempted := false
@@ -53,6 +60,8 @@ var _content_loader_owner: Object = null
 var guild_activities: Array[Dictionary] = []
 var guild_time := 0
 var heroes: Array[Dictionary] = []
+var reserve: Array[Dictionary] = []
+var gacha_state: Dictionary = {"total_pulls": 0, "banners": {}, "duplicates": {}}
 var floor_number := 1
 var gold := 100
 var load_notice := ""
@@ -72,6 +81,11 @@ func load_or_create() -> void:
 	guild_time = 0
 	floor_number = 1
 	gold = 100
+	reserve.clear()
+	gacha_state = gacha_service.default_state()
+	_gacha_content = {}
+	_gacha_content_error = ""
+	_gacha_content_attempted = false
 	_content_heroes_attempted = false
 	if not is_same(_content_loader_owner, hero_content_loader):
 		_content_lives.clear()
@@ -95,6 +109,12 @@ func load_or_create() -> void:
 		_create_starting_party()
 		load_notice = _build_load_notice()
 		return
+	var raw_reserve: Variant = saved.get("reserve", null)
+	if typeof(raw_reserve) == TYPE_ARRAY:
+		for raw_reserve_hero in (raw_reserve as Array):
+			if typeof(raw_reserve_hero) == TYPE_DICTIONARY:
+				reserve.append((raw_reserve_hero as Dictionary).duplicate(true))
+	gacha_state = gacha_service.normalize_state(saved.get("gacha", null))
 	floor_number = maxi(1, int(saved.get("floor", 1)))
 	gold = maxi(0, int(saved.get("gold", 100)))
 	guild_time = maxi(0, int(saved.get("guild_time", 0)))
@@ -102,7 +122,14 @@ func load_or_create() -> void:
 		load_notice = _build_load_notice()
 
 func save_progress() -> bool:
-	return save_repository.save_game({"heroes": heroes, "floor": floor_number, "gold": gold, "guild_time": guild_time})
+	return save_repository.save_game({
+		"heroes": heroes,
+		"reserve": reserve,
+		"gacha": gacha_state,
+		"floor": floor_number,
+		"gold": gold,
+		"guild_time": guild_time
+	})
 
 func apply_battle_result(victory: bool, rules: Dictionary = {}, consumable_usage: Dictionary = {}) -> Dictionary:
 	var floor_before := floor_number
@@ -953,6 +980,251 @@ func apply_commander_action(hero_id: String, action: String) -> Dictionary:
 	base["goals_progressed"] = goals_progressed
 	base["goals_completed"] = goals_completed
 	return base
+
+# Контент призыва (баннеры + шаблоны героев), загружается лениво и кэшируется.
+# При ошибке возвращает пустой словарь; текст ошибки — в _gacha_content_error.
+# Наружу отдаётся глубокая копия, чтобы вызов не мог испортить кэш сессии.
+func get_gacha_content() -> Dictionary:
+	return _get_gacha_content().duplicate(true)
+
+func _get_gacha_content() -> Dictionary:
+	if _gacha_content_attempted:
+		return _gacha_content
+	var loaded: Variant = gacha_content_loader.load_content()
+	if typeof(loaded) == TYPE_DICTIONARY and not (loaded as Dictionary).is_empty():
+		_gacha_content = loaded
+		_gacha_content_attempted = true
+		_gacha_content_error = ""
+	else:
+		_gacha_content = {}
+		var loader_error := String(gacha_content_loader.last_error).strip_edges()
+		if loader_error.is_empty():
+			loader_error = "каталог призыва недоступен"
+		_gacha_content_error = loader_error
+		push_warning("Gacha content unavailable: %s" % _gacha_content_error)
+	return _gacha_content
+
+# Призыв героев (Gacha / Summon), вертикальный срез:
+# - `multi=false` — одиночный призыв (`cost_gold`), `multi=true` — пакетный
+#   (`multi_pull_count` героев за `multi_pull_cost_gold`);
+# - золото списывается только при успехе; при отказе состояние не меняется;
+# - новый герой добавляется в отряд, если в нём меньше 5 героев, иначе в
+#   резерв (до `SaveManager.MAX_RESERVE_SIZE`); при нехватке мест призыв
+#   отклоняется целиком (`roster_full`) до любых изменений;
+# - дубликат (герой уже в отряде или резерве, включая полученного в этом же
+#   пакете) приносит золото по редкости (`duplicate_gold`) и увеличивает
+#   счётчик дубликатов героя;
+# - `seed != 0` задаёт детерминированный розыгрыш; `seed == 0` — случайный,
+#   фактический seed возвращается в результате;
+# - счётчики pity обновляются и сохраняются в `gacha_state`;
+# - переполнение счётчиков int32 (`pulls_since_*`, `duplicates`, золото)
+#   отклоняется (`roll_failed`/`duplicate_limit`/`gold_limit`) без изменений.
+# Возвращает `{ok, reason, banner_id, banner_name, multi, count, total_cost,
+# gold_before, gold_after, seed, results[], new_heroes[], new_hero_count,
+# duplicate_count, duplicate_gold_total, pity}`.
+func summon_heroes(banner_id: String = "", multi: bool = false, seed: int = 0) -> Dictionary:
+	var normalized_banner_id := banner_id.strip_edges()
+	var result := {
+		"ok": false,
+		"reason": "",
+		"banner_id": normalized_banner_id,
+		"banner_name": "",
+		"multi": multi,
+		"count": 0,
+		"total_cost": 0,
+		"gold_before": gold,
+		"gold_after": gold,
+		"seed": 0,
+		"results": [],
+		"new_heroes": [],
+		"new_hero_count": 0,
+		"duplicate_count": 0,
+		"duplicate_gold_total": 0,
+		"pity": {}
+	}
+	var content := _get_gacha_content()
+	if content.is_empty():
+		result["reason"] = "gacha_content_unavailable"
+		return result
+	var banner := _find_gacha_banner(content, normalized_banner_id)
+	if banner.is_empty():
+		result["reason"] = "banner_not_found"
+		return result
+	var resolved_banner_id := String(banner.get("id", "")).strip_edges()
+	result["banner_id"] = resolved_banner_id
+	result["banner_name"] = String(banner.get("name", "")).strip_edges()
+	var pull_count := 1
+	var total_cost := 0
+	if multi:
+		pull_count = int(banner.get("multi_pull_count", 0))
+		total_cost = int(banner.get("multi_pull_cost_gold", 0))
+	else:
+		total_cost = int(banner.get("cost_gold", 0))
+	result["count"] = pull_count
+	result["total_cost"] = total_cost
+	if pull_count < 1 or total_cost < 1:
+		result["reason"] = "invalid_banner"
+		return result
+	if gold < total_cost:
+		result["reason"] = "not_enough_gold"
+		return result
+	var used_seed := seed
+	if used_seed == 0:
+		used_seed = _generate_gacha_seed()
+	var roll: Dictionary = gacha_service.roll_batch(banner, gacha_state, pull_count, used_seed)
+	if not bool(roll.get("ok", false)):
+		result["reason"] = "roll_failed"
+		return result
+	result["seed"] = used_seed
+	var hero_templates: Variant = content.get("heroes", {})
+	if typeof(hero_templates) != TYPE_DICTIONARY:
+		result["reason"] = "gacha_content_unavailable"
+		return result
+	var templates: Dictionary = hero_templates
+	var duplicate_gold_table: Dictionary = {}
+	var raw_duplicate_gold: Variant = banner.get("duplicate_gold", {})
+	if typeof(raw_duplicate_gold) == TYPE_DICTIONARY:
+		duplicate_gold_table = raw_duplicate_gold
+	var owned := {}
+	for hero in heroes:
+		var hero_id_key := String(hero.get("id", "")).strip_edges()
+		if not hero_id_key.is_empty():
+			owned[hero_id_key] = true
+	for hero in reserve:
+		var hero_id_key := String(hero.get("id", "")).strip_edges()
+		if not hero_id_key.is_empty():
+			owned[hero_id_key] = true
+	var party_slots := maxi(0, SaveManager.MAX_PARTY_SIZE - heroes.size())
+	var reserve_slots := maxi(0, SaveManager.MAX_RESERVE_SIZE - reserve.size())
+	var new_party_heroes: Array[Dictionary] = []
+	var new_reserve_heroes: Array[Dictionary] = []
+	var duplicates_map := {}
+	var raw_duplicates: Variant = gacha_state.get("duplicates", null)
+	if typeof(raw_duplicates) == TYPE_DICTIONARY:
+		duplicates_map = (raw_duplicates as Dictionary).duplicate(true)
+	var processed: Array = []
+	var new_heroes: Array = []
+	var duplicate_count := 0
+	var duplicate_gold_total := 0
+	var raw_results: Variant = roll.get("results", [])
+	if typeof(raw_results) != TYPE_ARRAY:
+		result["reason"] = "roll_failed"
+		return result
+	for index in range((raw_results as Array).size()):
+		var raw_roll_entry: Variant = (raw_results as Array)[index]
+		if typeof(raw_roll_entry) != TYPE_DICTIONARY:
+			continue
+		var roll_entry: Dictionary = raw_roll_entry
+		var hero_id := String(roll_entry.get("hero_id", "")).strip_edges()
+		var rarity := String(roll_entry.get("rarity", "")).strip_edges()
+		if not templates.has(hero_id):
+			result["reason"] = "hero_template_missing"
+			return result
+		var template_value: Variant = templates[hero_id]
+		if typeof(template_value) != TYPE_DICTIONARY:
+			result["reason"] = "hero_template_missing"
+			return result
+		var hero_template: Dictionary = template_value
+		var hero_name := String(hero_template.get("name", hero_id)).strip_edges()
+		if hero_name.is_empty():
+			hero_name = hero_id
+		var entry_result := {
+			"slot": int(roll_entry.get("slot", index)),
+			"hero_id": hero_id,
+			"hero_name": hero_name,
+			"rarity": rarity,
+			"pity": String(roll_entry.get("pity", "")),
+			"is_new": false,
+			"duplicate": false,
+			"duplicate_gold": 0,
+			"storage": ""
+		}
+		if owned.has(hero_id):
+			var duplicate_count_before := int(duplicates_map.get(hero_id, 0))
+			if duplicate_count_before >= 2147483647:
+				result["reason"] = "duplicate_limit"
+				return result
+			var duplicate_gold := maxi(0, int(duplicate_gold_table.get(rarity, 0)))
+			duplicate_gold_total += duplicate_gold
+			duplicate_count += 1
+			duplicates_map[hero_id] = duplicate_count_before + 1
+			entry_result["duplicate"] = true
+			entry_result["duplicate_gold"] = duplicate_gold
+		else:
+			var storage := ""
+			if party_slots > 0:
+				party_slots -= 1
+				storage = "party"
+				new_party_heroes.append(hero_template.duplicate(true))
+			elif reserve_slots > 0:
+				reserve_slots -= 1
+				storage = "reserve"
+				new_reserve_heroes.append(hero_template.duplicate(true))
+			else:
+				result["reason"] = "roster_full"
+				return result
+			owned[hero_id] = true
+			entry_result["is_new"] = true
+			entry_result["storage"] = storage
+			new_heroes.append({
+				"hero_id": hero_id,
+				"hero_name": hero_name,
+				"rarity": rarity,
+				"storage": storage
+			})
+		processed.append(entry_result)
+	var gold_after := gold - total_cost + duplicate_gold_total
+	if gold_after < 0 or gold_after > 2147483647:
+		result["reason"] = "gold_limit"
+		return result
+	# Изменения применяются только после успешной проверки всего пакета.
+	gold = gold_after
+	for new_hero in new_party_heroes:
+		heroes.append(new_hero)
+	for new_hero in new_reserve_heroes:
+		reserve.append(new_hero)
+	var next_state := {}
+	var raw_next_state: Variant = roll.get("state", null)
+	if typeof(raw_next_state) == TYPE_DICTIONARY:
+		next_state = (raw_next_state as Dictionary).duplicate(true)
+	next_state["duplicates"] = duplicates_map
+	gacha_state = gacha_service.normalize_state(next_state)
+	result["ok"] = true
+	result["reason"] = ""
+	result["results"] = processed
+	result["new_heroes"] = new_heroes
+	result["new_hero_count"] = new_heroes.size()
+	result["duplicate_count"] = duplicate_count
+	result["duplicate_gold_total"] = duplicate_gold_total
+	result["gold_after"] = gold
+	result["pity"] = gacha_service.banner_pity(resolved_banner_id, gacha_state)
+	return result
+
+func _find_gacha_banner(content: Dictionary, banner_id: String) -> Dictionary:
+	var raw_banners: Variant = content.get("banners", [])
+	if typeof(raw_banners) != TYPE_ARRAY:
+		return {}
+	var banners: Array = raw_banners
+	if banners.is_empty():
+		return {}
+	if banner_id.is_empty():
+		var first: Variant = banners[0]
+		if typeof(first) == TYPE_DICTIONARY:
+			return first as Dictionary
+		return {}
+	for raw_banner in banners:
+		if typeof(raw_banner) != TYPE_DICTIONARY:
+			continue
+		var banner: Dictionary = raw_banner
+		if String(banner.get("id", "")).strip_edges() == banner_id:
+			return banner
+	return {}
+
+func _generate_gacha_seed() -> int:
+	var generated := int(Time.get_ticks_usec()) ^ (int(randi()) << 1)
+	if generated == 0:
+		generated = 1
+	return generated
 
 func _find_hero(hero_id: String) -> Dictionary:
 	var normalized_id := hero_id.strip_edges()

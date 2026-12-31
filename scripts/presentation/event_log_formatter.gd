@@ -36,6 +36,17 @@ const COMMANDER_FAILURE_LABELS := {
 	"not_applied": "событие не применено",
 	"no_effect": "состояние героя не изменилось"
 }
+const GACHA_FAILURE_LABELS := {
+	"gacha_content_unavailable": "каталог призыва недоступен",
+	"banner_not_found": "баннер призыва не найден",
+	"invalid_banner": "некорректные данные баннера",
+	"not_enough_gold": "недостаточно золота",
+	"roster_full": "нет свободного места для новых героев",
+	"gold_limit": "запас золота достиг предела",
+	"duplicate_limit": "счётчик дубликатов достиг предела",
+	"roll_failed": "не удалось выполнить призыв",
+	"hero_template_missing": "шаблон героя призыва не найден"
+}
 const PURCHASE_FAILURE_LABELS := {
 	"invalid_quantity": "некорректное количество",
 	"hero_not_found": "герой не найден",
@@ -265,6 +276,45 @@ func format_item_transferred(result: Dictionary) -> String:
 	if quantity <= 0:
 		return ""
 	return "%s → %s: передано «%s» ×%d." % [from_name, to_name, item_name, quantity]
+
+# Заголовок результата призыва: `<баннер> ×N: потрачено C, золото G.`
+func format_gacha_summon(result: Dictionary) -> String:
+	var banner_name := String(result.get("banner_name", "")).strip_edges()
+	if banner_name.is_empty():
+		banner_name = "Призыв"
+	var count := maxi(0, int(result.get("count", 0)))
+	var total_cost := maxi(0, int(result.get("total_cost", 0)))
+	var gold_after := maxi(0, int(result.get("gold_after", 0)))
+	return "Призыв «%s» ×%d: потрачено %d золота (осталось %d)." % [banner_name, count, total_cost, gold_after]
+
+# Строка результата одного героя призыва. Новый герой — с редкостью и местом
+# (`отряд`/`резерв`), дубликат — с компенсацией золотом; при срабатывании
+# pity добавляется пометка гарантии.
+func format_gacha_result(entry: Dictionary) -> String:
+	var hero_name := String(entry.get("hero_name", "")).strip_edges()
+	if hero_name.is_empty():
+		hero_name = String(entry.get("hero_id", "Герой")).strip_edges()
+	if hero_name.is_empty():
+		hero_name = "Герой"
+	var rarity := String(entry.get("rarity", "")).strip_edges()
+	var rarity_prefix := ("[%s] " % rarity) if not rarity.is_empty() else ""
+	var line := ""
+	if bool(entry.get("duplicate", false)):
+		var duplicate_gold := maxi(0, int(entry.get("duplicate_gold", 0)))
+		line = "%s%s — дубликат: +%d золота." % [rarity_prefix, hero_name, duplicate_gold]
+	else:
+		var storage := String(entry.get("storage", ""))
+		var storage_text := "в резерв" if storage == "reserve" else "в отряд"
+		line = "%s%s — новый герой (%s)!" % [rarity_prefix, hero_name, storage_text]
+	match String(entry.get("pity", "")):
+		"ssr":
+			line += " Гарантия SSR!"
+		"sr_plus":
+			line += " Гарантия SR+!"
+	return line
+
+func gacha_failure_label(reason: String) -> String:
+	return String(GACHA_FAILURE_LABELS.get(reason, reason))
 
 func purchase_failure_label(reason: String) -> String:
 	return String(PURCHASE_FAILURE_LABELS.get(reason, reason))

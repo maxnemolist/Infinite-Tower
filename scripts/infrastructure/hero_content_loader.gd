@@ -7,6 +7,7 @@ const RpgProfileModel = preload("res://scripts/domain/rpg/rpg_profile_model.gd")
 const DEFAULT_PATH := "res://data/heroes.json"
 const SUPPORTED_SCHEMA_VERSION := 1
 const MAX_PARTY_SIZE := 5
+const MAX_TEMPLATE_COUNT := 40
 const REQUIRED_STRING_FIELDS := ["id", "name", "class", "rarity"]
 const REQUIRED_NUMERIC_FIELDS := ["hp", "attack", "defense"]
 
@@ -18,6 +19,14 @@ var _rpg_catalogs: Dictionary = {}
 var _rpg_catalogs_error := ""
 
 func load_starting_party(path: String = DEFAULT_PATH) -> Array[Dictionary]:
+	return _load_heroes(path, MAX_PARTY_SIZE, "стартовом отряде")
+
+# Шаблоны героев для призыва (Gacha): тот же формат и валидация, что и у
+# стартового отряда, но без ограничения в 5 героев.
+func load_hero_templates(path: String) -> Array[Dictionary]:
+	return _load_heroes(path, MAX_TEMPLATE_COUNT, "каталоге шаблонов")
+
+func _load_heroes(path: String, max_count: int, list_label: String) -> Array[Dictionary]:
 	last_error = ""
 	if not FileAccess.file_exists(path):
 		return _fail("файл контента не найден: %s" % path)
@@ -45,8 +54,8 @@ func load_starting_party(path: String = DEFAULT_PATH) -> Array[Dictionary]:
 	var raw_array: Array = raw_heroes
 	if raw_array.is_empty():
 		return _fail("список героев пуст")
-	if raw_array.size() > MAX_PARTY_SIZE:
-		return _fail("в стартовом отряде больше %d героев" % MAX_PARTY_SIZE)
+	if raw_array.size() > max_count:
+		return _fail("в %s больше %d героев" % [list_label, max_count])
 	var result: Array[Dictionary] = []
 	var seen_ids := {}
 	for index in range(raw_array.size()):

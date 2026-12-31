@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "banners": [
+    {
+      "id": "banner_tower_call",
+      "name": "Зов Башни",
+      "description": "Постоянный призыв героев, откликнувшихся на зов Башни. Гарантирует редкого героя не реже, чем раз в 10 призывов.",
+      "cost_gold": 100,
+      "multi_pull_count": 10,
+      "multi_pull_cost_gold": 900,
+      "rarity_rates": {"N": 50, "R": 35, "SR": 12, "SSR": 3},
+      "pity": {"sr_plus_pulls": 10, "ssr_pulls": 80},
+      "duplicate_gold": {"N": 10, "R": 25, "SR": 75, "SSR": 250},
+      "pool": [
+        {"hero_id": "g101", "rarity": "N"},
+        {"hero_id": "h001", "rarity": "R"},
+        {"hero_id": "h002", "rarity": "R"},
+        {"hero_id": "h005", "rarity": "R"},
+        {"hero_id": "g102", "rarity": "R"},
+        {"hero_id": "h003", "rarity": "SR"},
+        {"hero_id": "h004", "rarity": "SR"},
+        {"hero_id": "g103", "rarity": "SR"},
+        {"hero_id": "g104", "rarity": "SSR"}
+      ]
+    }
+  ]
+}

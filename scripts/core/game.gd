@@ -50,6 +50,8 @@ var focus_button: Button
 var pause_button: Button
 var speed_button: Button
 var guild_day_button: Button
+var summon_button: Button
+var summon_multi_button: Button
 var buy_button: Button
 var sell_button: Button
 var transfer_button: Button
@@ -168,6 +170,10 @@ func _build_ui() -> void:
 	controls.add_child(focus_button)
 	guild_day_button = _make_button("День в гильдии", InputAdapter.CMD_GUILD_DAY)
 	controls.add_child(guild_day_button)
+	summon_button = _make_button(_summon_button_caption(false), InputAdapter.CMD_SUMMON)
+	controls.add_child(summon_button)
+	summon_multi_button = _make_button(_summon_button_caption(true), InputAdapter.CMD_SUMMON_MULTI)
+	controls.add_child(summon_multi_button)
 	buy_button = _make_button("Купить настой", InputAdapter.CMD_BUY_ITEM)
 	controls.add_child(buy_button)
 	sell_button = _make_button("Продать настой", InputAdapter.CMD_SELL_ITEM)
@@ -219,6 +225,10 @@ func _on_command_requested(command: String, _payload: Dictionary = {}) -> void:
 			_on_focus_order()
 		InputAdapter.CMD_GUILD_DAY:
 			_on_guild_day()
+		InputAdapter.CMD_SUMMON:
+			_on_summon(false)
+		InputAdapter.CMD_SUMMON_MULTI:
+			_on_summon(true)
 		InputAdapter.CMD_BUY_ITEM:
 			_on_buy_item()
 		InputAdapter.CMD_SELL_ITEM:
@@ -257,6 +267,8 @@ func _refresh_controls() -> void:
 	speed_button.disabled = not battle_running
 	focus_button.disabled = not battle_running or (battle != null and battle.focus_order)
 	guild_day_button.disabled = battle_running
+	summon_button.disabled = battle_running
+	summon_multi_button.disabled = battle_running
 	var selected_hero := _selected_hero()
 	var hero_action_disabled := battle_running or selected_hero.is_empty()
 	var selected_hero_id := String(selected_hero.get("id", "")).strip_edges()
@@ -521,6 +533,38 @@ func _on_guild_day() -> void:
 	var completed := int(report.get("goals_completed", 0))
 	if progressed > 0 or completed > 0:
 		_append_log("Личные цели отряда: прогресс %d, завершено %d." % [progressed, completed])
+	_on_save()
+
+# Подпись кнопки призыва с ценой из первого баннера контента (если он загружен).
+func _summon_button_caption(multi: bool) -> String:
+	var content := session.get_gacha_content()
+	var raw_banners: Variant = content.get("banners", [])
+	if typeof(raw_banners) == TYPE_ARRAY and not (raw_banners as Array).is_empty():
+		var first: Variant = (raw_banners as Array)[0]
+		if typeof(first) == TYPE_DICTIONARY:
+			var banner: Dictionary = first
+			if multi:
+				return "Призыв ×%d (%d)" % [int(banner.get("multi_pull_count", 10)), int(banner.get("multi_pull_cost_gold", 0))]
+			return "Призвать героя (%d)" % int(banner.get("cost_gold", 0))
+	return "Призыв ×10" if multi else "Призвать героя"
+
+func _on_summon(multi: bool) -> void:
+	if battle_running:
+		return
+	var result: Dictionary = session.summon_heroes("", multi)
+	if not bool(result.get("ok", false)):
+		_append_log("[color=#ff9d9d]Призыв не удался: %s[/color]" % event_log_formatter.gacha_failure_label(String(result.get("reason", ""))))
+		_refresh_ui()
+		return
+	_append_log("[color=#7ed8e8]%s[/color]" % event_log_formatter.format_gacha_summon(result))
+	var entries: Variant = result.get("results", [])
+	if typeof(entries) == TYPE_ARRAY:
+		for entry in (entries as Array):
+			if typeof(entry) != TYPE_DICTIONARY:
+				continue
+			var line := event_log_formatter.format_gacha_result(entry)
+			if not line.is_empty():
+				_append_log(line)
 	_on_save()
 
 func _on_buy_item() -> void:

@@ -15,6 +15,9 @@ const TEMP_SUFFIX := ".tmp"
 
 const REQUIRED_HERO_FIELDS := ["id", "name", "class", "level", "hp", "max_hp", "attack", "defense", "alive", "xp"]
 const MAX_PARTY_SIZE := 5
+const MAX_RESERVE_SIZE := 20
+const MAX_GACHA_BANNERS := 64
+const MAX_GACHA_DUPLICATE_KEYS := 256
 
 var save_path: String
 var profile_id: String = DEFAULT_PROFILE_ID
@@ -170,6 +173,8 @@ func _prepare_payload(state: Dictionary) -> Dictionary:
 		"operation_id": operation_id,
 		"updated_at": updated_at,
 		"heroes": state.get("heroes", []),
+		"reserve": state.get("reserve", []),
+		"gacha": state.get("gacha", _default_gacha_state()),
 		"floor": state.get("floor", 1),
 		"gold": state.get("gold", 0),
 		"guild_time": state.get("guild_time", 0)
@@ -219,6 +224,17 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 			return _invalid(String(hero_result["error"]))
 		var normalized_hero: Dictionary = hero_result["hero"]
 		normalized_heroes.append(normalized_hero)
+	var owned_ids := {}
+	for normalized_hero in normalized_heroes:
+		owned_ids[String(normalized_hero["id"]).strip_edges()] = true
+	var reserve_result := _validate_reserve(root.get("reserve", null), owned_ids)
+	if not bool(reserve_result["ok"]):
+		return _invalid(String(reserve_result["error"]))
+	var normalized_reserve: Array = reserve_result["reserve"]
+	var gacha_result := _validate_gacha(root.get("gacha", null))
+	if not bool(gacha_result["ok"]):
+		return _invalid(String(gacha_result["error"]))
+	var normalized_gacha: Dictionary = gacha_result["gacha"]
 	if not root.has("floor") or not _is_integral_number(root["floor"]):
 		return _invalid("поле floor отсутствует или не является целым числом")
 	var floor_value := int(root["floor"])
@@ -252,11 +268,117 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 			"operation_id": String(metadata["operation_id"]),
 			"updated_at": String(metadata["updated_at"]),
 			"heroes": normalized_heroes,
+			"reserve": normalized_reserve,
+			"gacha": normalized_gacha,
 			"floor": floor_value,
 			"gold": gold_value,
 			"guild_time": guild_time_value
 		},
 		"error": ""
+	}
+
+func _default_gacha_state() -> Dictionary:
+	return {"total_pulls": 0, "banners": {}, "duplicates": {}}
+
+# Резерв героев (Gacha): массив записей героев того же формата, что и отряд,
+# не более MAX_RESERVE_SIZE; id героев уникальны среди отряда и резерва.
+func _validate_reserve(raw: Variant, owned_ids: Dictionary) -> Dictionary:
+	if raw == null:
+		return {"ok": true, "error": "", "reserve": []}
+	if typeof(raw) != TYPE_ARRAY:
+		return {"ok": false, "error": "поле reserve должно быть массивом", "reserve": []}
+	var reserve_array: Array = raw
+	if reserve_array.size() > MAX_RESERVE_SIZE:
+		return {"ok": false, "error": "в резерве больше %d героев" % MAX_RESERVE_SIZE, "reserve": []}
+	var result: Array = []
+	var seen_ids := owned_ids.duplicate()
+	for index in range(reserve_array.size()):
+		var hero_result := _validate_hero(reserve_array[index], index)
+		if not bool(hero_result["ok"]):
+			return {"ok": false, "error": "резерв: %s" % String(hero_result["error"]), "reserve": []}
+		var hero: Dictionary = hero_result["hero"]
+		var hero_id := String(hero["id"]).strip_edges()
+		if seen_ids.has(hero_id):
+			return {"ok": false, "error": "резерв: дублирующийся id героя: %s" % hero_id, "reserve": []}
+		seen_ids[hero_id] = true
+		result.append(hero)
+	return {"ok": true, "error": "", "reserve": result}
+
+# Состояние призыва: счётчик всего призывов, счётчики pity по баннерам и
+# счётчики полученных дубликатов по героям. Поле необязательно (старые
+# сохранения без gacha получают значения по умолчанию).
+func _validate_gacha(raw: Variant) -> Dictionary:
+	if raw == null:
+		return {"ok": true, "error": "", "gacha": _default_gacha_state()}
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "поле gacha должно быть объектом", "gacha": {}}
+	var source: Dictionary = raw
+	for key in source.keys():
+		var key_text := String(key)
+		if key_text != "total_pulls" and key_text != "banners" and key_text != "duplicates":
+			return {"ok": false, "error": "неизвестное поле gacha: %s" % key_text, "gacha": {}}
+	var total_pulls := 0
+	if source.has("total_pulls"):
+		if not _is_integral_number(source["total_pulls"]) or int(source["total_pulls"]) < 0:
+			return {"ok": false, "error": "gacha.total_pulls должен быть неотрицательным целым", "gacha": {}}
+		total_pulls = int(source["total_pulls"])
+	var banners := {}
+	if source.has("banners"):
+		if typeof(source["banners"]) != TYPE_DICTIONARY:
+			return {"ok": false, "error": "gacha.banners должен быть объектом", "gacha": {}}
+		var raw_banners: Dictionary = source["banners"]
+		if raw_banners.size() > MAX_GACHA_BANNERS:
+			return {"ok": false, "error": "gacha.banners: слишком много записей", "gacha": {}}
+		for banner_key in raw_banners.keys():
+			if typeof(banner_key) != TYPE_STRING:
+				return {"ok": false, "error": "gacha.banners: ключ баннера должен быть строкой", "gacha": {}}
+			var banner_id := String(banner_key).strip_edges()
+			if banner_id.is_empty():
+				return {"ok": false, "error": "gacha.banners: пустой id баннера", "gacha": {}}
+			if banners.has(banner_id):
+				return {"ok": false, "error": "gacha.banners: дублирующийся id баннера после нормализации: %s" % banner_id, "gacha": {}}
+			var raw_entry: Variant = raw_banners[banner_key]
+			if typeof(raw_entry) != TYPE_DICTIONARY:
+				return {"ok": false, "error": "gacha.banners.%s должен быть объектом" % banner_id, "gacha": {}}
+			var entry_source: Dictionary = raw_entry
+			for entry_key in entry_source.keys():
+				var entry_key_text := String(entry_key)
+				if entry_key_text != "pulls_since_sr_plus" and entry_key_text != "pulls_since_ssr":
+					return {"ok": false, "error": "gacha.banners.%s: неизвестное поле %s" % [banner_id, entry_key_text], "gacha": {}}
+			var sr_value := 0
+			var ssr_value := 0
+			if entry_source.has("pulls_since_sr_plus"):
+				if not _is_integral_number(entry_source["pulls_since_sr_plus"]) or int(entry_source["pulls_since_sr_plus"]) < 0:
+					return {"ok": false, "error": "gacha.banners.%s.pulls_since_sr_plus должен быть неотрицательным целым" % banner_id, "gacha": {}}
+				sr_value = int(entry_source["pulls_since_sr_plus"])
+			if entry_source.has("pulls_since_ssr"):
+				if not _is_integral_number(entry_source["pulls_since_ssr"]) or int(entry_source["pulls_since_ssr"]) < 0:
+					return {"ok": false, "error": "gacha.banners.%s.pulls_since_ssr должен быть неотрицательным целым" % banner_id, "gacha": {}}
+				ssr_value = int(entry_source["pulls_since_ssr"])
+			banners[banner_id] = {"pulls_since_sr_plus": sr_value, "pulls_since_ssr": ssr_value}
+	var duplicates := {}
+	if source.has("duplicates"):
+		if typeof(source["duplicates"]) != TYPE_DICTIONARY:
+			return {"ok": false, "error": "gacha.duplicates должен быть объектом", "gacha": {}}
+		var raw_duplicates: Dictionary = source["duplicates"]
+		if raw_duplicates.size() > MAX_GACHA_DUPLICATE_KEYS:
+			return {"ok": false, "error": "gacha.duplicates: слишком много записей", "gacha": {}}
+		for hero_key in raw_duplicates.keys():
+			if typeof(hero_key) != TYPE_STRING:
+				return {"ok": false, "error": "gacha.duplicates: ключ героя должен быть строкой", "gacha": {}}
+			var hero_id := String(hero_key).strip_edges()
+			if hero_id.is_empty():
+				return {"ok": false, "error": "gacha.duplicates: пустой id героя", "gacha": {}}
+			if duplicates.has(hero_id):
+				return {"ok": false, "error": "gacha.duplicates: дублирующийся id героя после нормализации: %s" % hero_id, "gacha": {}}
+			var count_value: Variant = raw_duplicates[hero_key]
+			if not _is_integral_number(count_value) or int(count_value) < 0:
+				return {"ok": false, "error": "gacha.duplicates.%s должен быть неотрицательным целым" % hero_id, "gacha": {}}
+			duplicates[hero_id] = int(count_value)
+	return {
+		"ok": true,
+		"error": "",
+		"gacha": {"total_pulls": total_pulls, "banners": banners, "duplicates": duplicates}
 	}
 
 func _extract_metadata(root: Dictionary) -> Dictionary:
