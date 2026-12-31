@@ -18,14 +18,14 @@ InfiniteTower/
 ├── README.md
 ├── assets/
 │   ├── ui/                   # infinite_tower_theme.tres (генератор tools/build_ui_theme.gd; docs/UI_VISUAL_LAYER.md)
-│   └── generated/            # процедурные плейсхолдер-ассеты: портреты героев/врагов, фон Башни, иконки, боевые спрайты и фон арены + manifest.json (tools/build_placeholder_assets.gd; docs/PLACEHOLDER_ASSETS.md, docs/BATTLE_ARENA.md)
-├── data/
+│   └── generated/            # процедурные плейсхолдер-ассеты: портреты героев/врагов, фон Башни, иконки (30), боевые спрайты, фон арены, фон хаба 960×360 (57 PNG) + manifest.json (tools/build_placeholder_assets.gd; docs/PLACEHOLDER_ASSETS.md, docs/BATTLE_ARENA.md, docs/HUB_LOBBY.md)
+├── data/                     # heroes.json, gacha_*, missions.json, hub_locations.json, battle_rules.json, guild_activities.json
 │   └── rpg/                  # D&D-inspired каталоги + manifest.json (docs/RPG_CONTENT_SLICE.md)
 ├── scenes/
 ├── scripts/
-│   ├── domain/               # character (life), guild, rpg (RpgProfileModel)
+│   ├── domain/               # character (life), guild, rpg (RpgProfileModel), gacha, missions, hub (HubService)
 │   ├── application/
-│   ├── presentation/         # форматтеры текста + ui/ (GameView, BattleArena, UiTheme, UiLayout, ProceduralArt, AssetLibrary)
+│   ├── presentation/         # форматтеры текста (в т.ч. HubFormatter) + ui/ (GameView, BattleArena, HubLobby, UiTheme, UiLayout, ProceduralArt, AssetLibrary)
 │   ├── input/
 │   └── infrastructure/       # загрузчики, SaveRepository, rpg/rpg_catalog_loader.gd
 ├── tools/                    # офлайн-конвертеры и симуляторы (runtime не использует; исключить из export — TD-21)
@@ -102,3 +102,12 @@ InfiniteTower/
 - `data/rpg/*` — 13 каталогов + `manifest.json` (добавлен `feats.json`): полный импорт официальных справочников dnd.su (528 заклинаний, 929 предметов, 2675 монстров, 87 народов, 21 класс, 121 подкласс, 86 предысторий, 105 черт, 20 состояний, прогрессия 1–20). Импортированные записи помечены тегом `dndsu`, базовые адаптированные записи сохранены.
 - `tools/dndsu_import.py` — офлайн-импортер с HTML-кэшем вне репозитория (`--cache-dir`, `--no-network`, `--check`); runtime на `tools/` не ссылается.
 - `RpgCatalogLoader` — 13 каталогов, лимит 4096 записей, новые размеры/типы/редкости, `utility`-заклинания, `rule_note`, пустой `ability_ids` классов/подклассов; `RpgCombatService.spell_state` обобщён на все заклинания каталога с валидной механикой.
+
+## Обновление этапа 36 (хаб-лобби, 2026-12-31)
+
+- **Данные/инфраструктура:** `data/hub_locations.json` (schema 1: метаданные хаба + 6 интерактивных точек с иконкой, действием, описанием, якорем 0..1 и признаком `heroes_reside`), валидируемый `HubLoader` (`scripts/infrastructure/hub_loader.gd`, лимиты/слаги/действия/якоря, `last_error`, ошибка не кэшируется в сессии).
+- **Domain:** `HubService` (`scripts/domain/hub/hub_service.gd`) — чистый детерминированный сервис: нормализация состояния `{visited, last_location}`, `mark_visited` (лимит 64, причины `location_not_found`/`visited_limit`), FNV-1a `stable_hash`, `hero_home_location`/`residents_by_location` (жильё героев в жилых точках), `summary`.
+- **Application/сохранения:** `GameSession` — `hub_state`, `get_hub_content`/`get_hub_error`/`get_hub_view` (глубокая копия; точки с `visited` и `residents` отряда и резерва), `visit_hub_location`, `_hub_state_for_save` (фильтрация неизвестных id при доступном контенте), `save_progress` пишет `hub`. `SaveManager` — аддитивное необязательное поле `hub` в схеме v2 (`visited` ≤ 64 ключей-слагов → `true`, `last_location` строка ≤ 64; строгая валидация, старые сейвы получают пустое состояние).
+- **Presentation:** `HubFormatter` (тексты точки/жителей/сводки/первого посещения, таблица действий `action → [{command, label, icon}]`, причины отказа); `HubLobby` (`scripts/presentation/ui/hub_lobby.gd`, Control: фон `cover` 960×360, маркеры точек с иконками и подписями, жители-спрайты у жилых точек, выбранная/посещённые точки, чистые `layout_markers`/`marker_at`/`layout_hero_slots` с hit-зоной ≥ 56 px, ввод мышь/touch → `location_selected`); `GameView` — кнопка «Хаб» в шапке (вне колонки из 17 кнопок), оверлей `hub_overlay` (шапка, сцена, панель точки с кнопками-командами и `hub_log`, `ScrollContainer` на низких окнах), размеры wide/compact, кнопка «Хаб» 48 dp в обоих режимах, `hub_log` — кольцевой буфер 24 строки только при открытом хабе (очищается при открытии и старте боя), кнопки действий получают `disabled` из `_hub_action_disabled`; `InputAdapter` — `CMD_TOGGLE_HUB` (H) и `CMD_CLOSE_HUB` (Esc).
+- **Контроллер:** `game.gd` — `_toggle_hub`/`_open_hub`/`_close_hub`/`_select_hub_location`/`_refresh_hub`; открытие выбирает `last_location` или первую точку и отмечает её посещённой (тихое сохранение, строка первого посещения в журнал); выбор точки кликом/тапом обновляет панель; `_refresh_ui` обновляет хаб при каждом автосохранении действий; «Войти в Башню» (`CMD_START_BATTLE`) закрывает хаб и запускает бой; в бою кнопка «Хаб» заблокирована, открыть хаб нельзя. Границы TD-09 сохранены (`game.gd` не создаёт узлы UI, `GameView`/`HubLobby` не трогают сессию/сохранения/файлы).
+- **Графика:** `ProceduralArt.hub_background()` 960×360 (ночной лагерь у подножия Башни: небо/луна/горы/Башня, Врата с порталом, Круг Призыва, таверна, лавка, шатёр, доска заказов, фонари, кусты) и 7 иконок `hub`, `hub_summon`, `hub_tavern`, `hub_merchant`, `hub_missions`, `hub_barracks`, `hub_gate`; `AssetLibrary.hub_background()`; 57 ассетов, `manifest.json`, `-- --check`. Оригинальность: никаких сторонних ассетов/имён/образов (проверяется тестом). Подробности — `docs/HUB_LOBBY.md`.

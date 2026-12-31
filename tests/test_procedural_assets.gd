@@ -55,7 +55,7 @@ func _cleanup() -> void:
 
 func _test_generator_contract() -> void:
 	var specs: Array[Dictionary] = ProceduralArt.asset_specs()
-	_check(specs.size() == 49, "specs: 9 heroes + 3 enemies + 1 background + 23 icons + 9 battle heroes + 3 battle enemies + 1 arena background (got %d)" % specs.size())
+	_check(specs.size() == 57, "specs: 9 heroes + 3 enemies + 1 background + 30 icons + 9 battle heroes + 3 battle enemies + 1 arena background + 1 hub background (got %d)" % specs.size())
 	var paths: Dictionary = {}
 	var kind_counts: Dictionary = {}
 	for spec in specs:
@@ -76,16 +76,18 @@ func _test_generator_contract() -> void:
 	_check(int(kind_counts.get("hero", 0)) == 9, "specs: 9 hero portraits")
 	_check(int(kind_counts.get("enemy", 0)) == 3, "specs: 3 enemy portraits")
 	_check(int(kind_counts.get("background", 0)) == 1, "specs: 1 tower background")
-	_check(int(kind_counts.get("icon", 0)) == 23, "specs: 23 icons")
+	_check(int(kind_counts.get("icon", 0)) == 30, "specs: 30 icons")
 	_check(int(kind_counts.get("battle_hero", 0)) == 9, "specs: 9 battle hero sprites")
 	_check(int(kind_counts.get("battle_enemy", 0)) == 3, "specs: 3 battle enemy sprites")
 	_check(int(kind_counts.get("arena_background", 0)) == 1, "specs: 1 arena background")
+	_check(int(kind_counts.get("hub_background", 0)) == 1, "specs: 1 hub background")
 	_check(ProceduralArt.HERO_PORTRAIT_SIZE == 96 and ProceduralArt.ENEMY_PORTRAIT_SIZE == 96, "specs: portrait size 96")
 	_check(ProceduralArt.BATTLE_SPRITE_SIZE == Vector2i(96, 128), "specs: battle sprite size 96x128")
 	_check(ProceduralArt.ARENA_BACKGROUND_SIZE == Vector2i(720, 240), "specs: arena background size 720x240")
+	_check(ProceduralArt.HUB_BACKGROUND_SIZE == Vector2i(960, 360), "specs: hub background size 960x360")
 	_check(ProceduralArt.TOWER_BACKGROUND_SIZE == Vector2i(1024, 72), "specs: background size 1024x72")
 	_check(ProceduralArt.ICON_SIZE == 32, "specs: icon size 32")
-	_check(ProceduralArt.ICON_NAMES.size() == 23 and _all_unique(ProceduralArt.ICON_NAMES), "specs: 23 unique icon names")
+	_check(ProceduralArt.ICON_NAMES.size() == 30 and _all_unique(ProceduralArt.ICON_NAMES), "specs: 30 unique icon names")
 	# safe_slug защищает пути от обхода каталогов.
 	_check(ProceduralArt.safe_slug("h001") == "h001", "slug: lowercase id kept")
 	_check(ProceduralArt.safe_slug(" H001 ") == "h001", "slug: normalized case/trim")
@@ -107,6 +109,9 @@ func _test_generator_contract() -> void:
 	_check(ProceduralArt.battle_enemy_path("Пещерный зверь") == "res://assets/generated/arena/enemies/enemy_cave_beast.png", "battle enemy path: cave beast")
 	_check(ProceduralArt.battle_enemy_path("Неизвестный враг") == "", "battle enemy path: unknown rejected")
 	_check(ProceduralArt.arena_background_path() == "res://assets/generated/arena/arena_background.png", "arena background path")
+	_check(ProceduralArt.hub_background_path() == "res://assets/generated/hub/hub_background.png", "hub background path")
+	_check(ProceduralArt.icon_asset_path("hub") == "res://assets/generated/icons/hub.png", "icon path: hub")
+	_check(ProceduralArt.icon_asset_path("hub_tavern") == "res://assets/generated/icons/hub_tavern.png", "icon path: hub_tavern")
 
 # --- 2. Детерминизм и различимость -----------------------------------------
 
@@ -184,7 +189,14 @@ func _test_determinism_and_variety() -> void:
 		_check(_opaque_pixels(img) > 20, "icons: %s has visible glyph (%d opaque px)" % [icon_name, _opaque_pixels(img)])
 		_check(_opaque_pixels(img) < 32 * 32, "icons: %s has transparent background" % icon_name)
 		icon_hashes[_sha256_bytes(img.get_data())] = true
-	_check(icon_hashes.size() == ProceduralArt.ICON_NAMES.size(), "icons: all 23 glyphs unique")
+	_check(icon_hashes.size() == ProceduralArt.ICON_NAMES.size(), "icons: all 30 glyphs unique")
+	# Фон хаба-лобби: детерминирован, полностью непрозрачен, детализирован.
+	var hub_bg1: Image = ProceduralArt.hub_background()
+	var hub_bg2: Image = ProceduralArt.hub_background()
+	_check(hub_bg1.get_data() == hub_bg2.get_data(), "determinism: hub background identical")
+	_check(_opaque_pixels(hub_bg1) == 960 * 360, "content: hub background fully opaque")
+	_check(_distinct_colors(hub_bg1) >= 24, "content: hub background has sky/ground/buildings detail (%d colors)" % _distinct_colors(hub_bg1))
+	_check(ProceduralArt.hub_background_path() == "res://assets/generated/hub/hub_background.png", "hub background file path")
 	var unknown_icon_a: Image = ProceduralArt.icon("no_such_icon")
 	var unknown_icon_b: Image = ProceduralArt.icon("other_icon")
 	_check(unknown_icon_a.get_data() == unknown_icon_b.get_data(), "icons: unknown icon deterministic placeholder")
@@ -210,13 +222,13 @@ func _test_manifest_and_files() -> void:
 	var manifest: Dictionary = parsed
 	_check(int(manifest.get("schema_version", 0)) == 1, "manifest: schema_version 1")
 	_check(String(manifest.get("generator", "")) == "tools/build_placeholder_assets.gd", "manifest: generator recorded")
-	_check(int(manifest.get("asset_count", -1)) == 49, "manifest: asset_count 49")
+	_check(int(manifest.get("asset_count", -1)) == 57, "manifest: asset_count 57")
 	var entries_by_path: Dictionary = {}
 	if typeof(manifest.get("assets", null)) == TYPE_ARRAY:
 		for entry in (manifest["assets"] as Array):
 			if typeof(entry) == TYPE_DICTIONARY:
 				entries_by_path[String((entry as Dictionary).get("path", ""))] = entry
-	_check(entries_by_path.size() == 49, "manifest: 49 unique entries")
+	_check(entries_by_path.size() == 57, "manifest: 57 unique entries")
 	for spec in ProceduralArt.asset_specs():
 		var path := String(spec["path"])
 		_check(FileAccess.file_exists(path), "files: exists %s" % path)

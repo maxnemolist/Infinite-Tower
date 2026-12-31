@@ -20,6 +20,8 @@ const MAX_RESERVE_SIZE := 20
 const MAX_GACHA_BANNERS := 64
 const MAX_GACHA_DUPLICATE_KEYS := 256
 const MAX_MISSION_KEYS := 256
+const MAX_HUB_KEYS := 64
+const MAX_HUB_ID_LENGTH := 64
 
 var save_path: String
 var profile_id: String = DEFAULT_PROFILE_ID
@@ -179,6 +181,7 @@ func _prepare_payload(state: Dictionary) -> Dictionary:
 		"reserve": state.get("reserve", []),
 		"gacha": state.get("gacha", _default_gacha_state()),
 		"missions": state.get("missions", _default_missions_state()),
+		"hub": state.get("hub", _default_hub_state()),
 		"floor": state.get("floor", 1),
 		"gold": state.get("gold", 0),
 		"guild_time": state.get("guild_time", 0)
@@ -246,6 +249,10 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 	if not bool(missions_result["ok"]):
 		return _invalid(String(missions_result["error"]))
 	var normalized_missions: Dictionary = missions_result["missions"]
+	var hub_result := _validate_hub(root.get("hub", null))
+	if not bool(hub_result["ok"]):
+		return _invalid(String(hub_result["error"]))
+	var normalized_hub: Dictionary = hub_result["hub"]
 	if not root.has("floor") or not _is_integral_number(root["floor"]):
 		return _invalid("поле floor отсутствует или не является целым числом")
 	var floor_value := int(root["floor"])
@@ -282,6 +289,7 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 			"reserve": normalized_reserve,
 			"gacha": normalized_gacha,
 			"missions": normalized_missions,
+			"hub": normalized_hub,
 			"floor": floor_value,
 			"gold": gold_value,
 			"guild_time": guild_time_value
@@ -294,6 +302,56 @@ func _default_gacha_state() -> Dictionary:
 
 func _default_missions_state() -> Dictionary:
 	return _mission_service.default_state()
+
+func _default_hub_state() -> Dictionary:
+	return {"visited": {}, "last_location": ""}
+
+# Состояние хаба-лобби (необязательное поле сейва; старые сейвы получают
+# пустое состояние): `visited` — объект `id точки → true` (непустой slug,
+# не более MAX_HUB_KEYS записей, уникальные после trim), `last_location` —
+# строка (trim, до MAX_HUB_ID_LENGTH символов, может быть пустой).
+# Неизвестные поля и неверные типы отклоняются.
+func _validate_hub(raw: Variant) -> Dictionary:
+	if raw == null:
+		return {"ok": true, "error": "", "hub": _default_hub_state()}
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "поле hub должно быть объектом", "hub": {}}
+	var source: Dictionary = raw
+	for key in source.keys():
+		var key_text := String(key)
+		if key_text != "visited" and key_text != "last_location":
+			return {"ok": false, "error": "неизвестное поле hub: %s" % key_text, "hub": {}}
+	var visited := {}
+	if source.has("visited"):
+		var raw_visited: Variant = source["visited"]
+		if typeof(raw_visited) != TYPE_DICTIONARY:
+			return {"ok": false, "error": "hub.visited должен быть объектом", "hub": {}}
+		var visited_map: Dictionary = raw_visited
+		if visited_map.size() > MAX_HUB_KEYS:
+			return {"ok": false, "error": "hub.visited: слишком много записей", "hub": {}}
+		for raw_key in visited_map.keys():
+			if typeof(raw_key) != TYPE_STRING:
+				return {"ok": false, "error": "hub.visited: ключ точки должен быть строкой", "hub": {}}
+			var location_id := String(raw_key).strip_edges()
+			if location_id.is_empty():
+				return {"ok": false, "error": "hub.visited: пустой id точки", "hub": {}}
+			if location_id.length() > MAX_HUB_ID_LENGTH:
+				return {"ok": false, "error": "hub.visited: слишком длинный id точки", "hub": {}}
+			if visited.has(location_id):
+				return {"ok": false, "error": "hub.visited: дублирующийся id точки после нормализации: %s" % location_id, "hub": {}}
+			var value: Variant = visited_map[raw_key]
+			if typeof(value) != TYPE_BOOL or not bool(value):
+				return {"ok": false, "error": "hub.visited.%s должен быть true" % location_id, "hub": {}}
+			visited[location_id] = true
+	var last_location := ""
+	if source.has("last_location"):
+		var raw_last: Variant = source["last_location"]
+		if typeof(raw_last) != TYPE_STRING:
+			return {"ok": false, "error": "hub.last_location должен быть строкой", "hub": {}}
+		last_location = String(raw_last).strip_edges()
+		if last_location.length() > MAX_HUB_ID_LENGTH:
+			return {"ok": false, "error": "hub.last_location: слишком длинный id точки", "hub": {}}
+	return {"ok": true, "error": "", "hub": {"visited": visited, "last_location": last_location}}
 
 # Состояние заданий гильдии (система миссий): необязательное поле сейва.
 # `missions.progress` — объект `id задания → неотрицательное целое (int32)`,

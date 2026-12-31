@@ -31,6 +31,10 @@ const SUPERSAMPLE := 2
 # фон арены — полностью непрозрачный.
 const BATTLE_SPRITE_SIZE := Vector2i(96, 128)
 const ARENA_BACKGROUND_SIZE := Vector2i(720, 240)
+# Хаб-лобби (этап 36): оригинальный фон лагеря у подножия Башни и иконки
+# интерактивных точек (место призыва, таверна, торговец, доска заказов,
+# шатёр отряда, врата Башни, переключатель хаба).
+const HUB_BACKGROUND_SIZE := Vector2i(960, 360)
 
 const GENERATED_DIR := "res://assets/generated"
 const HERO_PORTRAIT_DIR := GENERATED_DIR + "/portraits/heroes"
@@ -41,6 +45,8 @@ const ARENA_DIR := GENERATED_DIR + "/arena"
 const ARENA_HERO_DIR := ARENA_DIR + "/heroes"
 const ARENA_ENEMY_DIR := ARENA_DIR + "/enemies"
 const ARENA_BACKGROUND_FILE := ARENA_DIR + "/arena_background.png"
+const HUB_DIR := GENERATED_DIR + "/hub"
+const HUB_BACKGROUND_FILE := HUB_DIR + "/hub_background.png"
 const MANIFEST_PATH := GENERATED_DIR + "/manifest.json"
 const TOWER_BACKGROUND_FILE := BACKGROUND_DIR + "/tower_banner.png"
 
@@ -89,7 +95,8 @@ const ICON_NAMES: Array[String] = [
 	"start", "pause", "speed", "focus", "guild_day", "summon", "summon_multi",
 	"missions", "buy", "sell", "transfer", "promote", "demote", "praise",
 	"reprimand", "rest", "save", "floor", "gold", "guild", "party", "battle",
-	"controls",
+	"controls", "hub", "hub_summon", "hub_tavern", "hub_merchant",
+	"hub_missions", "hub_barracks", "hub_gate",
 ]
 
 # --- Публичный контракт -----------------------------------------------------
@@ -161,6 +168,9 @@ static func battle_enemy_path(enemy_name: String) -> String:
 static func arena_background_path() -> String:
 	return ARENA_BACKGROUND_FILE
 
+static func hub_background_path() -> String:
+	return HUB_BACKGROUND_FILE
+
 ## Описание всех ассетов для офлайн-генератора и тестов паритета.
 static func asset_specs() -> Array[Dictionary]:
 	var specs: Array[Dictionary] = []
@@ -230,6 +240,13 @@ static func asset_specs() -> Array[Dictionary]:
 		"width": ARENA_BACKGROUND_SIZE.x,
 		"height": ARENA_BACKGROUND_SIZE.y,
 	})
+	specs.append({
+		"kind": "hub_background",
+		"path": hub_background_path(),
+		"params": {},
+		"width": HUB_BACKGROUND_SIZE.x,
+		"height": HUB_BACKGROUND_SIZE.y,
+	})
 	return specs
 
 static func render_spec(spec: Dictionary) -> Image:
@@ -258,6 +275,8 @@ static func render_spec(spec: Dictionary) -> Image:
 			return battle_enemy_sprite(String(params.get("enemy_name", "")))
 		"arena_background":
 			return arena_background()
+		"hub_background":
+			return hub_background()
 	return Image.create(1, 1, false, Image.FORMAT_RGBA8)
 
 # --- Детерминированный хэш --------------------------------------------------
@@ -1299,6 +1318,64 @@ static func icon(icon_name: String) -> Image:
 			c.circle(12, 9, 3.0, accent)
 			c.circle(21, 16, 3.0, light)
 			c.circle(10, 23, 3.0, gold)
+		"hub":
+			# Домик-шатёр лагеря: крыша, стены, дверь и тёплое окно.
+			c.polygon([Vector2(3.5, 16), Vector2(16, 4.5), Vector2(28.5, 16)], accent)
+			c.rect(7.5, 16, 17, 11, Color("cbd6ea"))
+			c.rect(13.5, 19.5, 5, 7.5, Color("1b2740"))
+			c.rect(10, 18.5, 2.6, 2.6, gold)
+			c.rect(19.4, 18.5, 2.6, 2.6, gold)
+			c.line(Vector2(5, 27.5), Vector2(27, 27.5), 2.0, gold)
+		"hub_summon":
+			# Круг призыва: рунное кольцо на земле и звезда Зова.
+			c.ring(16, 21, 11.5, 4.6, 2.2, accent)
+			c.ring(16, 21, 7.4, 2.8, 1.4, gold)
+			_draw_star(c, 16, 11, 6.0, 2.6, 5, -90.0, gold)
+			c.circle(16, 11, 1.5, Color("fff1c4"))
+		"hub_tavern":
+			# Кружка эля с пеной и ручкой.
+			c.rect(8.5, 12, 12.5, 14, Color("d9954a"))
+			c.rect(8.5, 12, 12.5, 2.4, gold)
+			c.ring(22, 18.5, 4.4, 5.2, 2.2, light)
+			c.circle(12, 10.5, 3.2, Color("fff1d6"))
+			c.circle(17, 9.6, 3.8, Color("fff1d6"))
+			c.circle(21, 11, 2.6, Color("fff1d6"))
+			c.line(Vector2(8, 27.5), Vector2(22, 27.5), 2.0, muted)
+		"hub_merchant":
+			# Кошель с монетой и завязкой.
+			c.polygon([Vector2(10, 14), Vector2(22, 14), Vector2(25.5, 27), Vector2(6.5, 27)], Color("7a5a3a"))
+			c.rect(10.5, 11.5, 11, 3.2, accent)
+			c.circle(16, 20.5, 4.6, gold)
+			c.ring(16, 20.5, 3.0, 3.0, 1.1, Color("a87b2f"))
+			c.circle(16, 20.5, 1.2, Color("fff1c4"))
+		"hub_missions":
+			# Доска заказов с записками и гвоздиками.
+			c.rect(6.2, 12, 2.4, 16, Color("8a6a4a"))
+			c.rect(23.4, 12, 2.4, 16, Color("8a6a4a"))
+			c.rect(4.5, 7.5, 23, 14, Color("6b4f33"))
+			c.rect(7.5, 10, 7, 8, Color("e8dcc0"))
+			c.rect(16.5, 9.5, 8.5, 7, Color("d8e6f5"))
+			c.circle(11, 11.5, 1.3, gold)
+			c.circle(20.5, 11, 1.3, gold)
+			c.line(Vector2(4.5, 27.5), Vector2(27.5, 27.5), 1.8, muted)
+		"hub_barracks":
+			# Походный шатёр с флажком отряда.
+			c.polygon([Vector2(16, 6), Vector2(28.5, 27), Vector2(3.5, 27)], Color("4c6fa8"))
+			c.line(Vector2(16, 6), Vector2(10.5, 27), 1.6, Color("7ed8e8"))
+			c.line(Vector2(16, 6), Vector2(21.5, 27), 1.6, Color("7ed8e8"))
+			c.polygon([Vector2(16, 15), Vector2(20.5, 27), Vector2(11.5, 27)], Color("0d1422"))
+			c.line(Vector2(16, 6), Vector2(16, 2.5), 1.8, light)
+			c.polygon([Vector2(16, 2.6), Vector2(23, 4.2), Vector2(16, 5.8)], gold)
+		"hub_gate":
+			# Врата Башни: две башни, арка и светящийся портал.
+			c.rect(4.5, 10, 6, 18, Color("9fb0c9"))
+			c.rect(21.5, 10, 6, 18, Color("9fb0c9"))
+			c.rect(3.5, 8, 8, 3, accent)
+			c.rect(20.5, 8, 8, 3, accent)
+			c.rect(10.5, 12, 11, 4, Color("9fb0c9"))
+			c.rect(11, 16, 10, 12, Color("3aa8c4"))
+			c.circle(16, 21.5, 3.0, Color("d6fbff"))
+			c.line(Vector2(4, 28), Vector2(28, 28), 2.0, gold)
 		_:
 			# Неизвестная иконка: нейтральный ромб-заглушка.
 			c.polygon([Vector2(16, 4), Vector2(28, 16), Vector2(16, 28), Vector2(4, 16)], muted)
@@ -1963,4 +2040,157 @@ static func arena_background() -> Image:
 	# Тёмные передние углы (рамка сцены).
 	c.polygon([Vector2(0, 214), Vector2(0, 240), Vector2(120, 240), Vector2(70, 222)], Color(0.02, 0.03, 0.06, 0.55))
 	c.polygon([Vector2(w, 214), Vector2(w, 240), Vector2(w - 120, 240), Vector2(w - 70, 222)], Color(0.02, 0.03, 0.06, 0.55))
+	return c.finish(w, h)
+
+# --- Хаб-лобби: фон лагеря у подножия Башни (этап 36) -----------------------
+
+## Фон хаба-лобби 960×360 (полностью непрозрачный): ночной лагерь гильдии у
+## подножия Бесконечной Башни — небо, луна, дальние шпили, площадь с Кругом
+## Призыва, таверна с тёплыми окнами, лавка под полосатым навесом, шатёр
+## отряда, доска заказов и каменные Врата Башни на тропе. Якоря интерактивных
+## точек из `data/hub_locations.json` согласованы с композицией. Оригинальная
+## процедурная графика: никакие сторонние ассеты и образы не используются.
+static func hub_background() -> Image:
+	var w := HUB_BACKGROUND_SIZE.x
+	var h := HUB_BACKGROUND_SIZE.y
+	var c := Canvas.new(w, h, 1.0)
+	var hh := stable_hash("infinite-tower-hub-lobby")
+	# Небо: глубокая ночь сверху, холодный сумеречный горизонт у земли.
+	c.gradient_rect(0, 0, w, 172, Color("070b16"), Color("24335a"))
+	c.gradient_rect(0, 172, w, 34, Color("24335a"), Color("3b4a72"))
+	for i in range(110):
+		var sx := _unit(hh, 100 + i) * float(w)
+		var sy := 6.0 + _unit(hh, 300 + i) * 140.0
+		var sr := 0.6 + _unit(hh, 500 + i) * 1.3
+		c.circle(sx, sy, sr, _with_alpha(Color("dfe9f5"), 0.30 + _unit(hh, 700 + i) * 0.55))
+	# Луна справа вверху.
+	c.radial_glow(812, 62, 62, Color(0.75, 0.89, 1.0, 0.16))
+	c.circle(812, 62, 20, Color("dfe9f5"))
+	c.circle(805, 55, 5.5, Color("f6fbff"))
+	c.circle(820, 70, 3.4, Color(0.70, 0.80, 0.92, 0.7))
+	# Дальние горы (горизонт y=206).
+	c.polygon([Vector2(0, 206), Vector2(0, 170), Vector2(90, 148), Vector2(190, 176), Vector2(300, 152), Vector2(410, 180), Vector2(520, 158), Vector2(640, 178), Vector2(760, 150), Vector2(870, 174), Vector2(960, 160), Vector2(960, 206)], Color("101b31"))
+	c.polygon([Vector2(0, 206), Vector2(0, 186), Vector2(130, 170), Vector2(250, 190), Vector2(380, 174), Vector2(500, 192), Vector2(640, 176), Vector2(780, 190), Vector2(900, 178), Vector2(960, 186), Vector2(960, 206)], Color("16253f"))
+	# Бесконечная Башня в дымке (дальний план, по центру).
+	_draw_arena_tower(c, 480, 206, 42, 176, Color("0b1424"), Color("2b446b"), hh, 1)
+	_draw_arena_tower(c, 480, 190, 66, 30, Color("0d1729"), Color("263c60"), hh, 2)
+	_draw_arena_tower(c, 424, 206, 17, 54, Color("0e1a2d"), Color("243a5c"), hh, 3)
+	_draw_arena_tower(c, 538, 206, 17, 48, Color("0e1a2d"), Color("243a5c"), hh, 4)
+	_draw_arena_tower(c, 392, 206, 10, 32, Color("101d32"), Color("20344f"), hh, 5)
+	_draw_arena_tower(c, 570, 206, 10, 30, Color("101d32"), Color("20344f"), hh, 6)
+	c.radial_glow(480, 82, 46, Color(0.49, 0.85, 0.91, 0.16))
+	c.ring(480, 80, 20, 8, 2.0, Color(0.49, 0.85, 0.91, 0.45))
+	# Земля лагеря.
+	c.gradient_rect(0, 206, w, 154, Color("1c2b45"), Color("090e19"))
+	c.rect(0, 204, w, 2, Color(0.49, 0.85, 0.91, 0.22))
+	# Тропа от площади к Вратам Башни.
+	c.polygon([Vector2(432, h), Vector2(556, h), Vector2(502, 250), Vector2(464, 250)], Color("223252"))
+	c.polygon([Vector2(468, h), Vector2(520, h), Vector2(496, 250), Vector2(478, 250)], Color("293b5e"))
+	for row in range(4):
+		var py := 274.0 + row * 21.0
+		var half_w := 34.0 + row * 7.0
+		c.line(Vector2(480 - half_w, py), Vector2(480 + half_w, py), 1.0, Color(0.62, 0.74, 0.92, 0.12))
+	# Врата Башни: две каменные опоры, перекладина и светящийся портал.
+	c.rect(436, 132, 24, 118, Color("1a2842"))
+	c.rect(436, 132, 4, 118, Color("2c4266"))
+	c.rect(456, 132, 4, 118, Color("101c30"))
+	c.rect(500, 132, 24, 118, Color("1a2842"))
+	c.rect(500, 132, 4, 118, Color("2c4266"))
+	c.rect(520, 132, 4, 118, Color("101c30"))
+	c.rect(430, 124, 36, 9, Color("233553"))
+	c.rect(494, 124, 36, 9, Color("233553"))
+	c.rect(452, 130, 56, 14, Color("22324f"))
+	c.rect(452, 130, 56, 3, Color(0.49, 0.85, 0.91, 0.45))
+	c.gradient_rect(460, 144, 40, 104, Color("1d4a5c"), Color("0d2030"))
+	c.line(Vector2(460, 144), Vector2(460, 248), 2.0, Color(0.49, 0.85, 0.91, 0.55))
+	c.line(Vector2(500, 144), Vector2(500, 248), 2.0, Color(0.49, 0.85, 0.91, 0.55))
+	c.radial_glow(480, 186, 46, Color(0.49, 0.85, 0.91, 0.20))
+	c.ring(480, 186, 16, 6, 1.6, Color(0.49, 0.85, 0.91, 0.45))
+	# Круг Призыва слева на площади: руны, кольца и два камня-обелиска.
+	c.radial_glow(134, 264, 74, Color(0.49, 0.85, 0.91, 0.15))
+	c.ring(134, 270, 58, 15, 2.4, Color(0.49, 0.85, 0.91, 0.55))
+	c.ring(134, 270, 40, 10, 1.6, Color(0.49, 0.85, 0.91, 0.38))
+	c.ring(134, 270, 20, 5, 1.2, Color(0.95, 0.77, 0.43, 0.5))
+	for i in range(8):
+		var angle := float(i) * PI / 4.0
+		c.circle(134.0 + cos(angle) * 49.0, 270.0 + sin(angle) * 12.5, 2.4, Color(0.49, 0.85, 0.91, 0.75))
+	c.rect(68, 238, 12, 30, Color("1b2944"))
+	c.rect(66, 234, 16, 6, Color("27395a"))
+	c.circle(74, 234, 4.2, Color(0.49, 0.85, 0.91, 0.85))
+	c.rect(190, 240, 12, 28, Color("1b2944"))
+	c.rect(188, 236, 16, 6, Color("27395a"))
+	c.circle(196, 236, 4.2, Color(0.49, 0.85, 0.91, 0.85))
+	# Таверна «Тёплый Уголёк»: дом с двускатной крышей и тёплыми окнами.
+	c.polygon([Vector2(243, 182), Vector2(307, 140), Vector2(371, 182)], Color("3a2a3e"))
+	c.line(Vector2(307, 140), Vector2(371, 182), 2.0, Color("5a4258"))
+	c.rect(338, 146, 10, 24, Color("3d3148"))
+	c.rect(255, 178, 104, 72, Color("2b2233"))
+	c.rect(255, 178, 104, 4, Color("4a3550"))
+	for beam_x in [255.0, 307.0, 359.0]:
+		c.rect(beam_x - 2.0, 182, 4, 68, Color("3a2c42"))
+	c.rect(255, 212, 104, 3, Color("3a2c42"))
+	c.radial_glow(307, 210, 66, Color(1.0, 0.76, 0.42, 0.16))
+	for wx in [264.0, 294.0, 326.0]:
+		c.rect(wx, 190, 18, 18, Color("1a1420"))
+		c.rect(wx + 2.0, 192, 14, 14, Color("f2c46d"))
+		c.line(Vector2(wx + 9.0, 192), Vector2(wx + 9.0, 206), 1.2, Color("6b4f2a"))
+		c.line(Vector2(wx + 2.0, 199), Vector2(wx + 16.0, 199), 1.2, Color("6b4f2a"))
+	c.rect(293, 220, 28, 30, Color("1a1420"))
+	c.rect(296, 223, 22, 27, Color("5a3c2a"))
+	c.circle(312, 236, 1.8, Color("f2c46d"))
+	c.line(Vector2(360, 186), Vector2(376, 186), 2.0, Color("6b5a3a"))
+	c.circle(378, 194, 8, Color("f2c46d"))
+	c.circle(378, 194, 5.4, Color("8a5a2a"))
+	# Лавка «Медный Гвоздь»: полосатый навес, прилавок, ящики и фонарь.
+	c.line(Vector2(530, 182), Vector2(530, 252), 3.0, Color("6b4f33"))
+	c.line(Vector2(622, 182), Vector2(622, 252), 3.0, Color("6b4f33"))
+	c.radial_glow(576, 214, 66, Color(1.0, 0.80, 0.48, 0.14))
+	for stripe in range(8):
+		var stripe_color := Color("d9a441") if stripe % 2 == 0 else Color("b54a45")
+		c.rect(518.0 + stripe * 14.5, 182, 14.5, 20, stripe_color)
+	c.rect(518, 202, 116, 4, Color("2a2030"))
+	c.rect(526, 230, 100, 22, Color("2c3b58"))
+	c.rect(526, 230, 100, 3, Color("46608c"))
+	for bx in [540.0, 556.0, 572.0, 598.0]:
+		c.circle(bx, 226, 4.2, Color("7ed8e8") if int(bx) % 4 == 0 else Color("b07cf0"))
+		c.rect(bx - 1.4, 218, 2.8, 6, Color("e6eefc"))
+	c.rect(630, 236, 22, 16, Color("5a4630"))
+	c.rect(630, 236, 22, 3, Color("7a5f42"))
+	c.circle(518, 206, 4.0, Color("ffd77a"))
+	# Шатёр отряда: полотняный шатёр с флажками и тёмным входом.
+	c.radial_glow(758, 226, 62, Color(1.0, 0.78, 0.46, 0.12))
+	c.polygon([Vector2(758, 150), Vector2(822, 244), Vector2(694, 244)], Color("46598a"))
+	c.line(Vector2(758, 150), Vector2(694, 244), 2.0, Color("6f86ba"))
+	c.line(Vector2(758, 150), Vector2(822, 244), 2.0, Color("6f86ba"))
+	c.line(Vector2(758, 150), Vector2(727, 244), 1.6, Color("7ed8e8"))
+	c.line(Vector2(758, 150), Vector2(789, 244), 1.6, Color("7ed8e8"))
+	c.polygon([Vector2(758, 192), Vector2(778, 244), Vector2(738, 244)], Color("0d1422"))
+	c.line(Vector2(758, 150), Vector2(758, 126), 2.0, Color("cbd6ea"))
+	c.polygon([Vector2(758, 127), Vector2(778, 132), Vector2(758, 138)], Color("f2c46d"))
+	c.line(Vector2(704, 150), Vector2(704, 244), 2.0, Color("6b5a3a"))
+	c.polygon([Vector2(704, 152), Vector2(720, 158), Vector2(704, 164)], Color("7ed8e8"))
+	c.line(Vector2(812, 150), Vector2(812, 244), 2.0, Color("6b5a3a"))
+	c.polygon([Vector2(812, 152), Vector2(796, 158), Vector2(812, 164)], Color("b07cf0"))
+	# Доска заказов справа: столбы, доска и приколотые записки.
+	c.rect(833, 262, 5, 44, Color("5a4430"))
+	c.rect(862, 262, 5, 44, Color("5a4430"))
+	c.rect(824, 244, 52, 36, Color("7a5a3a"))
+	c.rect(824, 244, 52, 3, Color("9a764c"))
+	c.rect(830, 250, 14, 18, Color("e8dcc0"))
+	c.rect(848, 248, 14, 16, Color("d8e6f5"))
+	c.rect(864, 254, 8, 14, Color("e8dcc0"))
+	c.circle(837, 252, 1.4, Color("f2c46d"))
+	c.circle(855, 250, 1.4, Color("f2c46d"))
+	c.circle(868, 256, 1.4, Color("f2c46d"))
+	# Фонарные столбы у площади и лавки.
+	for lamp in [Vector2(216, 252), Vector2(662, 244)]:
+		c.rect(lamp.x - 1.5, lamp.y - 34, 3, 34, Color("3a2c42"))
+		c.radial_glow(lamp.x, lamp.y - 38, 26, Color(1.0, 0.78, 0.42, 0.30))
+		c.circle(lamp.x, lamp.y - 38, 4.4, Color("ffe1a0"))
+	# Передний план: тёмные кусты по углам и нижняя кромка.
+	c.polygon([Vector2(0, 294), Vector2(54, 280), Vector2(96, 302), Vector2(120, 336), Vector2(60, h), Vector2(0, h)], Color("0a101b"))
+	c.polygon([Vector2(w, 292), Vector2(906, 280), Vector2(866, 304), Vector2(842, 338), Vector2(902, h), Vector2(w, h)], Color("0a101b"))
+	c.rect(0, 350, w, 10, Color(0.03, 0.05, 0.09, 0.55))
+	c.polygon([Vector2(0, 326), Vector2(0, h), Vector2(150, h), Vector2(70, 336)], Color(0.02, 0.03, 0.06, 0.30))
+	c.polygon([Vector2(w, 326), Vector2(w, h), Vector2(w - 150, h), Vector2(w - 70, 336)], Color(0.02, 0.03, 0.06, 0.30))
 	return c.finish(w, h)
