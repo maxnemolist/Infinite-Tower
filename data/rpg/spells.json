@@ -173,6 +173,566 @@
         "offense",
         "radiant"
       ]
+    },
+    {
+      "id": "spell_ray_of_frost",
+      "name": "Луч стужи",
+      "description": "Ледяной луч сковывает цель холодом.",
+      "level": 0,
+      "school": "evocation",
+      "casting_time": "action",
+      "range_ft": 60,
+      "components": [
+        "V",
+        "S"
+      ],
+      "concentration": false,
+      "duration_rounds": 0,
+      "damage_dice": "1d8",
+      "damage_type": "cold",
+      "healing_dice": null,
+      "saving_throw": null,
+      "requires_attack_roll": true,
+      "condition_ids": [],
+      "area_radius_ft": 0,
+      "effects": [],
+      "tags": [
+        "offense",
+        "cold"
+      ]
+    },
+    {
+      "id": "spell_shocking_grasp",
+      "name": "Искрящееся касание",
+      "description": "Разряд молнии проходит через прикосновение.",
+      "level": 0,
+      "school": "evocation",
+      "casting_time": "action",
+      "range_ft": 0,
+      "components": [
+        "V",
+        "S"
+      ],
+      "concentration": false,
+      "duration_rounds": 0,
+      "damage_dice": "1d8",
+      "damage_type": "lightning",
+      "healing_dice": null,
+      "saving_throw": null,
+      "requires_attack_roll": true,
+      "condition_ids": [],
+      "area_radius_ft": 0,
+      "effects": [],
+      "tags": [
+        "offense",
+        "lightning"
+      ]
+    },
+    {
+      "id": "spell_acid_splash",
+      "name": "Кислотные брызги",
+      "description": "Сгусток кислоты обжигает цель.",
+      "level": 0,
+      "school": "conjuration",
+      "casting_time": "action",
+      "range_ft": 60,
+      "components": [
+        "V",
+        "S"
+      ],
+      "concentration": false,
+      "duration_rounds": 0,
+      "damage_dice": "1d6",
+      "damage_type": "acid",
+      "healing_dice": null,
+      "saving_throw": "DEX",
+      "requires_attack_roll": false,
+      "condition_ids": [],
+      "area_radius_ft": 0,
+      "effects": [],
+      "tags": [
+        "offense",
+        "acid"
+      ]
+    },
+    {
+      "id": "spell_poison_spray",
+      "name": "Ядовитый вздох",
+      "description": "Облачко едкого яда окутывает цель.",
+      "level": 0,
+      "school": "conjuration",
+      "casting_time": "action",
+      "range_ft": 10,
+      "components": [
+        "V",
+        "S"
+      ],
+      "concentration": false,
+      "duration_rounds": 0,
+      "damage_dice": "1d12",
+      "damage_type": "poison",
+      "healing_dice": null,
+      "saving_throw": "CON",
+      "requires_attack_roll": false,
+      "condition_ids": [],
+      "area_radius_ft": 0,
+      "effects": [],
+      "tags": [
+        "offense",
+        "poison"
+      ]
+    },
+    {
+      "id": "spell_toll_the_dead",
+      "name": "Погребальный звон",
+      "description": "Звон истончает жизненные силы цели.",
+      "level": 0,
+      "school": "necromancy",
+      "casting_time": "action",
+      "range_ft": 60,
+      "components": [
+        "V",
+        "S"
+      ],
+      "concentration": false,
+      "duration_rounds": 0,
+      "damage_dice": "1d8",
+      "damage_type": "necrotic",
+      "healing_dice": null,
+      "saving_throw": "WIS",
+      "requires_attack_roll": false,
+      "condition_ids": [],
+      "area_radius_ft": 0,
+      "effects": [],
+      "tags": [
+        "offense",
+        "necrotic"
+      ]
+    },
+    {
+      "id": "spell_sacred_flame",
+      "name": "Священное пламя",
+      "description": "Небесный огонь сходит на цель, не давая укрыться.",
+      "level": 0,
+      "school": "evocation",
+      "casting_time": "action",
+      "range_ft": 60,
+      "components": [
+        "V",
+        "S"
+      ],
+      "concentration": false,
+      "duration_rounds": 0,
+      "damage_dice": "1d8",
+      "damage_type": "radiant",
+      "healing_dice": null,
+      "saving_throw": "DEX",
+      "requires_attack_roll": false,
+      "condition_ids": [],
+      "area_radius_ft": 0,
+      "effects": [],
+      "tags": [
+        "offense",
+        "radiant"
+      ]
+    },
+    {
+      "id": "spell_vicious_mockery",
+      "name": "Злая насмешка",
+      "description": "Слово ранит разум и сбивает цель с толку: до конца следующего хода её атаки идут с помехой.",
+      "level": 0,
+      "school": "enchantment",
+      "casting_time": "action",
+      "range_ft": 60,
+      "components": [
+        "V"
+      ],
+      "concentration": false,
+      "duration_rounds": 1,
+      "damage_dice": "1d4",
+      "damage_type": "psychic",
+      "healing_dice": null,
+      "saving_throw": "WIS",
+      "requires_attack_roll": false,
+      "condition_ids": [
+        "condition_mocked"
+      ],
+      "area_radius_ft": 0,
+      "effects": [],
+      "tags": [
+        "offense",
+        "psychic",
+        "debuff"
+      ]
+    },
+    {
+      "id": "spell_frostbite",
+      "name": "Обморожение",
+      "description": "Мороз пробирает до костей: при провале спасброска цель получает помеху на броски атаки.",
+      "level": 0,
+      "school": "evocation",
+      "casting_time": "action",
+      "range_ft": 60,
+      "components": [
+        "V",
+        "S"
+      ],
+      "concentration": false,
+      "duration_rounds": 1,
+      "damage_dice": "1d6",
+      "damage_type": "cold",
+      "healing_dice": null,
+      "saving_throw": "CON",
+      "requires_attack_roll": false,
+      "condition_ids": [
+        "condition_frostbitten"
+      ],
+      "area_radius_ft": 0,
+      "effects": [],
+      "tags": [
+        "offense",
+        "cold",
+        "debuff"
+      ]
+    },
+    {
+      "id": "spell_magic_missile",
+      "name": "Волшебные стрелы",
+      "description": "Три сгустка силы без промаха разят выбранную цель.",
+      "level": 1,
+      "school": "evocation",
+      "casting_time": "action",
+      "range_ft": 120,
+      "components": [
+        "V",
+        "S"
+      ],
+      "concentration": false,
+      "duration_rounds": 0,
+      "damage_dice": "3d4+3",
+      "damage_type": "force",
+      "healing_dice": null,
+      "saving_throw": null,
+      "requires_attack_roll": false,
+      "condition_ids": [],
+      "area_radius_ft": 0,
+      "effects": [],
+      "tags": [
+        "offense",
+        "force"
+      ]
+    },
+    {
+      "id": "spell_thunderwave",
+      "name": "Громовая волна",
+      "description": "Ударная волна грома расходится от заклинателя и бьёт по всем врагам рядом.",
+      "level": 1,
+      "school": "evocation",
+      "casting_time": "action",
+      "range_ft": 0,
+      "components": [
+        "V",
+        "S"
+      ],
+      "concentration": false,
+      "duration_rounds": 0,
+      "damage_dice": "2d8",
+      "damage_type": "thunder",
+      "healing_dice": null,
+      "saving_throw": "CON",
+      "requires_attack_roll": false,
+      "condition_ids": [],
+      "area_radius_ft": 15,
+      "effects": [],
+      "tags": [
+        "area",
+        "thunder"
+      ]
+    },
+    {
+      "id": "spell_inflict_wounds",
+      "name": "Рана",
+      "description": "Некротическая энергия разъедает плоть при касании.",
+      "level": 1,
+      "school": "necromancy",
+      "casting_time": "action",
+      "range_ft": 0,
+      "components": [
+        "V",
+        "S"
+      ],
+      "concentration": false,
+      "duration_rounds": 0,
+      "damage_dice": "3d10",
+      "damage_type": "necrotic",
+      "healing_dice": null,
+      "saving_throw": null,
+      "requires_attack_roll": true,
+      "condition_ids": [],
+      "area_radius_ft": 0,
+      "effects": [],
+      "tags": [
+        "offense",
+        "necrotic"
+      ]
+    },
+    {
+      "id": "spell_ray_of_sickness",
+      "name": "Луч немощи",
+      "description": "Луч тошноты отравляет поражённую цель: атаки отравленного идут с помехой.",
+      "level": 1,
+      "school": "necromancy",
+      "casting_time": "action",
+      "range_ft": 60,
+      "components": [
+        "V",
+        "S"
+      ],
+      "concentration": false,
+      "duration_rounds": 10,
+      "damage_dice": "2d6",
+      "damage_type": "poison",
+      "healing_dice": null,
+      "saving_throw": null,
+      "requires_attack_roll": true,
+      "condition_ids": [
+        "condition_poisoned"
+      ],
+      "area_radius_ft": 0,
+      "effects": [],
+      "tags": [
+        "offense",
+        "poison",
+        "debuff"
+      ]
+    },
+    {
+      "id": "spell_witch_bolt",
+      "name": "Ведьмин разряд",
+      "description": "Дуга молнии с треском бьёт в цель.",
+      "level": 1,
+      "school": "evocation",
+      "casting_time": "action",
+      "range_ft": 30,
+      "components": [
+        "V",
+        "S",
+        "M"
+      ],
+      "concentration": false,
+      "duration_rounds": 0,
+      "damage_dice": "1d12",
+      "damage_type": "lightning",
+      "healing_dice": null,
+      "saving_throw": null,
+      "requires_attack_roll": true,
+      "condition_ids": [],
+      "area_radius_ft": 0,
+      "effects": [],
+      "tags": [
+        "offense",
+        "lightning"
+      ]
+    },
+    {
+      "id": "spell_shatter",
+      "name": "Раскол",
+      "description": "Резкий звон сотрясает всё вокруг выбранной точки.",
+      "level": 2,
+      "school": "evocation",
+      "casting_time": "action",
+      "range_ft": 60,
+      "components": [
+        "V",
+        "S",
+        "M"
+      ],
+      "concentration": false,
+      "duration_rounds": 0,
+      "damage_dice": "3d8",
+      "damage_type": "thunder",
+      "healing_dice": null,
+      "saving_throw": "CON",
+      "requires_attack_roll": false,
+      "condition_ids": [],
+      "area_radius_ft": 10,
+      "effects": [],
+      "tags": [
+        "area",
+        "thunder"
+      ]
+    },
+    {
+      "id": "spell_moonbeam",
+      "name": "Лунный луч",
+      "description": "Столб лунного света обжигает цель холодным сиянием.",
+      "level": 2,
+      "school": "evocation",
+      "casting_time": "action",
+      "range_ft": 120,
+      "components": [
+        "V",
+        "S",
+        "M"
+      ],
+      "concentration": false,
+      "duration_rounds": 0,
+      "damage_dice": "2d10",
+      "damage_type": "radiant",
+      "healing_dice": null,
+      "saving_throw": "CON",
+      "requires_attack_roll": false,
+      "condition_ids": [],
+      "area_radius_ft": 0,
+      "effects": [],
+      "tags": [
+        "offense",
+        "radiant"
+      ]
+    },
+    {
+      "id": "spell_hold_person",
+      "name": "Оцепенение",
+      "description": "Воля цели сковывается: при провале спасброска МДР она цепенеет и не может сопротивляться.",
+      "level": 2,
+      "school": "enchantment",
+      "casting_time": "action",
+      "range_ft": 60,
+      "components": [
+        "V",
+        "S",
+        "M"
+      ],
+      "concentration": true,
+      "duration_rounds": 10,
+      "damage_dice": null,
+      "damage_type": null,
+      "healing_dice": null,
+      "saving_throw": "WIS",
+      "requires_attack_roll": false,
+      "condition_ids": [
+        "condition_paralyzed"
+      ],
+      "area_radius_ft": 0,
+      "effects": [],
+      "tags": [
+        "control",
+        "debuff"
+      ]
+    },
+    {
+      "id": "spell_blindness_deafness",
+      "name": "Слепота",
+      "description": "Тьма закрывает цель: при провале спасброска ТЕЛ она слепнет и не видит угроз.",
+      "level": 2,
+      "school": "necromancy",
+      "casting_time": "action",
+      "range_ft": 30,
+      "components": [
+        "V"
+      ],
+      "concentration": false,
+      "duration_rounds": 10,
+      "damage_dice": null,
+      "damage_type": null,
+      "healing_dice": null,
+      "saving_throw": "CON",
+      "requires_attack_roll": false,
+      "condition_ids": [
+        "condition_blinded"
+      ],
+      "area_radius_ft": 0,
+      "effects": [],
+      "tags": [
+        "control",
+        "debuff"
+      ]
+    },
+    {
+      "id": "spell_web",
+      "name": "Тенёта",
+      "description": "Липкие нити опутывают цель: при провале спасброска ЛОВ она не может толком ни двигаться, ни защищаться.",
+      "level": 2,
+      "school": "conjuration",
+      "casting_time": "action",
+      "range_ft": 60,
+      "components": [
+        "V",
+        "S",
+        "M"
+      ],
+      "concentration": false,
+      "duration_rounds": 10,
+      "damage_dice": null,
+      "damage_type": null,
+      "healing_dice": null,
+      "saving_throw": "DEX",
+      "requires_attack_roll": false,
+      "condition_ids": [
+        "condition_restrained"
+      ],
+      "area_radius_ft": 0,
+      "effects": [],
+      "tags": [
+        "control",
+        "debuff"
+      ]
+    },
+    {
+      "id": "spell_fireball",
+      "name": "Огненный шар",
+      "description": "Шар пламени вспыхивает в выбранной точке и опаляет всех вокруг.",
+      "level": 3,
+      "school": "evocation",
+      "casting_time": "action",
+      "range_ft": 150,
+      "components": [
+        "V",
+        "S",
+        "M"
+      ],
+      "concentration": false,
+      "duration_rounds": 0,
+      "damage_dice": "8d6",
+      "damage_type": "fire",
+      "healing_dice": null,
+      "saving_throw": "DEX",
+      "requires_attack_roll": false,
+      "condition_ids": [],
+      "area_radius_ft": 20,
+      "effects": [],
+      "tags": [
+        "area",
+        "fire"
+      ]
+    },
+    {
+      "id": "spell_lightning_bolt",
+      "name": "Молния",
+      "description": "Разряд молнии пронзает всё на своём пути.",
+      "level": 3,
+      "school": "evocation",
+      "casting_time": "action",
+      "range_ft": 0,
+      "components": [
+        "V",
+        "S",
+        "M"
+      ],
+      "concentration": false,
+      "duration_rounds": 0,
+      "damage_dice": "8d6",
+      "damage_type": "lightning",
+      "healing_dice": null,
+      "saving_throw": "DEX",
+      "requires_attack_roll": false,
+      "condition_ids": [],
+      "area_radius_ft": 15,
+      "effects": [],
+      "tags": [
+        "area",
+        "lightning"
+      ]
     }
   ]
 }

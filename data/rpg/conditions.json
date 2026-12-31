@@ -65,6 +65,143 @@
         "debuff"
       ],
       "adaptation": "Преимущество на следующую атаку по цели (как в источнике: ConditionType.HELPED в CONDITIONS_GRANTING_ADVANTAGE_AGAINST); снимается после первого броска атаки по цели (независимо от попадания), без ограничения по раундам (duration_rounds 0 — до расхода или конца боя)."
+    },
+    {
+      "id": "condition_poisoned",
+      "name": "Отравление",
+      "description": "Яд мутит движения и мысли: броски атаки отравленного совершаются с помехой.",
+      "effects": [
+        {
+          "type": "attack_disadvantage"
+        }
+      ],
+      "stackable": false,
+      "duration_rounds": 10,
+      "tags": [
+        "debuff"
+      ],
+      "adaptation": "В источнике ConditionType.POISONED входит в CONDITIONS_IMPOSING_ATTACK_DISADVANTAGE; в срезе — только помеха на броски атаки (без штрафов к проверкам и повторных спасбросков). Длительность заклинания-источника (Ray of Sickness) не задана — в срезе зафиксировано 10 раундов."
+    },
+    {
+      "id": "condition_blinded",
+      "name": "Слепота",
+      "description": "Ослеплённый бьёт вслепую (помеха на атаки), а по нему легче попасть (преимущество атакующим).",
+      "effects": [
+        {
+          "type": "attack_advantage"
+        },
+        {
+          "type": "attack_disadvantage"
+        }
+      ],
+      "stackable": false,
+      "duration_rounds": 10,
+      "tags": [
+        "debuff"
+      ],
+      "adaptation": "В источнике ConditionType.BLINDED входит в CONDITIONS_IMPOSING_ATTACK_DISADVANTAGE и CONDITIONS_GRANTING_ADVANTAGE_AGAINST; в срезе — только эти два эффекта; длительность Blindness/Deafness (60 раундов в источнике) сокращена до 10 раундов."
+    },
+    {
+      "id": "condition_restrained",
+      "name": "Опутанность",
+      "description": "Путы мешают атаковать (помеха), а опутанная цель — лёгкая добыча (преимущество атакующим).",
+      "effects": [
+        {
+          "type": "attack_advantage"
+        },
+        {
+          "type": "attack_disadvantage"
+        }
+      ],
+      "stackable": false,
+      "duration_rounds": 10,
+      "tags": [
+        "debuff"
+      ],
+      "adaptation": "В источнике ConditionType.RESTRAINED входит в CONDITIONS_IMPOSING_ATTACK_DISADVANTAGE и CONDITIONS_GRANTING_ADVANTAGE_AGAINST, а также обнуляет скорость; в срезе — только преимущество/помеха (скорость и спасбросок DEX не моделируются). Длительность Web в источнике не задана — в срезе 10 раундов."
+    },
+    {
+      "id": "condition_stunned",
+      "name": "Оглушение",
+      "description": "Оглушённый не успевает прикрыться: атакующие получают преимущество по нему.",
+      "effects": [
+        {
+          "type": "attack_advantage"
+        }
+      ],
+      "stackable": false,
+      "duration_rounds": 10,
+      "tags": [
+        "debuff"
+      ],
+      "adaptation": "В источнике ConditionType.STUNNED входит в CONDITIONS_GRANTING_ADVANTAGE_AGAINST, CONDITIONS_AUTO_FAIL_STR_DEX_SAVES и CONDITIONS_CAUSING_INCAPACITATION; в срезе — только преимущество атакующих по цели (пропуск хода и автопровал спасбросков не моделируются)."
+    },
+    {
+      "id": "condition_paralyzed",
+      "name": "Паралич",
+      "description": "Оцепеневшая цель не может сопротивляться: атакующие получают преимущество по ней.",
+      "effects": [
+        {
+          "type": "attack_advantage"
+        }
+      ],
+      "stackable": false,
+      "duration_rounds": 10,
+      "tags": [
+        "debuff"
+      ],
+      "adaptation": "В источнике ConditionType.PARALYZED входит в CONDITIONS_GRANTING_ADVANTAGE_AGAINST, CONDITIONS_AUTO_FAIL_STR_DEX_SAVES и CONDITIONS_CAUSING_INCAPACITATION; в срезе — только преимущество атакующих по цели (пропуск хода и автопровал спасбросков не моделируются). Длительность 10 раундов соответствует Hold Person."
+    },
+    {
+      "id": "condition_prone",
+      "name": "Сбит с ног",
+      "description": "Упавший бьёт с помехой, а атакующие получают по нему преимущество.",
+      "effects": [
+        {
+          "type": "attack_advantage"
+        },
+        {
+          "type": "attack_disadvantage"
+        }
+      ],
+      "stackable": false,
+      "duration_rounds": 10,
+      "tags": [
+        "debuff"
+      ],
+      "adaptation": "В источнике ConditionType.PRONE входит в CONDITIONS_IMPOSING_ATTACK_DISADVANTAGE и CONDITIONS_GRANTING_ADVANTAGE_AGAINST; в срезе — оба эффекта без учёта дальности атак и вставания; длительность 10 раундов — правило среза."
+    },
+    {
+      "id": "condition_mocked",
+      "name": "Уязвлённая гордость",
+      "description": "Насмешка сбивает настрой: броски атаки цели идут с помехой.",
+      "effects": [
+        {
+          "type": "attack_disadvantage"
+        }
+      ],
+      "stackable": false,
+      "duration_rounds": 1,
+      "tags": [
+        "debuff"
+      ],
+      "adaptation": "В источнике ConditionType.MOCKED входит в CONDITIONS_IMPOSING_ATTACK_DISADVANTAGE; в срезе — помеха на броски атаки 1 раунд (длительность Vicious Mockery в источнике — 1 раунд)."
+    },
+    {
+      "id": "condition_frostbitten",
+      "name": "Обморожение",
+      "description": "Холод сковывает конечности: броски атаки цели идут с помехой.",
+      "effects": [
+        {
+          "type": "attack_disadvantage"
+        }
+      ],
+      "stackable": false,
+      "duration_rounds": 1,
+      "tags": [
+        "debuff"
+      ],
+      "adaptation": "В источнике ConditionType.FROSTBITTEN входит в CONDITIONS_IMPOSING_ATTACK_DISADVANTAGE; в срезе — только помеха на броски атаки 1 раунд (длительность Frostbite в источнике — 1 раунд), снижение скорости не моделируется."
     }
   ]
 }

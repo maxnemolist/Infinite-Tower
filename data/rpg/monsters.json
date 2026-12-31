@@ -131,6 +131,644 @@
         "giant",
         "ruins"
       ]
+    },
+    {
+      "id": "monster_goblin",
+      "name": "Гоблин-налётчик",
+      "description": "Мелкий хитрый грабитель, предпочитающий численный перевес и засады.",
+      "tier": "minion",
+      "challenge_rating": "1/4",
+      "creature_type": "humanoid",
+      "size": "small",
+      "armor_class": 15,
+      "hit_points": 7,
+      "speed_ft": 30,
+      "ability_scores": {
+        "STR": 8,
+        "DEX": 14,
+        "CON": 10,
+        "INT": 10,
+        "WIS": 8,
+        "CHA": 8
+      },
+      "multiattack_count": 1,
+      "attacks": [
+        {
+          "name": "Тесак",
+          "damage_dice": "1d6+2",
+          "damage_type": "slashing",
+          "to_hit_bonus": 4,
+          "range_type": "melee",
+          "range_ft": 0
+        },
+        {
+          "name": "Короткий лук",
+          "damage_dice": "1d6+2",
+          "damage_type": "piercing",
+          "to_hit_bonus": 4,
+          "range_type": "ranged",
+          "range_ft": 80
+        }
+      ],
+      "damage_resistances": [],
+      "damage_immunities": [],
+      "damage_vulnerabilities": [],
+      "tags": [
+        "humanoid",
+        "goblinoid"
+      ]
+    },
+    {
+      "id": "monster_kobold",
+      "name": "Кобольд-ловкач",
+      "description": "Хрупкий, но увертливый ящеролюд, полагающийся на пращу и хитрость.",
+      "tier": "minion",
+      "challenge_rating": "1/8",
+      "creature_type": "humanoid",
+      "size": "small",
+      "armor_class": 12,
+      "hit_points": 5,
+      "speed_ft": 30,
+      "ability_scores": {
+        "STR": 7,
+        "DEX": 15,
+        "CON": 9,
+        "INT": 8,
+        "WIS": 7,
+        "CHA": 8
+      },
+      "multiattack_count": 1,
+      "attacks": [
+        {
+          "name": "Праща",
+          "damage_dice": "1d4+2",
+          "damage_type": "bludgeoning",
+          "to_hit_bonus": 4,
+          "range_type": "ranged",
+          "range_ft": 30
+        },
+        {
+          "name": "Кинжал",
+          "damage_dice": "1d4+2",
+          "damage_type": "piercing",
+          "to_hit_bonus": 4,
+          "range_type": "melee",
+          "range_ft": 0
+        }
+      ],
+      "damage_resistances": [],
+      "damage_immunities": [],
+      "damage_vulnerabilities": [],
+      "tags": [
+        "humanoid",
+        "reptile"
+      ]
+    },
+    {
+      "id": "monster_skeleton",
+      "name": "Скелет-страж",
+      "description": "Высохшие кости в истлевшей броне, поднятые забытым обрядом.",
+      "tier": "minion",
+      "challenge_rating": "1/4",
+      "creature_type": "undead",
+      "size": "medium",
+      "armor_class": 13,
+      "hit_points": 13,
+      "speed_ft": 30,
+      "ability_scores": {
+        "STR": 10,
+        "DEX": 14,
+        "CON": 15,
+        "INT": 6,
+        "WIS": 8,
+        "CHA": 5
+      },
+      "multiattack_count": 1,
+      "attacks": [
+        {
+          "name": "Короткий меч",
+          "damage_dice": "1d6+2",
+          "damage_type": "slashing",
+          "to_hit_bonus": 4,
+          "range_type": "melee",
+          "range_ft": 0
+        },
+        {
+          "name": "Короткий лук",
+          "damage_dice": "1d6+2",
+          "damage_type": "piercing",
+          "to_hit_bonus": 4,
+          "range_type": "ranged",
+          "range_ft": 80
+        }
+      ],
+      "damage_resistances": [],
+      "damage_immunities": [],
+      "damage_vulnerabilities": [
+        "bludgeoning"
+      ],
+      "tags": [
+        "undead",
+        "ruins"
+      ]
+    },
+    {
+      "id": "monster_zombie",
+      "name": "Восставший мертвец",
+      "description": "Медленный, но упорный труп, не знающий страха и боли.",
+      "tier": "minion",
+      "challenge_rating": "1/4",
+      "creature_type": "undead",
+      "size": "medium",
+      "armor_class": 11,
+      "hit_points": 22,
+      "speed_ft": 30,
+      "ability_scores": {
+        "STR": 14,
+        "DEX": 6,
+        "CON": 16,
+        "INT": 3,
+        "WIS": 6,
+        "CHA": 5
+      },
+      "multiattack_count": 1,
+      "attacks": [
+        {
+          "name": "Удар",
+          "damage_dice": "1d6+2",
+          "damage_type": "bludgeoning",
+          "to_hit_bonus": 4,
+          "range_type": "melee",
+          "range_ft": 0
+        }
+      ],
+      "damage_resistances": [],
+      "damage_immunities": [
+        "poison"
+      ],
+      "damage_vulnerabilities": [],
+      "tags": [
+        "undead"
+      ]
+    },
+    {
+      "id": "monster_giant_rat",
+      "name": "Гигантская крыса",
+      "description": "Облезлый грызун размером с собаку, дерзкий в стае.",
+      "tier": "minion",
+      "challenge_rating": "1/8",
+      "creature_type": "beast",
+      "size": "small",
+      "armor_class": 12,
+      "hit_points": 7,
+      "speed_ft": 30,
+      "ability_scores": {
+        "STR": 10,
+        "DEX": 15,
+        "CON": 9,
+        "INT": 2,
+        "WIS": 10,
+        "CHA": 4
+      },
+      "multiattack_count": 1,
+      "attacks": [
+        {
+          "name": "Укус",
+          "damage_dice": "1d4+1",
+          "damage_type": "piercing",
+          "to_hit_bonus": 3,
+          "range_type": "melee",
+          "range_ft": 0
+        }
+      ],
+      "damage_resistances": [],
+      "damage_immunities": [],
+      "damage_vulnerabilities": [],
+      "tags": [
+        "beast",
+        "cave"
+      ]
+    },
+    {
+      "id": "monster_wolf",
+      "name": "Серый волк",
+      "description": "Стайный хищник, сбивающий добычу с ног стремительным броском.",
+      "tier": "minion",
+      "challenge_rating": "1/4",
+      "creature_type": "beast",
+      "size": "medium",
+      "armor_class": 13,
+      "hit_points": 11,
+      "speed_ft": 40,
+      "ability_scores": {
+        "STR": 12,
+        "DEX": 15,
+        "CON": 12,
+        "INT": 3,
+        "WIS": 12,
+        "CHA": 6
+      },
+      "multiattack_count": 1,
+      "attacks": [
+        {
+          "name": "Укус",
+          "damage_dice": "2d4+2",
+          "damage_type": "piercing",
+          "to_hit_bonus": 4,
+          "range_type": "melee",
+          "range_ft": 0
+        }
+      ],
+      "damage_resistances": [],
+      "damage_immunities": [],
+      "damage_vulnerabilities": [],
+      "tags": [
+        "beast",
+        "forest"
+      ]
+    },
+    {
+      "id": "monster_giant_spider",
+      "name": "Гигантский паук",
+      "description": "Многоногий охотник, чей укус полон яда.",
+      "tier": "elite",
+      "challenge_rating": "2",
+      "creature_type": "beast",
+      "size": "large",
+      "armor_class": 14,
+      "hit_points": 26,
+      "speed_ft": 30,
+      "ability_scores": {
+        "STR": 14,
+        "DEX": 16,
+        "CON": 12,
+        "INT": 2,
+        "WIS": 11,
+        "CHA": 4
+      },
+      "multiattack_count": 1,
+      "attacks": [
+        {
+          "name": "Укус",
+          "damage_dice": "1d8+2",
+          "damage_type": "piercing",
+          "to_hit_bonus": 4,
+          "range_type": "melee",
+          "range_ft": 0
+        }
+      ],
+      "damage_resistances": [],
+      "damage_immunities": [],
+      "damage_vulnerabilities": [],
+      "tags": [
+        "beast",
+        "cave"
+      ]
+    },
+    {
+      "id": "monster_orc",
+      "name": "Орк-громила",
+      "description": "Свирепый воин, чья ярость подкреплена тяжёлой секирой.",
+      "tier": "minion",
+      "challenge_rating": "1/2",
+      "creature_type": "humanoid",
+      "size": "medium",
+      "armor_class": 13,
+      "hit_points": 15,
+      "speed_ft": 30,
+      "ability_scores": {
+        "STR": 16,
+        "DEX": 12,
+        "CON": 16,
+        "INT": 7,
+        "WIS": 11,
+        "CHA": 10
+      },
+      "multiattack_count": 1,
+      "attacks": [
+        {
+          "name": "Секира",
+          "damage_dice": "1d12+3",
+          "damage_type": "slashing",
+          "to_hit_bonus": 5,
+          "range_type": "melee",
+          "range_ft": 0
+        },
+        {
+          "name": "Дротик",
+          "damage_dice": "1d6+3",
+          "damage_type": "piercing",
+          "to_hit_bonus": 5,
+          "range_type": "ranged",
+          "range_ft": 30
+        }
+      ],
+      "damage_resistances": [],
+      "damage_immunities": [],
+      "damage_vulnerabilities": [],
+      "tags": [
+        "humanoid",
+        "orc"
+      ]
+    },
+    {
+      "id": "monster_hobgoblin",
+      "name": "Хобгоблин-легионер",
+      "description": "Дисциплинированный солдат в тяжёлом доспехе, верный строю.",
+      "tier": "elite",
+      "challenge_rating": "1/2",
+      "creature_type": "humanoid",
+      "size": "medium",
+      "armor_class": 18,
+      "hit_points": 11,
+      "speed_ft": 30,
+      "ability_scores": {
+        "STR": 13,
+        "DEX": 12,
+        "CON": 12,
+        "INT": 10,
+        "WIS": 10,
+        "CHA": 9
+      },
+      "multiattack_count": 1,
+      "attacks": [
+        {
+          "name": "Длинный меч",
+          "damage_dice": "1d8+1",
+          "damage_type": "slashing",
+          "to_hit_bonus": 3,
+          "range_type": "melee",
+          "range_ft": 0
+        },
+        {
+          "name": "Длинный лук",
+          "damage_dice": "1d8+1",
+          "damage_type": "piercing",
+          "to_hit_bonus": 3,
+          "range_type": "ranged",
+          "range_ft": 100
+        }
+      ],
+      "damage_resistances": [],
+      "damage_immunities": [],
+      "damage_vulnerabilities": [],
+      "tags": [
+        "humanoid",
+        "goblinoid",
+        "martial"
+      ]
+    },
+    {
+      "id": "monster_bugbear",
+      "name": "Медвежатник",
+      "description": "Долговязый громила с утренней звездой, любящий засады.",
+      "tier": "elite",
+      "challenge_rating": "1",
+      "creature_type": "humanoid",
+      "size": "large",
+      "armor_class": 16,
+      "hit_points": 27,
+      "speed_ft": 30,
+      "ability_scores": {
+        "STR": 15,
+        "DEX": 14,
+        "CON": 14,
+        "INT": 8,
+        "WIS": 11,
+        "CHA": 9
+      },
+      "multiattack_count": 1,
+      "attacks": [
+        {
+          "name": "Моргенштерн",
+          "damage_dice": "2d4+2",
+          "damage_type": "piercing",
+          "to_hit_bonus": 4,
+          "range_type": "melee",
+          "range_ft": 0
+        }
+      ],
+      "damage_resistances": [],
+      "damage_immunities": [],
+      "damage_vulnerabilities": [],
+      "tags": [
+        "humanoid",
+        "goblinoid"
+      ]
+    },
+    {
+      "id": "monster_troll",
+      "name": "Тролль-пещерник",
+      "description": "Огромный обжора с живучей плотью и звериной силой.",
+      "tier": "elite",
+      "challenge_rating": "5",
+      "creature_type": "giant",
+      "size": "large",
+      "armor_class": 15,
+      "hit_points": 84,
+      "speed_ft": 30,
+      "ability_scores": {
+        "STR": 18,
+        "DEX": 13,
+        "CON": 20,
+        "INT": 7,
+        "WIS": 9,
+        "CHA": 7
+      },
+      "multiattack_count": 3,
+      "attacks": [
+        {
+          "name": "Укус",
+          "damage_dice": "1d6+4",
+          "damage_type": "piercing",
+          "to_hit_bonus": 7,
+          "range_type": "melee",
+          "range_ft": 0
+        },
+        {
+          "name": "Коготь",
+          "damage_dice": "1d6+4",
+          "damage_type": "slashing",
+          "to_hit_bonus": 7,
+          "range_type": "melee",
+          "range_ft": 0
+        }
+      ],
+      "damage_resistances": [],
+      "damage_immunities": [],
+      "damage_vulnerabilities": [],
+      "tags": [
+        "giant",
+        "troll"
+      ]
+    },
+    {
+      "id": "monster_owlbear",
+      "name": "Совомедведь",
+      "description": "Пернато-мохнатый хищник с клювом и когтями, яростный и голодный.",
+      "tier": "elite",
+      "challenge_rating": "3",
+      "creature_type": "monstrosity",
+      "size": "large",
+      "armor_class": 13,
+      "hit_points": 59,
+      "speed_ft": 40,
+      "ability_scores": {
+        "STR": 20,
+        "DEX": 12,
+        "CON": 17,
+        "INT": 3,
+        "WIS": 12,
+        "CHA": 7
+      },
+      "multiattack_count": 2,
+      "attacks": [
+        {
+          "name": "Клюв",
+          "damage_dice": "1d10+5",
+          "damage_type": "piercing",
+          "to_hit_bonus": 7,
+          "range_type": "melee",
+          "range_ft": 0
+        },
+        {
+          "name": "Когти",
+          "damage_dice": "2d6+5",
+          "damage_type": "slashing",
+          "to_hit_bonus": 7,
+          "range_type": "melee",
+          "range_ft": 0
+        }
+      ],
+      "damage_resistances": [],
+      "damage_immunities": [],
+      "damage_vulnerabilities": [],
+      "tags": [
+        "monstrosity",
+        "forest"
+      ]
+    },
+    {
+      "id": "monster_harpy",
+      "name": "Гарпия-певунья",
+      "description": "Крылатая хищница, заманивающая путников сладкой песней.",
+      "tier": "elite",
+      "challenge_rating": "1",
+      "creature_type": "monstrosity",
+      "size": "medium",
+      "armor_class": 11,
+      "hit_points": 38,
+      "speed_ft": 60,
+      "ability_scores": {
+        "STR": 12,
+        "DEX": 13,
+        "CON": 12,
+        "INT": 7,
+        "WIS": 10,
+        "CHA": 13
+      },
+      "multiattack_count": 2,
+      "attacks": [
+        {
+          "name": "Когти",
+          "damage_dice": "2d4+2",
+          "damage_type": "slashing",
+          "to_hit_bonus": 4,
+          "range_type": "melee",
+          "range_ft": 0
+        }
+      ],
+      "damage_resistances": [],
+      "damage_immunities": [],
+      "damage_vulnerabilities": [],
+      "tags": [
+        "monstrosity",
+        "sky"
+      ]
+    },
+    {
+      "id": "monster_dragon_wyrmling",
+      "name": "Драконыш",
+      "description": "Юный чешуйчатый змей, уже опасный огненным дыханием.",
+      "tier": "elite",
+      "challenge_rating": "2",
+      "creature_type": "dragon",
+      "size": "medium",
+      "armor_class": 17,
+      "hit_points": 27,
+      "speed_ft": 30,
+      "ability_scores": {
+        "STR": 15,
+        "DEX": 10,
+        "CON": 15,
+        "INT": 10,
+        "WIS": 11,
+        "CHA": 13
+      },
+      "multiattack_count": 1,
+      "attacks": [
+        {
+          "name": "Укус",
+          "damage_dice": "1d10+3",
+          "damage_type": "piercing",
+          "to_hit_bonus": 5,
+          "range_type": "melee",
+          "range_ft": 0
+        }
+      ],
+      "damage_resistances": [],
+      "damage_immunities": [],
+      "damage_vulnerabilities": [],
+      "tags": [
+        "dragon",
+        "young"
+      ]
+    },
+    {
+      "id": "monster_young_red_dragon",
+      "name": "Молодой багровый дракон",
+      "description": "Надменный крылатый владыка, чьё дыхание обращает камень в пепел.",
+      "tier": "boss",
+      "challenge_rating": "8",
+      "creature_type": "dragon",
+      "size": "large",
+      "armor_class": 18,
+      "hit_points": 178,
+      "speed_ft": 40,
+      "ability_scores": {
+        "STR": 23,
+        "DEX": 10,
+        "CON": 21,
+        "INT": 14,
+        "WIS": 11,
+        "CHA": 19
+      },
+      "multiattack_count": 3,
+      "attacks": [
+        {
+          "name": "Укус",
+          "damage_dice": "2d10+6",
+          "damage_type": "piercing",
+          "to_hit_bonus": 8,
+          "range_type": "melee",
+          "range_ft": 0
+        },
+        {
+          "name": "Коготь",
+          "damage_dice": "2d6+6",
+          "damage_type": "slashing",
+          "to_hit_bonus": 8,
+          "range_type": "melee",
+          "range_ft": 0
+        }
+      ],
+      "damage_resistances": [],
+      "damage_immunities": [],
+      "damage_vulnerabilities": [],
+      "tags": [
+        "dragon",
+        "boss"
+      ]
     }
   ]
 }

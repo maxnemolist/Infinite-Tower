@@ -34,6 +34,139 @@
       "tags": [
         "scholarly"
       ]
+    },
+    {
+      "id": "background_soldier",
+      "name": "Солдат",
+      "description": "Служба в строю научила дисциплине, маршу и тому, как держать оружие в руках.",
+      "skill_ids": [
+        "skill_athletics",
+        "skill_intimidation"
+      ],
+      "feature": {
+        "name": "Боевой опыт",
+        "description": "Знакомые с армейским укладом люди охотнее признают ветерана своим."
+      },
+      "tags": [
+        "military"
+      ]
+    },
+    {
+      "id": "background_sage",
+      "name": "Мудрец",
+      "description": "Годы среди свитков и диспутов отточили память и умение задавать точные вопросы.",
+      "skill_ids": [
+        "skill_arcana",
+        "skill_history"
+      ],
+      "feature": {
+        "name": "Учёный",
+        "description": "В вопросах древних знаний мудрец знает, где искать ответ или к кому обратиться."
+      },
+      "tags": [
+        "scholarly"
+      ]
+    },
+    {
+      "id": "background_criminal",
+      "name": "Преступник",
+      "description": "Тёмные переулки и сделки без свидетелей научили читать людей и исчезать в толпе.",
+      "skill_ids": [
+        "skill_deception",
+        "skill_stealth"
+      ],
+      "feature": {
+        "name": "Связи в теневом мире",
+        "description": "В подполье всегда найдётся знакомый, готовый помочь за услугу или монету."
+      },
+      "tags": [
+        "criminal",
+        "urban"
+      ]
+    },
+    {
+      "id": "background_hermit",
+      "name": "Отшельник",
+      "description": "Уединение в глуши дало не только травы и опыт врачевания, но и неожиданное открытие.",
+      "skill_ids": [
+        "skill_medicine",
+        "skill_religion"
+      ],
+      "feature": {
+        "name": "Открытие",
+        "description": "У отшельника есть редкое знание, способное изменить взгляд на мир."
+      },
+      "tags": [
+        "wilderness",
+        "hermit"
+      ]
+    },
+    {
+      "id": "background_folk_hero",
+      "name": "Народный герой",
+      "description": "Простой человек, вставший на защиту соседей и ставший для них живой легендой.",
+      "skill_ids": [
+        "skill_nature",
+        "skill_survival"
+      ],
+      "feature": {
+        "name": "Сельский уроженец",
+        "description": "Простые люди из родных мест узнают героя и всегда готовы дать кров и еду."
+      },
+      "tags": [
+        "rural",
+        "folk"
+      ]
+    },
+    {
+      "id": "background_merchant",
+      "name": "Торговец",
+      "description": "Рынки и караванные тропы научили чувствовать выгоду и находить общий язык с любым покупателем.",
+      "skill_ids": [
+        "skill_insight",
+        "skill_persuasion"
+      ],
+      "feature": {
+        "name": "Торговая хватка",
+        "description": "Торговец точнее оценивает товар и лучше ведёт переговоры о цене."
+      },
+      "tags": [
+        "commercial",
+        "urban"
+      ]
+    },
+    {
+      "id": "background_acolyte",
+      "name": "Прислужник",
+      "description": "Служение при храме научило обрядам, милосердию и умению видеть помыслы прихожан.",
+      "skill_ids": [
+        "skill_insight",
+        "skill_religion"
+      ],
+      "feature": {
+        "name": "Убежище верующих",
+        "description": "Храмы и общины единомышленников дают приют и помощь служителю."
+      },
+      "tags": [
+        "religious"
+      ]
+    },
+    {
+      "id": "background_entertainer",
+      "name": "Артист",
+      "description": "Сцена научила держать внимание толпы, двигаться легко и чувствовать настроение зала.",
+      "skill_ids": [
+        "skill_acrobatics",
+        "skill_performance"
+      ],
+      "feature": {
+        "name": "Звезда сцены",
+        "description": "В людных местах артиста охотно слушают и пускают за кулисы."
+      },
+      "tags": [
+        "artistic",
+        "urban"
+      ]
     }
   ]
 }

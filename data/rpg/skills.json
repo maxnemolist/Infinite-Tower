@@ -37,6 +37,78 @@
       "name": "Выживание",
       "ability_id": "WIS",
       "description": "Ориентироваться, выслеживать и жить в дикой местности."
+    },
+    {
+      "id": "skill_acrobatics",
+      "name": "Акробатика",
+      "ability_id": "DEX",
+      "description": "Держать равновесие, кувыркаться и вырываться из захватов."
+    },
+    {
+      "id": "skill_sleight_of_hand",
+      "name": "Ловкость рук",
+      "ability_id": "DEX",
+      "description": "Красть, прятать мелкие предметы и орудовать пальцами незаметно."
+    },
+    {
+      "id": "skill_history",
+      "name": "История",
+      "ability_id": "INT",
+      "description": "Вспоминать события, династии и предания минувших эпох."
+    },
+    {
+      "id": "skill_investigation",
+      "name": "Расследование",
+      "ability_id": "INT",
+      "description": "Искать улики, сопоставлять факты и разгадывать загадки."
+    },
+    {
+      "id": "skill_nature",
+      "name": "Природа",
+      "ability_id": "INT",
+      "description": "Знать зверей, растения, погоду и законы дикой земли."
+    },
+    {
+      "id": "skill_religion",
+      "name": "Религия",
+      "ability_id": "INT",
+      "description": "Понимать верования, обряды и божественные знаки."
+    },
+    {
+      "id": "skill_animal_handling",
+      "name": "Обращение с животными",
+      "ability_id": "WIS",
+      "description": "Успокаивать, приручать и понимать поведение зверей."
+    },
+    {
+      "id": "skill_insight",
+      "name": "Проницательность",
+      "ability_id": "WIS",
+      "description": "Читать намерения, ложь и настроение собеседника."
+    },
+    {
+      "id": "skill_medicine",
+      "name": "Медицина",
+      "ability_id": "WIS",
+      "description": "Останавливать кровь, стабилизировать раненых и распознавать болезни."
+    },
+    {
+      "id": "skill_deception",
+      "name": "Обман",
+      "ability_id": "CHA",
+      "description": "Лгать, маскироваться под другого и вводить в заблуждение."
+    },
+    {
+      "id": "skill_intimidation",
+      "name": "Запугивание",
+      "ability_id": "CHA",
+      "description": "Добиваться своего угрозами, напором и видом силы."
+    },
+    {
+      "id": "skill_performance",
+      "name": "Выступление",
+      "ability_id": "CHA",
+      "description": "Играть, петь, танцевать и держать внимание публики."
     }
   ]
 }

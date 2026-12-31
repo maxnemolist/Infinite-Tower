@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "content_version": "1.0.0",
+  "content_version": "1.1.0",
   "generated_by": "tools/dnd_convert.py",
   "sources": [
     {
@@ -17,7 +17,8 @@
         "engine/inventory.py": "af7b9a79e1a0821400f64a4717367b493078033d4a8f38ec941ef32ee11890ac",
         "engine/npc_library.py": "765c00b52bfd66eb8f858b181eeb83328d26c5c7f00136dee4d8995bf75f5520",
         "engine/npc_stat_block.py": "f7cdc1b7f43b1dd118e77bf3e7a3b1c52030ec9c311fd90ba89e4e7fcc6a14ba",
-        "engine/conditions.py": "37d957e4656000213be775e239b4b9cf6c0116b760d965288dd9f2af6aba1e05"
+        "engine/conditions.py": "37d957e4656000213be775e239b4b9cf6c0116b760d965288dd9f2af6aba1e05",
+        "app/character_builder.py": "f779b5db855935d42ada4257ce03578d19d35c9647be16b0682b1fcb0d2d4d01"
       },
       "rights": "Owner-confirmed content (decision 2026-12-31, docs/DND_CONTENT_AUDIT.md); converted offline and adapted into original INFINITE TOWER catalogs; not a runtime dependency."
     },
@@ -40,22 +41,22 @@
       "catalog": "skills",
       "file": "skills.json",
       "schema_version": 1,
-      "entry_count": 6,
-      "sha256": "c7e6f15cc2e41411f5ada9865067499e5ded68560c056657c6c6ece2e25c5f13"
+      "entry_count": 18,
+      "sha256": "6e9e8377396d5889b54b74a888959ce91528f38132e569f637e94a376e178281"
     },
     {
       "catalog": "races",
       "file": "races.json",
       "schema_version": 1,
-      "entry_count": 3,
-      "sha256": "ad473191d3303fbebdace941822eb4b2b1784072fc24f434624de11ebd51c39b"
+      "entry_count": 9,
+      "sha256": "db6c11b30dc56f882715c1cdb70b02540b66300ff16a0e59c70c24e15de6b709"
     },
     {
       "catalog": "classes",
       "file": "classes.json",
       "schema_version": 1,
       "entry_count": 5,
-      "sha256": "c7146ef6772ca2247c4c755edbb3efa9fc63fdd6a84ba6bc6064ccc91ce551c0"
+      "sha256": "d7a0ffbf27bbf14857973ef0cfabdaca9cfaabfe8894e3dbf29e61b27b70d7c8"
     },
     {
       "catalog": "subclasses",
@@ -68,8 +69,8 @@
       "catalog": "backgrounds",
       "file": "backgrounds.json",
       "schema_version": 1,
-      "entry_count": 2,
-      "sha256": "c7aa7681e71d26ee69065647967a84203449f9463abb06df1b3b7854e7e12dff"
+      "entry_count": 10,
+      "sha256": "02c5fd52024daa2ee76d097373fb0f667f62000482b3d5732354d36dddb1e5b8"
     },
     {
       "catalog": "class_abilities",
@@ -82,29 +83,29 @@
       "catalog": "spells",
       "file": "spells.json",
       "schema_version": 1,
-      "entry_count": 6,
-      "sha256": "3c7f1f8f47af18d065da28c42994a164110c4ffbc90a89735f1f712f7382922f"
+      "entry_count": 26,
+      "sha256": "959ea882e6efaa76ba3a5d7ac037a168bf07a60e689cc7ba58dad07c6d798fdb"
     },
     {
       "catalog": "items",
       "file": "items.json",
       "schema_version": 1,
-      "entry_count": 6,
-      "sha256": "a3ce5ca7b593033ef0376775b751a2d8790f88ee4c2d05c8661316da4cbfdef9"
+      "entry_count": 28,
+      "sha256": "e40de9e734adece4ef02af34a54a72d65d19e04cabed6a3941472cc49d12c764"
     },
     {
       "catalog": "monsters",
       "file": "monsters.json",
       "schema_version": 1,
-      "entry_count": 3,
-      "sha256": "4fc41e3c4fc71beb7ba1a96b2c538ea8596a33caa21b51ca367f2c5b5a1c7397"
+      "entry_count": 18,
+      "sha256": "6db6664dbde68662e803e0e73e3b3b98aecee46a1bd2f87f335d31f37271fa45"
     },
     {
       "catalog": "conditions",
       "file": "conditions.json",
       "schema_version": 1,
-      "entry_count": 4,
-      "sha256": "c5c3ec22e492d6e0c290549ea877ef3357118dfbe4acd24d20f1dda0856e2ffe"
+      "entry_count": 12,
+      "sha256": "57e18f4dc7634c8aa8f27cdac4bb8e08c2e3ae184d353ea2467e669a94b0775f"
     },
     {
       "catalog": "progression",

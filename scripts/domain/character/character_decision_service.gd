@@ -7,6 +7,9 @@ const HEAL_ABILITY_IDS := ["ability_mending_prayer", "ability_lay_on_hands"]
 const DEFAULT_HEAL_THRESHOLD := 0.5
 const DEFAULT_CONSUMABLE_THRESHOLD := 0.4
 const DEFAULT_SPELL_HEAL_THRESHOLD := 0.5
+# Именные атакующие заклинания базового среза: их приоритет сохраняется, а новые
+# заклинания каталога конкурируют с ними по среднему урону (см. choose_rpg_spell).
+const LEGACY_DAMAGE_SPELL_IDS := ["spell_ember_bolt", "spell_cinder_fan", "spell_guiding_bolt"]
 
 var _model := CharacterLifeModel.new()
 
@@ -211,6 +214,21 @@ func choose_rpg_spell(actor: Dictionary, _allies: Array[Dictionary], enemies: Ar
 				"explanation": "Защитное состояние не активно — заклинание «%s»." % shield_name,
 				"score": 96.0
 			}
+	# Обобщённый контроль (расширенные каталоги) проверяется раньше именных
+	# атакующих заклинаний: цель под контролем не действует, пока состояние
+	# активно (базовые герои h001–h005 контроль не знают — их выбор не меняется).
+	var early_control := _choose_generic_control_spell(actor_id, state, spells, enemies)
+	if not early_control.is_empty():
+		return early_control
+	# Расширенные атакующие заклинания конкурируют с именным выбором по среднему
+	# урону: выбираются, только если доступны и сильнее именного варианта.
+	var expanded_damage := _choose_generic_damage_spell(actor_id, state, spells, living_enemies, LEGACY_DAMAGE_SPELL_IDS)
+	if not expanded_damage.is_empty():
+		var expanded_average := float(expanded_damage.get("average", 0.0))
+		expanded_damage.erase("average")
+		var legacy_average := _legacy_damage_average(state, spells, living_enemies)
+		if legacy_average <= 0.0 or expanded_average > legacy_average:
+			return expanded_damage
 	var cinder_spell := _spell_entry(spells, "spell_cinder_fan")
 	if not cinder_spell.is_empty():
 		var cinder_level := int(cinder_spell.get("level", 1))
@@ -280,7 +298,249 @@ func choose_rpg_spell(actor: Dictionary, _allies: Array[Dictionary], enemies: Ar
 				"explanation": "Есть живые противники — заклинание «%s»." % fallback_name,
 				"score": 90.0
 			}
+	# --- Обобщённый выбор для расширенных каталогов заклинаний ---
+	# Срабатывает только если ни одно из именных заклинаний выше не применимо:
+	# лечение (любое с healing_dice), self-бафф, чистый контроль и лучшее
+	# атакующее заклинание по среднему урону (по площади при 2+ врагах).
+	if hp < max_hp:
+		var generic_heal := _choose_generic_heal_spell(actor_id, state, spells, hp, max_hp, context)
+		if not generic_heal.is_empty():
+			return generic_heal
+	var generic_buff := _choose_generic_buff_spell(actor, actor_id, state, spells)
+	if not generic_buff.is_empty():
+		return generic_buff
+	var generic_control := _choose_generic_control_spell(actor_id, state, spells, enemies)
+	if not generic_control.is_empty():
+		return generic_control
+	var generic_damage := _choose_generic_damage_spell(actor_id, state, spells, living_enemies)
+	if not generic_damage.is_empty():
+		generic_damage.erase("average")
+		return generic_damage
 	return empty_result
+
+# --- Обобщённые помощники выбора заклинаний (расширенные каталоги) ---
+
+func _choose_generic_heal_spell(actor_id: String, state: Dictionary, spells: Dictionary, hp: int, max_hp: int, context: Dictionary) -> Dictionary:
+	var hp_ratio := float(hp) / float(max_hp)
+	var threshold := clampf(float(context.get("spell_heal_threshold", DEFAULT_SPELL_HEAL_THRESHOLD)), 0.0, 1.0)
+	if hp_ratio > threshold:
+		return {}
+	for spell_value in spells.values():
+		if typeof(spell_value) != TYPE_DICTIONARY:
+			continue
+		var spell: Dictionary = spell_value
+		if String(spell.get("casting_time", "action")) != "action":
+			continue
+		if String(spell.get("healing_dice", "")).strip_edges().is_empty():
+			continue
+		var level := int(spell.get("level", 0))
+		if not _spell_slot_available(state, level):
+			continue
+		var spell_id := String(spell.get("id", ""))
+		if spell_id.is_empty():
+			continue
+		var spell_name := String(spell.get("name", spell_id))
+		return {
+			"action": "spell",
+			"actor_id": actor_id,
+			"spell_id": spell_id,
+			"spell_name": spell_name,
+			"spell_level": level,
+			"category": "heal",
+			"area": false,
+			"reason": "wounded_self",
+			"explanation": "Здоровье %s не выше порога %s." % [_percent_text(hp_ratio), _percent_text(threshold)],
+			"score": 100.0,
+			"hp_ratio": hp_ratio
+		}
+	return {}
+
+func _choose_generic_buff_spell(actor: Dictionary, actor_id: String, state: Dictionary, spells: Dictionary) -> Dictionary:
+	for spell_value in spells.values():
+		if typeof(spell_value) != TYPE_DICTIONARY:
+			continue
+		var spell: Dictionary = spell_value
+		if String(spell.get("casting_time", "action")) != "action":
+			continue
+		if String(spell.get("condition_target", "")) != "self":
+			continue
+		var raw_conditions: Variant = spell.get("conditions", [])
+		if typeof(raw_conditions) != TYPE_ARRAY or (raw_conditions as Array).is_empty():
+			continue
+		var level := int(spell.get("level", 0))
+		if not _spell_slot_available(state, level):
+			continue
+		if _has_active_spell_conditions(actor, spell):
+			continue
+		var spell_id := String(spell.get("id", ""))
+		if spell_id.is_empty():
+			continue
+		var spell_name := String(spell.get("name", spell_id))
+		return {
+			"action": "spell",
+			"actor_id": actor_id,
+			"spell_id": spell_id,
+			"spell_name": spell_name,
+			"spell_level": level,
+			"category": "buff",
+			"area": false,
+			"reason": "defense_buff",
+			"explanation": "Защитное состояние не активно — заклинание «%s»." % spell_name,
+			"score": 96.0
+		}
+	return {}
+
+func _choose_generic_control_spell(actor_id: String, state: Dictionary, spells: Dictionary, enemies: Array[Dictionary]) -> Dictionary:
+	for spell_value in spells.values():
+		if typeof(spell_value) != TYPE_DICTIONARY:
+			continue
+		var spell: Dictionary = spell_value
+		if String(spell.get("casting_time", "action")) != "action":
+			continue
+		if String(spell.get("category", "")) != "control" and not bool(spell.get("pure_control", false)):
+			continue
+		var raw_conditions: Variant = spell.get("conditions", [])
+		if typeof(raw_conditions) != TYPE_ARRAY or (raw_conditions as Array).is_empty():
+			continue
+		if not _enemy_lacks_spell_conditions(enemies, spell):
+			continue
+		var level := int(spell.get("level", 0))
+		if not _spell_slot_available(state, level):
+			continue
+		var spell_id := String(spell.get("id", ""))
+		if spell_id.is_empty():
+			continue
+		var spell_name := String(spell.get("name", spell_id))
+		return {
+			"action": "spell",
+			"actor_id": actor_id,
+			"spell_id": spell_id,
+			"spell_name": spell_name,
+			"spell_level": level,
+			"category": "control",
+			"area": false,
+			"reason": "spell_control",
+			"explanation": "Живая цель ещё не под действием контроля — заклинание «%s»." % spell_name,
+			"score": 88.0
+		}
+	return {}
+
+func _enemy_lacks_spell_conditions(enemies: Array[Dictionary], spell: Dictionary) -> bool:
+	var raw_ids: Variant = spell.get("condition_ids", [])
+	if typeof(raw_ids) != TYPE_ARRAY or (raw_ids as Array).is_empty():
+		return false
+	for enemy in enemies:
+		if typeof(enemy) != TYPE_DICTIONARY:
+			continue
+		var enemy_dict: Dictionary = enemy
+		if int(enemy_dict.get("hp", 0)) <= 0 or not bool(enemy_dict.get("alive", true)):
+			continue
+		var active: Variant = enemy_dict.get("rpg_conditions", {})
+		var has_all := typeof(active) == TYPE_DICTIONARY
+		if has_all:
+			for condition_id in (raw_ids as Array):
+				if not (active as Dictionary).has(String(condition_id)):
+					has_all = false
+					break
+		if not has_all:
+			return true
+	return false
+
+func _choose_generic_damage_spell(actor_id: String, state: Dictionary, spells: Dictionary, living_enemies: int, excluded_ids: Array = []) -> Dictionary:
+	var best_id := ""
+	var best_name := ""
+	var best_level := 0
+	var best_area := false
+	var best_average := -1.0
+	var best_area_id := ""
+	var best_area_name := ""
+	var best_area_level := 0
+	var best_area_average := -1.0
+	for spell_value in spells.values():
+		if typeof(spell_value) != TYPE_DICTIONARY:
+			continue
+		var spell: Dictionary = spell_value
+		if String(spell.get("casting_time", "action")) != "action":
+			continue
+		var dice := String(spell.get("damage_dice", "")).strip_edges()
+		if dice.is_empty():
+			continue
+		var level := int(spell.get("level", 0))
+		if not _spell_slot_available(state, level):
+			continue
+		var spell_id := String(spell.get("id", ""))
+		if spell_id.is_empty() or excluded_ids.has(spell_id):
+			continue
+		var spell_name := String(spell.get("name", spell_id))
+		var average := _spell_average_damage(dice)
+		var is_area := bool(spell.get("area", false))
+		if average > best_average:
+			best_average = average
+			best_id = spell_id
+			best_name = spell_name
+			best_level = level
+			best_area = is_area
+		if is_area and average > best_area_average:
+			best_area_average = average
+			best_area_id = spell_id
+			best_area_name = spell_name
+			best_area_level = level
+	if best_id.is_empty():
+		return {}
+	var chosen_average := best_average
+	if living_enemies >= 2 and not best_area_id.is_empty():
+		best_id = best_area_id
+		best_name = best_area_name
+		best_level = best_area_level
+		best_area = true
+		chosen_average = best_area_average
+	return {
+		"action": "spell",
+		"actor_id": actor_id,
+		"spell_id": best_id,
+		"spell_name": best_name,
+		"spell_level": best_level,
+		"category": "damage",
+		"area": best_area and living_enemies >= 2,
+		"reason": "spell_attack",
+		"explanation": "Есть живые противники — заклинание «%s»." % best_name,
+		"score": 85.0,
+		"average": chosen_average
+	}
+
+# Средний урон именного выбора базового среза в текущем состоянии боя (порядок
+# именных веток: «Веер искр» по 2+ врагам → «Путеводный луч» → «Уголёк» →
+# «Веер искр» по одной цели); 0 — ни одно именное атакующее недоступно.
+func _legacy_damage_average(state: Dictionary, spells: Dictionary, living_enemies: int) -> float:
+	var cinder := _spell_entry(spells, "spell_cinder_fan")
+	if not cinder.is_empty() and living_enemies >= 2 and _spell_slot_available(state, int(cinder.get("level", 1))):
+		return _spell_average_damage(String(cinder.get("damage_dice", "")))
+	var guiding := _spell_entry(spells, "spell_guiding_bolt")
+	if not guiding.is_empty() and _spell_slot_available(state, int(guiding.get("level", 1))):
+		return _spell_average_damage(String(guiding.get("damage_dice", "")))
+	var ember := _spell_entry(spells, "spell_ember_bolt")
+	if not ember.is_empty() and _spell_slot_available(state, int(ember.get("level", 0))):
+		return _spell_average_damage(String(ember.get("damage_dice", "")))
+	if not cinder.is_empty() and _spell_slot_available(state, int(cinder.get("level", 1))):
+		return _spell_average_damage(String(cinder.get("damage_dice", "")))
+	return 0.0
+
+# Средний урон простого броска вида `NdM` или `NdM+K` (без учёта критов/спасброска);
+# малформленная строка → 0.
+func _spell_average_damage(dice: String) -> float:
+	var regex := RegEx.new()
+	if regex.compile("^([1-9][0-9]{0,2})d(4|6|8|10|12|20)([+-][0-9]{1,3})?$") != OK:
+		return 0.0
+	var match_result := regex.search(dice.strip_edges())
+	if match_result == null:
+		return 0.0
+	var count := int(match_result.get_string(1))
+	var sides := int(match_result.get_string(2))
+	var modifier := 0
+	var modifier_text := match_result.get_string(3)
+	if not modifier_text.is_empty():
+		modifier = int(modifier_text)
+	return float(count) * float(sides + 1) / 2.0 + float(modifier)
 
 # Запись заклинания из состояния `spell_state`; малформленные/отсутствующие → {}.
 func _spell_entry(spells: Dictionary, spell_id: String) -> Dictionary:

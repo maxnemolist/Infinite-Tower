@@ -24,16 +24,18 @@ extends RefCounted
 ## `movement` без боевого эффекта) выполняется здесь, применение и длительность
 ## раундов — в BattleManager. Цель состояний: `enemy` (attack_advantage/
 ## attack_disadvantage) или `self` (defense_bonus); смешанные/несовместимые с
-## типом заклинания комбинации не подключаются.
+## типом заклинания комбинации не подключаются. С этапа 34 поддерживаются 11
+## состояний каталога (все, кроме movement-only `condition_slowed`) и чистый
+## контроль без урона/лечения при валидном спасброске (`pure_control`).
 ## Расходники в бою (consumable_state): предметы из `hero.rpg.inventory`
 ## (в срезе — только `potion` с `heal_dice`) дают лечение по кубику предмета;
 ## невалидные записи инвентаря отсекаются валидацией профиля, а предметы
 ## каталога с отсутствующим/невалидным `heal_dice` пропускаются в состоянии.
-## Заклинания в бою (spell_state): поддерживаемые заклинания из `hero.rpg.known_spells`
-## (`spell_ember_bolt`, `spell_cinder_fan`, `spell_mending_light`,
-## `spell_shield_of_faith`, `spell_guiding_bolt` — действие;
-## `spell_warding_veil` — реакция, бонус защиты) и ячейки заклинаний из
-## `data/rpg/progression.json` на текущий бой. Спасброски (срез 12): для
+## Заклинания в бою (spell_state): 26 поддерживаемых заклинаний каталога из
+## `hero.rpg.known_spells` (действие — урон/лечение/self-бафф/чистый контроль
+## `pure_control`; `spell_warding_veil` — реакция, бонус защиты) и ячейки
+## заклинаний из `data/rpg/progression.json` на текущий бой.
+## Спасброски (срез 12): для
 ## заклинаний с `saving_throw` — характеристика спасброска и сложность
 ## `save_dc` (8 + бонус мастерства уровня + модификатор кастера);
 ## `unit_save_modifier` — модификатор спасброска героя (эффективная
@@ -51,14 +53,42 @@ const SUPPORTED_SPELL_IDS := [
 	"spell_mending_light",
 	"spell_warding_veil",
 	"spell_shield_of_faith",
-	"spell_guiding_bolt"
+	"spell_guiding_bolt",
+	"spell_ray_of_frost",
+	"spell_shocking_grasp",
+	"spell_acid_splash",
+	"spell_poison_spray",
+	"spell_toll_the_dead",
+	"spell_sacred_flame",
+	"spell_vicious_mockery",
+	"spell_frostbite",
+	"spell_magic_missile",
+	"spell_thunderwave",
+	"spell_inflict_wounds",
+	"spell_ray_of_sickness",
+	"spell_witch_bolt",
+	"spell_shatter",
+	"spell_moonbeam",
+	"spell_hold_person",
+	"spell_blindness_deafness",
+	"spell_web",
+	"spell_fireball",
+	"spell_lightning_bolt"
 ]
 const MAX_SPELL_DEFENSE_BONUS := 20
 const ABILITY_IDS := ["STR", "DEX", "CON", "INT", "WIS", "CHA"]
 const SUPPORTED_SPELL_CONDITION_IDS := [
 	"condition_shielded",
 	"condition_helped",
-	"condition_frightened"
+	"condition_frightened",
+	"condition_poisoned",
+	"condition_blinded",
+	"condition_restrained",
+	"condition_stunned",
+	"condition_paralyzed",
+	"condition_prone",
+	"condition_mocked",
+	"condition_frostbitten"
 ]
 const SUPPORTED_ABILITY_IDS := [
 	"ability_second_wind",
@@ -226,12 +256,31 @@ func spell_state(hero: Variant, catalogs: Dictionary, options: Dictionary = {}) 
 		var condition_target := _spell_condition_target(spell_conditions)
 		if not spell_conditions.is_empty() and condition_target.is_empty():
 			continue
-		# В бою исполняются заклинания с действием (action: урон/лечение по кубикам
-		# либо бафф-состояние на себя) и реакции защиты (reaction: `defense_bonus`
-		# из effects); бонусные действия и прочие типы не поддерживаются и
-		# пропускаются. Несовместимые с типом исполнения состояния отклоняются:
-		# лечение не накладывает вражеские состояния, урон — self-состояния,
-		# заклинание без кубиков — только self-бафф.
+		# Спасбросок цели (срез 12): характеристика из `saving_throw` (STR..CHA,
+		# иначе пусто) и сложность `save_dc` (0 для заклинаний без спасброска).
+		var saving_throw := _optional_string(entry, "saving_throw")
+		if not ABILITY_IDS.has(saving_throw):
+			saving_throw = ""
+		# Без валидного бонуса мастерства (нет/повреждён progression или уровень
+		# вне таблицы) спасбросок не подключается — заклинание работает как до
+		# среза 12 (полный урон, без бросков).
+		if proficiency_bonus <= 0:
+			saving_throw = ""
+		var stored_save_dc := spell_save_dc if not saving_throw.is_empty() else 0
+		# Чистый контроль: заклинание без урона и лечения, накладывающее
+		# вражеское состояние через спасбросок (Hold Person, Web и т.п.).
+		var pure_control := (
+			damage_dice.is_empty()
+			and healing_dice.is_empty()
+			and condition_target == "enemy"
+			and not saving_throw.is_empty()
+		)
+		# В бою исполняются заклинания с действием (action: урон/лечение по кубикам,
+		# бафф-состояние на себя или чистый контроль с спасброском) и реакции
+		# защиты (reaction: `defense_bonus` из effects); бонусные действия и прочие
+		# типы не поддерживаются и пропускаются. Несовместимые с типом исполнения
+		# состояния отклоняются: лечение не накладывает вражеские состояния, урон —
+		# self-состояния, заклинание без кубиков — только self-бафф или контроль.
 		var casting_time := _optional_string(entry, "casting_time")
 		if casting_time.is_empty():
 			casting_time = "action"
@@ -239,7 +288,7 @@ func spell_state(hero: Variant, catalogs: Dictionary, options: Dictionary = {}) 
 		if casting_time == "action":
 			if damage_dice.is_empty() and healing_dice.is_empty() and spell_conditions.is_empty():
 				continue
-			if damage_dice.is_empty() and healing_dice.is_empty() and condition_target != "self":
+			if damage_dice.is_empty() and healing_dice.is_empty() and condition_target != "self" and not pure_control:
 				continue
 			if not healing_dice.is_empty() and condition_target == "enemy":
 				continue
@@ -254,17 +303,10 @@ func spell_state(hero: Variant, catalogs: Dictionary, options: Dictionary = {}) 
 			continue
 		var requires_attack_roll_value: Variant = entry.get("requires_attack_roll", false)
 		var requires_attack_roll: bool = typeof(requires_attack_roll_value) == TYPE_BOOL and bool(requires_attack_roll_value)
-		# Спасбросок цели (срез 12): характеристика из `saving_throw` (STR..CHA,
-		# иначе пусто) и сложность `save_dc` (0 для заклинаний без спасброска).
-		var saving_throw := _optional_string(entry, "saving_throw")
-		if not ABILITY_IDS.has(saving_throw):
-			saving_throw = ""
-		# Без валидного бонуса мастерства (нет/повреждён progression или уровень
-		# вне таблицы) спасбросок не подключается — заклинание работает как до
-		# среза 12 (полный урон, без бросков).
-		if proficiency_bonus <= 0:
-			saving_throw = ""
-		var stored_save_dc := spell_save_dc if not saving_throw.is_empty() else 0
+		var raw_area_radius: Variant = entry.get("area_radius_ft", 0)
+		var area_radius := 0
+		if _is_integral_number(raw_area_radius):
+			area_radius = clampi(int(raw_area_radius), 0, 300)
 		var spell_name := _optional_string(entry, "name")
 		if spell_name.is_empty():
 			spell_name = spell_id
@@ -281,7 +323,10 @@ func spell_state(hero: Variant, catalogs: Dictionary, options: Dictionary = {}) 
 			"save_dc": stored_save_dc,
 			"condition_ids": spell_condition_ids,
 			"conditions": spell_conditions,
-			"condition_target": condition_target
+			"condition_target": condition_target,
+			"pure_control": pure_control,
+			"area_radius_ft": area_radius,
+			"area": area_radius > 0
 		}
 	if spells_state.is_empty():
 		return {}

@@ -48,10 +48,10 @@
 
 - `g101` «Тим» — Лучник, N;
 - `g102` «Кай» — Воин, R;
-- `g103` «Ная» — Поддержка, SR;
-- `g104` «Вейла» — Маг, SSR.
+- `g103` «Ная» — Поддержка, SR; знает расширенные заклинания `spell_sacred_flame`, `spell_inflict_wounds`, `spell_blindness_deafness` (этап 34);
+- `g104` «Вейла» — Маг, SSR; знает расширенные заклинания `spell_ray_of_frost`, `spell_magic_missile`, `spell_hold_person` (этап 34).
 
-У всех героев полные `life` и `rpg`-блоки, прошедшие `CharacterLifeModel`/`RpgProfileModel`.
+У всех героев полные `life` и `rpg`-блоки, прошедшие `CharacterLifeModel`/`RpgProfileModel` (включая новые каталоги этапа 34).
 
 ## Домен: `GachaService`
 

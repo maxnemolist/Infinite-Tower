@@ -149,6 +149,308 @@
         "mountain",
         "craftsmen"
       ]
+    },
+    {
+      "id": "race_halfling",
+      "name": "Полурослики",
+      "description": "Невысокий жизнерадостный народ холмов: ценят уют, удачу и хорошую компанию.",
+      "size": "small",
+      "speed": 25,
+      "ability_bonuses": {
+        "DEX": 2
+      },
+      "traits": [
+        {
+          "id": "trait_halfling_lucky",
+          "name": "Счастливчик",
+          "description": "Полурослик перебрасывает выпавшую единицу на к20, когда судьба могла бы сыграть злую шутку.",
+          "effects": [
+            {
+              "type": "reroll_nat1",
+              "amount": 1
+            }
+          ]
+        },
+        {
+          "id": "trait_halfling_brave",
+          "name": "Бесстрашие",
+          "description": "Полурослик с преимуществом сопротивляется страху.",
+          "effects": [
+            {
+              "type": "save_advantage",
+              "value": "frightened"
+            }
+          ]
+        },
+        {
+          "id": "trait_halfling_nimbleness",
+          "name": "Проворство",
+          "description": "Полурослик легко проходит через строй существ крупнее себя.",
+          "effects": [
+            {
+              "type": "movement_through_larger",
+              "amount": 1
+            }
+          ]
+        }
+      ],
+      "languages": [
+        "common",
+        "halfling"
+      ],
+      "tags": [
+        "homely",
+        "lucky"
+      ]
+    },
+    {
+      "id": "race_half_orc",
+      "name": "Полуорки",
+      "description": "Суровый пограничный народ, соединивший выносливость орков и упорство людей.",
+      "size": "medium",
+      "speed": 30,
+      "ability_bonuses": {
+        "STR": 2,
+        "CON": 1
+      },
+      "traits": [
+        {
+          "id": "trait_half_orc_darkvision",
+          "name": "Ночное зрение",
+          "description": "В полумраке полуорк видит так же ясно, как при свете дня.",
+          "effects": [
+            {
+              "type": "sense",
+              "value": "darkvision",
+              "amount": 60
+            }
+          ]
+        },
+        {
+          "id": "trait_half_orc_relentless_endurance",
+          "name": "Неукротимая стойкость",
+          "description": "Один раз за бой полуорк, получивший смертельный удар, остаётся на ногах с 1 здоровьем.",
+          "effects": [
+            {
+              "type": "relentless_endurance",
+              "amount": 1
+            }
+          ]
+        },
+        {
+          "id": "trait_half_orc_savage_attacks",
+          "name": "Дикий натиск",
+          "description": "Критические удары оружием полуорка наносят дополнительный кубик урона.",
+          "effects": [
+            {
+              "type": "savage_attacks",
+              "amount": 1
+            }
+          ]
+        }
+      ],
+      "languages": [
+        "common",
+        "orc"
+      ],
+      "tags": [
+        "frontier",
+        "fierce"
+      ]
+    },
+    {
+      "id": "race_gnome",
+      "name": "Гномы",
+      "description": "Маленький изобретательный народ, чей живой ум не даёт магии сбить себя с толку.",
+      "size": "small",
+      "speed": 25,
+      "ability_bonuses": {
+        "INT": 2
+      },
+      "traits": [
+        {
+          "id": "trait_gnome_darkvision",
+          "name": "Ночное зрение",
+          "description": "В полумраке гном видит так же ясно, как при свете дня.",
+          "effects": [
+            {
+              "type": "sense",
+              "value": "darkvision",
+              "amount": 60
+            }
+          ]
+        },
+        {
+          "id": "trait_gnome_cunning",
+          "name": "Гномья хитрость",
+          "description": "Гном с преимуществом сопротивляется магии, нацеленной на интеллект, мудрость и харизму.",
+          "effects": [
+            {
+              "type": "save_advantage",
+              "value": "magic"
+            }
+          ],
+          "adaptation": "В источнике — save_advantage_magic для INT/WIS/CHA; в срезе сведено к ключевому слову magic без разделения характеристик."
+        }
+      ],
+      "languages": [
+        "common",
+        "gnomish"
+      ],
+      "tags": [
+        "inventive",
+        "hidden"
+      ]
+    },
+    {
+      "id": "race_tiefling",
+      "name": "Тифлинги",
+      "description": "Люди с рогами и хвостом, унаследовавшие огненную кровь и чужой взгляд горожан.",
+      "size": "medium",
+      "speed": 30,
+      "ability_bonuses": {
+        "CHA": 2,
+        "INT": 1
+      },
+      "traits": [
+        {
+          "id": "trait_tiefling_darkvision",
+          "name": "Ночное зрение",
+          "description": "В полумраке тифлинг видит так же ясно, как при свете дня.",
+          "effects": [
+            {
+              "type": "sense",
+              "value": "darkvision",
+              "amount": 60
+            }
+          ]
+        },
+        {
+          "id": "trait_tiefling_hellish_resistance",
+          "name": "Огненная кровь",
+          "description": "Тифлинг получает сопротивление урону огнём.",
+          "effects": [
+            {
+              "type": "damage_resistance",
+              "value": "fire"
+            }
+          ]
+        },
+        {
+          "id": "trait_tiefling_infernal_legacy",
+          "name": "Наследие бездны",
+          "description": "Тифлинг знает малый фокус «Зловещий шёпот»; в бою среза он не используется.",
+          "effects": [
+            {
+              "type": "cantrip",
+              "value": "thaumaturgy"
+            }
+          ],
+          "adaptation": "Малый фокус из источника (cantrip thaumaturgy) в бою среза не моделируется: эффект носит справочный характер."
+        }
+      ],
+      "languages": [
+        "common",
+        "infernal"
+      ],
+      "tags": [
+        "infernal",
+        "outsider"
+      ]
+    },
+    {
+      "id": "race_aarakocra",
+      "name": "Ааракокры",
+      "description": "Птицелюди высокогорных гнёзд, для которых небо — родная стихия.",
+      "size": "medium",
+      "speed": 30,
+      "ability_bonuses": {},
+      "traits": [
+        {
+          "id": "trait_aarakocra_flight",
+          "name": "Полёт",
+          "description": "Ааракокра способен летать со скоростью 50 футов.",
+          "effects": [
+            {
+              "type": "flight",
+              "amount": 50
+            }
+          ]
+        }
+      ],
+      "languages": [
+        "common",
+        "aarakocra"
+      ],
+      "tags": [
+        "winged",
+        "mountain"
+      ]
+    },
+    {
+      "id": "race_fairy",
+      "name": "Феи",
+      "description": "Крошечный волшебный народец, чья кровь хранит чары и лёгкость ветра.",
+      "size": "small",
+      "speed": 30,
+      "ability_bonuses": {},
+      "traits": [
+        {
+          "id": "trait_fairy_darkvision",
+          "name": "Ночное зрение",
+          "description": "В полумраке фея видит так же ясно, как при свете дня.",
+          "effects": [
+            {
+              "type": "sense",
+              "value": "darkvision",
+              "amount": 60
+            }
+          ]
+        },
+        {
+          "id": "trait_fairy_faerie_magic",
+          "name": "Чары фей",
+          "description": "Фея знает малый фокус «Пляшущие огоньки»; в бою среза он не используется.",
+          "effects": [
+            {
+              "type": "cantrip",
+              "value": "dancing_lights"
+            }
+          ],
+          "adaptation": "Малый фокус из источника (cantrip Dancing Lights) в бою среза не моделируется: эффект носит справочный характер (значение нормализовано в snake_case)."
+        },
+        {
+          "id": "trait_fairy_flight",
+          "name": "Полёт",
+          "description": "Фея способна летать со скоростью 30 футов.",
+          "effects": [
+            {
+              "type": "flight",
+              "amount": 30
+            }
+          ]
+        },
+        {
+          "id": "trait_fairy_magic_resistance",
+          "name": "Сопротивление магии",
+          "description": "Фея с преимуществом сопротивляется магии.",
+          "effects": [
+            {
+              "type": "save_advantage",
+              "value": "magic"
+            }
+          ],
+          "adaptation": "В источнике — save_advantage_magic для всех шести характеристик; в срезе сведено к ключевому слову magic."
+        }
+      ],
+      "languages": [
+        "common",
+        "sylvan"
+      ],
+      "tags": [
+        "fey",
+        "winged"
+      ]
     }
   ]
 }

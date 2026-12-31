@@ -277,7 +277,7 @@ func _process_round() -> void:
 		if result != 2:
 			if String(ability_decision.get("action", "")) == "ability" and not ability_is_heal:
 				result = _process_rpg_ability(hero, ability_decision)
-			elif spell_action == "spell" and (spell_category == "damage" or spell_category == "buff"):
+			elif spell_action == "spell" and (spell_category == "damage" or spell_category == "buff" or spell_category == "control"):
 				result = _process_rpg_spell(hero, spell_decision)
 		var attack_consumed := result == 2
 		living_enemies = _living(enemies)
@@ -702,6 +702,61 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 		for condition in heal_conditions:
 			_apply_condition(hero, condition, spell_id)
 		return 2
+	# Чистый контроль (срез расширения каталогов): заклинание без урона и лечения
+	# с вражескими состояниями (Hold Person, Web, Blindness/Deafness и т.п.).
+	# Тратит действие и ячейку, цель проходит спасбросок (если задан); состояния
+	# накладываются только при провале спасброска (или без спасброска).
+	if category == "control":
+		if not rpg_conditions_enabled:
+			return 0
+		var control_conditions: Array = _spell_condition_list(spell, "enemy")
+		if control_conditions.is_empty():
+			return 0
+		# Цель контроля — живой враг, у которого ещё нет всех состояний этого
+		# заклинания (иначе контроль тратился бы на уже подконтрольную цель).
+		var control_target: Dictionary = _control_target_for_spell(enemies, spell)
+		if control_target.is_empty():
+			return 0
+		if int(control_target.get("hp", 0)) <= 0 or not bool(control_target.get("alive", true)):
+			return 0
+		var control_slot_remaining := _consume_spell_slot(state, spell_level)
+		var control_save_ability := _spell_save_ability(spell)
+		var control_save_dc := int(spell.get("save_dc", 0))
+		var control_use_saves: bool = rpg_saving_throws_enabled and not control_save_ability.is_empty() and control_save_dc > 0
+		var control_save := {}
+		if control_use_saves:
+			control_save = _roll_spell_save(control_target, control_save_ability, control_save_dc)
+		var control_event := {
+			"type": "spell_cast",
+			"spell_id": spell_id,
+			"spell_name": spell_name,
+			"spell_level": spell_level,
+			"category": "control",
+			"actor": actor_name,
+			"target": String(control_target.get("name", "")),
+			"target_id": String(control_target.get("id", "")),
+			"damage": 0,
+			"target_hp": int(control_target.get("hp", 0)),
+			"heal": 0,
+			"hp": int(hero.get("hp", 0)),
+			"area": false,
+			"slot_remaining": control_slot_remaining,
+			"decision_reason": reason,
+			"explanation": explanation
+		}
+		if not control_save.is_empty():
+			control_event["save_ability"] = control_save_ability
+			control_event["save_roll"] = int(control_save["roll"])
+			control_event["save_modifier"] = int(control_save["modifier"])
+			control_event["save_total"] = int(control_save["total"])
+			control_event["save_dc"] = control_save_dc
+			control_event["saved"] = bool(control_save["saved"])
+		battle_event.emit(control_event)
+		var control_saved := not control_save.is_empty() and bool(control_save.get("saved", false))
+		if not control_saved:
+			for condition in control_conditions:
+				_apply_condition(control_target, condition, spell_id)
+		return 2
 	if category != "damage":
 		return 0
 	var damage_dice := String(spell.get("damage_dice", ""))
@@ -778,9 +833,12 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 				"target_id": String(target.get("id", "")),
 			})
 		else:
-			# Состояние на цель («Наведённая цель»): только по выжившей цели.
-			for condition in damage_conditions:
-				_apply_condition(target, condition, spell_id)
+			# Состояние на цель («Наведённая цель» и дебаффы вроде «Отравления»):
+			# только по выжившей цели и только если она не преуспела в спасброске.
+			var target_saved := use_saves and bool(save_result.get("saved", false))
+			if not target_saved:
+				for condition in damage_conditions:
+					_apply_condition(target, condition, spell_id)
 	return 2
 
 # Характеристика спасброска заклинания из состояния `spell_state` (STR..CHA);
@@ -1010,7 +1068,11 @@ func _apply_condition(unit: Dictionary, condition: Dictionary, source: String = 
 		"duration_rounds": duration_rounds,
 		"defense_bonus": int(condition.get("defense_bonus", 0)),
 		"attack_advantage": bool(condition.get("attack_advantage", false)),
-		"attack_disadvantage": bool(condition.get("attack_disadvantage", false))
+		"attack_disadvantage": bool(condition.get("attack_disadvantage", false)),
+		# Преимущество «Наведённой цели» расходуется первым броском атаки по
+		# цели; постоянные состояния (blinded/restrained/prone/stunned/
+		# paralyzed) дают преимущество до конца длительности.
+		"consume_advantage": bool(condition.get("consume_advantage", condition_id == "condition_helped"))
 	}
 	var conditions: Dictionary = _conditions_of(unit)
 	conditions[condition_id] = entry
@@ -1054,8 +1116,10 @@ func _remove_condition(unit: Dictionary, condition_id: Variant, emit_expired: bo
 
 # Расходует преимущество атакующих против цели («Наведённая цель») после броска
 # атаки по ней — независимо от попадания (как `_consume_helped` в источнике).
-# Снимаются только состояния с флагом `attack_advantage` (остальные эффекты,
-# включая defense_bonus, не затрагиваются).
+# Снимаются только расходуемые состояния с флагом `attack_advantage`
+# (`consume_advantage`: по умолчанию true только для `condition_helped`;
+# blinded/restrained/prone/stunned/paralyzed сохраняются до конца длительности).
+# Остальные эффекты, включая defense_bonus, не затрагиваются.
 func _consume_attack_advantage(target: Dictionary) -> void:
 	if not rpg_conditions_enabled:
 		return
@@ -1063,7 +1127,17 @@ func _consume_attack_advantage(target: Dictionary) -> void:
 	var to_remove: Array = []
 	for key in conditions.keys():
 		var entry: Variant = conditions[key]
-		if typeof(entry) == TYPE_DICTIONARY and bool((entry as Dictionary).get("attack_advantage", false)):
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue
+		var entry_dict: Dictionary = entry
+		if not bool(entry_dict.get("attack_advantage", false)):
+			continue
+		var consumes := false
+		if entry_dict.has("consume_advantage"):
+			consumes = bool(entry_dict.get("consume_advantage", false))
+		else:
+			consumes = String(entry_dict.get("id", "")) == "condition_helped"
+		if consumes:
 			to_remove.append(key)
 	for condition_key in to_remove:
 		_remove_condition(target, condition_key, true, "consumed")
@@ -1135,6 +1209,26 @@ func _condition_attack_disadvantage(unit: Dictionary) -> bool:
 		if typeof(entry) == TYPE_DICTIONARY and bool((entry as Dictionary).get("attack_disadvantage", false)):
 			return true
 	return false
+
+# Живая цель для заклинания контроля: первый враг, у которого нет всех
+# состояний `condition_ids` заклинания; если таких нет — первая живая цель.
+func _control_target_for_spell(enemies: Array[Dictionary], spell: Dictionary) -> Dictionary:
+	var living := _living(enemies)
+	if living.is_empty():
+		return {}
+	var raw_ids: Variant = spell.get("condition_ids", [])
+	if typeof(raw_ids) != TYPE_ARRAY or (raw_ids as Array).is_empty():
+		return living[0]
+	for enemy in living:
+		var active: Dictionary = _conditions_of(enemy)
+		var has_all := true
+		for condition_value in (raw_ids as Array):
+			if not active.has(String(condition_value)):
+				has_all = false
+				break
+		if not has_all:
+			return enemy
+	return living[0]
 
 # Нормализованные состояния заклинания для указанной цели ("self" | "enemy").
 func _spell_condition_list(spell: Dictionary, target_kind: String) -> Array:
