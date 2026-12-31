@@ -7,6 +7,8 @@ const CharacterLifeService = preload("res://scripts/domain/character/character_l
 const GuildActivitiesLoader = preload("res://scripts/infrastructure/guild_activities_loader.gd")
 const GuildSimulationService = preload("res://scripts/domain/guild/guild_simulation_service.gd")
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
+const RpgCatalogLoader = preload("res://scripts/infrastructure/rpg/rpg_catalog_loader.gd")
+const RpgProfileModel = preload("res://scripts/domain/rpg/rpg_profile_model.gd")
 const SaveManager = preload("res://scripts/core/save_manager.gd")
 const SaveRepository = preload("res://scripts/infrastructure/save_repository.gd")
 # Commander influence actions map to CharacterLifeService events.
@@ -31,9 +33,13 @@ var guild_activities_loader = GuildActivitiesLoader.new()
 var guild_simulation_service := GuildSimulationService.new()
 var hero_content_loader = HeroContentLoader.new()
 var _life_model := CharacterLifeModel.new()
+var _rpg_loader = RpgCatalogLoader.new()
+var _rpg_model := RpgProfileModel.new()
+var _rpg_catalogs: Dictionary = {}
+var _rpg_catalogs_error := ""
 var _content_lives := {}
-var _content_lives_loaded := false
-var _content_life_attempted := false
+var _content_rpgs := {}
+var _content_heroes_attempted := false
 var _content_loader_owner: Object = null
 var guild_activities: Array[Dictionary] = []
 var guild_time := 0
@@ -57,10 +63,10 @@ func load_or_create() -> void:
 	guild_time = 0
 	floor_number = 1
 	gold = 100
-	_content_life_attempted = false
+	_content_heroes_attempted = false
 	if not is_same(_content_loader_owner, hero_content_loader):
 		_content_lives.clear()
-		_content_lives_loaded = false
+		_content_rpgs.clear()
 		_content_loader_owner = hero_content_loader
 	var saved: Dictionary = save_repository.load_game()
 	if saved.is_empty():
@@ -74,6 +80,7 @@ func load_or_create() -> void:
 			if typeof(hero_data) == TYPE_DICTIONARY:
 				var hero: Dictionary = hero_data
 				_migrate_legacy_life(hero)
+				_migrate_legacy_rpg(hero)
 				heroes.append(hero)
 	if heroes.is_empty():
 		_create_starting_party()
@@ -227,27 +234,79 @@ func _migrate_neutral_placeholder_life(hero: Dictionary) -> void:
 		return
 	hero["life"] = validation["life"]
 
-func _content_life_for_hero(hero_id: String) -> Dictionary:
-	if not _content_lives_loaded and not _content_life_attempted:
-		_content_life_attempted = true
-		var content_heroes: Variant = hero_content_loader.load_starting_party()
-		if typeof(content_heroes) == TYPE_ARRAY and not (content_heroes as Array).is_empty():
-			_content_lives_loaded = true
-			for content_hero in (content_heroes as Array):
-				if typeof(content_hero) != TYPE_DICTIONARY:
-					continue
-				var content_id := String((content_hero as Dictionary).get("id", ""))
-				var raw_life: Variant = (content_hero as Dictionary).get("life", null)
-				if content_id.is_empty() or typeof(raw_life) != TYPE_DICTIONARY:
-					continue
-				var life_validation := _life_model.validate(raw_life, content_id)
-				if not bool(life_validation["ok"]):
-					push_warning("Hero content life for %s is invalid: %s" % [content_id, String(life_validation["error"])])
-					continue
+func _ensure_content_heroes() -> void:
+	if _content_heroes_attempted:
+		return
+	_content_heroes_attempted = true
+	var content_heroes: Variant = hero_content_loader.load_starting_party()
+	if typeof(content_heroes) != TYPE_ARRAY or (content_heroes as Array).is_empty():
+		return
+	for content_hero in (content_heroes as Array):
+		if typeof(content_hero) != TYPE_DICTIONARY:
+			continue
+		var content_id := String((content_hero as Dictionary).get("id", ""))
+		if content_id.is_empty():
+			continue
+		var raw_life: Variant = (content_hero as Dictionary).get("life", null)
+		if typeof(raw_life) == TYPE_DICTIONARY:
+			var life_validation := _life_model.validate(raw_life, content_id)
+			if bool(life_validation["ok"]):
 				_content_lives[content_id] = (life_validation["life"] as Dictionary).duplicate(true)
+			else:
+				push_warning("Hero content life for %s is invalid: %s" % [content_id, String(life_validation["error"])])
+		var raw_rpg: Variant = (content_hero as Dictionary).get("rpg", null)
+		if typeof(raw_rpg) == TYPE_DICTIONARY and not (raw_rpg as Dictionary).is_empty():
+			_content_rpgs[content_id] = (raw_rpg as Dictionary).duplicate(true)
+
+func _content_life_for_hero(hero_id: String) -> Dictionary:
+	_ensure_content_heroes()
 	if _content_lives.has(hero_id):
 		return (_content_lives[hero_id] as Dictionary).duplicate(true)
 	return {}
+
+func _get_rpg_catalogs() -> Dictionary:
+	if not _rpg_catalogs.is_empty():
+		return _rpg_catalogs
+	var loaded: Dictionary = _rpg_loader.load_all()
+	if loaded.is_empty():
+		_rpg_catalogs_error = _rpg_loader.last_error
+		return {}
+	_rpg_catalogs = loaded
+	_rpg_catalogs_error = ""
+	return _rpg_catalogs
+
+func _content_rpg_for_hero(hero_id: String) -> Dictionary:
+	_ensure_content_heroes()
+	if _content_rpgs.has(hero_id):
+		return (_content_rpgs[hero_id] as Dictionary).duplicate(true)
+	return {}
+
+# Legacy saves (schema v1) have no hero.rpg block; restore the authored RPG profile
+# from data/heroes.json by hero id the same way legacy life is restored. Unknown ids
+# and saves that already carry a non-empty rpg are left untouched. Restored profiles
+# are validated against the RPG catalogs at the hero level; invalid content is skipped.
+func _migrate_legacy_rpg(hero: Dictionary) -> void:
+	var raw_existing: Variant = hero.get("rpg", null)
+	if raw_existing != null:
+		if not (typeof(raw_existing) == TYPE_DICTIONARY and (raw_existing as Dictionary).is_empty()):
+			return
+		hero.erase("rpg")
+	var hero_id := String(hero.get("id", "")).strip_edges()
+	if hero_id.is_empty():
+		return
+	var content_rpg := _content_rpg_for_hero(hero_id)
+	if content_rpg.is_empty():
+		return
+	var catalogs := _get_rpg_catalogs()
+	if catalogs.is_empty():
+		push_warning("Legacy rpg migration skipped for %s: RPG catalogs unavailable (%s)" % [hero_id, _rpg_catalogs_error])
+		return
+	var hero_level: Variant = hero.get("level", 1)
+	var validation: Dictionary = _rpg_model.validate(content_rpg, catalogs, hero_level, "hero %s rpg" % hero_id)
+	if not bool(validation["ok"]):
+		push_warning("Legacy rpg migration skipped for %s: %s" % [hero_id, String(validation["error"])])
+		return
+	hero["rpg"] = (validation["profile"] as Dictionary).duplicate(true)
 
 func _migrate_legacy_goal_triggers(hero: Dictionary) -> void:
 	var raw_life: Variant = hero.get("life", null)

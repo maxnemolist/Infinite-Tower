@@ -8,6 +8,11 @@ const TEST_PATH := "user://content_tests/heroes_case.json"
 var _passed := 0
 var _failed := 0
 
+class BrokenRpgLoader:
+	var last_error := "fake rpg catalogs failure"
+	func load_all(_base_dir: String = "") -> Dictionary:
+		return {}
+
 func _init() -> void:
 	var dir_error := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(TEST_DIR))
 	if dir_error != OK and DirAccess.open(TEST_DIR) == null:
@@ -21,8 +26,11 @@ func _init() -> void:
 
 func _run_tests() -> void:
 	_test_real_content_file()
+	_test_real_content_rpg()
 	_test_missing_file()
 	_test_invalid_cases()
+	_test_invalid_rpg_cases()
+	_test_broken_rpg_catalogs()
 	_test_custom_valid_hero()
 
 func _check(condition: bool, message: String) -> void:
@@ -52,6 +60,52 @@ func _write_case(payload: Variant) -> bool:
 
 func _valid_hero() -> Dictionary:
 	return {"id": "h001", "name": "Рейн", "class": "Воин", "rarity": "R", "hp": 145, "attack": 22, "defense": 8}
+
+func _valid_rpg() -> Dictionary:
+	return {
+		"race_id": "race_human",
+		"class_id": "class_warrior",
+		"subclass_id": "subclass_vanguard",
+		"background_id": "background_veteran_guard",
+		"ability_scores": {"STR": 15, "DEX": 12, "CON": 14, "INT": 10, "WIS": 13, "CHA": 8},
+		"skills": ["skill_athletics", "skill_perception", "skill_survival"],
+		"proficiencies": ["armor_light", "armor_medium", "armor_heavy", "shield", "weapons_simple", "weapons_martial"],
+		"known_spells": [],
+		"abilities": ["ability_second_wind"],
+		"equipment": {"weapon": "item_guard_blade", "armor": "item_leather_armor", "trinket": "item_scout_lantern"}
+	}
+
+func _test_real_content_rpg() -> void:
+	var loader = HeroContentLoader.new()
+	var heroes: Array[Dictionary] = loader.load_starting_party()
+	_check(heroes.size() == 5 and loader.last_error.is_empty(), "rpg: real content loads")
+	if heroes.size() != 5:
+		return
+	for hero in heroes:
+		_check(typeof(hero.get("rpg", null)) == TYPE_DICTIONARY, "rpg: %s has rpg block" % String(hero.get("id", "")))
+		_check(typeof(hero.get("life", null)) == TYPE_DICTIONARY, "rpg: %s keeps life block" % String(hero.get("id", "")))
+	var first_rpg: Dictionary = heroes[0].get("rpg", {})
+	_check(String(first_rpg.get("race_id", "")) == "race_human", "rpg: h001 race human")
+	_check(String(first_rpg.get("class_id", "")) == "class_warrior", "rpg: h001 class warrior")
+	_check(String(first_rpg.get("subclass_id", "")) == "subclass_vanguard", "rpg: h001 subclass vanguard")
+	_check(String(first_rpg.get("background_id", "")) == "background_veteran_guard", "rpg: h001 background")
+	_check((first_rpg.get("ability_scores", {}) as Dictionary).size() == 6, "rpg: h001 six ability scores")
+	_check((first_rpg.get("abilities", []) as Array) == ["ability_second_wind"], "rpg: h001 abilities at level 1")
+	_check(not first_rpg.has("personality"), "rpg: h001 rpg does not mix life")
+	_check(not (heroes[0].get("life", {}) as Dictionary).has("race_id"), "rpg: h001 life does not mix rpg")
+	var archer_rpg: Dictionary = heroes[1].get("rpg", {})
+	_check(String(archer_rpg.get("race_id", "")) == "race_elf" and String(archer_rpg.get("class_id", "")) == "class_archer", "rpg: h002 elf archer")
+	_check(String(archer_rpg.get("subclass_id", "")) == "subclass_shadow_master", "rpg: h002 shadow master")
+	var mage_rpg: Dictionary = heroes[2].get("rpg", {})
+	_check(String(mage_rpg.get("class_id", "")) == "class_mage", "rpg: h003 mage")
+	_check(mage_rpg.has("subclass_id") and mage_rpg["subclass_id"] == null, "rpg: h003 no subclass")
+	_check((mage_rpg.get("known_spells", []) as Array).size() == 3, "rpg: h003 known spells")
+	var support_rpg: Dictionary = heroes[3].get("rpg", {})
+	_check(String(support_rpg.get("class_id", "")) == "class_support" and String(support_rpg.get("subclass_id", "")) == "subclass_hearth_keeper", "rpg: h004 support hearth keeper")
+	var guardian_rpg: Dictionary = heroes[4].get("rpg", {})
+	_check(String(guardian_rpg.get("race_id", "")) == "race_dwarf" and String(guardian_rpg.get("class_id", "")) == "class_guardian", "rpg: h005 dwarf guardian")
+	_check(guardian_rpg.has("subclass_id") and guardian_rpg["subclass_id"] == null, "rpg: h005 no subclass")
+	_check((guardian_rpg.get("abilities", []) as Array) == ["ability_lay_on_hands"], "rpg: h005 abilities at level 1")
 
 func _test_real_content_file() -> void:
 	var loader = HeroContentLoader.new()
@@ -140,6 +194,82 @@ func _test_invalid_cases() -> void:
 		_check(heroes.is_empty(), "invalid (%s): empty result" % case_name)
 		_check(not loader.last_error.is_empty(), "invalid (%s): error reported" % case_name)
 
+func _test_invalid_rpg_cases() -> void:
+	var loader = HeroContentLoader.new()
+	var base_hero := _valid_hero()
+	var cases: Array[Dictionary] = []
+	var not_object := base_hero.duplicate(true)
+	not_object["rpg"] = "strong"
+	cases.append({"name": "rpg not object", "hero": not_object})
+	var unknown_race := base_hero.duplicate(true)
+	unknown_race["rpg"] = _valid_rpg()
+	unknown_race["rpg"]["race_id"] = "race_missing"
+	cases.append({"name": "rpg unknown race", "hero": unknown_race})
+	var wrong_subclass := base_hero.duplicate(true)
+	wrong_subclass["rpg"] = _valid_rpg()
+	wrong_subclass["rpg"]["subclass_id"] = "subclass_hearth_keeper"
+	cases.append({"name": "rpg subclass of another class", "hero": wrong_subclass})
+	var low_level_ability := base_hero.duplicate(true)
+	low_level_ability["rpg"] = _valid_rpg()
+	low_level_ability["rpg"]["abilities"] = ["ability_action_surge"]
+	cases.append({"name": "rpg ability level requirement", "hero": low_level_ability})
+	var foreign_ability := base_hero.duplicate(true)
+	foreign_ability["rpg"] = _valid_rpg()
+	foreign_ability["rpg"]["abilities"] = ["ability_favored_enemy"]
+	cases.append({"name": "rpg ability of another class", "hero": foreign_ability})
+	var missing_background_skill := base_hero.duplicate(true)
+	missing_background_skill["rpg"] = _valid_rpg()
+	missing_background_skill["rpg"]["skills"] = ["skill_athletics", "skill_survival"]
+	cases.append({"name": "rpg missing background skill", "hero": missing_background_skill})
+	var foreign_skill := base_hero.duplicate(true)
+	foreign_skill["rpg"] = _valid_rpg()
+	foreign_skill["rpg"]["skills"] = ["skill_athletics", "skill_perception", "skill_arcana"]
+	cases.append({"name": "rpg skill not allowed", "hero": foreign_skill})
+	var unknown_item := base_hero.duplicate(true)
+	unknown_item["rpg"] = _valid_rpg()
+	unknown_item["rpg"]["equipment"]["weapon"] = "item_missing"
+	cases.append({"name": "rpg unknown item", "hero": unknown_item})
+	var wrong_weapon_slot := base_hero.duplicate(true)
+	wrong_weapon_slot["rpg"] = _valid_rpg()
+	wrong_weapon_slot["rpg"]["equipment"]["weapon"] = "item_leather_armor"
+	cases.append({"name": "rpg wrong weapon slot", "hero": wrong_weapon_slot})
+	var unknown_field := base_hero.duplicate(true)
+	unknown_field["rpg"] = _valid_rpg()
+	unknown_field["rpg"]["extra"] = true
+	cases.append({"name": "rpg unknown field", "hero": unknown_field})
+	var missing_field := base_hero.duplicate(true)
+	missing_field["rpg"] = _valid_rpg()
+	missing_field["rpg"].erase("equipment")
+	cases.append({"name": "rpg missing equipment", "hero": missing_field})
+	var bad_score := base_hero.duplicate(true)
+	bad_score["rpg"] = _valid_rpg()
+	bad_score["rpg"]["ability_scores"]["STR"] = 99
+	cases.append({"name": "rpg ability score out of range", "hero": bad_score})
+	for test_case in cases:
+		var payload := {"schema_version": 1, "heroes": [test_case["hero"]]}
+		if not _write_case(payload):
+			continue
+		var heroes: Array[Dictionary] = loader.load_starting_party(TEST_PATH)
+		var case_name := String(test_case["name"])
+		_check(heroes.is_empty(), "invalid rpg (%s): empty result" % case_name)
+		_check(not loader.last_error.is_empty(), "invalid rpg (%s): error reported" % case_name)
+		_check(loader.last_error.contains("rpg"), "invalid rpg (%s): error context" % case_name)
+
+func _test_broken_rpg_catalogs() -> void:
+	var loader = HeroContentLoader.new()
+	loader._rpg_loader = BrokenRpgLoader.new()
+	var heroes: Array[Dictionary] = loader.load_starting_party()
+	_check(heroes.is_empty(), "broken rpg catalogs: real content rejected")
+	_check(loader.last_error.contains("RPG-каталоги"), "broken rpg catalogs: error mentions RPG catalogs")
+	var legacy_payload := {"schema_version": 1, "heroes": [_valid_hero()]}
+	if not _write_case(legacy_payload):
+		return
+	var legacy_loader = HeroContentLoader.new()
+	legacy_loader._rpg_loader = BrokenRpgLoader.new()
+	var legacy_heroes: Array[Dictionary] = legacy_loader.load_starting_party(TEST_PATH)
+	_check(legacy_heroes.size() == 1 and legacy_loader.last_error.is_empty(), "broken rpg catalogs: hero without rpg still loads")
+	_check(not legacy_heroes.is_empty() and not legacy_heroes[0].has("rpg"), "broken rpg catalogs: legacy hero has no rpg")
+
 func _test_custom_valid_hero() -> void:
 	var payload := {
 		"schema_version": 1,
@@ -160,7 +290,32 @@ func _test_custom_valid_hero() -> void:
 		_check(int(hero.get("hp", 0)) == 77 and int(hero.get("max_hp", 0)) == 77, "custom: float numbers normalized")
 		_check(typeof(hero.get("hp")) == TYPE_INT, "custom: hp is int")
 		_check(int(hero.get("level", 0)) == 1 and bool(hero.get("alive", false)), "custom: defaults set")
+		_check(not hero.has("rpg"), "custom: legacy hero without rpg stays without rpg")
 		var default_life: Dictionary = hero.get("life", {})
 		_check(not default_life.is_empty(), "custom: default life added")
 		_check(int((default_life.get("state", {}) as Dictionary).get("mood", -1)) == 50, "custom: default life mood")
 		_check((default_life.get("goals", []) as Array).is_empty(), "custom: default life has no goals")
+	var with_rpg_payload := {
+		"schema_version": 1,
+		"heroes": [
+			{
+				"id": "h901",
+				"name": "Рейн II",
+				"class": "Воин",
+				"rarity": "R",
+				"hp": 120,
+				"attack": 20,
+				"defense": 7,
+				"rpg": _valid_rpg()
+			}
+		]
+	}
+	if not _write_case(with_rpg_payload):
+		return
+	var rpg_loader = HeroContentLoader.new()
+	var rpg_heroes: Array[Dictionary] = rpg_loader.load_starting_party(TEST_PATH)
+	_check(rpg_heroes.size() == 1 and rpg_loader.last_error.is_empty(), "custom rpg: hero with rpg loads")
+	if rpg_heroes.size() == 1:
+		var rpg_hero: Dictionary = rpg_heroes[0]
+		_check(typeof(rpg_hero.get("rpg", null)) == TYPE_DICTIONARY, "custom rpg: rpg block present")
+		_check(String((rpg_hero.get("rpg", {}) as Dictionary).get("class_id", "")) == "class_warrior", "custom rpg: class normalized")

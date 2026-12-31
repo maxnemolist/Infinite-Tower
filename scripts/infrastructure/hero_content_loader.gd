@@ -1,6 +1,8 @@
 extends RefCounted
 
 const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
+const RpgCatalogLoader = preload("res://scripts/infrastructure/rpg/rpg_catalog_loader.gd")
+const RpgProfileModel = preload("res://scripts/domain/rpg/rpg_profile_model.gd")
 
 const DEFAULT_PATH := "res://data/heroes.json"
 const SUPPORTED_SCHEMA_VERSION := 1
@@ -10,6 +12,10 @@ const REQUIRED_NUMERIC_FIELDS := ["hp", "attack", "defense"]
 
 var last_error := ""
 var _life_model := CharacterLifeModel.new()
+var _rpg_loader = RpgCatalogLoader.new()
+var _rpg_model := RpgProfileModel.new()
+var _rpg_catalogs: Dictionary = {}
+var _rpg_catalogs_error := ""
 
 func load_starting_party(path: String = DEFAULT_PATH) -> Array[Dictionary]:
 	last_error = ""
@@ -76,24 +82,49 @@ func _normalize_hero(raw: Variant, index: int) -> Dictionary:
 	var life_result := _life_model.validate(source.get("life", null), hero_id)
 	if not bool(life_result["ok"]):
 		return {"ok": false, "error": "у героя #%d некорректные данные личности: %s" % [index + 1, String(life_result["error"])], "hero": {}}
-	return {
-		"ok": true,
-		"error": "",
-		"hero": {
-			"id": hero_id,
-			"name": String(source["name"]).strip_edges(),
-			"class": String(source["class"]).strip_edges(),
-			"rarity": String(source["rarity"]).strip_edges(),
-			"level": 1,
-			"hp": hp,
-			"max_hp": hp,
-			"attack": attack,
-			"defense": defense,
-			"alive": true,
-			"xp": 0,
-			"life": life_result["life"]
-		}
+	var rpg_result := _normalize_rpg(source, hero_id, index)
+	if not bool(rpg_result["ok"]):
+		return {"ok": false, "error": String(rpg_result["error"]), "hero": {}}
+	var hero := {
+		"id": hero_id,
+		"name": String(source["name"]).strip_edges(),
+		"class": String(source["class"]).strip_edges(),
+		"rarity": String(source["rarity"]).strip_edges(),
+		"level": 1,
+		"hp": hp,
+		"max_hp": hp,
+		"attack": attack,
+		"defense": defense,
+		"alive": true,
+		"xp": 0,
+		"life": life_result["life"]
 	}
+	if not (rpg_result["rpg"] as Dictionary).is_empty():
+		hero["rpg"] = rpg_result["rpg"]
+	return {"ok": true, "error": "", "hero": hero}
+
+func _normalize_rpg(source: Dictionary, hero_id: String, index: int) -> Dictionary:
+	if not source.has("rpg") or source["rpg"] == null:
+		return {"ok": true, "rpg": {}}
+	var catalogs := _get_rpg_catalogs()
+	if catalogs.is_empty():
+		return {"ok": false, "error": "у героя #%d не удалось загрузить RPG-каталоги: %s" % [index + 1, _rpg_catalogs_error], "rpg": {}}
+	var result: Dictionary = _rpg_model.validate(source["rpg"], catalogs, 1, "герой #%d (%s) rpg" % [index + 1, hero_id])
+	if not bool(result["ok"]):
+		return {"ok": false, "error": String(result["error"]), "rpg": {}}
+	return {"ok": true, "rpg": result["profile"]}
+
+func _get_rpg_catalogs() -> Dictionary:
+	# Cache only successful catalog loads; a failed load is retried on the next call.
+	if not _rpg_catalogs.is_empty():
+		return _rpg_catalogs
+	var loaded: Dictionary = _rpg_loader.load_all()
+	if loaded.is_empty():
+		_rpg_catalogs_error = _rpg_loader.last_error
+		return {}
+	_rpg_catalogs = loaded
+	_rpg_catalogs_error = ""
+	return _rpg_catalogs
 
 func _is_integral_number(value: Variant) -> bool:
 	if typeof(value) == TYPE_INT:

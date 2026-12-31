@@ -1,0 +1,448 @@
+extends SceneTree
+
+const SaveManager = preload("res://scripts/core/save_manager.gd")
+const GameSession = preload("res://scripts/application/game_session.gd")
+
+const TEST_DIR := "user://rpg_persistence_tests"
+const TEST_PATH := "user://rpg_persistence_tests/save_rpg.json"
+const TEST_PATH_SESSION := "user://rpg_persistence_tests/session_rpg.json"
+
+var _passed := 0
+var _failed := 0
+
+class BrokenRpgLoader:
+	var last_error := "fake rpg catalogs failure"
+	func load_all(_base_dir: String = "") -> Dictionary:
+		return {}
+
+func _init() -> void:
+	var dir_error := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(TEST_DIR))
+	if dir_error != OK and DirAccess.open(TEST_DIR) == null:
+		printerr("FAIL: unable to create test directory %s (error %d)" % [TEST_DIR, dir_error])
+		quit(1)
+		return
+	_run_tests()
+	_cleanup()
+	print("\nRpgPersistence tests: %d passed, %d failed" % [_passed, _failed])
+	quit(1 if _failed > 0 else 0)
+
+func _run_tests() -> void:
+	_test_save_manager_roundtrip_with_rpg()
+	_test_save_manager_rejects_invalid_rpg()
+	_test_legacy_saves_without_rpg()
+	_test_null_rpg_normalized_away()
+	_test_future_schema_unsupported()
+	_test_game_session_legacy_rpg_migration()
+	_test_game_session_keeps_existing_rpg()
+	_test_game_session_unknown_hero_has_no_rpg()
+	_test_new_session_has_rpg_and_roundtrip()
+	_test_broken_rpg_catalogs()
+	_test_level_cap()
+	_test_null_rpg_on_disk()
+
+func _check(condition: bool, message: String) -> void:
+	if condition:
+		_passed += 1
+	else:
+		_failed += 1
+		printerr("FAIL: " + message)
+
+func _cleanup() -> void:
+	var dir := DirAccess.open(TEST_DIR)
+	if dir == null:
+		return
+	for file_name in dir.get_files():
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_DIR + "/" + file_name))
+
+func _write_raw(path: String, text: String) -> bool:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		_failed += 1
+		printerr("FAIL: unable to write %s" % path)
+		return false
+	file.store_string(text)
+	file.close()
+	return true
+
+func _read_json(path: String) -> Dictionary:
+	var text := FileAccess.get_file_as_string(path)
+	var parsed: Variant = JSON.parse_string(text)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		_failed += 1
+		printerr("FAIL: unable to parse %s" % path)
+		return {}
+	return parsed
+
+func _valid_rpg() -> Dictionary:
+	return {
+		"race_id": "race_human",
+		"class_id": "class_warrior",
+		"subclass_id": "subclass_vanguard",
+		"background_id": "background_veteran_guard",
+		"ability_scores": {"STR": 15, "DEX": 12, "CON": 14, "INT": 10, "WIS": 13, "CHA": 8},
+		"skills": ["skill_athletics", "skill_perception", "skill_survival"],
+		"proficiencies": ["armor_light", "armor_medium", "armor_heavy", "shield", "weapons_simple", "weapons_martial"],
+		"known_spells": [],
+		"abilities": ["ability_second_wind"],
+		"equipment": {"weapon": "item_guard_blade", "armor": "item_leather_armor", "trinket": "item_scout_lantern"}
+	}
+
+func _hero_with_rpg(hero_id: String = "h001", level: int = 1) -> Dictionary:
+	var hero := {
+		"id": hero_id,
+		"name": "Рейн",
+		"class": "Воин",
+		"level": level,
+		"hp": 145,
+		"max_hp": 145,
+		"attack": 22,
+		"defense": 8,
+		"alive": true,
+		"xp": 0
+	}
+	if hero_id == "h001":
+		hero["rpg"] = _valid_rpg()
+	return hero
+
+func _legacy_hero(hero_id: String = "h001") -> Dictionary:
+	return {
+		"id": hero_id,
+		"name": "Рейн",
+		"class": "Воин",
+		"level": 1,
+		"hp": 145,
+		"max_hp": 145,
+		"attack": 22,
+		"defense": 8,
+		"alive": true,
+		"xp": 0
+	}
+
+func _state(hero: Dictionary) -> Dictionary:
+	return {"heroes": [hero], "floor": 1, "gold": 100, "guild_time": 0}
+
+func _test_save_manager_roundtrip_with_rpg() -> void:
+	_cleanup()
+	var manager = SaveManager.new(TEST_PATH)
+	var hero := _hero_with_rpg("h001", 1)
+	_check(manager.save_game(_state(hero)), "roundtrip: save with rpg succeeds")
+	_check(FileAccess.file_exists(TEST_PATH), "roundtrip: save file written")
+	var loaded: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManager.LOAD_OK, "roundtrip: load OK")
+	_check(int(loaded.get("schema_version", 0)) == 2, "roundtrip: schema_version 2")
+	var heroes: Array = loaded.get("heroes", [])
+	_check(heroes.size() == 1, "roundtrip: one hero loaded")
+	if heroes.size() == 1:
+		var loaded_hero: Dictionary = heroes[0]
+		var rpg: Dictionary = loaded_hero.get("rpg", {})
+		_check(not rpg.is_empty(), "roundtrip: rpg present")
+		_check(String(rpg.get("race_id", "")) == "race_human", "roundtrip: race preserved")
+		_check(String(rpg.get("class_id", "")) == "class_warrior", "roundtrip: class preserved")
+		_check(String(rpg.get("subclass_id", "")) == "subclass_vanguard", "roundtrip: subclass preserved")
+		_check(String(rpg.get("background_id", "")) == "background_veteran_guard", "roundtrip: background preserved")
+		_check((rpg.get("ability_scores", {}) as Dictionary).size() == 6, "roundtrip: ability scores preserved")
+		_check((rpg.get("abilities", []) as Array) == ["ability_second_wind"], "roundtrip: abilities preserved")
+		_check(String((rpg.get("equipment", {}) as Dictionary).get("weapon", "")) == "item_guard_blade", "roundtrip: equipment preserved")
+		var life: Dictionary = loaded_hero.get("life", {})
+		_check(not life.is_empty(), "roundtrip: life still present")
+		_check(not rpg.has("personality") and not life.has("rpg"), "roundtrip: life and rpg stay separate")
+	var raw_file := _read_json(TEST_PATH)
+	_check(int(raw_file.get("schema_version", 0)) == 2, "roundtrip: file schema 2")
+	_check(not ((raw_file.get("heroes", []) as Array)[0] as Dictionary).get("rpg", {}).is_empty(), "roundtrip: file stores rpg")
+	_cleanup()
+
+func _test_save_manager_rejects_invalid_rpg() -> void:
+	_cleanup()
+	var manager = SaveManager.new(TEST_PATH)
+	var bad_hero := _hero_with_rpg("h001", 1)
+	(bad_hero["rpg"] as Dictionary)["race_id"] = "race_missing"
+	_check(not manager.save_game(_state(bad_hero)), "invalid rpg: save rejected")
+	_check(manager.last_save_error.contains("rpg"), "invalid rpg: save error mentions rpg")
+	_check(not FileAccess.file_exists(TEST_PATH), "invalid rpg: no file written")
+	var high_level_ability := _hero_with_rpg("h001", 1)
+	(high_level_ability["rpg"] as Dictionary)["abilities"] = ["ability_action_surge"]
+	_check(not manager.save_game(_state(high_level_ability)), "invalid rpg: ability level requirement rejected")
+	var level_two := _hero_with_rpg("h001", 2)
+	(level_two["rpg"] as Dictionary)["abilities"] = ["ability_second_wind", "ability_action_surge"]
+	var level_two_manager = SaveManager.new(TEST_PATH)
+	_check(level_two_manager.save_game(_state(level_two)), "invalid rpg: level 2 action surge accepted")
+	_cleanup()
+	var raw := {
+		"version": 1,
+		"schema_version": 2,
+		"heroes": [bad_hero],
+		"floor": 1,
+		"gold": 100
+	}
+	if not _write_raw(TEST_PATH, JSON.stringify(raw)):
+		return
+	var load_manager = SaveManager.new(TEST_PATH)
+	var loaded: Dictionary = load_manager.load_game()
+	_check(loaded.is_empty(), "invalid rpg: crafted save load rejected")
+	_check(load_manager.last_load_status == SaveManager.LOAD_INVALID_STRUCTURE, "invalid rpg: INVALID_STRUCTURE status")
+	_check(not load_manager.last_archived_path.is_empty() and FileAccess.file_exists(load_manager.last_archived_path), "invalid rpg: bad save archived")
+	_cleanup()
+
+func _test_legacy_saves_without_rpg() -> void:
+	_cleanup()
+	var legacy_v1 := {
+		"version": 1,
+		"schema_version": 1,
+		"heroes": [_legacy_hero("h001")],
+		"floor": 2,
+		"gold": 150
+	}
+	if not _write_raw(TEST_PATH, JSON.stringify(legacy_v1)):
+		return
+	var manager = SaveManager.new(TEST_PATH)
+	var loaded: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManager.LOAD_OK, "legacy v1: loads OK")
+	_check(int(loaded.get("schema_version", 0)) == 2, "legacy v1: migrated to schema 2")
+	var heroes: Array = loaded.get("heroes", [])
+	_check(heroes.size() == 1 and not (heroes[0] as Dictionary).has("rpg"), "legacy v1: hero has no rpg")
+	_check(manager.save_game({"heroes": loaded["heroes"], "floor": loaded["floor"], "gold": loaded["gold"]}), "legacy v1: save after migration succeeds")
+	var saved := _read_json(TEST_PATH)
+	_check(int(saved.get("schema_version", 0)) == 2, "legacy v1: saved as schema 2")
+	_check(not ((saved.get("heroes", []) as Array)[0] as Dictionary).has("rpg"), "legacy v1: rpg stays optional")
+	var reloaded: Dictionary = SaveManager.new(TEST_PATH).load_game()
+	_check(not reloaded.is_empty() and not ((reloaded.get("heroes", []) as Array)[0] as Dictionary).has("rpg"), "legacy v1: reload keeps no rpg")
+	_cleanup()
+	var legacy_v0 := {
+		"version": 1,
+		"heroes": [_legacy_hero("h001")],
+		"floor": 1,
+		"gold": 100
+	}
+	if not _write_raw(TEST_PATH, JSON.stringify(legacy_v0)):
+		return
+	var manager_v0 = SaveManager.new(TEST_PATH)
+	var loaded_v0: Dictionary = manager_v0.load_game()
+	_check(manager_v0.last_load_status == SaveManager.LOAD_OK and int(loaded_v0.get("schema_version", 0)) == 2, "legacy v0: migrates to schema 2")
+	_cleanup()
+
+func _test_null_rpg_normalized_away() -> void:
+	_cleanup()
+	var hero := _legacy_hero("h001")
+	hero["rpg"] = null
+	var manager = SaveManager.new(TEST_PATH)
+	_check(manager.save_game(_state(hero)), "null rpg: save accepted")
+	var loaded: Dictionary = manager.load_game()
+	var heroes: Array = loaded.get("heroes", [])
+	_check(heroes.size() == 1 and not (heroes[0] as Dictionary).has("rpg"), "null rpg: normalized away")
+	var raw := _read_json(TEST_PATH)
+	_check(not ((raw.get("heroes", []) as Array)[0] as Dictionary).has("rpg"), "null rpg: not persisted")
+	_cleanup()
+
+func _test_future_schema_unsupported() -> void:
+	_cleanup()
+	var future := {
+		"version": 1,
+		"schema_version": 3,
+		"heroes": [_hero_with_rpg("h001", 1)],
+		"floor": 1,
+		"gold": 100
+	}
+	if not _write_raw(TEST_PATH, JSON.stringify(future)):
+		return
+	var manager = SaveManager.new(TEST_PATH)
+	var loaded: Dictionary = manager.load_game()
+	_check(loaded.is_empty(), "future schema: load empty")
+	_check(manager.last_load_status == SaveManager.LOAD_UNSUPPORTED_VERSION, "future schema: unsupported status")
+	_check(manager.last_found_version == 3, "future schema: found version 3")
+	_check(not manager.last_archived_path.is_empty() and FileAccess.file_exists(manager.last_archived_path), "future schema: archived")
+	_cleanup()
+
+func _test_game_session_legacy_rpg_migration() -> void:
+	_cleanup()
+	var legacy := {
+		"version": 1,
+		"schema_version": 1,
+		"heroes": [_legacy_hero("h001")],
+		"floor": 2,
+		"gold": 140
+	}
+	if not _write_raw(TEST_PATH_SESSION, JSON.stringify(legacy)):
+		return
+	var session = GameSession.new(TEST_PATH_SESSION)
+	session.load_or_create()
+	_check(session.heroes.size() == 1, "session legacy: one hero")
+	if session.heroes.size() == 1:
+		var hero: Dictionary = session.heroes[0]
+		var rpg: Dictionary = hero.get("rpg", {})
+		_check(not rpg.is_empty(), "session legacy: rpg restored from content")
+		_check(String(rpg.get("race_id", "")) == "race_human", "session legacy: content race restored")
+		_check(String(rpg.get("class_id", "")) == "class_warrior", "session legacy: content class restored")
+		_check(String(rpg.get("subclass_id", "")) == "subclass_vanguard", "session legacy: content subclass restored")
+		var life: Dictionary = hero.get("life", {})
+		_check(not life.is_empty() and int((life.get("personality", {}) as Dictionary).get("traits", {}).get("courage", -1)) == 82, "session legacy: life still migrated")
+	_check(session.save_progress(), "session legacy: save after rpg migration succeeds")
+	var saved := _read_json(TEST_PATH_SESSION)
+	_check(int(saved.get("schema_version", 0)) == 2, "session legacy: file schema 2")
+	_check(not ((saved.get("heroes", []) as Array)[0] as Dictionary).get("rpg", {}).is_empty(), "session legacy: rpg persisted")
+	var reloaded_session = GameSession.new(TEST_PATH_SESSION)
+	reloaded_session.load_or_create()
+	_check(reloaded_session.heroes.size() == 1 and not (reloaded_session.heroes[0].get("rpg", {}) as Dictionary).is_empty(), "session legacy: rpg survives reload")
+	_cleanup()
+
+func _test_game_session_keeps_existing_rpg() -> void:
+	_cleanup()
+	var hero := _legacy_hero("h001")
+	hero["rpg"] = _valid_rpg()
+	(hero["rpg"] as Dictionary)["race_id"] = "race_elf"
+	(hero["rpg"] as Dictionary)["skills"] = ["skill_athletics", "skill_perception", "skill_survival"]
+	var legacy := {
+		"version": 1,
+		"schema_version": 1,
+		"heroes": [hero],
+		"floor": 1,
+		"gold": 100
+	}
+	if not _write_raw(TEST_PATH_SESSION, JSON.stringify(legacy)):
+		return
+	var session = GameSession.new(TEST_PATH_SESSION)
+	session.load_or_create()
+	_check(session.heroes.size() == 1, "session existing rpg: one hero")
+	if session.heroes.size() == 1:
+		var loaded_rpg: Dictionary = session.heroes[0].get("rpg", {})
+		_check(String(loaded_rpg.get("race_id", "")) == "race_elf", "session existing rpg: not overwritten by content")
+	_cleanup()
+
+func _test_game_session_unknown_hero_has_no_rpg() -> void:
+	_cleanup()
+	var legacy := {
+		"version": 1,
+		"schema_version": 1,
+		"heroes": [_legacy_hero("h999")],
+		"floor": 1,
+		"gold": 100
+	}
+	if not _write_raw(TEST_PATH_SESSION, JSON.stringify(legacy)):
+		return
+	var session = GameSession.new(TEST_PATH_SESSION)
+	session.load_or_create()
+	_check(session.heroes.size() == 1, "session unknown hero: one hero")
+	if session.heroes.size() == 1:
+		_check(not session.heroes[0].has("rpg"), "session unknown hero: rpg stays absent")
+	_check(session.save_progress(), "session unknown hero: save without rpg succeeds")
+	var reloaded = GameSession.new(TEST_PATH_SESSION)
+	reloaded.load_or_create()
+	_check(reloaded.heroes.size() == 1 and not reloaded.heroes[0].has("rpg"), "session unknown hero: reload keeps no rpg")
+	_cleanup()
+
+func _test_new_session_has_rpg_and_roundtrip() -> void:
+	_cleanup()
+	var session = GameSession.new(TEST_PATH_SESSION)
+	session.load_or_create()
+	_check(session.heroes.size() == 5, "new session: five content heroes")
+	var all_have_rpg := true
+	for hero in session.heroes:
+		if typeof(hero.get("rpg", null)) != TYPE_DICTIONARY or (hero.get("rpg", {}) as Dictionary).is_empty():
+			all_have_rpg = false
+	_check(all_have_rpg, "new session: every hero has rpg")
+	_check(String((session.heroes[0].get("rpg", {}) as Dictionary).get("class_id", "")) == "class_warrior", "new session: h001 class_warrior")
+	_check(session.save_progress(), "new session: save with rpg succeeds")
+	var saved := _read_json(TEST_PATH_SESSION)
+	_check(int(saved.get("schema_version", 0)) == 2, "new session: schema 2 on disk")
+	var reloaded = GameSession.new(TEST_PATH_SESSION)
+	reloaded.load_or_create()
+	_check(reloaded.heroes.size() == 5, "new session: five heroes after reload")
+	if reloaded.heroes.size() == 5:
+		_check(String((reloaded.heroes[0].get("rpg", {}) as Dictionary).get("race_id", "")) == "race_human", "new session: rpg survives save/load")
+		_check(String((reloaded.heroes[1].get("rpg", {}) as Dictionary).get("race_id", "")) == "race_elf", "new session: h002 rpg survives")
+	_cleanup()
+
+func _test_broken_rpg_catalogs() -> void:
+	_cleanup()
+	var legacy_manager = SaveManager.new(TEST_PATH)
+	legacy_manager._rpg_loader = BrokenRpgLoader.new()
+	_check(legacy_manager.save_game(_state(_legacy_hero("h001"))), "broken catalogs: hero without rpg saves")
+	var loaded_legacy: Dictionary = legacy_manager.load_game()
+	_check(legacy_manager.last_load_status == SaveManager.LOAD_OK and (loaded_legacy.get("heroes", []) as Array).size() == 1, "broken catalogs: hero without rpg loads")
+	var rpg_manager = SaveManager.new(TEST_PATH + ".rpg")
+	rpg_manager._rpg_loader = BrokenRpgLoader.new()
+	_check(not rpg_manager.save_game(_state(_hero_with_rpg("h001", 1))), "broken catalogs: hero with rpg save rejected")
+	_check(rpg_manager.last_save_error.contains("RPG-каталоги"), "broken catalogs: save error mentions RPG catalogs")
+	_check(not FileAccess.file_exists(TEST_PATH + ".rpg"), "broken catalogs: rpg save file not written")
+	_cleanup()
+	var crafted := {
+		"version": 1,
+		"schema_version": 2,
+		"heroes": [_hero_with_rpg("h001", 1)],
+		"floor": 1,
+		"gold": 100
+	}
+	if not _write_raw(TEST_PATH, JSON.stringify(crafted)):
+		return
+	var load_manager = SaveManager.new(TEST_PATH)
+	load_manager._rpg_loader = BrokenRpgLoader.new()
+	var loaded: Dictionary = load_manager.load_game()
+	_check(loaded.is_empty(), "broken catalogs: crafted rpg save load rejected")
+	_check(load_manager.last_load_status == SaveManager.LOAD_INVALID_STRUCTURE, "broken catalogs: crafted load INVALID_STRUCTURE")
+	_check(not load_manager.last_archived_path.is_empty() and FileAccess.file_exists(load_manager.last_archived_path), "broken catalogs: crafted save archived")
+	_cleanup()
+	var legacy := {
+		"version": 1,
+		"schema_version": 1,
+		"heroes": [_legacy_hero("h001")],
+		"floor": 1,
+		"gold": 100
+	}
+	if not _write_raw(TEST_PATH_SESSION, JSON.stringify(legacy)):
+		return
+	var session = GameSession.new(TEST_PATH_SESSION)
+	session._rpg_loader = BrokenRpgLoader.new()
+	session.load_or_create()
+	_check(session.heroes.size() == 1, "broken catalogs: session loads legacy hero")
+	if session.heroes.size() == 1:
+		_check(not session.heroes[0].has("rpg"), "broken catalogs: legacy rpg migration skipped")
+		_check(not session.heroes[0].get("life", {}).is_empty(), "broken catalogs: legacy life still migrated")
+	_check(session.save_progress(), "broken catalogs: session saves hero without rpg")
+	_cleanup()
+
+func _test_level_cap() -> void:
+	_cleanup()
+	var manager = SaveManager.new(TEST_PATH)
+	var over_cap := _legacy_hero("h001")
+	over_cap["level"] = 21
+	_check(not manager.save_game(_state(over_cap)), "level cap: level 21 save rejected")
+	_check(manager.last_save_error.contains("уровень"), "level cap: save error mentions level")
+	var at_cap := _legacy_hero("h001")
+	at_cap["level"] = 20
+	var cap_manager = SaveManager.new(TEST_PATH)
+	_check(cap_manager.save_game(_state(at_cap)), "level cap: level 20 save accepted")
+	_cleanup()
+	var crafted := {
+		"version": 1,
+		"schema_version": 2,
+		"heroes": [over_cap],
+		"floor": 1,
+		"gold": 100
+	}
+	if not _write_raw(TEST_PATH, JSON.stringify(crafted)):
+		return
+	var load_manager = SaveManager.new(TEST_PATH)
+	var loaded: Dictionary = load_manager.load_game()
+	_check(loaded.is_empty(), "level cap: level 21 load rejected")
+	_check(load_manager.last_load_status == SaveManager.LOAD_INVALID_STRUCTURE, "level cap: load INVALID_STRUCTURE")
+	_check(not load_manager.last_archived_path.is_empty() and FileAccess.file_exists(load_manager.last_archived_path), "level cap: bad save archived")
+	_cleanup()
+
+func _test_null_rpg_on_disk() -> void:
+	_cleanup()
+	var hero := _legacy_hero("h001")
+	hero["rpg"] = null
+	var raw := {
+		"version": 1,
+		"schema_version": 1,
+		"heroes": [hero],
+		"floor": 1,
+		"gold": 100
+	}
+	if not _write_raw(TEST_PATH, JSON.stringify(raw)):
+		return
+	var manager = SaveManager.new(TEST_PATH)
+	var loaded: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManager.LOAD_OK, "disk null rpg: load OK")
+	var heroes: Array = loaded.get("heroes", [])
+	_check(heroes.size() == 1 and not (heroes[0] as Dictionary).has("rpg"), "disk null rpg: normalized away on load")
+	_cleanup()

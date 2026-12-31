@@ -9,6 +9,18 @@
       "hp": 145,
       "attack": 22,
       "defense": 8,
+      "rpg": {
+        "race_id": "race_human",
+        "class_id": "class_warrior",
+        "subclass_id": "subclass_vanguard",
+        "background_id": "background_veteran_guard",
+        "ability_scores": {"STR": 15, "DEX": 12, "CON": 14, "INT": 10, "WIS": 13, "CHA": 8},
+        "skills": ["skill_athletics", "skill_perception", "skill_survival"],
+        "proficiencies": ["armor_light", "armor_medium", "armor_heavy", "shield", "weapons_simple", "weapons_martial"],
+        "known_spells": [],
+        "abilities": ["ability_second_wind"],
+        "equipment": {"weapon": "item_guard_blade", "armor": "item_leather_armor", "trinket": "item_scout_lantern"}
+      },
       "life": {
         "personality": {
           "traits": {"courage": 82, "caution": 35, "pride": 58, "patience": 45, "curiosity": 40, "empathy": 55, "discipline": 68, "ambition": 60, "independence": 50},
@@ -32,6 +44,18 @@
       "hp": 95,
       "attack": 27,
       "defense": 3,
+      "rpg": {
+        "race_id": "race_elf",
+        "class_id": "class_archer",
+        "subclass_id": "subclass_shadow_master",
+        "background_id": "background_veteran_guard",
+        "ability_scores": {"STR": 12, "DEX": 15, "CON": 13, "INT": 8, "WIS": 14, "CHA": 10},
+        "skills": ["skill_athletics", "skill_perception", "skill_stealth", "skill_survival"],
+        "proficiencies": ["armor_light", "armor_medium", "shield", "weapons_simple", "weapons_martial"],
+        "known_spells": [],
+        "abilities": ["ability_favored_enemy"],
+        "equipment": {"weapon": "item_scout_bow", "armor": "item_leather_armor", "trinket": "item_scout_lantern"}
+      },
       "life": {
         "personality": {
           "traits": {"courage": 58, "caution": 62, "pride": 45, "patience": 70, "curiosity": 78, "empathy": 60, "discipline": 55, "ambition": 50, "independence": 72},
@@ -55,6 +79,18 @@
       "hp": 82,
       "attack": 31,
       "defense": 2,
+      "rpg": {
+        "race_id": "race_elf",
+        "class_id": "class_mage",
+        "subclass_id": null,
+        "background_id": "background_library_apprentice",
+        "ability_scores": {"STR": 8, "DEX": 14, "CON": 13, "INT": 15, "WIS": 12, "CHA": 10},
+        "skills": ["skill_arcana", "skill_persuasion"],
+        "proficiencies": ["weapons_simple"],
+        "known_spells": ["spell_ember_bolt", "spell_warding_veil", "spell_cinder_fan"],
+        "abilities": ["ability_arcane_recovery"],
+        "equipment": {"weapon": null, "armor": "item_leather_armor", "trinket": "item_scout_lantern"}
+      },
       "life": {
         "personality": {
           "traits": {"courage": 40, "caution": 55, "pride": 75, "patience": 65, "curiosity": 90, "empathy": 45, "discipline": 70, "ambition": 72, "independence": 68},
@@ -78,6 +114,18 @@
       "hp": 105,
       "attack": 12,
       "defense": 4,
+      "rpg": {
+        "race_id": "race_human",
+        "class_id": "class_support",
+        "subclass_id": "subclass_hearth_keeper",
+        "background_id": "background_library_apprentice",
+        "ability_scores": {"STR": 8, "DEX": 12, "CON": 14, "INT": 10, "WIS": 15, "CHA": 13},
+        "skills": ["skill_arcana", "skill_persuasion"],
+        "proficiencies": ["armor_light", "armor_medium", "shield", "weapons_simple"],
+        "known_spells": ["spell_mending_light", "spell_warding_veil"],
+        "abilities": ["ability_mending_prayer"],
+        "equipment": {"weapon": null, "armor": "item_leather_armor", "trinket": "item_scout_lantern"}
+      },
       "life": {
         "personality": {
           "traits": {"courage": 50, "caution": 48, "pride": 35, "patience": 80, "curiosity": 55, "empathy": 88, "discipline": 60, "ambition": 40, "independence": 42},
@@ -101,6 +149,18 @@
       "hp": 190,
       "attack": 15,
       "defense": 13,
+      "rpg": {
+        "race_id": "race_dwarf",
+        "class_id": "class_guardian",
+        "subclass_id": null,
+        "background_id": "background_veteran_guard",
+        "ability_scores": {"STR": 15, "DEX": 10, "CON": 14, "INT": 8, "WIS": 13, "CHA": 12},
+        "skills": ["skill_athletics", "skill_perception", "skill_persuasion"],
+        "proficiencies": ["armor_light", "armor_medium", "armor_heavy", "shield", "weapons_simple", "weapons_martial"],
+        "known_spells": [],
+        "abilities": ["ability_lay_on_hands"],
+        "equipment": {"weapon": "item_guard_blade", "armor": "item_leather_armor", "trinket": "item_guard_shield"}
+      },
       "life": {
         "personality": {
           "traits": {"courage": 60, "caution": 78, "pride": 45, "patience": 72, "curiosity": 35, "empathy": 58, "discipline": 82, "ambition": 45, "independence": 48},

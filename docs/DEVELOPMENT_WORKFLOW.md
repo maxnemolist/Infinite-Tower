@@ -88,7 +88,7 @@
 - `scripts/core/game.gd` — ещё совмещает UI-сборку и боевой цикл-контроллер (TD-09); форматирование личности/журнала вынесено в `scripts/presentation`, профиль/сохранения/награды/гильдейская симуляция — в `application`/`domain`.
 - `scripts/combat/battle_manager.gd` — профиль не мутирует (работает с копией), события структурированные без BBCode, RNG с seed, параметры врагов/наград из `data/battle_rules.json`; остаются формулы урона/награды в коде с data-коэффициентами (TD-16).
 - `data/heroes.json`, `data/battle_rules.json`, `data/guild_activities.json` загружаются валидируемыми загрузчиками; fallback-отряд/правила/активности остаются в коде.
-- `data/rpg/*` (12 каталогов + `manifest.json` с sha256 и источниками) загружаются `scripts/infrastructure/rpg/rpg_catalog_loader.gd`; офлайн-конвертер `tools/dnd_convert.py` в runtime не входит; RPG-профиль героя и сохранения ещё не интегрированы (`docs/RPG_CONTENT_SLICE.md`).
+- `data/rpg/*` (12 каталогов + `manifest.json` с sha256 и источниками) загружаются `scripts/infrastructure/rpg/rpg_catalog_loader.gd`; офлайн-конвертер `tools/dnd_convert.py` в runtime не входит; `hero.rpg` (5 героев) валидируется `RpgProfileModel` в `HeroContentLoader`/`SaveManager` (`schema_version=2`, миграция `0→1→2`), legacy-герои получают `rpg` из контента в `GameSession` (`docs/RPG_PROFILE_INTEGRATION.md`). RPG-профиль пока не отображается в UI и не используется боем/прогрессией (TD-40/TD-41).
 - Выделены `scripts/domain/character`, `scripts/domain/guild`, `scripts/application`, `scripts/infrastructure` (включая `SaveRepository` и `SaveMigrations`), `scripts/presentation` (форматтеры личности и журнала), `scripts/input` (кнопки и клавиатурные привязки); UI-сборка и контроллер остаются в `game.gd` (TD-09), safe area/адаптивные колонки — TD-14.
 
 ---
@@ -128,20 +128,20 @@
 
 ### Текущее покрытие (на 2026-12-31)
 
-Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон на 2026-12-31: **2278 passed, 0 failed** в 21 наборе.
+Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон на 2026-12-31: **2767 passed, 0 failed** в 23 наборах.
 
 | Набор | Что проверяет | Проверок |
 |---|---|---|
 | `tests/test_save_manager.gd` (+ `faulty_save_manager.gd`) | атомарное сохранение, backup/rollback, инъекция сбоев, валидация, `guild_time` (границы/типы) | 189 |
-| `tests/test_save_metadata.gd` | метаданные, ревизии, legacy v1, миграции/edge cases schema_version (включая backup и future → unsupported), невалидные метаданные | 104 |
-| `tests/test_save_migrations.gd` | `SaveMigrations`: цепочка 0→1, identity, future/невалидные версии, коды ошибок, deep copy, int32-хелпер | 35 |
+| `tests/test_save_metadata.gd` | метаданные, ревизии, legacy v1, миграции/edge cases schema_version v0/v1/v2 (включая backup и future v3 → unsupported), невалидные метаданные | 107 |
+| `tests/test_save_migrations.gd` | `SaveMigrations`: цепочка 0→1→2, identity v2, миграция v1→v2, future/невалидные версии, коды ошибок, deep copy, int32-хелпер | 46 |
 | `tests/test_save_repository.gd` | `SaveRepository` контракт, реализация `SaveManager`, инъекция in-memory в `GameSession`, статусы/ошибки | 31 |
 | `tests/test_battle_manager.gd` | изоляция профиля, RNG, фокус-приказ, лимит delta, события, правила, решения в событиях | 119 |
 | `tests/test_battle_rules_loader.gd` | загрузка и валидация `data/battle_rules.json` | 44 |
 | `tests/test_battle_result_service.gd` | награды, восстановление героев, кастомные правила | 18 |
 | `tests/test_game_session.gd` | сессия: старт из данных, победа/поражение, события личности, прогресс целей, инициативы, цикл гильдии/fallback/миграция, save/load, `guild_time`/backup, повреждённый сейв, миграция legacy-`life`, влияние командира (похвала/порицание/отдых, no-effect, ошибки, персистентность), доступ к активностям гильдии | 149 |
 | `tests/test_game_flow.gd` | UI/поток: выбор героя и панель личности (память, отношения, склонность), командирские кнопки и клавиши 1/2/3, старт по команде, бой, сохранение в бою, победа, перезагрузка, autosave, причина решения в логе, день гильдии, журнал и сохранение `guild_time`, фокус кнопок | 116 |
-| `tests/test_hero_content_loader.gd` | загрузка и валидация `data/heroes.json`, блока `life` и целей | 63 |
+| `tests/test_hero_content_loader.gd` | загрузка и валидация `data/heroes.json`, блока `life`, целей и `rpg`-блока (включая негативные `rpg`-кейсы и legacy без `rpg`) | 135 |
 | `tests/test_input_adapter.gd` | команды кнопок и payload (включая `CMD_GUILD_DAY` и команды командира), клавиатурные привязки (физический keycode, модификаторы, rebind/unbind) | 49 |
 | `tests/test_presentation_formatters.gd` | форматтеры `scripts/presentation`: личность/состояние/цели/память/отношения/склонность, журнал боя/гильдии/командира, fallback-ы и защита от некорректных данных | 85 |
 | `tests/test_project_settings.gd` | landscape, stretch/aspect, main scene | 5 |
@@ -153,6 +153,8 @@
 | `tests/test_guild_simulation_service.gd` | детерминированные циклы жизни гильдии, занятия, пары, цели, границы, валидация героев/активностей | 100 |
 | `tests/test_character_decision_service.gd` | детерминированный выбор цели по личности/состоянию/союзникам/приказу/памяти/отношениям, чистота | 42 |
 | `tests/test_rpg_catalog_loader.gd` | D&D-inspired RPG-каталоги `data/rpg/*`: manifest/sha256/источники/`file_sha256`, схемы и типы, `min_level`/`adaptation`, эффекты и ссылки, прогрессия/ASI, негативные manifest/каталог-кейсы, позитивные фикстуры ссылок, отсутствие runtime-зависимости | 613 |
+| `tests/test_rpg_profile_model.gd` | `RpgProfileModel`: валидные профили, нормализация/копирование, эффективные характеристики, модификатор, бонус мастерства, уровневые требования/способности подклассов, негативные кейсы полей/ссылок/навыков/заклинаний/экипировки/каталогов | 319 |
+| `tests/test_rpg_persistence.gd` | `SaveManager` schema v2 и `GameSession`: roundtrip `hero.rpg`, отклонение невалидного `rpg`, legacy v0/v1 без `rpg`, `rpg: null`, future schema 3, восстановление `rpg` из контента для legacy-героев без перезаписи существующего | 84 |
 
 Ручные проверки в графическом режиме и проверка на Android-устройстве остаются ручными; Android-сборка не настроена.
 
@@ -272,7 +274,7 @@ gh repo view maxnemolist/Infinite-Tower --json nameWithOwner,visibility,defaultB
 ### Godot и тесты
 
 - Godot 4.8 доступен только как `./Godot_v4.8-stable_win64.exe` в корне; в `PATH` отсутствует.
-- Headless-импорт и загрузка сцены выполняются успешно; суммарный прогон автотестов на 2026-12-31: `2278 passed, 0 failed` в 21 наборе (ожидаемые ERROR/WARNING от негативных сценариев).
+- Headless-импорт и загрузка сцены выполняются успешно; суммарный прогон автотестов на 2026-12-31: `2767 passed, 0 failed` в 23 наборах (ожидаемые ERROR/WARNING от негативных сценариев).
 - Автотесты ядра, контента, сессии и smoke-потока добавлены в `tests/`; Android SDK/JDK и export templates не проверялись, Android-сборка не выполнялась.
 
 ### Продуктовые ограничения (из аудита, вне рамок настройки)

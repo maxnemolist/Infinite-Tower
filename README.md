@@ -32,9 +32,10 @@
 - `scripts/core` — запуск игры и локальное сохранение.
 - `scripts/domain/character` — модель личности/состояния/целей героя, детерминированные события, выбор цели в бою и инициативы (`docs/CHARACTER_LIFE_SYSTEM.md`).
 - `scripts/domain/guild` — детерминированная симуляция жизни гильдии (занятия, связи, прогресс целей).
-- `scripts/infrastructure` — валидируемые загрузчики данных героев, правил боя, активностей гильдии и RPG-каталогов (`rpg/rpg_catalog_loader.gd`), `SaveRepository` и `SaveMigrations`.
+- `scripts/domain/rpg` — `RpgProfileModel`: валидация RPG-профиля героя (`race/class/subclass/background`, характеристики, навыки, заклинания, способности, экипировка) по каталогам, эффективные характеристики и хелперы правил (`docs/RPG_PROFILE_INTEGRATION.md`).
+- `scripts/infrastructure` — валидируемые загрузчики данных героев, правил боя, активностей гильдии и RPG-каталогов (`rpg/rpg_catalog_loader.gd`), `SaveRepository` и `SaveMigrations` (схема сейва v2 с опциональным `hero.rpg`).
 - `scripts/presentation` — форматтеры текста: панель личности героя (память, отношения, склонность) и журнал боя/гильдии/командира.
-- `data` — исходные данные контента (`heroes.json` с профилями личности, `battle_rules.json`, `guild_activities.json`, `rpg/*` — D&D-inspired каталоги с `manifest.json`).
+- `data` — исходные данные контента (`heroes.json` с профилями личности `life` и RPG-профилем `rpg`, `battle_rules.json`, `guild_activities.json`, `rpg/*` — D&D-inspired каталоги с `manifest.json`).
 - `tools` — офлайн-инструменты разработки (`dnd_convert.py` — конвертер DND_Master_AI → `data/rpg/*`; в runtime/export не входит).
 - `scenes` — основная сцена.
 - `docs` — ТЗ, архитектура, спринты, аудит, roadmap, техдолг и журнал разработки; RPG-срез — `docs/RPG_CONTENT_SLICE.md`.
