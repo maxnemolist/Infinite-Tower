@@ -5,15 +5,16 @@ extends RefCounted
 ## - ability_second_wind (Воин: лечение 1d10, 2 применения);
 ## - ability_action_surge (Воин: одна дополнительная атака, 1 применение);
 ## - ability_mending_prayer (Поддержка: лечение 1d4, 2 применения);
-## - ability_lay_on_hands (Страж: лечение 1d8, 1 применение).
+## - ability_lay_on_hands (Страж: лечение 1d8, 1 применение);
+## - ability_arcane_recovery (Маг: rest-способность, `resource_grant` `spell_slot` 1,
+##   1 применение; адаптация в бою — при исчерпании ячеек восстанавливает 1 ячейку).
 ## Поддерживает пассивные способности в бою (passive_state):
 ## - ability_colossus_slayer (добивающий удар: +1d8 по уже раненой цели раз за раунд);
 ## - ability_hearth_ward (тепло очага: +2 к лечению своих способностей);
 ## - ability_extra_attack (дополнительная атака: +1 обычная атака за ход);
 ## - ability_improved_critical (точный расчёт: критический удар d20 на 19–20
 ##   при включённом правиле `rpg_critical_enabled`).
-## Не подключены: ability_favored_enemy (навыковые проверки вне боя),
-## ability_arcane_recovery (отдых/ячейки вне боя) — TD-43.
+## Не подключены: ability_favored_enemy (навыковые проверки вне боя) — TD-43.
 ## Расходники в бою (consumable_state): предметы из `hero.rpg.inventory`
 ## (в срезе — только `potion` с `heal_dice`) дают лечение по кубику предмета;
 ## невалидные записи инвентаря отсекаются валидацией профиля, а предметы
@@ -39,7 +40,8 @@ const SUPPORTED_ABILITY_IDS := [
 	"ability_second_wind",
 	"ability_action_surge",
 	"ability_mending_prayer",
-	"ability_lay_on_hands"
+	"ability_lay_on_hands",
+	"ability_arcane_recovery"
 ]
 const PASSIVE_ABILITY_IDS := [
 	"ability_colossus_slayer",
