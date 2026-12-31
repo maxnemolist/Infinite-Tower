@@ -1,6 +1,7 @@
 extends RefCounted
 
 const BattleResultService = preload("res://scripts/application/battle_result_service.gd")
+const CharacterInitiativeService = preload("res://scripts/domain/character/character_initiative_service.gd")
 const CharacterLifeService = preload("res://scripts/domain/character/character_life_service.gd")
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 const SaveManager = preload("res://scripts/core/save_manager.gd")
@@ -8,6 +9,7 @@ const SaveManager = preload("res://scripts/core/save_manager.gd")
 var save_manager: SaveManager
 var battle_result_service := BattleResultService.new()
 var character_life_service := CharacterLifeService.new()
+var character_initiative_service := CharacterInitiativeService.new()
 var hero_content_loader := HeroContentLoader.new()
 var heroes: Array[Dictionary] = []
 var floor_number := 1
@@ -52,12 +54,31 @@ func apply_battle_result(victory: bool, rules: Dictionary = {}) -> Dictionary:
 	gold = int(result.get("gold", gold))
 	var event_type := "battle_victory" if victory else "battle_defeat"
 	var life_events_applied := 0
+	var goals_progressed := 0
+	var goals_completed := 0
 	for hero in heroes:
 		var life_result := character_life_service.apply_event(hero, {"type": event_type})
 		if bool(life_result.get("applied", false)):
 			life_events_applied += 1
+			var progressed: Array = life_result.get("goals_progressed", [])
+			var completed: Array = life_result.get("goals_completed", [])
+			goals_progressed += progressed.size()
+			goals_completed += completed.size()
 	result["life_events_applied"] = life_events_applied
+	result["goals_progressed"] = goals_progressed
+	result["goals_completed"] = goals_completed
 	return result
+
+func suggest_party_initiatives(options: Array[Dictionary]) -> Array[Dictionary]:
+	var suggestions: Array[Dictionary] = []
+	for hero in heroes:
+		var initiative: Dictionary = character_initiative_service.choose_initiative(hero, options)
+		suggestions.append({
+			"hero_id": String(hero.get("id", "")),
+			"name": String(hero.get("name", "")),
+			"initiative": initiative
+		})
+	return suggestions
 
 func _create_starting_party() -> void:
 	var loaded_heroes: Array[Dictionary] = hero_content_loader.load_starting_party()

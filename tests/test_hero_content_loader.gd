@@ -79,6 +79,13 @@ func _test_real_content_file() -> void:
 		_check(not String(personality.get("bio", "")).is_empty(), "real content: life bio present")
 		_check(int(state.get("mood", -1)) == 62, "real content: life state mood")
 		_check((life.get("memories", []) as Array).is_empty(), "real content: new hero has no memories")
+		var goals: Array = life.get("goals", [])
+		_check(goals.size() == 1, "real content: first hero has a personal goal")
+		if goals.size() == 1:
+			var goal: Dictionary = goals[0]
+			_check(String(goal.get("id", "")) == "goal_rein_vanguard", "real content: first goal id")
+			_check(String(goal.get("trigger", "")) == "battle_victory", "real content: first goal trigger")
+			_check(int(goal.get("progress_per_trigger", 0)) == 20, "real content: first goal step")
 
 func _test_missing_file() -> void:
 	var loader = HeroContentLoader.new()
@@ -156,3 +163,4 @@ func _test_custom_valid_hero() -> void:
 		var default_life: Dictionary = hero.get("life", {})
 		_check(not default_life.is_empty(), "custom: default life added")
 		_check(int((default_life.get("state", {}) as Dictionary).get("mood", -1)) == 50, "custom: default life mood")
+		_check((default_life.get("goals", []) as Array).is_empty(), "custom: default life has no goals")

@@ -108,6 +108,14 @@ func _test_content_hero_life_roundtrip() -> void:
 		if rels.has("h002"):
 			var rel: Dictionary = rels["h002"]
 			_check(int(rel.get("trust", 0)) == 15 and int(rel.get("respect", 0)) == 5, "roundtrip: relationship values preserved")
+		var goals: Array = life.get("goals", [])
+		_check(goals.size() == 1, "roundtrip: goal preserved")
+		if goals.size() == 1:
+			var goal: Dictionary = goals[0]
+			_check(String(goal.get("id", "")) == "goal_rein_vanguard", "roundtrip: goal id preserved")
+			_check(int(goal.get("progress", -1)) == 20, "roundtrip: goal progress preserved")
+			_check(String(goal.get("trigger", "")) == "battle_victory", "roundtrip: goal trigger preserved")
+			_check(int(goal.get("progress_per_trigger", -1)) == 20, "roundtrip: goal trigger step preserved")
 
 func _test_legacy_save_gets_default_life() -> void:
 	_cleanup()

@@ -34,18 +34,12 @@ var model := CharacterLifeModel.new()
 func apply_event(hero: Dictionary, event: Dictionary) -> Dictionary:
 	var event_type := String(event.get("type", ""))
 	if not EVENT_EFFECTS.has(event_type):
-		return {"applied": false, "type": event_type, "reason": "unknown_event", "state_changes": {}, "memory_added": false, "relationship_applied": false}
+		return {"applied": false, "type": event_type, "reason": "unknown_event", "state_changes": {}, "memory_added": false, "relationship_applied": false, "goals_progressed": [], "goals_completed": []}
 	var hero_id := String(hero.get("id", ""))
 	var effect: Dictionary = EVENT_EFFECTS[event_type]
 	var life: Dictionary = model.ensure_life(hero).duplicate(true)
-	var state_changes := {}
 	var state_effect: Dictionary = effect.get("state", {})
-	for key in state_effect.keys():
-		var before := int(life["state"].get(key, 0))
-		var after := clampi(before + int(state_effect[key]), 0, 100)
-		if after != before:
-			life["state"][key] = after
-			state_changes[key] = after - before
+	var state_changes := _add_state_delta(life, state_effect)
 	var relationship_applied := false
 	if effect.has("relationship_delta") and event.has("participant_id"):
 		var other_id := String(event["participant_id"]).strip_edges()
@@ -91,9 +85,13 @@ func apply_event(hero: Dictionary, event: Dictionary) -> Dictionary:
 		memories.append(memory)
 		_prune_memories(memories)
 		memory_added = true
+	var goal_result := _advance_triggered_goals(life, hero_id, event_type, maxi(0, int(event.get("game_time", 0))))
+	var goal_state_changes: Dictionary = goal_result["state_changes"]
+	for key in goal_state_changes.keys():
+		state_changes[key] = int(state_changes.get(key, 0)) + int(goal_state_changes[key])
 	var validation := model.validate(life, hero_id)
 	if not bool(validation["ok"]):
-		return {"applied": false, "type": event_type, "reason": String(validation["error"]), "state_changes": {}, "memory_added": false, "relationship_applied": false}
+		return {"applied": false, "type": event_type, "reason": String(validation["error"]), "state_changes": {}, "memory_added": false, "relationship_applied": false, "goals_progressed": [], "goals_completed": []}
 	hero["life"] = validation["life"]
 	return {
 		"applied": true,
@@ -101,8 +99,92 @@ func apply_event(hero: Dictionary, event: Dictionary) -> Dictionary:
 		"reason": "",
 		"state_changes": state_changes,
 		"memory_added": memory_added,
-		"relationship_applied": relationship_applied
+		"relationship_applied": relationship_applied,
+		"goals_progressed": goal_result["progressed"],
+		"goals_completed": goal_result["completed"]
 	}
+
+func add_goal(hero: Dictionary, goal: Dictionary) -> bool:
+	var hero_id := String(hero.get("id", ""))
+	var life: Dictionary = model.ensure_life(hero).duplicate(true)
+	var goals: Array = life["goals"]
+	if goals.size() >= CharacterLifeModel.MAX_GOALS:
+		return false
+	goals.append(goal.duplicate(true))
+	var validation := model.validate(life, hero_id)
+	if not bool(validation["ok"]):
+		return false
+	hero["life"] = validation["life"]
+	return true
+
+func progress_goal(hero: Dictionary, goal_id: String, delta: int, game_time: int = 0) -> Dictionary:
+	var hero_id := String(hero.get("id", ""))
+	if goal_id.is_empty():
+		return {"ok": false, "reason": "empty_goal_id", "progress": 0, "completed": false, "state_changes": {}, "memory_added": false}
+	var life: Dictionary = model.ensure_life(hero).duplicate(true)
+	var found := false
+	var goal: Dictionary = {}
+	for candidate in life["goals"]:
+		if typeof(candidate) == TYPE_DICTIONARY and String(candidate.get("id", "")) == goal_id:
+			goal = candidate
+			found = true
+			break
+	if not found:
+		return {"ok": false, "reason": "goal_not_found", "progress": 0, "completed": false, "state_changes": {}, "memory_added": false}
+	if String(goal.get("status", "active")) != "active":
+		return {"ok": false, "reason": "goal_not_active", "progress": int(goal.get("progress", 0)), "completed": false, "state_changes": {}, "memory_added": false}
+	var before := int(goal.get("progress", 0))
+	var after := clampi(before + delta, 0, 100)
+	goal["progress"] = after
+	var completed := false
+	var state_changes := {}
+	var memory_added := false
+	if after >= 100:
+		var completion := _complete_goal(life, goal, hero_id, game_time)
+		completed = true
+		state_changes = completion["state_changes"]
+		memory_added = bool(completion["memory_added"])
+	var validation := model.validate(life, hero_id)
+	if not bool(validation["ok"]):
+		return {"ok": false, "reason": String(validation["error"]), "progress": before, "completed": false, "state_changes": {}, "memory_added": false}
+	hero["life"] = validation["life"]
+	return {"ok": true, "reason": "", "progress": after, "completed": completed, "state_changes": state_changes, "memory_added": memory_added}
+
+func fail_goal(hero: Dictionary, goal_id: String, game_time: int = 0) -> bool:
+	var hero_id := String(hero.get("id", ""))
+	if goal_id.is_empty():
+		return false
+	var life: Dictionary = model.ensure_life(hero).duplicate(true)
+	var goal: Dictionary = {}
+	var found := false
+	for candidate in life["goals"]:
+		if typeof(candidate) == TYPE_DICTIONARY and String(candidate.get("id", "")) == goal_id:
+			goal = candidate
+			found = true
+			break
+	if not found or String(goal.get("status", "active")) != "active":
+		return false
+	goal["status"] = "failed"
+	_add_state_delta(life, {"mood": -2})
+	var participants: Array[String] = []
+	if not hero_id.is_empty():
+		participants.append(hero_id)
+	var memory := {
+		"type": "defeat",
+		"participants": participants,
+		"game_time": maxi(0, game_time),
+		"valence": -20,
+		"importance": 25,
+		"context": "goal_failed:%s" % goal_id
+	}
+	var memories: Array = life["memories"]
+	memories.append(memory)
+	_prune_memories(memories)
+	var validation := model.validate(life, hero_id)
+	if not bool(validation["ok"]):
+		return false
+	hero["life"] = validation["life"]
+	return true
 
 func update_relationship(hero: Dictionary, other_id_value: String, deltas: Dictionary) -> bool:
 	var hero_id := String(hero.get("id", ""))
@@ -138,6 +220,66 @@ func adjust_trait(hero: Dictionary, trait_key: String, delta: int) -> bool:
 		return false
 	hero["life"] = validation["life"]
 	return true
+
+func _add_state_delta(life: Dictionary, deltas: Dictionary) -> Dictionary:
+	var changes := {}
+	for key in deltas.keys():
+		var before := int(life["state"].get(key, 0))
+		var after := clampi(before + int(deltas[key]), 0, 100)
+		if after != before:
+			life["state"][key] = after
+			changes[key] = after - before
+	return changes
+
+func _advance_triggered_goals(life: Dictionary, hero_id: String, event_type: String, game_time: int) -> Dictionary:
+	var progressed: Array = []
+	var completed: Array = []
+	var state_changes := {}
+	for goal in life["goals"]:
+		if typeof(goal) != TYPE_DICTIONARY:
+			continue
+		if String(goal.get("status", "active")) != "active":
+			continue
+		if String(goal.get("trigger", "")) != event_type:
+			continue
+		var step := int(goal.get("progress_per_trigger", 0))
+		if step <= 0:
+			continue
+		var before := int(goal.get("progress", 0))
+		var after := mini(100, before + step)
+		if after == before:
+			continue
+		goal["progress"] = after
+		var entry := {"id": String(goal.get("id", "")), "progress": after, "delta": after - before, "completed": false}
+		if after >= 100:
+			var completion := _complete_goal(life, goal, hero_id, game_time)
+			entry["completed"] = true
+			completed.append(String(goal.get("id", "")))
+			var completion_changes: Dictionary = completion["state_changes"]
+			for key in completion_changes.keys():
+				state_changes[key] = int(state_changes.get(key, 0)) + int(completion_changes[key])
+		progressed.append(entry)
+	return {"progressed": progressed, "completed": completed, "state_changes": state_changes}
+
+func _complete_goal(life: Dictionary, goal: Dictionary, hero_id: String, game_time: int) -> Dictionary:
+	goal["progress"] = 100
+	goal["status"] = "completed"
+	var changes := _add_state_delta(life, {"mood": 3, "confidence": 2})
+	var participants: Array[String] = []
+	if not hero_id.is_empty():
+		participants.append(hero_id)
+	var memory := {
+		"type": "achievement",
+		"participants": participants,
+		"game_time": maxi(0, game_time),
+		"valence": 30,
+		"importance": 35,
+		"context": "goal_completed:%s" % String(goal.get("id", ""))
+	}
+	var memories: Array = life["memories"]
+	memories.append(memory)
+	_prune_memories(memories)
+	return {"state_changes": changes, "memory_added": true}
 
 func _prune_memories(memories: Array) -> void:
 	while memories.size() > CharacterLifeModel.MAX_MEMORIES:

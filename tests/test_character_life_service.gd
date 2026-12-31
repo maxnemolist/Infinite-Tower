@@ -23,6 +23,11 @@ func _run_tests() -> void:
 	_test_update_relationship_rules()
 	_test_adjust_trait()
 	_test_memory_limit_and_pruning()
+	_test_goal_progress_from_events()
+	_test_goal_completion()
+	_test_manual_goal_progress()
+	_test_fail_goal()
+	_test_add_goal_limits()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -184,3 +189,110 @@ func _test_memory_limit_and_pruning() -> void:
 		if String((memory as Dictionary)["type"]) == "victory":
 			victories += 1
 	_check(victories == 1, "memories: higher-importance memory kept")
+
+func _test_goal_progress_from_events() -> void:
+	var hero := _make_hero("h001")
+	var goal := {"id": "g_win", "title": "Победить в испытании", "description": "", "progress": 0, "status": "active", "trigger": "battle_victory", "progress_per_trigger": 25}
+	_check(_service.add_goal(hero, goal), "goals: add victory goal")
+	var first: Dictionary = _service.apply_event(hero, {"type": "battle_victory", "game_time": 2})
+	_check(bool(first["applied"]), "goals: victory applied")
+	_check((first["goals_progressed"] as Array).size() == 1, "goals: one goal progressed on victory")
+	_check((first["goals_completed"] as Array).is_empty(), "goals: not completed yet")
+	var stored: Dictionary = (hero["life"]["goals"] as Array)[0]
+	_check(int(stored["progress"]) == 25 and String(stored["status"]) == "active", "goals: progress 25")
+	_check(int((hero["life"]["state"] as Dictionary)["mood"]) == 55, "goals: no completion mood bonus yet")
+	var rest: Dictionary = _service.apply_event(hero, {"type": "rest", "game_time": 3})
+	_check((rest["goals_progressed"] as Array).is_empty(), "goals: unrelated event does not progress")
+	_check(int((hero["life"]["goals"] as Array)[0]["progress"]) == 25, "goals: progress unchanged after unrelated event")
+	_service.apply_event(hero, {"type": "commander_praise"})
+	_check(int((hero["life"]["goals"] as Array)[0]["progress"]) == 25, "goals: praise does not progress victory goal")
+	_service.apply_event(hero, {"type": "battle_victory"})
+	_service.apply_event(hero, {"type": "battle_victory"})
+	_check(int((hero["life"]["goals"] as Array)[0]["progress"]) == 75, "goals: progress accumulates to 75")
+	var fourth: Dictionary = _service.apply_event(hero, {"type": "battle_victory", "game_time": 10})
+	_check((fourth["goals_completed"] as Array).size() == 1 and String((fourth["goals_completed"] as Array)[0]) == "g_win", "goals: completed at 100")
+	_check(String((hero["life"]["goals"] as Array)[0]["status"]) == "completed", "goals: status completed")
+	_check(int((hero["life"]["goals"] as Array)[0]["progress"]) == 100, "goals: progress 100")
+
+func _test_goal_completion() -> void:
+	var hero := _make_hero("h001")
+	var goal := {"id": "g_praise", "title": "Заслужить признание", "trigger": "commander_praise", "progress_per_trigger": 60}
+	_check(_service.add_goal(hero, goal), "completion: add goal")
+	_service.apply_event(hero, {"type": "commander_praise", "game_time": 1})
+	_check((hero["life"]["memories"] as Array).size() == 1, "completion: first praise memory only")
+	_check(int((hero["life"]["goals"] as Array)[0]["progress"]) == 60, "completion: progress 60")
+	var second: Dictionary = _service.apply_event(hero, {"type": "commander_praise", "game_time": 2})
+	_check(bool(second["memory_added"]), "completion: event memory added")
+	var memories: Array = hero["life"]["memories"]
+	_check(memories.size() == 3, "completion: event memory and goal memory appended")
+	if memories.size() == 3:
+		_check(String((memories[1] as Dictionary)["type"]) == "recognition", "completion: second event memory is recognition")
+		var memory: Dictionary = memories[2]
+		_check(String(memory["type"]) == "achievement", "completion: memory type achievement")
+		_check(String(memory["context"]) == "goal_completed:g_praise", "completion: memory context")
+		_check(int(memory["game_time"]) == 2, "completion: memory game_time")
+	var state: Dictionary = hero["life"]["state"]
+	_check(int(state["mood"]) == 63, "completion: two praises +5 each + goal +3")
+	_check(int(state["confidence"]) == 60, "completion: two praises +4 each + goal +2")
+	var state_changes: Dictionary = second["state_changes"]
+	_check(int(state_changes.get("mood", 0)) == 8, "completion: reported mood delta includes goal reward")
+	_check(int(state_changes.get("confidence", 0)) == 6, "completion: reported confidence delta includes goal reward")
+	var after: Dictionary = _service.apply_event(hero, {"type": "commander_praise"})
+	_check((after["goals_progressed"] as Array).is_empty(), "completion: completed goal no longer progresses")
+	_check(int((hero["life"]["goals"] as Array)[0]["progress"]) == 100, "completion: completed progress stays 100")
+
+func _test_manual_goal_progress() -> void:
+	var hero := _make_hero("h001")
+	var goal := {"id": "g_manual", "title": "Ручная цель"}
+	_check(_service.add_goal(hero, goal), "manual: add goal without trigger")
+	var stored: Dictionary = (hero["life"]["goals"] as Array)[0]
+	_check(String(stored["trigger"]) == "" and int(stored["progress_per_trigger"]) == 0, "manual: default trigger fields")
+	var step: Dictionary = _service.progress_goal(hero, "g_manual", 40, 5)
+	_check(bool(step["ok"]) and int(step["progress"]) == 40 and not bool(step["completed"]), "manual: progress 40")
+	_check(int((hero["life"]["goals"] as Array)[0]["progress"]) == 40, "manual: stored progress 40")
+	var finish: Dictionary = _service.progress_goal(hero, "g_manual", 90, 6)
+	_check(bool(finish["ok"]) and int(finish["progress"]) == 100 and bool(finish["completed"]), "manual: clamps to 100 and completes")
+	_check(bool(finish["memory_added"]), "manual: completion adds memory")
+	_check(int((finish["state_changes"] as Dictionary).get("mood", 0)) == 3, "manual: completion state reward")
+	var after: Dictionary = _service.progress_goal(hero, "g_manual", 10)
+	_check(not bool(after["ok"]) and String(after["reason"]) == "goal_not_active", "manual: completed goal rejected")
+	var missing: Dictionary = _service.progress_goal(hero, "missing", 10)
+	_check(not bool(missing["ok"]) and String(missing["reason"]) == "goal_not_found", "manual: missing goal rejected")
+	var empty: Dictionary = _service.progress_goal(hero, "", 10)
+	_check(not bool(empty["ok"]) and String(empty["reason"]) == "empty_goal_id", "manual: empty id rejected")
+	var hero2 := _make_hero("h002")
+	_check(_service.add_goal(hero2, {"id": "g_neg", "title": "Проверка спада"}), "manual: add second goal")
+	_service.progress_goal(hero2, "g_neg", 20)
+	var lower: Dictionary = _service.progress_goal(hero2, "g_neg", -50)
+	_check(bool(lower["ok"]) and int(lower["progress"]) == 0 and not bool(lower["completed"]), "manual: negative delta clamps at 0")
+
+func _test_fail_goal() -> void:
+	var hero := _make_hero("h001")
+	_check(_service.add_goal(hero, {"id": "g_fail", "title": "Провалить цель"}), "fail: add goal")
+	_check(_service.fail_goal(hero, "g_fail", 7), "fail: active goal can fail")
+	var goal: Dictionary = (hero["life"]["goals"] as Array)[0]
+	_check(String(goal["status"]) == "failed", "fail: status failed")
+	_check(int(goal["progress"]) == 0, "fail: progress untouched")
+	_check(int((hero["life"]["state"] as Dictionary)["mood"]) == 48, "fail: mood -2")
+	var memories: Array = hero["life"]["memories"]
+	_check(memories.size() == 1, "fail: memory added")
+	if memories.size() == 1:
+		var memory: Dictionary = memories[0]
+		_check(String(memory["type"]) == "defeat", "fail: memory type defeat")
+		_check(String(memory["context"]) == "goal_failed:g_fail", "fail: memory context")
+		_check(int(memory["game_time"]) == 7, "fail: memory game_time")
+	_check(not _service.fail_goal(hero, "g_fail"), "fail: failed goal cannot fail twice")
+	_check(not _service.fail_goal(hero, "missing"), "fail: missing goal rejected")
+
+func _test_add_goal_limits() -> void:
+	var hero := _make_hero("h001")
+	_check(not _service.add_goal(hero, {"id": "bad"}), "add goal: missing title rejected")
+	_check((hero["life"]["goals"] as Array).is_empty(), "add goal: rejected goal not stored")
+	_check(_service.add_goal(hero, {"id": "g1", "title": "Цель 1"}), "add goal: first added")
+	_check(not _service.add_goal(hero, {"id": "g1", "title": "Дубликат"}), "add goal: duplicate id rejected")
+	for i in range(2, 6):
+		_check(_service.add_goal(hero, {"id": "g%d" % i, "title": "Цель %d" % i}), "add goal: add #%d" % i)
+	_check((hero["life"]["goals"] as Array).size() == CharacterLifeModel.MAX_GOALS, "add goal: size at limit")
+	_check(not _service.add_goal(hero, {"id": "g6", "title": "Цель 6"}), "add goal: limit enforced")
+	var hero2 := _make_hero("h002")
+	_check(not _service.add_goal(hero2, {"id": "g7", "title": "Плохой триггер", "trigger": "bad", "progress_per_trigger": 10}), "add goal: invalid trigger rejected")

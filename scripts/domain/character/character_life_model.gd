@@ -6,8 +6,9 @@ const STATE_KEYS := ["mood", "stress", "fatigue", "confidence", "satisfaction", 
 const RELATIONSHIP_KEYS := ["trust", "respect", "affection", "rivalry", "tension", "gratitude"]
 const MEMORY_TYPES := ["aid", "betrayal", "victory", "defeat", "injustice", "recognition", "humiliation", "conflict", "reconciliation", "achievement", "revelation"]
 const GOAL_STATUSES := ["active", "completed", "failed"]
+const GOAL_TRIGGERS := ["battle_victory", "battle_defeat", "commander_praise", "commander_unfair", "rest", "shared_training", "training", "study", "social", "explore"]
 const PERSONALITY_KEYS := ["traits", "values", "bio", "strengths", "weaknesses", "preferences"]
-const GOAL_KEYS := ["id", "title", "description", "progress", "status"]
+const GOAL_KEYS := ["id", "title", "description", "progress", "status", "trigger", "progress_per_trigger"]
 const MEMORY_KEYS := ["type", "participants", "game_time", "valence", "importance", "context"]
 
 const MAX_GOALS := 5
@@ -182,12 +183,31 @@ func _validate_goals(raw: Variant) -> Dictionary:
 			if typeof(item["status"]) != TYPE_STRING or not GOAL_STATUSES.has(String(item["status"])):
 				return {"ok": false, "error": "goal[%d].status недопустим" % index, "goals": []}
 			status = String(item["status"])
+		var trigger := ""
+		if item.has("trigger"):
+			if typeof(item["trigger"]) != TYPE_STRING:
+				return {"ok": false, "error": "goal[%d].trigger должен быть строкой" % index, "goals": []}
+			trigger = String(item["trigger"]).strip_edges()
+			if not trigger.is_empty() and not GOAL_TRIGGERS.has(trigger):
+				return {"ok": false, "error": "goal[%d].trigger недопустим: %s" % [index, trigger], "goals": []}
+		var progress_per_trigger := 0
+		if item.has("progress_per_trigger"):
+			if not _is_integral_number(item["progress_per_trigger"]):
+				return {"ok": false, "error": "goal[%d].progress_per_trigger должен быть целым числом" % index, "goals": []}
+			progress_per_trigger = int(item["progress_per_trigger"])
+		if trigger.is_empty():
+			if progress_per_trigger != 0:
+				return {"ok": false, "error": "goal[%d].progress_per_trigger допустим только вместе с trigger" % index, "goals": []}
+		elif progress_per_trigger < 1 or progress_per_trigger > 100:
+			return {"ok": false, "error": "goal[%d].progress_per_trigger должен быть в диапазоне 1..100" % index, "goals": []}
 		result.append({
 			"id": goal_id,
 			"title": String(item["title"]).strip_edges(),
 			"description": description,
 			"progress": progress,
-			"status": status
+			"status": status,
+			"trigger": trigger,
+			"progress_per_trigger": progress_per_trigger
 		})
 	return {"ok": true, "error": "", "goals": result}
 

@@ -137,6 +137,16 @@
 
 ---
 
+## 2026-12-31 — Этап TD-31: личные цели и инициативы героев
+
+- **Ветка/PR:** `feature/character-goals-initiatives` (от `feature/dnd-content-audit`; отдельный PR, база — ветка аудита).
+- **Сделано:** расширена схема целей (`trigger`, `progress_per_trigger` с валидацией допустимых триггеров событий и активностей); `CharacterLifeService` продвигает активные цели по событиям (`battle_victory`, `commander_praise`, `rest`, `shared_training` и др.), поддерживает `add_goal`, `progress_goal` (ручной прогресс/спад), `fail_goal`; завершение цели даёт +3 настроения, +2 уверенности и запоминание `achievement` с контекстом `goal_completed:<id>`, провал — память `defeat` и −2 настроения. В `data/heroes.json` добавлены личные цели всем 5 героям (разные триггеры и шаги прогресса). Добавлен `CharacterInitiativeService`: детерминированно выбирает инициативу из доступных вариантов (`rest`, `training`, `study`, `social`, `explore`) по состоянию, чертам, ценностям и активным целям; `GameSession.suggest_party_initiatives` формирует предложения для отряда. `GameSession.apply_battle_result` агрегирует `goals_progressed`/`goals_completed`.
+- **Тесты:** `CharacterLifeModel tests: 148 passed`; `CharacterLifeService tests: 147 passed`; `CharacterInitiativeService tests: 30 passed`; `CharacterPersistence tests: 41 passed`; `HeroContentLoader tests: 63 passed`; `GameSession tests: 47 passed`; все прежние наборы зелёные; суммарно **976 passed, 0 failed** в 15 наборах.
+- **Ограничения:** прогресс целей и инициативы пока не отображаются в UI и не запускаются автоматически в гильдии; это следующие задачи TD-32/TD-33. После события прогресс цели сохраняется в профиле и переносится в сохранении.
+- **Следующий этап:** TD-33 (UI личности/состояния/целей и журнала решений) или TD-32 (симуляция жизни гильдии на основе `CharacterInitiativeService`).
+
+---
+
 ## Шаблон записи
 
 ```markdown
