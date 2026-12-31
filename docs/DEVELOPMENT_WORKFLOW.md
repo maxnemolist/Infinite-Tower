@@ -321,3 +321,16 @@ gh repo view maxnemolist/Infinite-Tower --json nameWithOwner,visibility,defaultB
 - [ ] Определены файлы, слои, тесты и документация, которые будут затронуты.
 - [ ] Создана `feature/...` ветка от актуального `main`.
 - [ ] Понятны команды проверок и доступность Godot/устройств.
+
+
+## Полный импорт dnd.su (этап 35)
+
+- Каталоги `data/rpg/*` (13 каталогов + `manifest.json`) собираются офлайн-импортером `tools/dndsu_import.py` из кэша HTML dnd.su:
+  ```powershell
+  python tools/dndsu_import.py --cache-dir <dir>              # докачать и пересобрать
+  python tools/dndsu_import.py --cache-dir <dir> --no-network --check  # офлайн-проверка (exit 0/1)
+  ```
+  `tools/dnd_convert.py --source <DND_Master_AI>` остаётся генератором базового слоя этапов 1–34; после импорта актуальная проверка — `dndsu_import.py --check`.
+- Загрузчик читает 13 каталогов (включая `feats.json`); лимит записей 4096; импортированные записи помечены `dndsu`; `rule_note` — справочный эффект; заклинания без боевой механики помечены `utility`.
+- Тесты этапа 35: `tests/test_dndsu_import.gd` (106 проверок) + обновлённые `test_rpg_catalog_loader.gd` (3451), `test_rpg_content_expansion.gd` (145), `test_rpg_combat.gd` (792). Полный прогон: **44 набора — 11374 passed, 0 failed**.
+- Головные проверки: `--headless --path . --quit-after 10` (обычная и `--resolution 800x450`) — exit 0; `--import` — exit 0.

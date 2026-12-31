@@ -7,7 +7,10 @@ extends RefCounted
 const DEFAULT_BASE_DIR := "res://data/rpg"
 const SUPPORTED_MANIFEST_SCHEMA_VERSION := 1
 const SUPPORTED_CATALOG_SCHEMA_VERSION := 1
-const MAX_ENTRIES := 128
+# Full dnd.su import (этап 35): каталоги содержат полный справочник
+# (заклинания >500, монстры >2600, предметы >900), поэтому лимит на каталог
+# поднят с 128 до 4096 записей.
+const MAX_ENTRIES := 4096
 
 const CATALOG_ORDER := [
 	"abilities",
@@ -21,6 +24,7 @@ const CATALOG_ORDER := [
 	"items",
 	"monsters",
 	"conditions",
+	"feats",
 	"progression",
 ]
 const VALIDATION_ORDER := [
@@ -35,6 +39,7 @@ const VALIDATION_ORDER := [
 	"subclasses",
 	"backgrounds",
 	"monsters",
+	"feats",
 	"progression",
 ]
 const EXPECTED_FILES := {
@@ -49,11 +54,12 @@ const EXPECTED_FILES := {
 	"items": "items.json",
 	"monsters": "monsters.json",
 	"conditions": "conditions.json",
+	"feats": "feats.json",
 	"progression": "progression.json",
 }
 
 const ABILITY_IDS := ["STR", "DEX", "CON", "INT", "WIS", "CHA"]
-const SIZES := ["small", "medium", "large"]
+const SIZES := ["tiny", "small", "medium", "large", "huge", "gargantuan"]
 const DAMAGE_TYPES := [
 	"slashing", "piercing", "bludgeoning", "fire", "cold", "lightning",
 	"thunder", "poison", "acid", "psychic", "radiant", "necrotic", "force",
@@ -64,13 +70,17 @@ const SCHOOLS := [
 ]
 const CASTING_TIMES := ["action", "bonus_action", "reaction"]
 const ACTIVATIONS := ["passive", "action", "bonus_action", "reaction", "rest", "free"]
-const ITEM_TYPES := ["weapon", "armor", "shield", "potion", "adventuring_gear", "ammunition"]
+const ITEM_TYPES := [
+	"weapon", "armor", "shield", "potion", "adventuring_gear", "ammunition",
+	"wondrous_item", "magic_weapon", "magic_armor", "ring", "rod", "staff", "wand",
+	"scroll", "tool",
+]
 const WEAPON_CATEGORIES := ["simple_melee", "martial_melee", "simple_ranged", "martial_ranged"]
 const ARMOR_CATEGORIES := ["light", "medium", "heavy"]
 const WEAPON_PROPERTIES := [
 	"finesse", "light", "thrown", "versatile", "heavy", "two_handed", "ammunition", "reach",
 ]
-const RARITIES := ["common", "uncommon", "rare", "very_rare", "legendary"]
+const RARITIES := ["common", "uncommon", "rare", "very_rare", "legendary", "artifact", "varies"]
 const MONSTER_TIERS := ["minion", "elite", "boss"]
 const ATTACK_RANGE_TYPES := ["melee", "ranged", "reach"]
 const SPELL_COMPONENTS := ["V", "S", "M"]
@@ -110,6 +120,7 @@ const EFFECT_FIELDS := {
 	"savage_attacks": ["type", "amount", "note"],
 	"flight": ["type", "amount", "note"],
 	"cantrip": ["type", "value", "note"],
+	"rule_note": ["type", "note"],
 }
 const REF_EFFECT_CATALOGS := {
 	"skill_proficiency": "skills",
@@ -373,6 +384,8 @@ func _validate_catalog(catalog: String, root: Dictionary, id_sets: Dictionary) -
 			return _validate_skills(root, id_sets)
 		"conditions":
 			return _validate_conditions(root, id_sets)
+		"feats":
+			return _validate_feats(root, id_sets)
 		"spells":
 			return _validate_spells(root, id_sets)
 		"class_abilities":
@@ -559,15 +572,15 @@ func _validate_spells(root: Dictionary, id_sets: Dictionary) -> Variant:
 			return _fail_list("%s.school недопустим" % entry_label)
 		if not _is_enum_string(entry["casting_time"], CASTING_TIMES):
 			return _fail_list("%s.casting_time недопустим" % entry_label)
-		if not _is_integral_number(entry["range_ft"]) or int(entry["range_ft"]) < 0 or int(entry["range_ft"]) > 600:
-			return _fail_list("%s.range_ft должен быть целым от 0 до 600" % entry_label)
+		if not _is_integral_number(entry["range_ft"]) or int(entry["range_ft"]) < 0 or int(entry["range_ft"]) > 6000:
+			return _fail_list("%s.range_ft должен быть целым от 0 до 6000" % entry_label)
 		var components := _validate_string_set(entry["components"], entry_label + ".components", SPELL_COMPONENTS, 1)
 		if not last_error.is_empty():
 			return []
 		if typeof(entry["concentration"]) != TYPE_BOOL:
 			return _fail_list("%s.concentration должен быть bool" % entry_label)
-		if not _is_integral_number(entry["duration_rounds"]) or int(entry["duration_rounds"]) < 0 or int(entry["duration_rounds"]) > 6000:
-			return _fail_list("%s.duration_rounds должен быть целым от 0 до 6000" % entry_label)
+		if not _is_integral_number(entry["duration_rounds"]) or int(entry["duration_rounds"]) < 0 or int(entry["duration_rounds"]) > 100000:
+			return _fail_list("%s.duration_rounds должен быть целым от 0 до 100000" % entry_label)
 		var damage_dice: Variant = null
 		var damage_type: Variant = null
 		if entry["damage_dice"] != null:
@@ -603,8 +616,13 @@ func _validate_spells(root: Dictionary, id_sets: Dictionary) -> Variant:
 		var tags := _optional_tags(entry, entry_label)
 		if not last_error.is_empty():
 			return []
-		if damage_dice == null and healing_dice == null and condition_ids.is_empty() and effects.is_empty():
+		# Справочные заклинания без боевой механики (полный импорт dnd.su) помечены
+		# тегом "utility": они допустимы в каталоге/профиле, но не исполняются в бою.
+		var has_mechanics: bool = damage_dice != null or healing_dice != null or not condition_ids.is_empty() or not effects.is_empty()
+		if not has_mechanics and not tags.has("utility"):
 			return _fail_list("%s: заклинание не имеет механического эффекта" % entry_label)
+		if has_mechanics and tags.has("utility"):
+			return _fail_list("%s: тег utility допустим только без боевой механики" % entry_label)
 		var normalized := {
 			"id": String(entry["id"]).strip_edges(),
 			"name": String(entry["name"]).strip_edges(),
@@ -709,8 +727,8 @@ func _validate_races(root: Dictionary, id_sets: Dictionary) -> Variant:
 			return _fail_list("%s: name и description должны быть непустыми строками" % entry_label)
 		if not _is_enum_string(entry["size"], SIZES):
 			return _fail_list("%s.size недопустим" % entry_label)
-		if not _is_integral_number(entry["speed"]) or int(entry["speed"]) < 5 or int(entry["speed"]) > 60:
-			return _fail_list("%s.speed должен быть целым от 5 до 60" % entry_label)
+		if not _is_integral_number(entry["speed"]) or int(entry["speed"]) < 5 or int(entry["speed"]) > 120:
+			return _fail_list("%s.speed должен быть целым от 5 до 120" % entry_label)
 		# У части народов источника (Aarakocra, Fairy) нет бонусов характеристик:
 		# пустой объект ability_bonuses допустим.
 		var ability_bonuses := _validate_ability_scores(entry["ability_bonuses"], entry_label + ".ability_bonuses", 0, 5, false, true)
@@ -794,6 +812,7 @@ func _validate_items(root: Dictionary, _id_sets: Dictionary) -> Variant:
 			return []
 		var base_fields := ["id", "name", "description", "item_type", "weight", "value_gp", "rarity", "stackable", "tags"]
 		var type_fields := []
+		var type_required := []
 		var item_type_value: Variant = entry.get("item_type")
 		if typeof(item_type_value) != TYPE_STRING or not ITEM_TYPES.has(String(item_type_value)):
 			return _fail_list("%s.item_type недопустим" % entry_label)
@@ -801,14 +820,18 @@ func _validate_items(root: Dictionary, _id_sets: Dictionary) -> Variant:
 		match item_type:
 			"weapon":
 				type_fields = ["weapon_category", "damage_dice", "damage_type", "properties", "range_ft"]
+				type_required = type_fields.duplicate()
 			"armor":
 				type_fields = ["armor_category", "base_ac", "dex_cap", "strength_required", "stealth_disadvantage"]
+				type_required = type_fields.duplicate()
 			"shield":
 				type_fields = ["defense_bonus"]
+				type_required = type_fields.duplicate()
 			"potion":
 				type_fields = ["heal_dice"]
+				type_required = []
 		var allowed: Array = base_fields + type_fields
-		var required: Array = ["id", "name", "description", "item_type", "weight", "value_gp", "rarity", "stackable"] + type_fields
+		var required: Array = ["id", "name", "description", "item_type", "weight", "value_gp", "rarity", "stackable"] + type_required
 		if not _check_keys(entry, allowed, required, entry_label):
 			return []
 		if not _check_id(entry, "item_", entry_label, seen):
@@ -879,9 +902,10 @@ func _validate_items(root: Dictionary, _id_sets: Dictionary) -> Variant:
 				return _fail_list("%s.defense_bonus должен быть целым от 1 до 10" % entry_label)
 			normalized["defense_bonus"] = int(entry["defense_bonus"])
 		elif item_type == "potion":
-			if not _is_nonempty_string(entry["heal_dice"]) or not _is_dice(String(entry["heal_dice"])):
-				return _fail_list("%s.heal_dice должен быть строкой броска" % entry_label)
-			normalized["heal_dice"] = String(entry["heal_dice"]).strip_edges()
+			if entry.has("heal_dice") and entry["heal_dice"] != null:
+				if not _is_nonempty_string(entry["heal_dice"]) or not _is_dice(String(entry["heal_dice"])):
+					return _fail_list("%s.heal_dice должен быть строкой броска" % entry_label)
+				normalized["heal_dice"] = String(entry["heal_dice"]).strip_edges()
 		result.append(normalized)
 	return result
 
@@ -925,11 +949,19 @@ func _validate_classes(root: Dictionary, id_sets: Dictionary) -> Variant:
 		var spell_ids := _validate_ref_array(entry["spell_ids"], entry_label + ".spell_ids", id_sets.get("spells", {}), true)
 		if not last_error.is_empty():
 			return []
-		var ability_ids := _validate_ref_array(entry["ability_ids"], entry_label + ".ability_ids", id_sets.get("class_abilities", {}), false)
+		# Полный импорт dnd.su: у классов/подклассов справочника (тег dndsu)
+		# способности могут быть не описаны как отдельные исполняемые записи —
+		# пустой список допустим только для них; базовые записи среза остаются
+		# строгими (ability_ids не пуст).
+		var tags := _optional_tags(entry, entry_label)
 		if not last_error.is_empty():
 			return []
-		if ability_ids.size() > 4:
-			return _fail_list("%s.ability_ids: не больше 4 способностей" % entry_label)
+		var allow_empty_abilities: bool = tags.has("dndsu")
+		var ability_ids := _validate_ref_array(entry["ability_ids"], entry_label + ".ability_ids", id_sets.get("class_abilities", {}), allow_empty_abilities)
+		if not last_error.is_empty():
+			return []
+		if ability_ids.size() > 64:
+			return _fail_list("%s.ability_ids: не больше 64 способностей" % entry_label)
 		var has_casting := entry.has("spellcasting_ability")
 		if has_casting:
 			if not _is_enum_string(entry["spellcasting_ability"], ABILITY_IDS):
@@ -954,9 +986,6 @@ func _validate_classes(root: Dictionary, id_sets: Dictionary) -> Variant:
 			normalized["spellcasting_ability"] = String(entry["spellcasting_ability"])
 		if entry.has("adaptation"):
 			normalized["adaptation"] = adaptation
-		var tags := _optional_tags(entry, entry_label)
-		if not last_error.is_empty():
-			return []
 		if entry.has("tags"):
 			normalized["tags"] = tags
 		result.append(normalized)
@@ -990,14 +1019,14 @@ func _validate_subclasses(root: Dictionary, id_sets: Dictionary) -> Variant:
 		var class_id := String(entry["class_id"]).strip_edges()
 		if not id_sets.get("classes", {}).has(class_id):
 			return _fail_list("%s: неизвестный класс %s" % [entry_label, class_id])
-		var ability_ids := _validate_ref_array(entry["ability_ids"], entry_label + ".ability_ids", id_sets.get("class_abilities", {}), false)
-		if not last_error.is_empty():
-			return []
-		if ability_ids.size() > 2:
-			return _fail_list("%s.ability_ids: не больше 2 способностей" % entry_label)
 		var tags := _optional_tags(entry, entry_label)
 		if not last_error.is_empty():
 			return []
+		var ability_ids := _validate_ref_array(entry["ability_ids"], entry_label + ".ability_ids", id_sets.get("class_abilities", {}), tags.has("dndsu"))
+		if not last_error.is_empty():
+			return []
+		if ability_ids.size() > 32:
+			return _fail_list("%s.ability_ids: не больше 32 способностей" % entry_label)
 		var normalized := {
 			"id": String(entry["id"]).strip_edges(),
 			"name": String(entry["name"]).strip_edges(),
@@ -1066,6 +1095,49 @@ func _validate_backgrounds(root: Dictionary, id_sets: Dictionary) -> Variant:
 	return result
 
 
+func _validate_feats(root: Dictionary, id_sets: Dictionary) -> Variant:
+	var label := "feats"
+	var raw_entries := _entries_array(root, label)
+	if last_error.is_empty() and raw_entries.is_empty():
+		_fail("%s: список entries пуст" % label)
+	if not last_error.is_empty():
+		return []
+	var result: Array[Dictionary] = []
+	var seen := {}
+	for index in range(raw_entries.size()):
+		var entry_label := "%s.entries[%d]" % [label, index]
+		var entry := _entry_dict(raw_entries[index], entry_label)
+		if not last_error.is_empty():
+			return []
+		var fields := ["id", "name", "description", "prerequisite", "effects", "tags"]
+		var required := ["id", "name", "description", "prerequisite", "effects"]
+		if not _check_keys(entry, fields, required, entry_label):
+			return []
+		if not _check_id(entry, "feat_", entry_label, seen):
+			return []
+		if not _is_nonempty_string(entry["name"]) or not _is_nonempty_string(entry["description"]):
+			return _fail_list("%s: name и description должны быть непустыми строками" % entry_label)
+		if typeof(entry["prerequisite"]) != TYPE_STRING:
+			return _fail_list("%s.prerequisite должен быть строкой" % entry_label)
+		var effects := _validate_effects(entry["effects"], entry_label, id_sets, true)
+		if not last_error.is_empty():
+			return []
+		var tags := _optional_tags(entry, entry_label)
+		if not last_error.is_empty():
+			return []
+		var normalized := {
+			"id": String(entry["id"]).strip_edges(),
+			"name": String(entry["name"]).strip_edges(),
+			"description": String(entry["description"]).strip_edges(),
+			"prerequisite": String(entry["prerequisite"]).strip_edges(),
+			"effects": effects,
+		}
+		if entry.has("tags"):
+			normalized["tags"] = tags
+		result.append(normalized)
+	return result
+
+
 func _validate_monsters(root: Dictionary, _id_sets: Dictionary) -> Variant:
 	var label := "monsters"
 	var raw_entries := _entries_array(root, label)
@@ -1098,12 +1170,12 @@ func _validate_monsters(root: Dictionary, _id_sets: Dictionary) -> Variant:
 			return _fail_list("%s: challenge_rating и creature_type должны быть непустыми строками" % entry_label)
 		if not _is_enum_string(entry["size"], SIZES):
 			return _fail_list("%s.size недопустим" % entry_label)
-		if not _is_integral_number(entry["armor_class"]) or int(entry["armor_class"]) < 1 or int(entry["armor_class"]) > 30:
-			return _fail_list("%s.armor_class должен быть целым от 1 до 30" % entry_label)
-		if not _is_integral_number(entry["hit_points"]) or int(entry["hit_points"]) < 1 or int(entry["hit_points"]) > 1000:
-			return _fail_list("%s.hit_points должен быть целым от 1 до 1000" % entry_label)
-		if not _is_integral_number(entry["speed_ft"]) or int(entry["speed_ft"]) < 0 or int(entry["speed_ft"]) > 120:
-			return _fail_list("%s.speed_ft должен быть целым от 0 до 120" % entry_label)
+		if not _is_integral_number(entry["armor_class"]) or int(entry["armor_class"]) < 1 or int(entry["armor_class"]) > 40:
+			return _fail_list("%s.armor_class должен быть целым от 1 до 40" % entry_label)
+		if not _is_integral_number(entry["hit_points"]) or int(entry["hit_points"]) < 1 or int(entry["hit_points"]) > 10000:
+			return _fail_list("%s.hit_points должен быть целым от 1 до 10000" % entry_label)
+		if not _is_integral_number(entry["speed_ft"]) or int(entry["speed_ft"]) < 0 or int(entry["speed_ft"]) > 300:
+			return _fail_list("%s.speed_ft должен быть целым от 0 до 300" % entry_label)
 		var ability_scores := _validate_ability_scores(entry["ability_scores"], entry_label + ".ability_scores", 1, 30, true)
 		if not last_error.is_empty():
 			return []
@@ -1384,6 +1456,11 @@ func _validate_effects(raw: Variant, label: String, id_sets: Dictionary, allow_e
 					_fail("%s.value малого фокуса должен быть в snake_case" % effect_label)
 					return []
 				normalized["value"] = cantrip_value
+			"rule_note":
+				if not _is_nonempty_string(effect.get("note")):
+					_fail("%s.note должен быть непустой строкой" % effect_label)
+					return []
+				normalized["note"] = String(effect["note"]).strip_edges()
 		if effect.has("note"):
 			if not _is_nonempty_string(effect["note"]):
 				_fail("%s.note должен быть непустой строкой" % effect_label)

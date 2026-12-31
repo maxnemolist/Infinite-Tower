@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "content_version": "1.1.0",
-  "generated_by": "tools/dnd_convert.py",
+  "content_version": "2.0.0",
+  "generated_by": "tools/dndsu_import.py (base: tools/dnd_convert.py)",
   "sources": [
     {
       "name": "DND_Master_AI",
@@ -27,6 +27,12 @@
       "repository": "https://github.com/CocoLng/RealmAI-Engine",
       "license": "MIT",
       "rights": "MIT License, Copyright (c) 2026 CocoLng; upstream attribution preserved; no upstream runtime code is bundled."
+    },
+    {
+      "name": "dnd.su",
+      "repository": "https://dnd.su",
+      "rights": "Owner decision 2026-12-31: the owner explicitly authorized taking all information from https://dnd.su as a reference source for the project. Official reference pages were imported offline by tools/dndsu_import.py and adapted into the INFINITE TOWER catalog schema; descriptions are abridged reference excerpts up to 700-1500 characters; not a runtime dependency; third-party rights/attribution remain with their respective holders.",
+      "commit": "snapshot-2026-12-31"
     }
   ],
   "catalogs": [
@@ -48,29 +54,29 @@
       "catalog": "races",
       "file": "races.json",
       "schema_version": 1,
-      "entry_count": 9,
-      "sha256": "db6c11b30dc56f882715c1cdb70b02540b66300ff16a0e59c70c24e15de6b709"
+      "entry_count": 87,
+      "sha256": "ab5ce53ec6fb4b6165469e51cb49ae18c9fec38f54bf651afc215752c6df8c87"
     },
     {
       "catalog": "classes",
       "file": "classes.json",
       "schema_version": 1,
-      "entry_count": 5,
-      "sha256": "d7a0ffbf27bbf14857973ef0cfabdaca9cfaabfe8894e3dbf29e61b27b70d7c8"
+      "entry_count": 21,
+      "sha256": "a89f0b522c118b45cf539cc8e92e37f1d10f619a7c7e6427ed81ea6857faef11"
     },
     {
       "catalog": "subclasses",
       "file": "subclasses.json",
       "schema_version": 1,
-      "entry_count": 3,
-      "sha256": "b09fb1eaf8cfd47eeecc00c651c3d0c4a46aeccd221d0fff9c00789338489596"
+      "entry_count": 121,
+      "sha256": "0c35464428439928e3b9c22ce535bdd6bf87a7f329dbf33fd6cfafbf3067c716"
     },
     {
       "catalog": "backgrounds",
       "file": "backgrounds.json",
       "schema_version": 1,
-      "entry_count": 10,
-      "sha256": "02c5fd52024daa2ee76d097373fb0f667f62000482b3d5732354d36dddb1e5b8"
+      "entry_count": 86,
+      "sha256": "43fc145d2aee65d2c40ef34d47637eb01c5c4210bb226444220ba2fa5d70159a"
     },
     {
       "catalog": "class_abilities",
@@ -83,36 +89,43 @@
       "catalog": "spells",
       "file": "spells.json",
       "schema_version": 1,
-      "entry_count": 26,
-      "sha256": "959ea882e6efaa76ba3a5d7ac037a168bf07a60e689cc7ba58dad07c6d798fdb"
+      "entry_count": 528,
+      "sha256": "5ac1f0c524906c38d09a81beff801d7981cbc1df048d87f7eb269e8b0050eba9"
     },
     {
       "catalog": "items",
       "file": "items.json",
       "schema_version": 1,
-      "entry_count": 28,
-      "sha256": "e40de9e734adece4ef02af34a54a72d65d19e04cabed6a3941472cc49d12c764"
+      "entry_count": 929,
+      "sha256": "5a05bd25a0cbfc9d87eb5661c4c66aff5aa483285fd088e8fa776ac22dc04a18"
     },
     {
       "catalog": "monsters",
       "file": "monsters.json",
       "schema_version": 1,
-      "entry_count": 18,
-      "sha256": "6db6664dbde68662e803e0e73e3b3b98aecee46a1bd2f87f335d31f37271fa45"
+      "entry_count": 2675,
+      "sha256": "c7b68d001a353fb5a0583130e6d2f42c3652478cdfe15760629bba1f7dca9956"
     },
     {
       "catalog": "conditions",
       "file": "conditions.json",
       "schema_version": 1,
-      "entry_count": 12,
-      "sha256": "57e18f4dc7634c8aa8f27cdac4bb8e08c2e3ae184d353ea2467e669a94b0775f"
+      "entry_count": 20,
+      "sha256": "ea51284bb57e21d155eee34bbf8e8e0b78caeff91e3a5a0c89854fe709aed79e"
+    },
+    {
+      "catalog": "feats",
+      "file": "feats.json",
+      "schema_version": 1,
+      "entry_count": 105,
+      "sha256": "207b854f2951c3b38d3c5dc984ea0bada8c7f0113dd882f2305a43a8122feb08"
     },
     {
       "catalog": "progression",
       "file": "progression.json",
       "schema_version": 1,
       "entry_count": 20,
-      "sha256": "5445d2237e03f28446680792e07d068ffc3568e3b85823efb86b8f8f6b7f8a7c"
+      "sha256": "37db108540ab5ad933bb8cbf10ef3fc386086579509e2e39b78a4710be12365d"
     }
   ]
 }
