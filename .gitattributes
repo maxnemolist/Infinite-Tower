@@ -1,0 +1,17 @@
+# Normalize all text files to LF in the repository and in working trees.
+# This keeps content hashes (data/rpg manifest sha256, tests) stable on Windows
+# and Linux/macOS checkouts regardless of core.autocrlf.
+* text=auto eol=lf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.ogg binary
+*.wav binary
+*.mp3 binary
+*.zip binary
+*.exe binary
