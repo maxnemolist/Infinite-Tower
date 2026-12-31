@@ -1,10 +1,12 @@
 extends Control
 
 const Battle = preload("res://scripts/combat/battle_manager.gd")
+const BattleResultService = preload("res://scripts/application/battle_result_service.gd")
 const SaveManager = preload("res://scripts/core/save_manager.gd")
 
 var battle: Battle
 var save_manager := SaveManager.new()
+var battle_result_service := BattleResultService.new()
 var heroes: Array[Dictionary] = []
 var floor_number := 1
 var gold := 100
@@ -17,7 +19,7 @@ var log_box: RichTextLabel
 var hero_container: VBoxContainer
 var enemy_container: VBoxContainer
 var start_button: Button
-var skill_button: Button
+var focus_button: Button
 var pause_button: Button
 var speed_button: Button
 
@@ -80,14 +82,17 @@ func _make_hero(id: String, hero_name: String, hero_class: String, hp: int, atta
 	return {"id": id, "name": hero_name, "class": hero_class, "level": 1, "hp": hp, "max_hp": hp, "attack": attack, "defense": defense, "alive": true, "xp": 0}
 
 func _build_ui() -> void:
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 24)
+	margin.add_theme_constant_override("margin_right", 24)
+	margin.add_theme_constant_override("margin_top", 18)
+	margin.add_theme_constant_override("margin_bottom", 18)
+	add_child(margin)
+
 	var root := VBoxContainer.new()
-	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	root.add_theme_constant_override("separation", 14)
-	root.add_theme_constant_override("margin_left", 28)
-	root.add_theme_constant_override("margin_right", 28)
-	root.add_theme_constant_override("margin_top", 22)
-	root.add_theme_constant_override("margin_bottom", 22)
-	add_child(root)
+	root.add_theme_constant_override("separation", 12)
+	margin.add_child(root)
 
 	var header := HBoxContainer.new()
 	root.add_child(header)
@@ -113,9 +118,14 @@ func _build_ui() -> void:
 	var party_panel := _make_panel("ВАШ ОТРЯД")
 	party_panel.custom_minimum_size.x = 300
 	columns.add_child(party_panel)
+	var hero_scroll := ScrollContainer.new()
+	hero_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	hero_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	party_panel.add_child(hero_scroll)
 	hero_container = VBoxContainer.new()
 	hero_container.add_theme_constant_override("separation", 8)
-	party_panel.add_child(hero_container)
+	hero_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hero_scroll.add_child(hero_container)
 
 	var center_panel := _make_panel("ПОЛЕ СРАЖЕНИЯ")
 	center_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -138,7 +148,7 @@ func _build_ui() -> void:
 	center_panel.add_child(log_box)
 
 	var controls := _make_panel("УПРАВЛЕНИЕ")
-	controls.custom_minimum_size.x = 220
+	controls.custom_minimum_size.x = 230
 	columns.add_child(controls)
 	start_button = _make_button("Начать бой", _on_start_battle)
 	controls.add_child(start_button)
@@ -146,8 +156,8 @@ func _build_ui() -> void:
 	controls.add_child(pause_button)
 	speed_button = _make_button("Скорость: x1", _on_speed)
 	controls.add_child(speed_button)
-	skill_button = _make_button("Тактический приказ", _on_skill)
-	controls.add_child(skill_button)
+	focus_button = _make_button("Тактический приказ", _on_focus_order)
+	controls.add_child(focus_button)
 	var save_button := _make_button("Сохранить", _on_save)
 	controls.add_child(save_button)
 
@@ -164,26 +174,42 @@ func _make_panel(panel_title: String) -> VBoxContainer:
 func _make_button(caption: String, callback: Callable) -> Button:
 	var button := Button.new()
 	button.text = caption
-	button.custom_minimum_size.y = 42
+	button.custom_minimum_size.y = 48
 	button.pressed.connect(callback)
 	return button
 
+func _clear_children(container: Container) -> void:
+	for child in container.get_children():
+		container.remove_child(child)
+		child.queue_free()
+
 func _refresh_ui() -> void:
 	status_label.text = "Этаж %d   •   Золото %d" % [floor_number, gold]
-	for child in hero_container.get_children():
-		child.queue_free()
-	for hero in heroes:
+	if battle != null and battle_running:
+		_refresh_hero_cards(battle.party)
+		_update_enemies(battle.enemies)
+	else:
+		_refresh_hero_cards(heroes)
+		_update_enemies([])
+	_refresh_controls()
+
+func _refresh_controls() -> void:
+	start_button.disabled = battle_running
+	pause_button.disabled = not battle_running
+	speed_button.disabled = not battle_running
+	focus_button.disabled = not battle_running or (battle != null and battle.focus_order)
+
+func _refresh_hero_cards(display_heroes: Array[Dictionary]) -> void:
+	_clear_children(hero_container)
+	for hero in display_heroes:
 		var card := Label.new()
-		var alive_text := "В строю" if hero.get("alive", true) else "Выведен из строя"
+		var alive_text := "В строю" if bool(hero.get("alive", true)) else "Выведен из строя"
 		card.text = "%s · %s\nУР. %d   HP %d/%d   ATK %d   DEF %d\n%s" % [hero.name, hero.get("class", "Герой"), hero.level, hero.hp, hero.max_hp, hero.attack, hero.defense, alive_text]
 		card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		hero_container.add_child(card)
-	if battle == null:
-		_update_enemies([])
 
 func _update_enemies(enemies: Array) -> void:
-	for child in enemy_container.get_children():
-		child.queue_free()
+	_clear_children(enemy_container)
 	if enemies.is_empty():
 		var empty := Label.new()
 		empty.text = "Впереди пока тихо. Начните испытание, чтобы встретить противников."
@@ -192,7 +218,7 @@ func _update_enemies(enemies: Array) -> void:
 		return
 	for enemy in enemies:
 		var line := Label.new()
-		line.text = "%s   HP %d/%d   ATK %d" % [enemy.name, maxi(0, enemy.hp), enemy.max_hp, enemy.attack]
+		line.text = "%s   HP %d/%d   ATK %d" % [enemy.name, maxi(0, int(enemy.hp)), int(enemy.max_hp), int(enemy.attack)]
 		enemy_container.add_child(line)
 
 func _on_start_battle() -> void:
@@ -204,15 +230,15 @@ func _on_start_battle() -> void:
 	battle.state_changed.connect(_on_battle_state_changed)
 	battle.battle_finished.connect(_on_battle_finished)
 	battle_running = true
+	focus_button.text = "Тактический приказ"
+	pause_button.text = "Пауза"
 	log_box.clear()
-	_update_enemies(battle.enemies)
-	start_button.disabled = true
 	battle.start()
+	_refresh_ui()
 
 func _process(delta: float) -> void:
 	if battle_running and battle != null and not battle.paused:
 		battle.advance(delta * battle_speed)
-		_update_enemies(battle.enemies)
 
 func _on_pause() -> void:
 	if battle == null or not battle_running:
@@ -224,11 +250,12 @@ func _on_speed() -> void:
 	battle_speed = 2.0 if is_equal_approx(battle_speed, 1.0) else 1.0
 	speed_button.text = "Скорость: x%d" % int(battle_speed)
 
-func _on_skill() -> void:
+func _on_focus_order() -> void:
 	if battle == null or not battle_running:
-		_append_log("Тактический приказ доступен во время боя.")
 		return
 	battle.issue_focus_order()
+	focus_button.text = "Приказ активен"
+	_refresh_controls()
 
 func _on_battle_event(event: Dictionary) -> void:
 	var message := _format_battle_event(event)
@@ -254,18 +281,18 @@ func _format_battle_event(event: Dictionary) -> String:
 func _on_battle_state_changed() -> void:
 	if battle != null:
 		_update_enemies(battle.enemies)
+		_refresh_hero_cards(battle.party)
 
 func _on_battle_finished(victory: bool) -> void:
 	battle_running = false
-	start_button.disabled = false
+	var result: Dictionary = battle_result_service.apply_battle_result(heroes, floor_number, gold, victory)
+	floor_number = int(result.get("floor", floor_number))
+	gold = int(result.get("gold", gold))
 	pause_button.text = "Пауза"
-	for hero in heroes:
-		hero.hp = hero.max_hp
-		hero.alive = true
+	focus_button.text = "Тактический приказ"
 	if victory:
-		gold += 30 + floor_number * 5
-		floor_number += 1
-		_append_log("Победа! Получено золото. Открыт следующий этаж.")
+		var reward := int(result.get("gold_reward", 0))
+		_append_log("Победа! Получено золото: %d. Открыт следующий этаж." % reward)
 	else:
 		_append_log("Отряд не смог завершить испытание. Попробуйте снова.")
 	_refresh_ui()

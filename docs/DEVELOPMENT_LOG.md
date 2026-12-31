@@ -24,6 +24,16 @@
 
 ---
 
+## 2026-12-31 — Этап 2: результаты боя, UI по сигналам и smoke-тест потока
+
+- **Ветка/PR:** `feature/project-bootstrap`, PR #1 (продолжение).
+- **Сделано:** награда и восстановление героев вынесены в `scripts/application/battle_result_service.gd` (BUG-27 частично); `game.gd` обновляет UI только по событиям/состоянию, а не каждый кадр (BUG-10); карточки героев показывают боевое состояние из `battle.party` и обновляются на `state_changed` (BUG-11); корневой `MarginContainer` вместо неработающих margin-констант (BUG-09); кнопки 48 dp, `ScrollContainer` для отряда; `focus_button` переименован, показывает «Приказ активен», кнопки паузы/скорости/приказа корректно disabled вне боя (BUG-12). Добавлен `tests/test_game_flow.gd`: старт → бой → урон → сохранение посреди боя (профиль не повреждён) → победа → награда → сохранение → перезагрузка.
+- **Проверено:** `BattleResultService tests: 14 passed, 0 failed`; `BattleManager tests: 112 passed, 0 failed`; `SaveManager tests: 154 passed, 0 failed`; `GameFlow tests: 38 passed, 0 failed` (все exit 0); синтаксис и headless-сцена — exit 0; headless import — exit 0.
+- **Осталось:** TD-09 (UI/профиль/сохранение всё ещё в `game.gd`), TD-14 (safe area/адаптивность), TD-15–TD-28.
+- **Следующий этап:** платформенные настройки (`orientation=0`, `stretch/aspect="expand"`), UI-адаптивность и дальнейшее разгружение `game.gd`.
+
+---
+
 ## Шаблон записи
 
 ```markdown

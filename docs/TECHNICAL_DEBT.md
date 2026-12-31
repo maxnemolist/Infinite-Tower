@@ -23,12 +23,12 @@
 | TD-06 | Тестируемость | P1 | Глобальный RNG без seed и внедрения | BUG-15 | Fixed: `RandomNumberGenerator` с seed в конструкторе |
 | TD-07 | Логика боя | P1 | Тактический приказ сбрасывается после первого убийства | BUG-12 | Fixed: приказ действует до конца боя; сбрасывается в `setup`/`start` |
 | TD-08 | Архитектура | P1 | BBCode-разметка в событиях боевой логики | BUG-08 | Fixed: структурированные события, форматирование в `game.gd` |
-| TD-09 | Архитектура | P1 | `game.gd` — god object: UI, профиль, награды, бой, сохранение | BUG-27 | Open |
-| TD-10 | Тестирование | P1 | Нет smoke-теста сценария игры (старт → бой → победа → сохранение → загрузка) | BUG-21, RUNTIME_VALIDATION | Open |
-| TD-11 | UI/UX | P1 | Отступы `margin_*` заданы у `VBoxContainer` и не работают | BUG-09 | Open |
-| TD-12 | Производительность | P1 | UI врагов пересоздаётся каждый кадр боя | BUG-10 | Open |
-| TD-13 | UI/UX | P1 | Карточки героев не обновляются во время боя | BUG-11 | Open |
-| TD-14 | UI/UX | P1 | Малые touch-цели, нет scroll/safe area, `aspect=keep` | BUG-20 | Open |
+| TD-09 | Архитектура | P1 | `game.gd` — god object: UI, профиль, награды, бой, сохранение | BUG-27 | Partial: награды/восстановление вынесены в `battle_result_service.gd`; UI, профиль и сохранение остаются в `game.gd` |
+| TD-10 | Тестирование | P1 | Нет smoke-теста сценария игры (старт → бой → победа → сохранение → загрузка) | BUG-21, RUNTIME_VALIDATION | Fixed: `tests/test_game_flow.gd` (38 проверок), включая сохранение посреди боя |
+| TD-11 | UI/UX | P1 | Отступы `margin_*` заданы у `VBoxContainer` и не работают | BUG-09 | Fixed: корневой `MarginContainer` |
+| TD-12 | Производительность | P1 | UI врагов пересоздаётся каждый кадр боя | BUG-10 | Fixed: обновление только по `state_changed`/UI-событиям |
+| TD-13 | UI/UX | P1 | Карточки героев не обновляются во время боя | BUG-11 | Fixed: карточки строятся из `battle.party` на `state_changed` |
+| TD-14 | UI/UX | P1 | Малые touch-цели, нет scroll/safe area, `aspect=keep` | BUG-20 | Partial: `MarginContainer`, кнопки 48 dp, прокрутка отряда; safe area и адаптивные колонки остаются |
 | TD-15 | Android | P1 | `window/handheld/orientation=1` (Portrait) вместо landscape | BUG-01 | Open |
 | TD-16 | Данные | P1 | `data/heroes.json` не используется, герои/враги/награды захардкожены | BUG-07 | Open |
 | TD-17 | Данные | P1 | Нет DTO/модели героя и единой нормализации | BUG-16 | Open |
