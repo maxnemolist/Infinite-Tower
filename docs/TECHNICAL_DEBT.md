@@ -32,7 +32,7 @@
 | TD-15 | Android | P1 | `window/handheld/orientation=1` (Portrait) вместо landscape | BUG-01 | Fixed: `orientation=0` (Landscape), тест `test_project_settings.gd` |
 | TD-16 | Данные | P1 | `data/heroes.json` не используется, герои/враги/награды захардкожены | BUG-07 | Partial: герои (`data/heroes.json`), параметры врагов, имена, награды и разбросы (`data/battle_rules.json`) загружаются с валидацией; формулы урона/награды остаются кодом с data-коэффициентами, fallback в коде |
 | TD-17 | Данные | P1 | Нет DTO/модели героя и единой нормализации | BUG-16 | Partial: загрузчик контента нормализует поля героя; доменной DTO-модели и единого кодека с `SaveManager` нет |
-| TD-18 | Сохранения | P1 | Нет метаданных профиля и миграций версий | BUG-24 | Open |
+| TD-18 | Сохранения | P1 | Нет метаданных профиля и миграций версий | BUG-24 | Partial: добавлены `schema_version` и метаданные (`profile_id`, `revision`, `base_revision`, `client_id`, `operation_id`, `updated_at`) с валидацией; legacy v1 без метаданных загружается и при следующем сохранении получает метаданные. Отдельного `SaveRepository` и миграций будущих версий пока нет |
 | TD-19 | Архитектура | P1 | Нет целевых слоёв и `SaveRepository`/`InputAdapter` | BUG-23, BUG-26 | Open |
 | TD-20 | Жизненный цикл | P2 | Нет сохранения при закрытии/сворачивании и обработки Android Back | BUG-18 | Open |
 | TD-21 | Сборка | P2 | Нет `export_presets.cfg`, иконки, версии, package id | BUG-22 | Partial: игнор убран, presets не созданы |

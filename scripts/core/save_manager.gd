@@ -2,6 +2,9 @@ extends RefCounted
 
 const SAVE_PATH := "user://save_v1.json"
 const SAVE_VERSION := 1
+const SAVE_SCHEMA_VERSION := 1
+const DEFAULT_PROFILE_ID := "local-profile"
+const DEFAULT_CLIENT_ID := "local-client"
 const BACKUP_SUFFIX := ".bak"
 const TEMP_SUFFIX := ".tmp"
 
@@ -21,9 +24,14 @@ var last_load_status: int = LOAD_NOT_FOUND
 var last_save_error: String = ""
 var last_archived_path: String = ""
 var last_found_version: int = -1
+var profile_id: String = DEFAULT_PROFILE_ID
+var client_id: String = DEFAULT_CLIENT_ID
+var revision: int = 0
 
-func _init(path: String = SAVE_PATH) -> void:
+func _init(path: String = SAVE_PATH, client_id_value: String = DEFAULT_CLIENT_ID) -> void:
 	save_path = path
+	var trimmed_client := client_id_value.strip_edges()
+	client_id = trimmed_client if not trimmed_client.is_empty() else DEFAULT_CLIENT_ID
 
 func save_game(state: Dictionary) -> bool:
 	last_save_error = ""
@@ -86,23 +94,28 @@ func save_game(state: Dictionary) -> bool:
 		last_save_error = "Не удалось заменить файл сохранения (код %d)." % rename_error
 		push_error(last_save_error)
 		return false
+	profile_id = String(payload["profile_id"])
+	client_id = String(payload["client_id"])
+	revision = int(payload["revision"])
 	return true
 
 func load_game() -> Dictionary:
 	last_load_status = LOAD_NOT_FOUND
 	last_archived_path = ""
 	last_found_version = -1
+	profile_id = DEFAULT_PROFILE_ID
+	revision = 0
 	var primary := _read_file(save_path)
 	var primary_status := int(primary["status"])
 	if primary_status == LOAD_OK:
 		last_load_status = LOAD_OK
-		return primary["payload"]
+		return _remember_metadata(primary["payload"])
 	if primary_status == LOAD_NOT_FOUND:
 		var backup := _read_file(save_path + BACKUP_SUFFIX)
 		if int(backup["status"]) == LOAD_OK:
 			last_load_status = LOAD_RECOVERED_FROM_BACKUP
 			push_warning("Primary save is missing; loaded backup.")
-			return backup["payload"]
+			return _remember_metadata(backup["payload"])
 		last_load_status = LOAD_NOT_FOUND
 		return {}
 	if primary_status == LOAD_UNSUPPORTED_VERSION:
@@ -117,7 +130,7 @@ func load_game() -> Dictionary:
 		if int(backup["status"]) == LOAD_OK:
 			last_load_status = LOAD_RECOVERED_FROM_BACKUP
 			push_warning("Primary save is damaged; loaded backup.")
-			return backup["payload"]
+			return _remember_metadata(backup["payload"])
 		last_load_status = primary_status
 		push_warning("Save file is invalid: %s" % String(primary["error"]))
 		return {}
@@ -125,9 +138,38 @@ func load_game() -> Dictionary:
 	push_warning("Unable to read save file: %s" % String(primary["error"]))
 	return {}
 
+func _remember_metadata(payload: Dictionary) -> Dictionary:
+	profile_id = String(payload.get("profile_id", DEFAULT_PROFILE_ID))
+	client_id = String(payload.get("client_id", client_id))
+	revision = int(payload.get("revision", 0))
+	return payload
+
 func _prepare_payload(state: Dictionary) -> Dictionary:
+	var next_revision := revision + 1
+	var base_revision := revision
+	if state.has("base_revision") and _is_integral_number(state["base_revision"]):
+		base_revision = maxi(0, int(state["base_revision"]))
+	var next_profile_id := String(state.get("profile_id", profile_id)).strip_edges()
+	if next_profile_id.is_empty():
+		next_profile_id = DEFAULT_PROFILE_ID
+	var next_client_id := String(state.get("client_id", client_id)).strip_edges()
+	if next_client_id.is_empty():
+		next_client_id = DEFAULT_CLIENT_ID
+	var operation_id := String(state.get("operation_id", "")).strip_edges()
+	if operation_id.is_empty():
+		operation_id = "op-%d-%d" % [int(Time.get_unix_time_from_system()), Time.get_ticks_usec()]
+	var updated_at := String(state.get("updated_at", "")).strip_edges()
+	if updated_at.is_empty():
+		updated_at = Time.get_datetime_string_from_system(true, true)
 	var candidate := {
 		"version": SAVE_VERSION,
+		"schema_version": SAVE_SCHEMA_VERSION,
+		"profile_id": next_profile_id,
+		"revision": next_revision,
+		"base_revision": base_revision,
+		"client_id": next_client_id,
+		"operation_id": operation_id,
+		"updated_at": updated_at,
 		"heroes": state.get("heroes", []),
 		"floor": state.get("floor", 1),
 		"gold": state.get("gold", 0)
@@ -176,15 +218,78 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 	var gold_value := int(root["gold"])
 	if gold_value < 0:
 		return _invalid("золото не может быть отрицательным")
+	var metadata_result := _extract_metadata(root)
+	if not bool(metadata_result["ok"]):
+		return _invalid(String(metadata_result["error"]))
+	var metadata: Dictionary = metadata_result["metadata"]
 	return {
 		"status": LOAD_OK,
 		"payload": {
 			"version": SAVE_VERSION,
+			"schema_version": int(metadata["schema_version"]),
+			"profile_id": String(metadata["profile_id"]),
+			"revision": int(metadata["revision"]),
+			"base_revision": int(metadata["base_revision"]),
+			"client_id": String(metadata["client_id"]),
+			"operation_id": String(metadata["operation_id"]),
+			"updated_at": String(metadata["updated_at"]),
 			"heroes": normalized_heroes,
 			"floor": floor_value,
 			"gold": gold_value
 		},
 		"error": ""
+	}
+
+func _extract_metadata(root: Dictionary) -> Dictionary:
+	var schema_version := SAVE_SCHEMA_VERSION
+	if root.has("schema_version"):
+		if not _is_integral_number(root["schema_version"]):
+			return {"ok": false, "error": "поле schema_version должно быть целым числом", "metadata": {}}
+		schema_version = int(root["schema_version"])
+		if schema_version != SAVE_SCHEMA_VERSION:
+			return {"ok": false, "error": "неподдерживаемая schema_version: %d" % schema_version, "metadata": {}}
+	var meta_profile := DEFAULT_PROFILE_ID
+	if root.has("profile_id"):
+		if typeof(root["profile_id"]) != TYPE_STRING or String(root["profile_id"]).strip_edges().is_empty():
+			return {"ok": false, "error": "поле profile_id должно быть непустой строкой", "metadata": {}}
+		meta_profile = String(root["profile_id"]).strip_edges()
+	var meta_client := DEFAULT_CLIENT_ID
+	if root.has("client_id"):
+		if typeof(root["client_id"]) != TYPE_STRING or String(root["client_id"]).strip_edges().is_empty():
+			return {"ok": false, "error": "поле client_id должно быть непустой строкой", "metadata": {}}
+		meta_client = String(root["client_id"]).strip_edges()
+	var meta_revision := 0
+	if root.has("revision"):
+		if not _is_integral_number(root["revision"]) or int(root["revision"]) < 0:
+			return {"ok": false, "error": "поле revision должно быть неотрицательным целым числом", "metadata": {}}
+		meta_revision = int(root["revision"])
+	var meta_base_revision := 0
+	if root.has("base_revision"):
+		if not _is_integral_number(root["base_revision"]) or int(root["base_revision"]) < 0:
+			return {"ok": false, "error": "поле base_revision должно быть неотрицательным целым числом", "metadata": {}}
+		meta_base_revision = int(root["base_revision"])
+	var meta_operation := ""
+	if root.has("operation_id"):
+		if typeof(root["operation_id"]) != TYPE_STRING or String(root["operation_id"]).strip_edges().is_empty():
+			return {"ok": false, "error": "поле operation_id должно быть непустой строкой", "metadata": {}}
+		meta_operation = String(root["operation_id"]).strip_edges()
+	var meta_updated_at := ""
+	if root.has("updated_at"):
+		if typeof(root["updated_at"]) != TYPE_STRING or String(root["updated_at"]).strip_edges().is_empty():
+			return {"ok": false, "error": "поле updated_at должно быть непустой строкой", "metadata": {}}
+		meta_updated_at = String(root["updated_at"]).strip_edges()
+	return {
+		"ok": true,
+		"error": "",
+		"metadata": {
+			"schema_version": schema_version,
+			"profile_id": meta_profile,
+			"revision": meta_revision,
+			"base_revision": meta_base_revision,
+			"client_id": meta_client,
+			"operation_id": meta_operation,
+			"updated_at": meta_updated_at
+		}
 	}
 
 func _validate_hero(raw: Variant, index: int) -> Dictionary:
