@@ -1,15 +1,24 @@
 extends RefCounted
 
-## Доменный помощник боевой адаптации RPG-профиля (этап 4, первый срез).
-## Поддерживает только класс Воин и две его способности:
-## - ability_second_wind (лечение 1d10, ограниченное число применений);
-## - ability_action_surge (одна дополнительная атака за применение).
+## Доменный помощник боевой адаптации RPG-профиля (этап 4: первый срез + лечение).
+## Поддерживает активные способности:
+## - ability_second_wind (Воин: лечение 1d10, 2 применения);
+## - ability_action_surge (Воин: одна дополнительная атака, 1 применение);
+## - ability_mending_prayer (Поддержка: лечение 1d4, 2 применения);
+## - ability_lay_on_hands (Страж: лечение 1d8, 1 применение).
+## Пассивные и rest-способности (favored_enemy, improved_critical, extra_attack,
+## colossus_slayer, hearth_ward, arcane_recovery) пока не подключены (TD-43).
 ## Не зависит от UI/файлов; при отсутствии/невалидности `hero.rpg` или каталогов
 ## возвращает пустое состояние (старое поведение боя сохраняется).
 ## Предусловие: `catalogs` — результат `RpgCatalogLoader.load_all()`.
 
 const RpgProfileModel = preload("res://scripts/domain/rpg/rpg_profile_model.gd")
-const SUPPORTED_ABILITY_IDS := ["ability_second_wind", "ability_action_surge"]
+const SUPPORTED_ABILITY_IDS := [
+	"ability_second_wind",
+	"ability_action_surge",
+	"ability_mending_prayer",
+	"ability_lay_on_hands"
+]
 
 var _profile_model = RpgProfileModel.new()
 var _dice_regex := RegEx.new()
@@ -43,14 +52,18 @@ func ability_state(hero: Variant, catalogs: Dictionary) -> Dictionary:
 		if not abilities_catalog.has(ability_id):
 			continue
 		var entry: Dictionary = abilities_catalog[ability_id]
+		var raw_effects: Variant = entry.get("effects", [])
+		if typeof(raw_effects) != TYPE_ARRAY:
+			continue
 		var uses_per_rest := maxi(1, int(entry.get("uses_per_rest", 1)))
 		var effects: Array = []
-		for effect in (entry.get("effects", []) as Array):
+		for effect in (raw_effects as Array):
 			if typeof(effect) == TYPE_DICTIONARY:
 				effects.append((effect as Dictionary).duplicate(true))
 		state[ability_id] = {
 			"id": ability_id,
 			"name": String(entry.get("name", ability_id)),
+			"activation": String(entry.get("activation", "passive")),
 			"uses_per_rest": uses_per_rest,
 			"uses_remaining": uses_per_rest,
 			"effects": effects

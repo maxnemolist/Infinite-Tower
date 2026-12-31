@@ -3,6 +3,8 @@ extends RefCounted
 const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
 
 const LOW_ALLY_HP_RATIO := 0.5
+const HEAL_ABILITY_IDS := ["ability_mending_prayer", "ability_lay_on_hands"]
+const DEFAULT_HEAL_THRESHOLD := 0.5
 
 var _model := CharacterLifeModel.new()
 
@@ -31,10 +33,10 @@ func choose_rpg_ability(actor: Dictionary, _allies: Array[Dictionary], enemies: 
 		return empty_result
 	var hp := int(actor.get("hp", 0))
 	var max_hp := maxi(1, int(actor.get("max_hp", 1)))
+	var hp_ratio := float(hp) / float(max_hp)
 	var threshold := clampf(float(context.get("second_wind_threshold", 0.5)), 0.0, 1.0)
 	var second_wind: Variant = abilities.get("ability_second_wind", null)
 	if typeof(second_wind) == TYPE_DICTIONARY and int((second_wind as Dictionary).get("uses_remaining", 0)) > 0:
-		var hp_ratio := float(hp) / float(max_hp)
 		if hp < max_hp and hp_ratio <= threshold:
 			var second_wind_name := String((second_wind as Dictionary).get("name", "Второе дыхание"))
 			return {
@@ -43,7 +45,27 @@ func choose_rpg_ability(actor: Dictionary, _allies: Array[Dictionary], enemies: 
 				"ability_id": "ability_second_wind",
 				"ability_name": second_wind_name,
 				"reason": "wounded_self",
-				"explanation": "Здоровье ниже половины — применяет «%s»." % second_wind_name,
+				"explanation": "Здоровье %s не выше порога %s." % [_percent_text(hp_ratio), _percent_text(threshold)],
+				"score": 100.0,
+				"hp_ratio": hp_ratio
+			}
+	var heal_threshold := clampf(float(context.get("heal_threshold", DEFAULT_HEAL_THRESHOLD)), 0.0, 1.0)
+	if hp < max_hp and hp_ratio <= heal_threshold:
+		for heal_id in HEAL_ABILITY_IDS:
+			var heal_ability: Variant = abilities.get(heal_id, null)
+			if typeof(heal_ability) != TYPE_DICTIONARY:
+				continue
+			var heal_dict: Dictionary = heal_ability
+			if int(heal_dict.get("uses_remaining", 0)) <= 0:
+				continue
+			var heal_name := String(heal_dict.get("name", heal_id))
+			return {
+				"action": "ability",
+				"actor_id": actor_id,
+				"ability_id": heal_id,
+				"ability_name": heal_name,
+				"reason": "wounded_self",
+				"explanation": "Здоровье %s не выше порога %s." % [_percent_text(hp_ratio), _percent_text(heal_threshold)],
 				"score": 100.0,
 				"hp_ratio": hp_ratio
 			}
@@ -56,10 +78,13 @@ func choose_rpg_ability(actor: Dictionary, _allies: Array[Dictionary], enemies: 
 			"ability_id": "ability_action_surge",
 			"ability_name": action_surge_name,
 			"reason": "press_advantage",
-			"explanation": "Есть противники и запас сил — применяет «%s» для дополнительной атаки." % action_surge_name,
+			"explanation": "Есть живые противники и запас сил — дополнительная атака.",
 			"score": 80.0
 		}
 	return empty_result
+
+func _percent_text(ratio: float) -> String:
+	return "%d%%" % int(round(clampf(ratio, 0.0, 1.0) * 100.0))
 
 func choose_attack_target(actor: Dictionary, allies: Array[Dictionary], enemies: Array[Dictionary], context: Dictionary = {}) -> Dictionary:
 	var actor_id := String(actor.get("id", ""))
