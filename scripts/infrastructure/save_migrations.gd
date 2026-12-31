@@ -1,6 +1,6 @@
 extends RefCounted
 
-const LATEST_SCHEMA_VERSION := 1
+const LATEST_SCHEMA_VERSION := 2
 
 # Shared numeric guard: integral values in int32 range (JSON numbers arrive as float or int).
 static func is_integral_int32(value: Variant) -> bool:
@@ -51,4 +51,8 @@ func _apply_step(from_version: int, _root: Dictionary) -> Dictionary:
 		0:
 			# Legacy saves without schema_version are normalized to v1 defaults by SaveManager.
 			return {"ok": true, "error": "", "step": "0->1"}
+		1:
+			# Schema v2 adds an optional hero.rpg block (RPG Identity). Legacy v1 heroes
+			# without rpg stay valid; SaveManager validates rpg only when it is present.
+			return {"ok": true, "error": "", "step": "1->2"}
 	return {"ok": false, "error": "нет миграции для schema_version: %d" % from_version, "step": ""}

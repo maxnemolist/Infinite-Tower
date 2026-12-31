@@ -21,7 +21,7 @@ InfiniteTower/
 │   └── rpg/                  # D&D-inspired каталоги + manifest.json (docs/RPG_CONTENT_SLICE.md)
 ├── scenes/
 ├── scripts/
-│   ├── domain/
+│   ├── domain/               # character (life), guild, rpg (RpgProfileModel)
 │   ├── application/
 │   ├── presentation/
 │   ├── input/
@@ -73,6 +73,7 @@ InfiniteTower/
 - SaveRepository сохраняет DTO/словари, а не ссылки на Node.
 - Контент загружается из JSON/Resources и валидируется.
 - D&D-inspired RPG-контент читается только из собственных `data/rpg/*` через `rpg_catalog_loader.gd` (manifest + sha256 + схема + ссылки); DND_Master_AI и `tools/` не входят в runtime/export.
+- RPG-профиль героя (`hero.rpg`) отделён от `hero.life` и валидируется доменной `RpgProfileModel` (без UI/файлов); сохранения — `schema_version=2` с миграцией `0→1→2` и опциональным `rpg` для legacy-героев (`docs/RPG_PROFILE_INTEGRATION.md`).
 
 ## План внедрения
 1. Стабилизировать локальную модель профиля и версионированные сохранения.

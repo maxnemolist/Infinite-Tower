@@ -1,6 +1,8 @@
 extends "res://scripts/infrastructure/save_repository.gd"
 
 const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
+const RpgCatalogLoader = preload("res://scripts/infrastructure/rpg/rpg_catalog_loader.gd")
+const RpgProfileModel = preload("res://scripts/domain/rpg/rpg_profile_model.gd")
 const SaveMigrations = preload("res://scripts/infrastructure/save_migrations.gd")
 
 const SAVE_PATH := "user://save_v1.json"
@@ -20,6 +22,10 @@ var client_id: String = DEFAULT_CLIENT_ID
 var revision: int = 0
 var _life_model := CharacterLifeModel.new()
 var _migrations := SaveMigrations.new()
+var _rpg_loader = RpgCatalogLoader.new()
+var _rpg_model := RpgProfileModel.new()
+var _rpg_catalogs: Dictionary = {}
+var _rpg_catalogs_error := ""
 
 func _init(path: String = SAVE_PATH, client_id_value: String = DEFAULT_CLIENT_ID) -> void:
 	save_path = path
@@ -328,8 +334,8 @@ func _validate_hero(raw: Variant, index: int) -> Dictionary:
 	var attack := int(hero["attack"])
 	var defense := int(hero["defense"])
 	var xp := int(hero["xp"])
-	if level < 1:
-		return {"ok": false, "error": "у героя #%d уровень должен быть не меньше 1" % (index + 1), "hero": {}}
+	if level < 1 or level > RpgProfileModel.MAX_LEVEL:
+		return {"ok": false, "error": "у героя #%d уровень должен быть от 1 до %d" % [index + 1, RpgProfileModel.MAX_LEVEL], "hero": {}}
 	if max_hp < 1:
 		return {"ok": false, "error": "у героя #%d max_hp должен быть не меньше 1" % (index + 1), "hero": {}}
 	if hp < 0 or hp > max_hp:
@@ -348,7 +354,29 @@ func _validate_hero(raw: Variant, index: int) -> Dictionary:
 	if not bool(life_result["ok"]):
 		return {"ok": false, "error": "у героя #%d некорректные данные личности: %s" % [index + 1, String(life_result["error"])], "hero": {}}
 	normalized["life"] = life_result["life"]
+	if hero.has("rpg") and hero["rpg"] != null:
+		var catalogs := _get_rpg_catalogs()
+		if catalogs.is_empty():
+			return {"ok": false, "error": "у героя #%d не удалось загрузить RPG-каталоги: %s" % [index + 1, _rpg_catalogs_error], "hero": {}}
+		var rpg_result: Dictionary = _rpg_model.validate(hero["rpg"], catalogs, level, "у героя #%d rpg" % (index + 1))
+		if not bool(rpg_result["ok"]):
+			return {"ok": false, "error": String(rpg_result["error"]), "hero": {}}
+		normalized["rpg"] = rpg_result["profile"]
+	else:
+		normalized.erase("rpg")
 	return {"ok": true, "error": "", "hero": normalized}
+
+func _get_rpg_catalogs() -> Dictionary:
+	# Cache only successful catalog loads; a failed load is retried on the next call.
+	if not _rpg_catalogs.is_empty():
+		return _rpg_catalogs
+	var loaded: Dictionary = _rpg_loader.load_all()
+	if loaded.is_empty():
+		_rpg_catalogs_error = _rpg_loader.last_error
+		return {}
+	_rpg_catalogs = loaded
+	_rpg_catalogs_error = ""
+	return _rpg_catalogs
 
 func _is_integral_number(value: Variant) -> bool:
 	return SaveMigrations.is_integral_int32(value)

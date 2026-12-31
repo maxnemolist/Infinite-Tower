@@ -2,7 +2,7 @@
 
 **Статус:** этап 1 плана `docs/DND_CONTENT_AUDIT.md` §9 (контентный фундамент) реализован.
 **Дата:** 2026-12-31.
-**Связанные документы:** `docs/DND_CONTENT_AUDIT.md`, `docs/DND_RPG_INTEGRATION.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, `docs/DEVELOPMENT_LOG.md`.
+**Связанные документы:** `docs/DND_CONTENT_AUDIT.md`, `docs/DND_RPG_INTEGRATION.md`, `docs/RPG_PROFILE_INTEGRATION.md` (этап 2), `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, `docs/DEVELOPMENT_LOG.md`.
 
 ## 1. Назначение
 
@@ -103,7 +103,7 @@ python tools/dnd_convert.py --source <DND_Master_AI> --check
 
 ## 6. Что осталось (следующие этапы)
 
-1. **RPG-профиль героя (этап 2):** блок `rpg` в `data/heroes.json`, `RpgProfileModel`, миграция сохранений `schema_version` v1 → v2, legacy-совместимость, roundtrip-тесты. `life` не смешивается с `rpg`.
+1. ~~**RPG-профиль героя (этап 2):**~~ выполнено — `hero.rpg` в `data/heroes.json`, `RpgProfileModel`, `schema_version=2` + миграция v1→v2, legacy-восстановление, roundtrip-тесты (`docs/RPG_PROFILE_INTEGRATION.md`). `life` не смешивается с `rpg`.
 2. **Прогрессия (этап 3):** начисление XP/уровней по `progression.json` через `GameSession`, выдача способностей с учётом `min_level`.
 3. **Боевая адаптация (этап 4):** поэтапное подключение способностей/состояний/AC к `BattleManager` и `CharacterDecisionService` при сохранении текущих тестов боя.
 4. **Предметы и экипировка (этап 5).**
@@ -112,6 +112,6 @@ python tools/dnd_convert.py --source <DND_Master_AI> --check
 ## 7. Проверки
 
 - `tests/test_rpg_catalog_loader.gd` — загрузка реальных каталогов, состав/значения/типы (включая `min_level` и `adaptation`), manifest/атрибуция/`file_sha256`, перекрёстные ссылки, отсутствие локальных путей/runtime-зависимости, негативные manifest- и catalog-кейсы, позитивные фикстуры (`condition_apply` в состояниях, `spell_grant` в заклинаниях, пустые ячейки кастера, `reach`); изолированный `user://rpg_catalog_tests`, очистка после прогона.
-- Полный прогон 21 набора на 2026-12-31: **2278 passed, 0 failed**, все exit 0 (прежние 20 наборов — 1665 passed без регрессий; `test_rpg_catalog_loader.gd` — 613).
+- Полный прогон 23 наборов на 2026-12-31: **2767 passed, 0 failed**, все exit 0 (`test_rpg_catalog_loader.gd` — 613; этап 2 добавил `test_rpg_profile_model.gd` 319 и `test_rpg_persistence.gd` 84, `test_hero_content_loader.gd` 135).
 - `--headless --path . --quit-after 10` и `--resolution 800x450` — exit 0.
 - `tools/dnd_convert.py --check` — «catalogs up to date (13 files)», exit 0.
