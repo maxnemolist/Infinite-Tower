@@ -19,5 +19,6 @@
   "reward_base_gold": 30,
   "reward_gold_per_floor": 5,
   "reward_base_xp": 60,
-  "reward_xp_per_floor": 15
+  "reward_xp_per_floor": 15,
+  "rpg_abilities_enabled": true
 }

@@ -128,7 +128,7 @@
 
 ### Текущее покрытие (на 2026-12-31)
 
-Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон на 2026-12-31: **3273 passed, 0 failed** в 26 наборах.
+Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон на 2026-12-31: **3405 passed, 0 failed** в 27 наборах.
 
 | Набор | Что проверяет | Проверок |
 |---|---|---|
@@ -137,7 +137,7 @@
 | `tests/test_save_migrations.gd` | `SaveMigrations`: цепочка 0→1→2, identity v2, миграция v1→v2, future/невалидные версии, коды ошибок, deep copy, int32-хелпер | 46 |
 | `tests/test_save_repository.gd` | `SaveRepository` контракт, реализация `SaveManager`, инъекция in-memory в `GameSession`, статусы/ошибки | 31 |
 | `tests/test_battle_manager.gd` | изоляция профиля, RNG, фокус-приказ, лимит delta, события, правила, решения в событиях | 119 |
-| `tests/test_battle_rules_loader.gd` | загрузка и валидация `data/battle_rules.json` (включая `reward_base_xp`/`reward_xp_per_floor`) | 52 |
+| `tests/test_battle_rules_loader.gd` | загрузка и валидация `data/battle_rules.json` (включая `reward_base_xp`/`reward_xp_per_floor`, `rpg_abilities_enabled`) | 58 |
 | `tests/test_battle_result_service.gd` | награды золота и XP, восстановление героев, кастомные правила/fallback | 26 |
 | `tests/test_game_session.gd` | сессия: старт из данных, победа/поражение, события личности, прогресс целей, инициативы, цикл гильдии/fallback/миграция, save/load, `guild_time`/backup, повреждённый сейв, миграция legacy-`life`, влияние командира (похвала/порицание/отдых, no-effect, ошибки, персистентность), доступ к активностям гильдии | 149 |
 | `tests/test_game_flow.gd` | UI/поток: выбор героя и панель личности (память, отношения, склонность), командирские кнопки и клавиши 1/2/3, старт по команде, бой, сохранение в бою, победа, XP в журнале и сохранении, перезагрузка, autosave, причина решения в логе, день гильдии, журнал и сохранение `guild_time`, фокус кнопок | 119 |
@@ -158,6 +158,7 @@
 | `tests/test_rpg_progression_service.gd` | `RpgProgressionService`: таблицы XP/уровней/PB, ячейки заклинаний, `apply_xp` (пороги, мультиуровневый прыжок, максимум, открытие способностей по `min_level` для всех классов), герой без `rpg`, отказы без мутации, некорректная таблица, сводка прогрессии | 345 |
 | `tests/test_progression_persistence.gd` | `GameSession`/сохранения: XP за победы 75/90/105/120, 2 уровень после 4 побед и открытие `action_surge`, custom-правила (прыжок на 5 уровень, 20 повышений), максимум уровня, поражение без XP, недоступные RPG-каталоги (`xp_skipped`, сохранение с `rpg` требует каталогов, без `rpg` сохраняется), legacy-герой без `rpg` | 118 |
 | `tests/test_progression_ui.gd` | UI прогрессии: карточка (`УР.`/`ОПЫТ`), журнал победы (опыт, повышения по `level_ups`, новые способности, ASI, автосохранение), обновление карточки/статуса, сейв schema 2, ветка недоступных каталогов | 24 |
+| `tests/test_rpg_combat.gd` | боевой срез RPG: `RpgCombatService.ability_state`/`roll_dice`/`heal_roll`, `CharacterDecisionService.choose_rpg_ability`, интеграция `BattleManager` (Второе дыхание, cap по `max_hp`, Рывок действия, фокус-приказ/убийство последнего врага, детерминизм по seed, откат `rpg_abilities_enabled=false`, без каталогов, невалидный `rpg`/не-Воин, отклонение подставленного `rpg_abilities`), форматтер `ability_used` | 126 |
 
 Ручные проверки в графическом режиме и проверка на Android-устройстве остаются ручными; Android-сборка не настроена.
 
@@ -277,7 +278,7 @@ gh repo view maxnemolist/Infinite-Tower --json nameWithOwner,visibility,defaultB
 ### Godot и тесты
 
 - Godot 4.8 доступен только как `./Godot_v4.8-stable_win64.exe` в корне; в `PATH` отсутствует.
-- Headless-импорт и загрузка сцены выполняются успешно; суммарный прогон автотестов на 2026-12-31: `3273 passed, 0 failed` в 26 наборах (ожидаемые ERROR/WARNING от негативных сценариев).
+- Headless-импорт и загрузка сцены выполняются успешно; суммарный прогон автотестов на 2026-12-31: `3405 passed, 0 failed` в 27 наборах (ожидаемые ERROR/WARNING от негативных сценариев).
 - Автотесты ядра, контента, сессии и smoke-потока добавлены в `tests/`; Android SDK/JDK и export templates не проверялись, Android-сборка не выполнялась.
 
 ### Продуктовые ограничения (из аудита, вне рамок настройки)

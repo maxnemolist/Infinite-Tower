@@ -26,6 +26,7 @@ const INT_FIELDS := {
 	"reward_base_xp": 0,
 	"reward_xp_per_floor": 0
 }
+const BOOL_FIELDS := ["rpg_abilities_enabled"]
 
 var last_error := ""
 
@@ -68,6 +69,10 @@ func load_rules(path: String = DEFAULT_PATH) -> Dictionary:
 		if int_value < minimum:
 			return _fail("поле %s должно быть не меньше %d" % [field, minimum])
 		result[field] = int_value
+	for field in BOOL_FIELDS:
+		if not root.has(field) or typeof(root[field]) != TYPE_BOOL:
+			return _fail("поле %s отсутствует или не является bool" % field)
+		result[field] = bool(root[field])
 	var raw_names: Variant = root.get("enemy_names", null)
 	if typeof(raw_names) != TYPE_ARRAY:
 		return _fail("поле enemy_names отсутствует или не является массивом")

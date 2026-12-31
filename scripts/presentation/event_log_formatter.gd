@@ -47,6 +47,19 @@ func format_battle_event(event: Dictionary) -> String:
 			return "[color=#ff9d9d]%s выведен из строя![/color]" % String(event.get("target", ""))
 		"focus_order":
 			return "[color=#7ed8e8]Приказ: сосредоточить атаки на первой доступной цели![/color]"
+		"ability_used":
+			var ability_actor := String(event.get("actor", "Герой"))
+			var ability_name := String(event.get("ability_name", "Способность"))
+			if ability_name.is_empty():
+				ability_name = "Способность"
+			var heal_value := int(event.get("heal", 0))
+			var ability_line := "[color=#9ed8ff]%s[/color] применяет «%s»." % [ability_actor, ability_name]
+			if heal_value > 0:
+				ability_line += " Восстановлено HP: %d." % heal_value
+			var ability_explanation := String(event.get("explanation", "")).strip_edges()
+			if not ability_explanation.is_empty():
+				ability_line += " %s" % ability_explanation
+			return ability_line
 	return ""
 
 func decision_reason_label(reason: String) -> String:

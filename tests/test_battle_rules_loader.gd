@@ -73,7 +73,8 @@ func _valid_rules() -> Dictionary:
 		"reward_base_gold": 30,
 		"reward_gold_per_floor": 5,
 		"reward_base_xp": 60,
-		"reward_xp_per_floor": 15
+		"reward_xp_per_floor": 15,
+		"rpg_abilities_enabled": true
 	}
 
 func _test_real_rules_file() -> void:
@@ -88,6 +89,7 @@ func _test_real_rules_file() -> void:
 	_check(int(rules.get("reward_gold_per_floor", 0)) == 5, "real rules: reward per floor")
 	_check(int(rules.get("reward_base_xp", 0)) == 60, "real rules: reward base xp")
 	_check(int(rules.get("reward_xp_per_floor", 0)) == 15, "real rules: reward xp per floor")
+	_check(typeof(rules.get("rpg_abilities_enabled", null)) == TYPE_BOOL and bool(rules.get("rpg_abilities_enabled", false)), "real rules: rpg abilities enabled bool")
 	var names: Variant = rules.get("enemy_names", [])
 	_check(typeof(names) == TYPE_ARRAY and (names as Array).size() == 3, "real rules: three enemy names")
 	if typeof(names) == TYPE_ARRAY and (names as Array).size() == 3:
@@ -139,6 +141,12 @@ func _test_invalid_cases() -> void:
 	var fractional_xp := _valid_rules()
 	fractional_xp["reward_base_xp"] = 60.5
 	cases.append({"name": "fractional reward_base_xp", "payload": fractional_xp})
+	var missing_rpg_flag := _valid_rules()
+	missing_rpg_flag.erase("rpg_abilities_enabled")
+	cases.append({"name": "missing rpg_abilities_enabled", "payload": missing_rpg_flag})
+	var non_bool_rpg_flag := _valid_rules()
+	non_bool_rpg_flag["rpg_abilities_enabled"] = "yes"
+	cases.append({"name": "non-bool rpg_abilities_enabled", "payload": non_bool_rpg_flag})
 	var no_names := _valid_rules()
 	no_names.erase("enemy_names")
 	cases.append({"name": "missing enemy names", "payload": no_names})
@@ -164,12 +172,14 @@ func _test_custom_rules_are_normalized() -> void:
 	payload["turn_interval"] = 0.5
 	payload["max_rounds_per_advance"] = 1.0
 	payload["enemy_names"] = [" Тестовый враг "]
+	payload["rpg_abilities_enabled"] = false
 	if not _write_case(payload):
 		return
 	var loader = BattleRulesLoader.new()
 	var rules: Dictionary = loader.load_rules(TEST_PATH)
 	_check(not rules.is_empty(), "custom: loaded")
 	_check(loader.last_error.is_empty(), "custom: no error")
+	_check(typeof(rules.get("rpg_abilities_enabled", null)) == TYPE_BOOL and not bool(rules.get("rpg_abilities_enabled", true)), "custom: rpg abilities flag false preserved")
 	_check(is_equal_approx(float(rules.get("turn_interval", 0.0)), 0.5), "custom: float rule")
 	_check(typeof(rules.get("max_rounds_per_advance")) == TYPE_INT and int(rules.get("max_rounds_per_advance", 0)) == 1, "custom: integral float normalized")
 	var names: Variant = rules.get("enemy_names", [])

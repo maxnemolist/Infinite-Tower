@@ -74,7 +74,8 @@ InfiniteTower/
 - Контент загружается из JSON/Resources и валидируется.
 - D&D-inspired RPG-контент читается только из собственных `data/rpg/*` через `rpg_catalog_loader.gd` (manifest + sha256 + схема + ссылки); DND_Master_AI и `tools/` не входят в runtime/export.
 - RPG-профиль героя (`hero.rpg`) отделён от `hero.life` и валидируется доменной `RpgProfileModel` (без UI/файлов); сохранения — `schema_version=2` с миграцией `0→1→2` и опциональным `rpg` для legacy-героев (`docs/RPG_PROFILE_INTEGRATION.md`).
-- Прогрессия героев — доменный `RpgProgressionService` (`scripts/domain/rpg/rpg_progression_service.gd`): таблицы `data/rpg/progression.json`, начисление XP и открытие способностей по `min_level`; `GameSession.apply_battle_result` применяет награду XP из `data/battle_rules.json`; бой (`BattleManager`) способности пока не использует (`docs/HERO_PROGRESSION.md`).
+- Прогрессия героев — доменный `RpgProgressionService` (`scripts/domain/rpg/rpg_progression_service.gd`): таблицы `data/rpg/progression.json`, начисление XP и открытие способностей по `min_level`; `GameSession.apply_battle_result` применяет награду XP из `data/battle_rules.json` (`docs/HERO_PROGRESSION.md`).
+- Боевая адаптация (первый срез) — `RpgCombatService` (`scripts/domain/rpg/rpg_combat_service.gd`) + `CharacterDecisionService.choose_rpg_ability`: Воин и две способности (`ability_second_wind`, `ability_action_surge`) в `BattleManager` (копия отряда, события `ability_used`), каталоги передаются из `GameSession.get_rpg_catalogs()`, откат через правило `rpg_abilities_enabled` (`docs/RPG_COMBAT_ADAPTATION.md`).
 
 ## План внедрения
 1. Стабилизировать локальную модель профиля и версионированные сохранения.
