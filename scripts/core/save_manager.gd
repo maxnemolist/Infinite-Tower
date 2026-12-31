@@ -1,5 +1,7 @@
 extends RefCounted
 
+const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
+
 const SAVE_PATH := "user://save_v1.json"
 const SAVE_VERSION := 1
 const SAVE_SCHEMA_VERSION := 1
@@ -27,6 +29,7 @@ var last_found_version: int = -1
 var profile_id: String = DEFAULT_PROFILE_ID
 var client_id: String = DEFAULT_CLIENT_ID
 var revision: int = 0
+var _life_model := CharacterLifeModel.new()
 
 func _init(path: String = SAVE_PATH, client_id_value: String = DEFAULT_CLIENT_ID) -> void:
 	save_path = path
@@ -329,6 +332,10 @@ func _validate_hero(raw: Variant, index: int) -> Dictionary:
 	normalized["defense"] = defense
 	normalized["xp"] = xp
 	normalized["alive"] = bool(hero["alive"])
+	var life_result := _life_model.validate(hero.get("life", null), String(normalized["id"]))
+	if not bool(life_result["ok"]):
+		return {"ok": false, "error": "у героя #%d некорректные данные личности: %s" % [index + 1, String(life_result["error"])], "hero": {}}
+	normalized["life"] = life_result["life"]
 	return {"ok": true, "error": "", "hero": normalized}
 
 func _is_integral_number(value: Variant) -> bool:

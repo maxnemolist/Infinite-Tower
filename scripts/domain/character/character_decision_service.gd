@@ -1,0 +1,165 @@
+extends RefCounted
+
+const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
+
+const LOW_ALLY_HP_RATIO := 0.5
+
+var _model := CharacterLifeModel.new()
+
+func choose_attack_target(actor: Dictionary, allies: Array[Dictionary], enemies: Array[Dictionary], context: Dictionary = {}) -> Dictionary:
+	var actor_id := String(actor.get("id", ""))
+	var life := _get_life(actor)
+	var living_enemies: Array[Dictionary] = []
+	for enemy in enemies:
+		if typeof(enemy) == TYPE_DICTIONARY and int(enemy.get("hp", 0)) > 0 and bool(enemy.get("alive", true)):
+			living_enemies.append(enemy)
+	if living_enemies.is_empty():
+		return {
+			"action": "none",
+			"target_id": "",
+			"target_name": "",
+			"score": 0.0,
+			"reason": "no_living_enemies",
+			"explanation": "Нет доступных целей.",
+			"scores": {},
+			"actor_id": actor_id
+		}
+	if bool(context.get("focus_order", false)):
+		var focus_target: Dictionary = living_enemies[0]
+		return _result(actor_id, focus_target, 100.0, "commander_focus_order", "Приказ командира: атаковать первую доступную цель.", {"focus": 100.0})
+	var traits: Dictionary = life["personality"]["traits"]
+	var state: Dictionary = life["state"]
+	var courage := int(traits.get("courage", 50))
+	var caution := int(traits.get("caution", 50))
+	var ambition := int(traits.get("ambition", 50))
+	var empathy := int(traits.get("empathy", 50))
+	var stress := int(state.get("stress", 0))
+	var confidence := int(state.get("confidence", 50))
+	var defeat_memory_weight := _defeat_memory_weight(life["memories"])
+	var threat_factor := (0.2 + float(caution) / 100.0 * 0.6 + float(courage) / 100.0 * 0.2) * (1.0 - float(stress) / 200.0)
+	threat_factor *= 1.0 + 0.2 * defeat_memory_weight
+	var ally_bond_weight := _wounded_ally_bond_weight(actor_id, allies, life["relationships"])
+	var ally_needs_help := _has_wounded_ally(actor_id, allies)
+	var protection_factor := float(empathy) / 100.0 * 0.5 + ally_bond_weight * 0.5
+	var hero_attack := int(actor.get("attack", 0))
+	var best_enemy: Dictionary = living_enemies[0]
+	var best_components := {}
+	var best_total := -1.0
+	var best_reason := "counter_threat"
+	var score_table := {}
+	for enemy in living_enemies:
+		var enemy_id := String(enemy.get("id", ""))
+		var enemy_hp := maxi(0, int(enemy.get("hp", 0)))
+		var enemy_max_hp := maxi(1, int(enemy.get("max_hp", enemy_hp)))
+		var enemy_attack := maxi(0, int(enemy.get("attack", 0)))
+		var enemy_defense := maxi(0, int(enemy.get("defense", 0)))
+		var expected_damage := maxi(1, hero_attack - enemy_defense)
+		var finish_score := 0.0
+		if expected_damage >= enemy_hp:
+			finish_score = 25.0 + 0.2 * float(ambition) + 0.1 * float(confidence)
+		var threat_score := clampf(float(enemy_attack) * 4.0, 0.0, 100.0) * threat_factor
+		var hp_ratio := clampf(float(enemy_hp) / float(enemy_max_hp), 0.0, 1.0)
+		var weakness_score := (1.0 - hp_ratio) * 12.0 * (0.5 + float(ambition) / 100.0)
+		var protection_score := 0.0
+		if ally_needs_help and protection_factor > 0.0:
+			protection_score = clampf(float(enemy_attack) * 3.0, 0.0, 100.0) * protection_factor
+		var total := finish_score + threat_score + weakness_score + protection_score
+		var reason := _pick_reason(finish_score, protection_score, threat_score, weakness_score)
+		var components := {
+			"finish": finish_score,
+			"threat": threat_score,
+			"weakness": weakness_score,
+			"protection": protection_score,
+			"total": total
+		}
+		score_table[enemy_id] = components
+		if total > best_total:
+			best_total = total
+			best_enemy = enemy
+			best_components = components
+			best_reason = reason
+	return _result(actor_id, best_enemy, best_total, best_reason, _explanation(best_reason), best_components, score_table)
+
+func _get_life(actor: Dictionary) -> Dictionary:
+	var result := _model.validate(actor.get("life", null), String(actor.get("id", "")))
+	if bool(result["ok"]):
+		return result["life"]
+	return _model.default_life()
+
+func _has_wounded_ally(actor_id: String, allies: Array[Dictionary]) -> bool:
+	for ally in allies:
+		if _is_wounded_ally(actor_id, ally):
+			return true
+	return false
+
+func _is_wounded_ally(actor_id: String, ally: Dictionary) -> bool:
+	if typeof(ally) != TYPE_DICTIONARY:
+		return false
+	if String(ally.get("id", "")) == actor_id:
+		return false
+	if not bool(ally.get("alive", true)) or int(ally.get("hp", 1)) <= 0:
+		return false
+	var max_hp := maxi(1, int(ally.get("max_hp", 1)))
+	var ratio := float(int(ally.get("hp", 0))) / float(max_hp)
+	return ratio < LOW_ALLY_HP_RATIO
+
+func _defeat_memory_weight(memories: Array) -> float:
+	var total := 0.0
+	for record in memories:
+		if typeof(record) != TYPE_DICTIONARY:
+			continue
+		var memory: Dictionary = record
+		var memory_type := String(memory.get("type", ""))
+		if memory_type == "defeat" or memory_type == "humiliation" or memory_type == "injustice":
+			total += float(clampi(int(memory.get("importance", 0)), 0, 100))
+	return clampf(total / 100.0, 0.0, 1.0)
+
+func _wounded_ally_bond_weight(actor_id: String, allies: Array[Dictionary], relationships: Dictionary) -> float:
+	var max_bond := 0.0
+	for ally in allies:
+		if not _is_wounded_ally(actor_id, ally):
+			continue
+		var other_id := String(ally.get("id", ""))
+		if not relationships.has(other_id):
+			continue
+		var rel_value: Variant = relationships[other_id]
+		if typeof(rel_value) != TYPE_DICTIONARY:
+			continue
+		var rel: Dictionary = rel_value
+		var bond := (float(rel.get("trust", 0)) + float(rel.get("affection", 0)) + float(rel.get("gratitude", 0))) / 300.0
+		max_bond = maxf(max_bond, clampf(bond, 0.0, 1.0))
+	return max_bond
+
+func _pick_reason(finish_score: float, protection_score: float, threat_score: float, weakness_score: float) -> String:
+	if finish_score > 0.0 and finish_score >= protection_score and finish_score >= threat_score and finish_score >= weakness_score:
+		return "finish_target"
+	if protection_score > 0.0 and protection_score >= threat_score and protection_score >= weakness_score:
+		return "protect_allies"
+	if threat_score >= weakness_score:
+		return "counter_threat"
+	return "exploit_weakness"
+
+func _explanation(reason: String) -> String:
+	match reason:
+		"finish_target":
+			return "Цель можно добить этим ударом."
+		"protect_allies":
+			return "Нужно убрать угрозу для раненого союзника."
+		"counter_threat":
+			return "Наиболее опасный противник для отряда."
+		"exploit_weakness":
+			return "Ослабленный противник — выгодная цель."
+	return "Выбрана лучшая доступная цель."
+
+func _result(actor_id: String, enemy: Dictionary, total: float, reason: String, explanation: String, components: Dictionary, score_table: Dictionary = {}) -> Dictionary:
+	return {
+		"action": "attack",
+		"actor_id": actor_id,
+		"target_id": String(enemy.get("id", "")),
+		"target_name": String(enemy.get("name", "")),
+		"score": total,
+		"reason": reason,
+		"explanation": explanation,
+		"components": components,
+		"scores": score_table
+	}

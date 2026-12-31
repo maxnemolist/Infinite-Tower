@@ -69,6 +69,16 @@ func _test_real_content_file() -> void:
 		_check(int(first.get("attack", 0)) == 22 and int(first.get("defense", 0)) == 8, "real content: stats")
 		_check(bool(first.get("alive", false)), "real content: alive true")
 		_check(int(first.get("xp", -1)) == 0, "real content: xp default 0")
+		var life: Dictionary = first.get("life", {})
+		_check(not life.is_empty(), "real content: life present")
+		var personality: Dictionary = life.get("personality", {})
+		var traits: Dictionary = personality.get("traits", {})
+		var state: Dictionary = life.get("state", {})
+		_check(int(traits.get("courage", -1)) == 82, "real content: life trait courage")
+		_check(int(traits.get("empathy", -1)) == 55, "real content: life trait empathy")
+		_check(not String(personality.get("bio", "")).is_empty(), "real content: life bio present")
+		_check(int(state.get("mood", -1)) == 62, "real content: life state mood")
+		_check((life.get("memories", []) as Array).is_empty(), "real content: new hero has no memories")
 
 func _test_missing_file() -> void:
 	var loader = HeroContentLoader.new()
@@ -109,6 +119,12 @@ func _test_invalid_cases() -> void:
 	cases.append({"name": "negative attack", "payload": {"schema_version": 1, "heroes": [negative_attack]}})
 	var duplicate_id := base_hero.duplicate(true)
 	cases.append({"name": "duplicate id", "payload": {"schema_version": 1, "heroes": [base_hero, duplicate_id]}})
+	var invalid_life := base_hero.duplicate(true)
+	invalid_life["life"] = {"personality": {"traits": {"courage": 101}}}
+	cases.append({"name": "invalid life trait", "payload": {"schema_version": 1, "heroes": [invalid_life]}})
+	var invalid_life_type := base_hero.duplicate(true)
+	invalid_life_type["life"] = "brave"
+	cases.append({"name": "invalid life type", "payload": {"schema_version": 1, "heroes": [invalid_life_type]}})
 	for test_case in cases:
 		if not _write_case(test_case["payload"]):
 			continue
@@ -137,3 +153,6 @@ func _test_custom_valid_hero() -> void:
 		_check(int(hero.get("hp", 0)) == 77 and int(hero.get("max_hp", 0)) == 77, "custom: float numbers normalized")
 		_check(typeof(hero.get("hp")) == TYPE_INT, "custom: hp is int")
 		_check(int(hero.get("level", 0)) == 1 and bool(hero.get("alive", false)), "custom: defaults set")
+		var default_life: Dictionary = hero.get("life", {})
+		_check(not default_life.is_empty(), "custom: default life added")
+		_check(int((default_life.get("state", {}) as Dictionary).get("mood", -1)) == 50, "custom: default life mood")

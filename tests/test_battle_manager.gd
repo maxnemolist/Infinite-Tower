@@ -23,6 +23,7 @@ func _run_tests() -> void:
 	_test_pause_stops_simulation()
 	_test_defeat_result()
 	_test_custom_rules_applied()
+	_test_hero_events_include_decision()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -235,6 +236,35 @@ func _test_defeat_result() -> void:
 		if String(event.get("type", "")) == "hero_defeated":
 			has_hero_defeated = true
 	_check(has_hero_defeated, "defeat: hero_defeated event emitted")
+
+func _test_hero_events_include_decision() -> void:
+	_reset_capture()
+	var party: Array[Dictionary] = [_make_hero("h001", "Рейн", 100, 1000, 0)]
+	var battle = BattleScript.new(17)
+	battle.setup(party, 1)
+	battle.battle_event.connect(_record_event)
+	battle.start()
+	battle.advance(0.9)
+	var found_attack := false
+	for event in _events:
+		if String(event.get("type", "")) == "hero_attack":
+			found_attack = true
+			_check(not String(event.get("decision_reason", "")).is_empty(), "decision: reason present in attack event")
+			_check(event.has("decision_score"), "decision: score present in attack event")
+			_check(not String(event.get("target_id", "")).is_empty(), "decision: target id present in attack event")
+	_check(found_attack, "decision: hero_attack emitted")
+	_reset_capture()
+	var battle_focus = BattleScript.new(17)
+	battle_focus.setup(party, 1)
+	battle_focus.battle_event.connect(_record_event)
+	battle_focus.start()
+	battle_focus.issue_focus_order()
+	battle_focus.advance(0.9)
+	var focus_reason := ""
+	for event in _events:
+		if String(event.get("type", "")) == "hero_attack":
+			focus_reason = String(event.get("decision_reason", ""))
+	_check(focus_reason == "commander_focus_order", "decision: focus order overrides target reason")
 
 func _test_custom_rules_applied() -> void:
 	var party: Array[Dictionary] = [_make_hero("h001", "Рейн", 100, 20, 5)]

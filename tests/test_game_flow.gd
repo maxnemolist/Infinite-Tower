@@ -85,6 +85,8 @@ func _test_full_flow() -> void:
 	_check(game.focus_button.disabled, "flow: focus button disabled while order active")
 	_check(game.focus_button.text == "Приказ активен", "flow: focus indicator shown")
 	_check(game.log_box.get_parsed_text().contains("Приказ"), "flow: focus order logged")
+	var decision_line: String = game._format_battle_event({"type": "hero_attack", "actor": "Рейн", "target": "Враг", "damage": 5, "decision_reason": "finish_target"})
+	_check(decision_line.contains("добивает цель"), "flow: decision reason formatted in log")
 
 	game.battle.advance(0.9)
 	_check(not game.battle.finished, "flow: battle continues after first round")

@@ -255,7 +255,11 @@ func _format_battle_event(event: Dictionary) -> String:
 		"battle_started":
 			return "Испытание этажа %d началось." % int(event.get("floor", 1))
 		"hero_attack":
-			return "[color=#9ed8ff]%s[/color] наносит %d урона: %s." % [String(event.get("actor", "")), int(event.get("damage", 0)), String(event.get("target", ""))]
+			var attack_line := "[color=#9ed8ff]%s[/color] наносит %d урона: %s." % [String(event.get("actor", "")), int(event.get("damage", 0)), String(event.get("target", ""))]
+			var reason_label := _decision_reason_label(String(event.get("decision_reason", "")))
+			if reason_label.is_empty():
+				return attack_line
+			return "%s (%s)" % [attack_line, reason_label]
 		"enemy_defeated":
 			return "[color=#f6cf83]%s повержен.[/color]" % String(event.get("target", ""))
 		"enemy_attack":
@@ -264,6 +268,20 @@ func _format_battle_event(event: Dictionary) -> String:
 			return "[color=#ff9d9d]%s выведен из строя![/color]" % String(event.get("target", ""))
 		"focus_order":
 			return "[color=#7ed8e8]Приказ: сосредоточить атаки на первой доступной цели![/color]"
+	return ""
+
+func _decision_reason_label(reason: String) -> String:
+	match reason:
+		"finish_target":
+			return "добивает цель"
+		"protect_allies":
+			return "защищает раненого союзника"
+		"counter_threat":
+			return "устраняет главную угрозу"
+		"exploit_weakness":
+			return "использует слабость цели"
+		"commander_focus_order":
+			return "выполняет приказ"
 	return ""
 
 func _on_battle_state_changed() -> void:
