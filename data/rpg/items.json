@@ -107,6 +107,426 @@
         "shield"
       ],
       "defense_bonus": 2
+    },
+    {
+      "id": "item_dagger",
+      "name": "Кинжал",
+      "description": "Лёгкий клинок для быстрых выпадов и скрытых ударов.",
+      "item_type": "weapon",
+      "weight": 1.0,
+      "value_gp": 2,
+      "rarity": "common",
+      "stackable": false,
+      "tags": [
+        "weapon",
+        "simple",
+        "light"
+      ],
+      "weapon_category": "simple_melee",
+      "damage_dice": "1d4",
+      "damage_type": "piercing",
+      "properties": [
+        "finesse",
+        "light",
+        "thrown"
+      ],
+      "range_ft": 20
+    },
+    {
+      "id": "item_handaxe",
+      "name": "Топорик",
+      "description": "Небольшой топор, удобный и в рукопашной, и на метании.",
+      "item_type": "weapon",
+      "weight": 2.0,
+      "value_gp": 5,
+      "rarity": "common",
+      "stackable": false,
+      "tags": [
+        "weapon",
+        "simple",
+        "light"
+      ],
+      "weapon_category": "simple_melee",
+      "damage_dice": "1d6",
+      "damage_type": "slashing",
+      "properties": [
+        "light",
+        "thrown"
+      ],
+      "range_ft": 20
+    },
+    {
+      "id": "item_quarterstaff",
+      "name": "Посох",
+      "description": "Прочная деревянная палица, знакомая каждому страннику.",
+      "item_type": "weapon",
+      "weight": 4.0,
+      "value_gp": 2,
+      "rarity": "common",
+      "stackable": false,
+      "tags": [
+        "weapon",
+        "simple"
+      ],
+      "weapon_category": "simple_melee",
+      "damage_dice": "1d6",
+      "damage_type": "bludgeoning",
+      "properties": [
+        "versatile"
+      ],
+      "range_ft": 0
+    },
+    {
+      "id": "item_shortsword",
+      "name": "Короткий меч",
+      "description": "Клинок для тесного боя, полагающийся на ловкость.",
+      "item_type": "weapon",
+      "weight": 2.0,
+      "value_gp": 10,
+      "rarity": "common",
+      "stackable": false,
+      "tags": [
+        "weapon",
+        "martial",
+        "light"
+      ],
+      "weapon_category": "martial_melee",
+      "damage_dice": "1d6",
+      "damage_type": "piercing",
+      "properties": [
+        "finesse",
+        "light"
+      ],
+      "range_ft": 0
+    },
+    {
+      "id": "item_greataxe",
+      "name": "Секира",
+      "description": "Тяжёлый двуручный топор, сокрушающий строй.",
+      "item_type": "weapon",
+      "weight": 7.0,
+      "value_gp": 30,
+      "rarity": "common",
+      "stackable": false,
+      "tags": [
+        "weapon",
+        "martial",
+        "heavy"
+      ],
+      "weapon_category": "martial_melee",
+      "damage_dice": "1d12",
+      "damage_type": "slashing",
+      "properties": [
+        "heavy",
+        "two_handed"
+      ],
+      "range_ft": 0
+    },
+    {
+      "id": "item_greatsword",
+      "name": "Двуручный меч",
+      "description": "Массивный клинок, требующий обеих рук и широкого замаха.",
+      "item_type": "weapon",
+      "weight": 6.0,
+      "value_gp": 50,
+      "rarity": "common",
+      "stackable": false,
+      "tags": [
+        "weapon",
+        "martial",
+        "heavy"
+      ],
+      "weapon_category": "martial_melee",
+      "damage_dice": "2d6",
+      "damage_type": "slashing",
+      "properties": [
+        "heavy",
+        "two_handed"
+      ],
+      "range_ft": 0
+    },
+    {
+      "id": "item_warhammer",
+      "name": "Боевой молот",
+      "description": "Увесистый молот, крушащий броню и кости.",
+      "item_type": "weapon",
+      "weight": 2.0,
+      "value_gp": 15,
+      "rarity": "common",
+      "stackable": false,
+      "tags": [
+        "weapon",
+        "martial"
+      ],
+      "weapon_category": "martial_melee",
+      "damage_dice": "1d8",
+      "damage_type": "bludgeoning",
+      "properties": [
+        "versatile"
+      ],
+      "range_ft": 0
+    },
+    {
+      "id": "item_spear",
+      "name": "Копьё",
+      "description": "Длинное древко с наконечником; годится и для метания.",
+      "item_type": "weapon",
+      "weight": 3.0,
+      "value_gp": 1,
+      "rarity": "common",
+      "stackable": false,
+      "tags": [
+        "weapon",
+        "simple"
+      ],
+      "weapon_category": "simple_melee",
+      "damage_dice": "1d6",
+      "damage_type": "piercing",
+      "properties": [
+        "thrown",
+        "versatile"
+      ],
+      "range_ft": 20
+    },
+    {
+      "id": "item_mace",
+      "name": "Булава",
+      "description": "Простой металлический шар на рукояти, надёжный против доспеха.",
+      "item_type": "weapon",
+      "weight": 4.0,
+      "value_gp": 5,
+      "rarity": "common",
+      "stackable": false,
+      "tags": [
+        "weapon",
+        "simple"
+      ],
+      "weapon_category": "simple_melee",
+      "damage_dice": "1d6",
+      "damage_type": "bludgeoning",
+      "properties": [],
+      "range_ft": 0
+    },
+    {
+      "id": "item_rapier",
+      "name": "Рапира",
+      "description": "Тонкий колющий клинок для точных выпадов.",
+      "item_type": "weapon",
+      "weight": 2.0,
+      "value_gp": 25,
+      "rarity": "common",
+      "stackable": false,
+      "tags": [
+        "weapon",
+        "martial",
+        "finesse"
+      ],
+      "weapon_category": "martial_melee",
+      "damage_dice": "1d8",
+      "damage_type": "piercing",
+      "properties": [
+        "finesse"
+      ],
+      "range_ft": 0
+    },
+    {
+      "id": "item_longbow",
+      "name": "Длинный лук",
+      "description": "Высокий лук с тугим натяжением для дальних выстрелов.",
+      "item_type": "weapon",
+      "weight": 2.0,
+      "value_gp": 50,
+      "rarity": "common",
+      "stackable": false,
+      "tags": [
+        "weapon",
+        "ranged"
+      ],
+      "weapon_category": "martial_ranged",
+      "damage_dice": "1d8",
+      "damage_type": "piercing",
+      "properties": [
+        "ammunition",
+        "heavy",
+        "two_handed"
+      ],
+      "range_ft": 150
+    },
+    {
+      "id": "item_padded_armor",
+      "name": "Стёганый доспех",
+      "description": "Многослойная ткань смягчает удары, но шумит при движении.",
+      "item_type": "armor",
+      "weight": 8.0,
+      "value_gp": 5,
+      "rarity": "common",
+      "stackable": false,
+      "tags": [
+        "armor",
+        "light"
+      ],
+      "armor_category": "light",
+      "base_ac": 11,
+      "dex_cap": null,
+      "strength_required": 0,
+      "stealth_disadvantage": true
+    },
+    {
+      "id": "item_studded_leather",
+      "name": "Клёпаная кожа",
+      "description": "Кожаный доспех, усиленный металлическими заклёпками.",
+      "item_type": "armor",
+      "weight": 13.0,
+      "value_gp": 45,
+      "rarity": "common",
+      "stackable": false,
+      "tags": [
+        "armor",
+        "light"
+      ],
+      "armor_category": "light",
+      "base_ac": 12,
+      "dex_cap": null,
+      "strength_required": 0,
+      "stealth_disadvantage": false
+    },
+    {
+      "id": "item_half_plate",
+      "name": "Полулаты",
+      "description": "Средняя броня из крупных пластин, защищающая корпус.",
+      "item_type": "armor",
+      "weight": 40.0,
+      "value_gp": 750,
+      "rarity": "common",
+      "stackable": false,
+      "tags": [
+        "armor",
+        "medium"
+      ],
+      "armor_category": "medium",
+      "base_ac": 15,
+      "dex_cap": 2,
+      "strength_required": 0,
+      "stealth_disadvantage": true
+    },
+    {
+      "id": "item_chain_mail",
+      "name": "Кольчуга",
+      "description": "Плотное плетение колец, надёжное против многих клинков.",
+      "item_type": "armor",
+      "weight": 55.0,
+      "value_gp": 75,
+      "rarity": "common",
+      "stackable": false,
+      "tags": [
+        "armor",
+        "heavy"
+      ],
+      "armor_category": "heavy",
+      "base_ac": 16,
+      "dex_cap": 0,
+      "strength_required": 13,
+      "stealth_disadvantage": true
+    },
+    {
+      "id": "item_plate",
+      "name": "Латы",
+      "description": "Полный тяжёлый доспех, превращающий бойца в крепость.",
+      "item_type": "armor",
+      "weight": 65.0,
+      "value_gp": 1500,
+      "rarity": "common",
+      "stackable": false,
+      "tags": [
+        "armor",
+        "heavy"
+      ],
+      "armor_category": "heavy",
+      "base_ac": 18,
+      "dex_cap": 0,
+      "strength_required": 15,
+      "stealth_disadvantage": true
+    },
+    {
+      "id": "item_backpack",
+      "name": "Рюкзак",
+      "description": "Вместительная кожаная сумка для припасов.",
+      "item_type": "adventuring_gear",
+      "weight": 5.0,
+      "value_gp": 2,
+      "rarity": "common",
+      "stackable": false,
+      "tags": [
+        "gear"
+      ]
+    },
+    {
+      "id": "item_rope",
+      "name": "Верёвка (50 футов)",
+      "description": "Крепкая пеньковая верёвка для спусков и связок.",
+      "item_type": "adventuring_gear",
+      "weight": 10.0,
+      "value_gp": 1,
+      "rarity": "common",
+      "stackable": false,
+      "tags": [
+        "gear"
+      ]
+    },
+    {
+      "id": "item_rations",
+      "name": "Паёк (на день)",
+      "description": "Сушёное мясо, хлеб и орехи для долгого перехода.",
+      "item_type": "adventuring_gear",
+      "weight": 2.0,
+      "value_gp": 0,
+      "rarity": "common",
+      "stackable": true,
+      "tags": [
+        "gear",
+        "food"
+      ]
+    },
+    {
+      "id": "item_bedroll",
+      "name": "Спальный мешок",
+      "description": "Тёплая подстилка для ночлега в дороге.",
+      "item_type": "adventuring_gear",
+      "weight": 7.0,
+      "value_gp": 1,
+      "rarity": "common",
+      "stackable": false,
+      "tags": [
+        "gear"
+      ]
+    },
+    {
+      "id": "item_arrows",
+      "name": "Стрелы",
+      "description": "Связка стрел для луков.",
+      "item_type": "ammunition",
+      "weight": 0.05,
+      "value_gp": 1,
+      "rarity": "common",
+      "stackable": true,
+      "tags": [
+        "gear",
+        "ammunition"
+      ]
+    },
+    {
+      "id": "item_bolts",
+      "name": "Болты",
+      "description": "Связка болтов для арбалетов.",
+      "item_type": "ammunition",
+      "weight": 0.075,
+      "value_gp": 1,
+      "rarity": "common",
+      "stackable": true,
+      "tags": [
+        "gear",
+        "ammunition"
+      ]
     }
   ]
 }

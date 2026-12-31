@@ -32,6 +32,7 @@ func _run_tests() -> void:
 	_test_manifest_negative_cases()
 	_test_catalog_negative_cases()
 	_test_cross_catalog_negative_cases()
+	_test_new_race_effect_fixtures()
 	_test_positive_custom_fixtures()
 
 func _check(condition: bool, message: String) -> void:
@@ -183,16 +184,16 @@ func _test_real_catalogs() -> void:
 	for catalog in CATALOGS:
 		_check(data.has(catalog), "real: catalog %s present" % catalog)
 	_check((data["abilities"] as Array).size() == 6, "real: 6 abilities")
-	_check((data["skills"] as Array).size() == 6, "real: 6 skills")
-	_check((data["races"] as Array).size() == 3, "real: 3 races")
+	_check((data["skills"] as Array).size() == 18, "real: 18 skills")
+	_check((data["races"] as Array).size() == 9, "real: 9 races")
 	_check((data["classes"] as Array).size() == 5, "real: 5 classes")
 	_check((data["subclasses"] as Array).size() == 3, "real: 3 subclasses")
-	_check((data["backgrounds"] as Array).size() == 2, "real: 2 backgrounds")
+	_check((data["backgrounds"] as Array).size() == 10, "real: 10 backgrounds")
 	_check((data["class_abilities"] as Array).size() == 10, "real: 10 class abilities")
-	_check((data["spells"] as Array).size() == 6, "real: 6 spells")
-	_check((data["items"] as Array).size() == 6, "real: 6 items")
-	_check((data["monsters"] as Array).size() == 3, "real: 3 monsters")
-	_check((data["conditions"] as Array).size() == 4, "real: 4 conditions")
+	_check((data["spells"] as Array).size() == 26, "real: 26 spells")
+	_check((data["items"] as Array).size() == 28, "real: 28 items")
+	_check((data["monsters"] as Array).size() == 18, "real: 18 monsters")
+	_check((data["conditions"] as Array).size() == 12, "real: 12 conditions")
 	var progression: Dictionary = data["progression"]
 	_check(int(progression.get("max_level", 0)) == 20, "real: progression max_level 20")
 	_check((progression.get("levels", []) as Array).size() == 20, "real: 20 progression levels")
@@ -213,11 +214,74 @@ func _test_real_catalogs() -> void:
 	_check(skill_abilities.get("skill_persuasion", "") == "CHA", "skill persuasion -> CHA")
 	_check(skill_abilities.get("skill_stealth", "") == "DEX", "skill stealth -> DEX")
 	_check(skill_abilities.get("skill_survival", "") == "WIS", "skill survival -> WIS")
+	_check(skill_abilities.get("skill_acrobatics", "") == "DEX", "skill acrobatics -> DEX")
+	_check(skill_abilities.get("skill_sleight_of_hand", "") == "DEX", "skill sleight of hand -> DEX")
+	_check(skill_abilities.get("skill_history", "") == "INT", "skill history -> INT")
+	_check(skill_abilities.get("skill_investigation", "") == "INT", "skill investigation -> INT")
+	_check(skill_abilities.get("skill_nature", "") == "INT", "skill nature -> INT")
+	_check(skill_abilities.get("skill_religion", "") == "INT", "skill religion -> INT")
+	_check(skill_abilities.get("skill_animal_handling", "") == "WIS", "skill animal handling -> WIS")
+	_check(skill_abilities.get("skill_insight", "") == "WIS", "skill insight -> WIS")
+	_check(skill_abilities.get("skill_medicine", "") == "WIS", "skill medicine -> WIS")
+	_check(skill_abilities.get("skill_deception", "") == "CHA", "skill deception -> CHA")
+	_check(skill_abilities.get("skill_intimidation", "") == "CHA", "skill intimidation -> CHA")
+	_check(skill_abilities.get("skill_performance", "") == "CHA", "skill performance -> CHA")
+	_check(skill_abilities.size() == 18, "skills: all 18 abilities mapped")
 
 	var race_human := _find_entry(data["races"], "race_human")
 	var race_elf := _find_entry(data["races"], "race_elf")
 	var race_dwarf := _find_entry(data["races"], "race_dwarf")
 	_check(not race_human.is_empty() and not race_elf.is_empty() and not race_dwarf.is_empty(), "races: expected ids")
+	var race_halfling := _find_entry(data["races"], "race_halfling")
+	var race_half_orc := _find_entry(data["races"], "race_half_orc")
+	var race_gnome := _find_entry(data["races"], "race_gnome")
+	var race_tiefling := _find_entry(data["races"], "race_tiefling")
+	var race_aarakocra := _find_entry(data["races"], "race_aarakocra")
+	var race_fairy := _find_entry(data["races"], "race_fairy")
+	_check(not race_halfling.is_empty() and not race_half_orc.is_empty() and not race_gnome.is_empty(), "races: new small folk ids")
+	_check(not race_tiefling.is_empty() and not race_aarakocra.is_empty() and not race_fairy.is_empty(), "races: new other ids")
+	if not race_halfling.is_empty():
+		_check(int(race_halfling["speed"]) == 25 and String(race_halfling["size"]) == "small", "race halfling: speed/size")
+		_check(int((race_halfling["ability_bonuses"] as Dictionary).get("DEX", 0)) == 2, "race halfling: DEX +2")
+	if not race_half_orc.is_empty():
+		_check(int((race_half_orc["ability_bonuses"] as Dictionary).get("STR", 0)) == 2 and int((race_half_orc["ability_bonuses"] as Dictionary).get("CON", 0)) == 1, "race half-orc: STR +2 CON +1")
+		_check(not race_half_orc.has("adaptation") and (race_half_orc["traits"] as Array).size() == 3, "race half-orc: three source traits")
+	if not race_gnome.is_empty():
+		_check(int((race_gnome["ability_bonuses"] as Dictionary).get("INT", 0)) == 2 and String(race_gnome["size"]) == "small", "race gnome: INT +2 small")
+	if not race_tiefling.is_empty():
+		_check(int((race_tiefling["ability_bonuses"] as Dictionary).get("CHA", 0)) == 2 and int((race_tiefling["ability_bonuses"] as Dictionary).get("INT", 0)) == 1, "race tiefling: CHA +2 INT +1")
+		var tiefling_traits: Array = race_tiefling["traits"]
+		var tiefling_fire := false
+		var tiefling_cantrip := false
+		for trait_entry in tiefling_traits:
+			for effect in (trait_entry["effects"] as Array):
+				if String(effect.get("type", "")) == "damage_resistance" and String(effect.get("value", "")) == "fire":
+					tiefling_fire = true
+				if String(effect.get("type", "")) == "cantrip" and String(effect.get("value", "")) == "thaumaturgy":
+					tiefling_cantrip = true
+		_check(tiefling_fire, "race tiefling: fire resistance trait")
+		_check(tiefling_cantrip, "race tiefling: cantrip trait")
+	if not race_aarakocra.is_empty():
+		_check((race_aarakocra["ability_bonuses"] as Dictionary).is_empty(), "race aarakocra: empty source bonuses allowed")
+		var aarakocra_flight := false
+		for trait_entry in (race_aarakocra["traits"] as Array):
+			for effect in (trait_entry["effects"] as Array):
+				if String(effect.get("type", "")) == "flight" and int(effect.get("amount", 0)) == 50:
+					aarakocra_flight = true
+		_check(aarakocra_flight, "race aarakocra: flight 50")
+	if not race_fairy.is_empty():
+		_check((race_fairy["ability_bonuses"] as Dictionary).is_empty(), "race fairy: empty source bonuses allowed")
+		_check(String(race_fairy["size"]) == "small" and int(race_fairy["speed"]) == 30, "race fairy: small speed 30")
+		var fairy_flight := false
+		var fairy_magic := false
+		for trait_entry in (race_fairy["traits"] as Array):
+			for effect in (trait_entry["effects"] as Array):
+				if String(effect.get("type", "")) == "flight" and int(effect.get("amount", 0)) == 30:
+					fairy_flight = true
+				if String(effect.get("type", "")) == "save_advantage" and String(effect.get("value", "")) == "magic":
+					fairy_magic = true
+		_check(fairy_flight, "race fairy: flight 30")
+		_check(fairy_magic, "race fairy: magic resistance")
 	if not race_human.is_empty():
 		_check(int(race_human["speed"]) == 30 and String(race_human["size"]) == "medium", "race human: speed/size")
 		_check((race_human["ability_bonuses"] as Dictionary).size() == 6, "race human: six bonuses")
@@ -247,7 +311,11 @@ func _test_real_catalogs() -> void:
 		_check(String(classes["class_support"]["hit_die"]) == "1d8", "class support: hit die")
 		_check(String(classes["class_support"].get("spellcasting_ability", "")) == "WIS", "class support: WIS casting")
 		var support_spells: Array = classes["class_support"]["spell_ids"]
-		_check(support_spells.size() == 4 and support_spells.has("spell_shield_of_faith") and support_spells.has("spell_guiding_bolt"), "class support: shield of faith and guiding bolt")
+		_check(support_spells.size() == 7 and support_spells.has("spell_shield_of_faith") and support_spells.has("spell_guiding_bolt"), "class support: shield of faith and guiding bolt")
+		_check(support_spells.has("spell_sacred_flame") and support_spells.has("spell_inflict_wounds") and support_spells.has("spell_blindness_deafness"), "class support: expanded spells")
+	if classes.has("class_mage"):
+		var mage_spells: Array = classes["class_mage"]["spell_ids"]
+		_check(mage_spells.size() == 20 and mage_spells.has("spell_fireball") and mage_spells.has("spell_hold_person") and mage_spells.has("spell_magic_missile"), "class mage: expanded spell list")
 	if classes.has("class_archer"):
 		_check(String(classes["class_archer"]["hit_die"]) == "1d10", "class archer: hit die")
 		_check(not classes["class_archer"].has("spellcasting_ability"), "class archer: no casting")
@@ -411,9 +479,10 @@ func _test_manifest_content() -> void:
 	_check(not String(sources[0]["rights"]).is_empty(), "manifest: DND_Master_AI rights note")
 	_check(String(sources[0]["commit"]).length() == 40, "manifest: DND_Master_AI commit pinned")
 	var file_hashes: Dictionary = sources[0].get("file_sha256", {})
-	_check(file_hashes.size() == 10, "manifest: source file hashes present")
+	_check(file_hashes.size() == 11, "manifest: source file hashes present")
 	_check(file_hashes.has("engine/character/features.py"), "manifest: source features.py hash present")
 	_check(file_hashes.has("engine/character/classes.py"), "manifest: source classes.py hash present")
+	_check(file_hashes.has("app/character_builder.py"), "manifest: source character_builder.py hash present")
 	var all_hashes_valid := true
 	for path_key in file_hashes.keys():
 		if String(file_hashes[path_key]).length() != 64:
@@ -655,8 +724,8 @@ func _test_catalog_negative_cases() -> void:
 	_fixture_catalog("race bad speed", "races", func(root: Dictionary) -> void:
 		(root["entries"] as Array)[0]["speed"] = 0
 	)
-	_fixture_catalog("race bonuses empty", "races", func(root: Dictionary) -> void:
-		(root["entries"] as Array)[0]["ability_bonuses"] = {}
+	_fixture_catalog("race bonus fractional", "races", func(root: Dictionary) -> void:
+		(root["entries"] as Array)[0]["ability_bonuses"] = {"STR": 1.5}
 	)
 	_fixture_catalog("race bonus unknown ability", "races", func(root: Dictionary) -> void:
 		(root["entries"] as Array)[0]["ability_bonuses"]["LUCK"] = 1
@@ -826,7 +895,8 @@ func _test_catalog_negative_cases() -> void:
 		(root["entries"] as Array)[0]["saving_throws"] = ["STR", "LUCK"]
 	)
 	_fixture_catalog("class skill choose too high", "classes", func(root: Dictionary) -> void:
-		(root["entries"] as Array)[0]["skill_choices"]["choose"] = 5
+		(root["entries"] as Array)[0]["skill_choices"]["options"] = ["skill_athletics", "skill_perception"]
+		(root["entries"] as Array)[0]["skill_choices"]["choose"] = 3
 	)
 	_fixture_catalog("class unknown skill option", "classes", func(root: Dictionary) -> void:
 		(root["entries"] as Array)[0]["skill_choices"]["options"] = ["skill_missing"]
@@ -1057,6 +1127,48 @@ func _fixture_ability_min_level_above_progression_max() -> void:
 	var data: Dictionary = loader.load_all(TEST_DIR)
 	_check(data.is_empty(), "invalid class_abilities (ability min_level 20 above progression max_level 19): rejected")
 	_check(not loader.last_error.is_empty() and loader.last_error.contains("progression.max_level"), "invalid class_abilities (ability min_level 20 above progression max_level 19): error reported")
+
+func _test_new_race_effect_fixtures() -> void:
+	# Новые расовые эффекты допустимы только в races, с корректными полями.
+	var valid_data := _fixture_catalog_valid("new race effects", "races", func(root: Dictionary) -> void:
+		var race: Dictionary = (root["entries"] as Array)[0]
+		var trait_entry: Dictionary = (race["traits"] as Array)[0]
+		(trait_entry["effects"] as Array).append({"type": "flight", "amount": 30})
+		(trait_entry["effects"] as Array).append({"type": "reroll_nat1", "amount": 1})
+		(trait_entry["effects"] as Array).append({"type": "cantrip", "value": "dancing_lights"})
+	)
+	_check(not valid_data.is_empty(), "new race effects: valid in races")
+	if not valid_data.is_empty():
+		var loaded_race: Dictionary = _find_entry(valid_data["races"], "race_human")
+		var loaded_effects: Array = ((loaded_race["traits"] as Array)[0] as Dictionary).get("effects", [])
+		var found_cantrip := false
+		for effect in loaded_effects:
+			if typeof(effect) == TYPE_DICTIONARY and String((effect as Dictionary).get("type", "")) == "cantrip":
+				found_cantrip = String((effect as Dictionary).get("value", "")) == "dancing_lights"
+		_check(found_cantrip, "new race effects: cantrip normalized value kept")
+	_fixture_catalog_valid("empty race bonuses", "races", func(root: Dictionary) -> void:
+		(root["entries"] as Array)[0]["ability_bonuses"] = {}
+	)
+	_fixture_catalog("cantrip bad format", "races", func(root: Dictionary) -> void:
+		var trait_entry: Dictionary = ((root["entries"] as Array)[0]["traits"] as Array)[0]
+		(trait_entry["effects"] as Array).append({"type": "cantrip", "value": "Dancing Lights"})
+	)
+	_fixture_catalog("flight out of range", "races", func(root: Dictionary) -> void:
+		var trait_entry: Dictionary = ((root["entries"] as Array)[0]["traits"] as Array)[0]
+		(trait_entry["effects"] as Array).append({"type": "flight", "amount": 0})
+	)
+	_fixture_catalog("reroll nat1 out of range", "races", func(root: Dictionary) -> void:
+		var trait_entry: Dictionary = ((root["entries"] as Array)[0]["traits"] as Array)[0]
+		(trait_entry["effects"] as Array).append({"type": "reroll_nat1", "amount": 4})
+	)
+	_fixture_catalog("race-only effect outside races", "class_abilities", func(root: Dictionary) -> void:
+		var ability: Dictionary = (root["entries"] as Array)[0]
+		(ability["effects"] as Array).append({"type": "flight", "amount": 30})
+	)
+	_fixture_catalog("cantrip outside races", "class_abilities", func(root: Dictionary) -> void:
+		var ability: Dictionary = (root["entries"] as Array)[0]
+		(ability["effects"] as Array).append({"type": "cantrip", "value": "thaumaturgy"})
+	)
 
 func _test_positive_custom_fixtures() -> void:
 	var condition_data := _fixture_catalog_valid("condition_apply within conditions", "conditions", func(root: Dictionary) -> void:

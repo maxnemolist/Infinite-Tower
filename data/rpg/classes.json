@@ -14,7 +14,12 @@
       "skill_choices": {
         "choose": 2,
         "options": [
+          "skill_acrobatics",
+          "skill_animal_handling",
           "skill_athletics",
+          "skill_history",
+          "skill_insight",
+          "skill_intimidation",
           "skill_perception",
           "skill_survival"
         ]
@@ -32,7 +37,7 @@
         "ability_second_wind",
         "ability_action_surge"
       ],
-      "adaptation": "Набор навыков для выбора ограничен шестью навыками среза; число выборов при необходимости уменьшено.",
+      "adaptation": "Навыки и число выборов соответствуют источнику; в каталоге 18 навыков.",
       "tags": [
         "martial",
         "frontline"
@@ -48,9 +53,13 @@
         "DEX"
       ],
       "skill_choices": {
-        "choose": 2,
+        "choose": 3,
         "options": [
+          "skill_animal_handling",
           "skill_athletics",
+          "skill_insight",
+          "skill_investigation",
+          "skill_nature",
           "skill_perception",
           "skill_stealth",
           "skill_survival"
@@ -68,7 +77,7 @@
         "ability_favored_enemy",
         "ability_extra_attack"
       ],
-      "adaptation": "Набор навыков для выбора ограничен шестью навыками среза; число выборов при необходимости уменьшено. Колдовство класса (Рейнджер/Паладин) в срезе не подключено: spell_ids пуст, ячейки не задаются.",
+      "adaptation": "Навыки и число выборов соответствуют источнику; в каталоге 18 навыков. Колдовство класса (Рейнджер/Паладин) в срезе не подключено: spell_ids пуст, ячейки не задаются.",
       "tags": [
         "martial",
         "ranged"
@@ -84,9 +93,14 @@
         "WIS"
       ],
       "skill_choices": {
-        "choose": 1,
+        "choose": 2,
         "options": [
-          "skill_arcana"
+          "skill_arcana",
+          "skill_history",
+          "skill_insight",
+          "skill_investigation",
+          "skill_medicine",
+          "skill_religion"
         ]
       },
       "proficiencies": [
@@ -95,12 +109,29 @@
       "spell_ids": [
         "spell_ember_bolt",
         "spell_warding_veil",
-        "spell_cinder_fan"
+        "spell_cinder_fan",
+        "spell_ray_of_frost",
+        "spell_shocking_grasp",
+        "spell_acid_splash",
+        "spell_poison_spray",
+        "spell_toll_the_dead",
+        "spell_vicious_mockery",
+        "spell_frostbite",
+        "spell_magic_missile",
+        "spell_thunderwave",
+        "spell_witch_bolt",
+        "spell_ray_of_sickness",
+        "spell_shatter",
+        "spell_moonbeam",
+        "spell_hold_person",
+        "spell_web",
+        "spell_fireball",
+        "spell_lightning_bolt"
       ],
       "ability_ids": [
         "ability_arcane_recovery"
       ],
-      "adaptation": "Набор навыков для выбора ограничен шестью навыками среза; число выборов при необходимости уменьшено.",
+      "adaptation": "Навыки и число выборов соответствуют источнику; в каталоге 18 навыков.",
       "spellcasting_ability": "INT",
       "tags": [
         "caster",
@@ -117,9 +148,13 @@
         "CHA"
       ],
       "skill_choices": {
-        "choose": 1,
+        "choose": 2,
         "options": [
-          "skill_persuasion"
+          "skill_history",
+          "skill_insight",
+          "skill_medicine",
+          "skill_persuasion",
+          "skill_religion"
         ]
       },
       "proficiencies": [
@@ -132,12 +167,15 @@
         "spell_mending_light",
         "spell_warding_veil",
         "spell_shield_of_faith",
-        "spell_guiding_bolt"
+        "spell_guiding_bolt",
+        "spell_sacred_flame",
+        "spell_inflict_wounds",
+        "spell_blindness_deafness"
       ],
       "ability_ids": [
         "ability_mending_prayer"
       ],
-      "adaptation": "Набор навыков для выбора ограничен шестью навыками среза; число выборов при необходимости уменьшено.",
+      "adaptation": "Навыки и число выборов соответствуют источнику; в каталоге 18 навыков.",
       "spellcasting_ability": "WIS",
       "tags": [
         "caster",
@@ -154,10 +192,14 @@
         "CHA"
       ],
       "skill_choices": {
-        "choose": 1,
+        "choose": 2,
         "options": [
           "skill_athletics",
-          "skill_persuasion"
+          "skill_insight",
+          "skill_intimidation",
+          "skill_medicine",
+          "skill_persuasion",
+          "skill_religion"
         ]
       },
       "proficiencies": [
@@ -173,7 +215,7 @@
         "ability_lay_on_hands",
         "ability_extra_attack"
       ],
-      "adaptation": "Набор навыков для выбора ограничен шестью навыками среза; число выборов при необходимости уменьшено. Колдовство класса (Рейнджер/Паладин) в срезе не подключено: spell_ids пуст, ячейки не задаются.",
+      "adaptation": "Навыки и число выборов соответствуют источнику; в каталоге 18 навыков. Колдовство класса (Рейнджер/Паладин) в срезе не подключено: spell_ids пуст, ячейки не задаются.",
       "tags": [
         "martial",
         "frontline",

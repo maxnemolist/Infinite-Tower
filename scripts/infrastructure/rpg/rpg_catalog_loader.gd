@@ -104,6 +104,12 @@ const EFFECT_FIELDS := {
 	"damage_resistance": ["type", "value", "note"],
 	"sense": ["type", "value", "amount", "note"],
 	"expertise_conditional": ["type", "value", "note"],
+	"reroll_nat1": ["type", "amount", "note"],
+	"movement_through_larger": ["type", "amount", "note"],
+	"relentless_endurance": ["type", "amount", "note"],
+	"savage_attacks": ["type", "amount", "note"],
+	"flight": ["type", "amount", "note"],
+	"cantrip": ["type", "value", "note"],
 }
 const REF_EFFECT_CATALOGS := {
 	"skill_proficiency": "skills",
@@ -115,6 +121,10 @@ const REF_EFFECT_CATALOGS := {
 # Эффекты, допустимые только в каталоге `conditions` (исполняются боевым
 # runtime-ом состояний): в остальных каталогах отклоняются загрузчиком.
 const CONDITION_ONLY_EFFECTS := ["attack_advantage", "attack_disadvantage"]
+# Расовые эффекты этапа 34: допустимы только в каталоге `races`.
+const RACE_ONLY_EFFECTS := [
+	"reroll_nat1", "movement_through_larger", "relentless_endurance", "savage_attacks", "flight", "cantrip",
+]
 
 var last_error := ""
 
@@ -701,7 +711,9 @@ func _validate_races(root: Dictionary, id_sets: Dictionary) -> Variant:
 			return _fail_list("%s.size недопустим" % entry_label)
 		if not _is_integral_number(entry["speed"]) or int(entry["speed"]) < 5 or int(entry["speed"]) > 60:
 			return _fail_list("%s.speed должен быть целым от 5 до 60" % entry_label)
-		var ability_bonuses := _validate_ability_scores(entry["ability_bonuses"], entry_label + ".ability_bonuses", 0, 5, false)
+		# У части народов источника (Aarakocra, Fairy) нет бонусов характеристик:
+		# пустой объект ability_bonuses допустим.
+		var ability_bonuses := _validate_ability_scores(entry["ability_bonuses"], entry_label + ".ability_bonuses", 0, 5, false, true)
 		if not last_error.is_empty():
 			return []
 		var raw_traits: Variant = entry["traits"]
@@ -1283,6 +1295,9 @@ func _validate_effects(raw: Variant, label: String, id_sets: Dictionary, allow_e
 		if CONDITION_ONLY_EFFECTS.has(effect_type) and not label.begins_with("conditions."):
 			_fail("%s: эффект %s допустим только в каталоге conditions" % [effect_label, effect_type])
 			return []
+		if RACE_ONLY_EFFECTS.has(effect_type) and not label.begins_with("races."):
+			_fail("%s: эффект %s допустим только в каталоге races" % [effect_label, effect_type])
+			return []
 		var allowed_fields: Array = EFFECT_FIELDS[effect_type]
 		if not _check_keys(effect, allowed_fields, ["type"], effect_label):
 			return []
@@ -1354,6 +1369,21 @@ func _validate_effects(raw: Variant, label: String, id_sets: Dictionary, allow_e
 				if effect.has("amount"):
 					if not _require_int(effect.get("amount"), effect_label + ".amount", 0, 600, normalized, true):
 						return []
+			"reroll_nat1", "movement_through_larger", "relentless_endurance", "savage_attacks":
+				if not _require_int(effect.get("amount"), effect_label + ".amount", 1, 3, normalized, true):
+					return []
+			"flight":
+				if not _require_int(effect.get("amount"), effect_label + ".amount", 1, 120, normalized, true):
+					return []
+			"cantrip":
+				if not _is_nonempty_string(effect.get("value")):
+					_fail("%s.value должен быть непустой строкой" % effect_label)
+					return []
+				var cantrip_value := String(effect["value"]).strip_edges()
+				if not _is_snake_id(cantrip_value):
+					_fail("%s.value малого фокуса должен быть в snake_case" % effect_label)
+					return []
+				normalized["value"] = cantrip_value
 		if effect.has("note"):
 			if not _is_nonempty_string(effect["note"]):
 				_fail("%s.note должен быть непустой строкой" % effect_label)
@@ -1384,13 +1414,15 @@ func _require_keyword(value: Variant, allowed_values: Array, label: String, targ
 	return true
 
 
-func _validate_ability_scores(raw: Variant, label: String, minimum: int, maximum: int, exact_all: bool) -> Dictionary:
+func _validate_ability_scores(raw: Variant, label: String, minimum: int, maximum: int, exact_all: bool, allow_empty: bool = false) -> Dictionary:
 	if typeof(raw) != TYPE_DICTIONARY:
 		_fail("%s должен быть объектом" % label)
 		return {}
 	var scores: Dictionary = raw
 	if scores.is_empty():
-		_fail("%s не должен быть пустым" % label)
+		if not allow_empty:
+			_fail("%s не должен быть пустым" % label)
+			return {}
 		return {}
 	for key in scores.keys():
 		if not ABILITY_IDS.has(String(key)):

@@ -89,7 +89,7 @@
         "ability_scores": {"STR": 9, "DEX": 12, "CON": 14, "INT": 11, "WIS": 15, "CHA": 14},
         "skills": ["skill_arcana", "skill_persuasion"],
         "proficiencies": ["armor_light", "armor_medium", "shield", "weapons_simple"],
-        "known_spells": ["spell_mending_light", "spell_warding_veil", "spell_shield_of_faith", "spell_guiding_bolt"],
+        "known_spells": ["spell_mending_light", "spell_warding_veil", "spell_shield_of_faith", "spell_guiding_bolt", "spell_sacred_flame", "spell_inflict_wounds", "spell_blindness_deafness"],
         "abilities": ["ability_mending_prayer"],
         "equipment": {"weapon": null, "armor": "item_leather_armor", "trinket": "item_scout_lantern"},
         "inventory": [{"item_id": "item_restoration_draught", "quantity": 2}]
@@ -125,7 +125,7 @@
         "ability_scores": {"STR": 8, "DEX": 15, "CON": 12, "INT": 16, "WIS": 13, "CHA": 10},
         "skills": ["skill_arcana", "skill_persuasion"],
         "proficiencies": ["weapons_simple"],
-        "known_spells": ["spell_ember_bolt", "spell_warding_veil", "spell_cinder_fan"],
+        "known_spells": ["spell_ember_bolt", "spell_warding_veil", "spell_cinder_fan", "spell_ray_of_frost", "spell_magic_missile", "spell_hold_person"],
         "abilities": ["ability_arcane_recovery"],
         "equipment": {"weapon": null, "armor": "item_leather_armor", "trinket": "item_scout_lantern"},
         "inventory": [{"item_id": "item_restoration_draught", "quantity": 1}]
