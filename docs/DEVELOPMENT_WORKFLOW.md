@@ -130,7 +130,9 @@
 
 Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон на 2026-12-31: **4696 passed, 0 failed** в 30 наборах.
 
-**Симулятор баланса:** `& .\Godot_v4.8-stable_win64.exe --headless --path . --script res://tools/balance_sim.gd` — офлайн-прогон боёв на реальных правилах/героях/каталогах (этажи 1–12, 20 seed, идеальный прогресс XP, `docs/BALANCE_PASS.md`); в runtime/export не входит.
+**Симулятор баланса:** `& .\Godot_v4.8-stable_win64.exe --headless --path . --script res://tools/balance_sim.gd` — офлайн-прогон боёв на реальных правилах/героях/каталогах (этажи 1–12, 20 seed, идеальный прогресс XP, `docs/BALANCE_PASS.md`); runtime на `tools/` не ссылается; при создании export preset (TD-21) исключить `tools/*` и `tests/*` через `exclude_filter`.
+
+**Симулятор кампании с экономикой:** `& .\Godot_v4.8-stable_win64.exe --headless --path . --script res://tools/campaign_sim.gd [-- --seeds=N --floors=N --no-buy --no-guild]` — последовательная кампания через реальную `GameSession`: покупка настоев за золото, бой, награды/прогрессия/списание/пополнение раз в 3 этажа, день гильдии с разведкой (`docs/ECONOMY_SIM.md`, `tools/memory_save_repository.gd` — хранилище в памяти, на диск не пишет). При запуске проверяются правила (`turn_interval`/`max_advance_delta`/`max_rounds_per_advance`), RPG-каталоги и валидный `rpg`/`inventory` стартовых героев, `--floors` 1..999; при нарушении — exit 1. Runtime на `tools/` не ссылается; исключение из export — TD-21.
 
 | Набор | Что проверяет | Проверок |
 |---|---|---|
