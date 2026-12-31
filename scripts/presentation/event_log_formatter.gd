@@ -62,6 +62,29 @@ func format_battle_event(event: Dictionary) -> String:
 			if not ability_explanation.is_empty():
 				ability_line += " %s" % ability_explanation
 			return ability_line
+		"spell_cast":
+			var spell_actor := String(event.get("actor", "")).strip_edges()
+			if spell_actor.is_empty():
+				spell_actor = "Герой"
+			var spell_name := String(event.get("spell_name", "")).strip_edges()
+			if spell_name.is_empty():
+				spell_name = "Заклинание"
+			var spell_target := String(event.get("target", "")).strip_edges()
+			if spell_target.is_empty():
+				spell_target = "Цель"
+			var spell_category := String(event.get("category", ""))
+			var spell_heal := int(event.get("heal", 0))
+			var spell_line := ""
+			if spell_category == "heal" or (spell_category.is_empty() and spell_heal > 0):
+				spell_line = "[color=#9ed8ff]%s[/color] применяет «%s»." % [spell_actor, spell_name]
+				if spell_heal > 0:
+					spell_line += " Восстановлено HP: %d." % spell_heal
+			else:
+				spell_line = "[color=#9ed8ff]%s[/color] применяет «%s»: %s получает %d урона." % [spell_actor, spell_name, spell_target, int(event.get("damage", 0))]
+			var spell_explanation := String(event.get("explanation", "")).strip_edges()
+			if not spell_explanation.is_empty():
+				spell_line += " %s" % spell_explanation
+			return spell_line
 		"consumable_used":
 			var item_actor := String(event.get("actor", "Герой"))
 			var item_name := String(event.get("item_name", "Предмет"))

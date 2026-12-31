@@ -6,6 +6,7 @@ const LOW_ALLY_HP_RATIO := 0.5
 const HEAL_ABILITY_IDS := ["ability_mending_prayer", "ability_lay_on_hands"]
 const DEFAULT_HEAL_THRESHOLD := 0.5
 const DEFAULT_CONSUMABLE_THRESHOLD := 0.4
+const DEFAULT_SPELL_HEAL_THRESHOLD := 0.5
 
 var _model := CharacterLifeModel.new()
 
@@ -136,6 +137,129 @@ func choose_rpg_consumable(actor: Dictionary, enemies: Array[Dictionary], contex
 			"hp_ratio": hp_ratio
 		}
 	return empty_result
+
+func choose_rpg_spell(actor: Dictionary, _allies: Array[Dictionary], enemies: Array[Dictionary], context: Dictionary = {}) -> Dictionary:
+	var actor_id := String(actor.get("id", ""))
+	var empty_result := {
+		"action": "none",
+		"actor_id": actor_id,
+		"spell_id": "",
+		"spell_name": "",
+		"spell_level": 0,
+		"category": "",
+		"area": false,
+		"reason": "no_spell",
+		"explanation": "",
+		"score": 0.0
+	}
+	if not bool(actor.get("alive", true)) or int(actor.get("hp", 0)) <= 0:
+		return empty_result
+	var state_value: Variant = context.get("spells", {})
+	if typeof(state_value) != TYPE_DICTIONARY or (state_value as Dictionary).is_empty():
+		return empty_result
+	var state: Dictionary = state_value
+	var spells_value: Variant = state.get("spells", {})
+	if typeof(spells_value) != TYPE_DICTIONARY or (spells_value as Dictionary).is_empty():
+		return empty_result
+	var spells: Dictionary = spells_value
+	var living_enemies := 0
+	for enemy in enemies:
+		if typeof(enemy) == TYPE_DICTIONARY and int(enemy.get("hp", 0)) > 0 and bool(enemy.get("alive", true)):
+			living_enemies += 1
+	if living_enemies <= 0:
+		return empty_result
+	var hp := int(actor.get("hp", 0))
+	var max_hp := maxi(1, int(actor.get("max_hp", 1)))
+	if hp < max_hp:
+		var heal_spell := _spell_entry(spells, "spell_mending_light")
+		if not heal_spell.is_empty():
+			var heal_level := int(heal_spell.get("level", 1))
+			if _spell_slot_available(state, heal_level):
+				var hp_ratio := float(hp) / float(max_hp)
+				var threshold := clampf(float(context.get("spell_heal_threshold", DEFAULT_SPELL_HEAL_THRESHOLD)), 0.0, 1.0)
+				if hp_ratio <= threshold:
+					var heal_name := String(heal_spell.get("name", "spell_mending_light"))
+					return {
+						"action": "spell",
+						"actor_id": actor_id,
+						"spell_id": "spell_mending_light",
+						"spell_name": heal_name,
+						"spell_level": heal_level,
+						"category": "heal",
+						"area": false,
+						"reason": "wounded_self",
+						"explanation": "Здоровье %s не выше порога %s." % [_percent_text(hp_ratio), _percent_text(threshold)],
+						"score": 100.0,
+						"hp_ratio": hp_ratio
+					}
+	var cinder_spell := _spell_entry(spells, "spell_cinder_fan")
+	if not cinder_spell.is_empty():
+		var cinder_level := int(cinder_spell.get("level", 1))
+		var cinder_name := String(cinder_spell.get("name", "spell_cinder_fan"))
+		if living_enemies >= 2 and _spell_slot_available(state, cinder_level):
+			return {
+				"action": "spell",
+				"actor_id": actor_id,
+				"spell_id": "spell_cinder_fan",
+				"spell_name": cinder_name,
+				"spell_level": cinder_level,
+				"category": "damage",
+				"area": true,
+				"reason": "area_advantage",
+				"explanation": "Живых противников: %d — заклинание по площади." % living_enemies,
+				"score": 95.0
+			}
+	var bolt_spell := _spell_entry(spells, "spell_ember_bolt")
+	if not bolt_spell.is_empty():
+		var bolt_level := int(bolt_spell.get("level", 0))
+		if _spell_slot_available(state, bolt_level):
+			var bolt_name := String(bolt_spell.get("name", "spell_ember_bolt"))
+			return {
+				"action": "spell",
+				"actor_id": actor_id,
+				"spell_id": "spell_ember_bolt",
+				"spell_name": bolt_name,
+				"spell_level": bolt_level,
+				"category": "damage",
+				"area": false,
+				"reason": "spell_attack",
+				"explanation": "Есть живые противники — заклинание «%s»." % bolt_name,
+				"score": 90.0
+			}
+	if not cinder_spell.is_empty():
+		var fallback_level := int(cinder_spell.get("level", 1))
+		if _spell_slot_available(state, fallback_level):
+			var fallback_name := String(cinder_spell.get("name", "spell_cinder_fan"))
+			return {
+				"action": "spell",
+				"actor_id": actor_id,
+				"spell_id": "spell_cinder_fan",
+				"spell_name": fallback_name,
+				"spell_level": fallback_level,
+				"category": "damage",
+				"area": true,
+				"reason": "spell_attack",
+				"explanation": "Есть живые противники — заклинание «%s»." % fallback_name,
+				"score": 90.0
+			}
+	return empty_result
+
+# Запись заклинания из состояния `spell_state`; малформленные/отсутствующие → {}.
+func _spell_entry(spells: Dictionary, spell_id: String) -> Dictionary:
+	if not spells.has(spell_id):
+		return {}
+	var entry: Variant = spells[spell_id]
+	if typeof(entry) != TYPE_DICTIONARY or (entry as Dictionary).is_empty():
+		return {}
+	return entry
+
+func _spell_slot_available(state: Dictionary, spell_level: int) -> bool:
+	if spell_level <= 0:
+		return true
+	var slots: Variant = state.get("slots_remaining", {})
+	if typeof(slots) != TYPE_DICTIONARY:
+		return false
+	return int((slots as Dictionary).get(str(spell_level), 0)) > 0
 
 func _percent_text(ratio: float) -> String:
 	return "%d%%" % int(round(clampf(ratio, 0.0, 1.0) * 100.0))

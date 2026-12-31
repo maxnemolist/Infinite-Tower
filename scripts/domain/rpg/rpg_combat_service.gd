@@ -18,11 +18,20 @@ extends RefCounted
 ## (в срезе — только `potion` с `heal_dice`) дают лечение по кубику предмета;
 ## невалидные записи инвентаря отсекаются валидацией профиля, а предметы
 ## каталога с отсутствующим/невалидным `heal_dice` пропускаются в состоянии.
+## Заклинания в бою (spell_state): поддерживаемые заклинания из `hero.rpg.known_spells`
+## (`spell_ember_bolt`, `spell_cinder_fan`, `spell_mending_light`) и ячейки
+## заклинаний из `data/rpg/progression.json` на текущий бой.
 ## Не зависит от UI/файлов; при отсутствии/невалидности `hero.rpg` или каталогов
 ## возвращает пустое состояние (старое поведение боя сохраняется).
 ## Предусловие: `catalogs` — результат `RpgCatalogLoader.load_all()`.
 
 const RpgProfileModel = preload("res://scripts/domain/rpg/rpg_profile_model.gd")
+const RpgProgressionService = preload("res://scripts/domain/rpg/rpg_progression_service.gd")
+const SUPPORTED_SPELL_IDS := [
+	"spell_ember_bolt",
+	"spell_cinder_fan",
+	"spell_mending_light"
+]
 const SUPPORTED_ABILITY_IDS := [
 	"ability_second_wind",
 	"ability_action_surge",
@@ -37,6 +46,7 @@ const PASSIVE_ABILITY_IDS := [
 ]
 
 var _profile_model = RpgProfileModel.new()
+var _progression_service = RpgProgressionService.new()
 var _dice_regex := RegEx.new()
 var _dice_regex_ready := false
 
@@ -94,6 +104,124 @@ func consumable_state(hero: Variant, catalogs: Dictionary) -> Dictionary:
 			"quantity_remaining": quantity
 		}
 	return state
+
+## Состояние заклинаний героя для боя: `spells` (поддерживаемые известные
+## заклинания из каталога), `slots_remaining`/`slots_max` (ячейки по уровням
+## из progression.json), `casting_ability`/`casting_modifier`. Пустой словарь,
+## если герой не кастер, не знает поддерживаемых заклинаний или данные невалидны.
+func spell_state(hero: Variant, catalogs: Dictionary) -> Dictionary:
+	if typeof(hero) != TYPE_DICTIONARY or catalogs.is_empty():
+		return {}
+	var hero_dict: Dictionary = hero
+	var raw_rpg: Variant = hero_dict.get("rpg", null)
+	if typeof(raw_rpg) != TYPE_DICTIONARY:
+		return {}
+	var validation: Dictionary = _profile_model.validate(
+		raw_rpg,
+		catalogs,
+		hero_dict.get("level", null),
+		"combat rpg"
+	)
+	if not bool(validation["ok"]):
+		return {}
+	var profile: Dictionary = validation["profile"]
+	var classes_catalog := _index_catalog(catalogs, "classes")
+	var class_id := String(profile.get("class_id", ""))
+	if not classes_catalog.has(class_id):
+		return {}
+	var class_entry: Dictionary = classes_catalog[class_id]
+	var casting_ability := _optional_string(class_entry, "spellcasting_ability")
+	if casting_ability.is_empty():
+		return {}
+	var spells_catalog := _index_catalog(catalogs, "spells")
+	var known_spells: Variant = profile.get("known_spells", [])
+	if typeof(known_spells) != TYPE_ARRAY:
+		return {}
+	var spells_state := {}
+	for spell_value in (known_spells as Array):
+		var spell_id := String(spell_value)
+		if not SUPPORTED_SPELL_IDS.has(spell_id):
+			continue
+		if not spells_catalog.has(spell_id):
+			continue
+		var entry: Dictionary = spells_catalog[spell_id]
+		var damage_dice := _optional_string(entry, "damage_dice")
+		var healing_dice := _optional_string(entry, "healing_dice")
+		if not damage_dice.is_empty() and not _matches_dice_expression(damage_dice):
+			damage_dice = ""
+		if not healing_dice.is_empty() and not _matches_dice_expression(healing_dice):
+			healing_dice = ""
+		if damage_dice.is_empty() and healing_dice.is_empty():
+			continue
+		var level_value: Variant = entry.get("level", null)
+		if not _is_integral_number(level_value):
+			continue
+		var spell_level := int(level_value)
+		if spell_level < 0 or spell_level > 9:
+			continue
+		# В бою исполняются только заклинания с действием (action); реакции/бонусные
+		# действия и прочие типы не поддерживаются и пропускаются.
+		var casting_time := _optional_string(entry, "casting_time")
+		if casting_time.is_empty():
+			casting_time = "action"
+		if casting_time != "action":
+			continue
+		var requires_attack_roll_value: Variant = entry.get("requires_attack_roll", false)
+		var requires_attack_roll: bool = typeof(requires_attack_roll_value) == TYPE_BOOL and bool(requires_attack_roll_value)
+		var spell_name := _optional_string(entry, "name")
+		if spell_name.is_empty():
+			spell_name = spell_id
+		spells_state[spell_id] = {
+			"id": spell_id,
+			"name": spell_name,
+			"level": spell_level,
+			"casting_time": casting_time,
+			"damage_dice": damage_dice,
+			"healing_dice": healing_dice,
+			"requires_attack_roll": requires_attack_roll
+		}
+	if spells_state.is_empty():
+		return {}
+	var slots := _normalize_spell_slots(_progression_service.spell_slots_for(hero, catalogs))
+	var effective_scores: Dictionary = _profile_model.effective_ability_scores(profile, catalogs)
+	var casting_modifier := 0
+	if effective_scores.has(casting_ability) and _is_integral_number(effective_scores[casting_ability]):
+		casting_modifier = _profile_model.ability_modifier(int(effective_scores[casting_ability]))
+	return {
+		"spells": spells_state,
+		"slots_max": slots.duplicate(true),
+		"slots_remaining": slots,
+		"casting_ability": casting_ability,
+		"casting_modifier": casting_modifier
+	}
+
+func _optional_string(entry: Dictionary, key: String) -> String:
+	var value: Variant = entry.get(key, null)
+	if typeof(value) != TYPE_STRING:
+		return ""
+	return String(value).strip_edges()
+
+func _normalize_spell_slots(raw: Variant) -> Dictionary:
+	var result := {}
+	if typeof(raw) != TYPE_DICTIONARY:
+		return result
+	for key in (raw as Dictionary).keys():
+		var level_key := String(key).strip_edges()
+		var amount_value: Variant = (raw as Dictionary)[key]
+		if level_key.is_empty() or not _is_integral_number(amount_value):
+			continue
+		var amount := int(amount_value)
+		if amount > 0:
+			result[level_key] = amount
+	return result
+
+func _is_integral_number(value: Variant) -> bool:
+	if typeof(value) == TYPE_INT:
+		return true
+	if typeof(value) == TYPE_FLOAT:
+		var number := float(value)
+		return is_finite(number) and number == floor(number) and number >= -2147483648.0 and number <= 2147483647.0
+	return false
 
 func _collect_abilities(hero: Variant, catalogs: Dictionary, supported_ids: Array) -> Dictionary:
 	if typeof(hero) != TYPE_DICTIONARY or catalogs.is_empty():
