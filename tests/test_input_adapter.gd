@@ -16,6 +16,7 @@ func _run_tests() -> void:
 	_test_payload_forwarding()
 	_test_null_button_is_safe()
 	_test_send_command()
+	_test_guild_day_command()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -69,3 +70,13 @@ func _test_send_command() -> void:
 	if _commands.size() == 1:
 		_check(String(_commands[0]["command"]) == InputAdapter.CMD_TOGGLE_SPEED, "send command: command name")
 		_check(int((_commands[0]["payload"] as Dictionary).get("speed", 0)) == 2, "send command: payload")
+
+func _test_guild_day_command() -> void:
+	_commands.clear()
+	var adapter = InputAdapter.new()
+	adapter.command_requested.connect(_record)
+	var button := Button.new()
+	adapter.bind_button(button, InputAdapter.CMD_GUILD_DAY)
+	button.pressed.emit()
+	_check(_commands.size() == 1 and String(_commands[0]["command"]) == InputAdapter.CMD_GUILD_DAY, "guild day: command emitted")
+	button.free()
