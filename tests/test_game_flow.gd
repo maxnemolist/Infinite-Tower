@@ -82,6 +82,12 @@ func _test_full_flow() -> void:
 	_check(game.hero_detail_label.text.contains("Личные цели"), "flow: goals shown in detail")
 	_check(game.hero_detail_label.text.contains("Настроение"), "flow: state shown in detail")
 	_check(game.hero_detail_label.text.contains("Не отступить"), "flow: goal title shown in detail")
+	_check(game.hero_detail_label.text.contains("RPG-профиль"), "flow: RPG profile block shown in detail")
+	var detail_text: String = game.hero_detail_label.text
+	_check(detail_text.find("Личные цели") >= 0 and detail_text.find("RPG-профиль") > detail_text.find("Личные цели"), "flow: life block shown before RPG profile block")
+	_check(game.hero_detail_label.text.contains("Народ: Люди • Класс: Воин • Специализация: Авангард"), "flow: RPG identity shown for h001")
+	_check(game.hero_detail_label.text.contains("Способности: Второе дыхание"), "flow: RPG abilities shown for h001")
+	_check(game.hero_detail_label.text.contains("Клинок стража (+4 к урону)"), "flow: RPG equipment bonus shown for h001")
 	_check(game.status_label.text.contains("Гильдия: день 0"), "flow: guild day in status")
 	var formatted_goal: String = game._format_guild_event({
 		"hero_id": "h001",
@@ -122,6 +128,8 @@ func _test_full_flow() -> void:
 	_check(game.selected_hero_id == "h002", "flow: second hero selected by card press")
 	_check(game.hero_detail_label.text.contains("Лира"), "flow: selected hero detail updated")
 	_check(game.hero_detail_label.text.contains("Нанести на карту"), "flow: selected hero goal shown")
+	_check(game.hero_detail_label.text.contains("RPG-профиль") and game.hero_detail_label.text.contains("Класс: Лучник"), "flow: RPG profile updates for selected h002")
+	_check(game.hero_detail_label.text.contains("Лук разведчика (+3 к урону)"), "flow: RPG bow bonus shown for h002")
 	_check((game.hero_container.get_child(1) as Button).modulate != Color(1, 1, 1) and (game.hero_container.get_child(0) as Button).modulate == Color(1, 1, 1), "flow: selection highlight follows chosen hero")
 	(game.hero_container.get_child(0) as Button).pressed.emit()
 	_check(game.selected_hero_id == "h001" and (game.hero_container.get_child(0) as Button).modulate != Color(1, 1, 1), "flow: first hero selectable again")
@@ -143,6 +151,7 @@ func _test_full_flow() -> void:
 	_check(game.hero_detail_label.text.contains("похвала командира"), "flow: memory context shown")
 	(game.hero_container.get_child(2) as Button).pressed.emit()
 	_check(game.selected_hero_id == "h003" and game.hero_detail_label.text.contains("Элвин"), "flow: third hero selectable before commander action")
+	_check(game.hero_detail_label.text.contains("Класс: Маг") and game.hero_detail_label.text.contains("Заклинания: Уголёк"), "flow: RPG profile updates for selected h003")
 	game.rest_button.pressed.emit()
 	_check(game.log_box.get_parsed_text().contains("Командир: отдых — Элвин"), "flow: rest logged for newly selected hero")
 	(game.hero_container.get_child(0) as Button).pressed.emit()

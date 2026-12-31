@@ -5,6 +5,7 @@ const BattleRulesLoader = preload("res://scripts/infrastructure/battle_rules_loa
 const EventLogFormatter = preload("res://scripts/presentation/event_log_formatter.gd")
 const GameSession = preload("res://scripts/application/game_session.gd")
 const HeroLifeFormatter = preload("res://scripts/presentation/hero_life_formatter.gd")
+const RpgProfileFormatter = preload("res://scripts/presentation/rpg_profile_formatter.gd")
 const InputAdapter = preload("res://scripts/input/input_adapter.gd")
 const SaveManager = preload("res://scripts/core/save_manager.gd")
 
@@ -14,6 +15,7 @@ var input_adapter := InputAdapter.new()
 var battle_rules_loader := BattleRulesLoader.new()
 var event_log_formatter := EventLogFormatter.new()
 var hero_life_formatter := HeroLifeFormatter.new()
+var rpg_profile_formatter := RpgProfileFormatter.new()
 var battle_rules: Dictionary = {}
 var battle_running := false
 var battle_speed := 1.0
@@ -120,7 +122,7 @@ func _build_ui() -> void:
 	hero_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	party_content.add_child(hero_container)
 	var detail_heading := Label.new()
-	detail_heading.text = "ЛИЧНОСТЬ ГЕРОЯ"
+	detail_heading.text = "ПАНЕЛЬ ГЕРОЯ"
 	detail_heading.add_theme_color_override("font_color", Color("7ed8e8"))
 	party_content.add_child(detail_heading)
 	hero_detail_label = Label.new()
@@ -298,7 +300,9 @@ func _refresh_hero_detail() -> void:
 	var initiative := _selected_hero_initiative()
 	if not initiative.is_empty():
 		context["initiative"] = initiative
-	hero_detail_label.text = _format_hero_life(hero, context)
+	var life_detail := _format_hero_life(hero, context)
+	var rpg_detail := rpg_profile_formatter.format(hero, session.get_rpg_catalogs())
+	hero_detail_label.text = "%s\n\n%s" % [life_detail, rpg_detail]
 
 func _selected_hero_initiative() -> Dictionary:
 	if selected_hero_id.is_empty():

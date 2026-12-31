@@ -281,6 +281,17 @@
 
 ---
 
+## 2026-12-31 — Этап 7.6: UI-блок «RPG-профиль» в панели героя (TD-41)
+
+- **Ветка/PR:** `feature/rpg-profile-ui` (от `feature/rpg-equipment-slice`; отдельный PR).
+- **Сделано:** `scripts/presentation/rpg_profile_formatter.gd` — `RpgProfileFormatter.format(hero, catalogs) -> String`: отдельный блок «RPG-профиль» (заголовок + 9 строк: народ/класс/специализация, предыстория, уровень/опыт/бонус мастерства, характеристики с модификаторами, навыки, владения, заклинания, способности, экипировка с бонусами `+N к урону/защите`), только чтение, без файлов/UI/мутаций; нормализует каталоги (`_normalize_catalogs` — только массивы для каталогов-списков и словарь для `progression`), поэтому частично повреждённые каталоги не роняют панель; для невалидного `hero.rpg` — безопасный fallback (`_sanitize_raw_profile`): raw id/базовые характеристики без расовых бонусов/без бонусов экипировки, `—` для пустых полей; числовые fallback-значения проверяются с границами int32; для героя без `rpg` — `RPG-профиль: не назначен.`, для не-словаря — `RPG-профиль: данные недоступны.`. `scripts/core/game.gd`: `rpg_profile_formatter`, `_refresh_hero_detail()` склеивает `life`-блок, пустую строку и RPG-блок (`"%s\n\n%s"`), каталоги через `session.get_rpg_catalogs()`; заголовок панели — «ПАНЕЛЬ ГЕРОЯ» (вместо «ЛИЧНОСТЬ ГЕРОЯ», т.к. панель содержит оба слоя). `HeroLifeFormatter` не менялся — слои `life` и `rpg` разделены. Docs: новый `docs/RPG_UI_PROFILE.md`; обновлены ROADMAP, DND_CONTENT_AUDIT (статус, §12), DND_RPG_INTEGRATION, ARCHITECTURE, DEVELOPMENT_WORKFLOW, TECHNICAL_DEBT (TD-41 Fixed, TD-40), RPG_PROFILE_INTEGRATION, HERO_PROGRESSION, RPG_EQUIPMENT, RPG_COMBAT_ADAPTATION, RPG_CONTENT_SLICE, README.
+- **Проверки:** новый `tests/test_rpg_profile_formatter.gd` (89); обновлены `test_game_flow.gd` (121 → 129: блок в панели h001/h002/h003, порядок `life` → `rpg`), `test_progression_ui.gd` (24 → 26: сброс кэша каталогов сессии в ветке недоступных каталогов + fallback-панель без каталогов); полный прогон **29 наборов — 3582 passed, 0 failed**, все exit 0; `test_presentation_formatters.gd` 85 без регрессий; headless-сцена (обычная и 800x450) — exit 0.
+- **Аудит:** независимый read-only аудит diff (Critical/High нет); исправлены Medium/Low/Nit: актуализированы противоречивые статусы TD-41 в RPG_PROFILE_INTEGRATION/TECHNICAL_DEBT/HERO_PROGRESSION/RPG_EQUIPMENT/RPG_COMBAT_ADAPTATION и пометка исторического счётчика в RPG_CONTENT_SLICE; `_normalize_catalogs` + тесты `races: null`/число; для невалидного профиля — базовые характеристики без расового бонуса (+тест); границы int32 в `_is_integral_number` (+тест переполнения XP); тесты сломанной таблицы прогрессии при валидном профиле; заголовок панели «ПАНЕЛЬ ГЕРОЯ»; убрано бессмысленное утверждение `"ДЕК"`; комментарий в `test_progression_ui.gd`; ограничение degraded-режима (повторное чтение каталогов) задокументировано в `RPG_UI_PROFILE.md`.
+- **Ограничения:** панель в одном `Label` без отдельной вёрстки/адаптивных колонок (TD-14); нет UI выбора/смены экипировки, инвентаря и создания персонажа (TD-44); AC/d20/состояния/заклинания/остальные классы в бою — TD-43; ASI/рост характеристик — TD-42; враги линейны — TD-22; в degraded-режиме каталоги перечитываются при каждом обновлении панели.
+- **Следующий этап:** расширение боевой адаптации (TD-43), инвентарь/расходники/UI экипировки (TD-44) или баланс/прогрессия (TD-42) по приоритету ITDS.
+
+---
+
 ## Шаблон записи
 
 ```markdown
