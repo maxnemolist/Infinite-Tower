@@ -93,6 +93,10 @@ func _test_real_rules_file() -> void:
 	_check(int(rules.get("reward_gold_per_floor", 0)) == 5, "real rules: reward per floor")
 	_check(int(rules.get("reward_base_xp", 0)) == 60, "real rules: reward base xp")
 	_check(int(rules.get("reward_xp_per_floor", 0)) == 15, "real rules: reward xp per floor")
+	# Балансовый проход (этап 17, docs/BALANCE_PASS.md): параметры врагов зафиксированы.
+	_check(int(rules.get("enemy_attack_base", 0)) == 8, "real rules: enemy attack base 8")
+	_check(int(rules.get("enemy_attack_per_floor", 0)) == 1, "real rules: enemy attack per floor 1")
+	_check(int(rules.get("enemy_hp_per_floor", 0)) == 10, "real rules: enemy hp per floor 10")
 	_check(typeof(rules.get("rpg_abilities_enabled", null)) == TYPE_BOOL and bool(rules.get("rpg_abilities_enabled", false)), "real rules: rpg abilities enabled bool")
 	_check(typeof(rules.get("rpg_equipment_enabled", null)) == TYPE_BOOL and bool(rules.get("rpg_equipment_enabled", false)), "real rules: rpg equipment enabled bool")
 	_check(typeof(rules.get("rpg_consumables_enabled", null)) == TYPE_BOOL and bool(rules.get("rpg_consumables_enabled", false)), "real rules: rpg consumables enabled bool")

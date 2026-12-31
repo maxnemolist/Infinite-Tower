@@ -210,6 +210,46 @@ func apply_xp(hero: Variant, amount: Variant, catalogs: Dictionary) -> Dictionar
 	if can_unlock and working_abilities.size() != (rpg_context["abilities"] as Array).size():
 		var raw_rpg: Dictionary = hero_dict["rpg"]
 		raw_rpg["abilities"] = working_abilities.duplicate()
+	# Рост боевых характеристик за новые уровни (TD-42): hp/max_hp += среднее
+	# хитового кубика класса (`hit_die`), attack += 1 за уровень, defense += 1
+	# при переходе на чётный уровень (2, 4, ...). Только при валидном `rpg` и
+	# класса; невалидные поля героя не трогаются.
+	var combat_growth := {}
+	if can_unlock and levels_gained > 0:
+		var hit_die := str(rpg_context.get("hit_die", ""))
+		var hp_gain := _hit_die_gain(hit_die) * levels_gained
+		var attack_gain := levels_gained
+		var defense_gain := int(floor(float(target_level) / 2.0)) - int(floor(float(level_before) / 2.0))
+		var max_hp_value: Variant = hero_dict.get("max_hp", null)
+		var hp_value: Variant = hero_dict.get("hp", null)
+		var max_hp_ok := _is_integral_number(max_hp_value) and int(max_hp_value) >= 1
+		var hp_ok := _is_integral_number(hp_value) and int(hp_value) >= 0
+		if hp_gain > 0 and max_hp_ok and hp_ok:
+			hero_dict["max_hp"] = int(max_hp_value) + hp_gain
+			hero_dict["hp"] = int(hp_value) + hp_gain
+		else:
+			hp_gain = 0
+		var attack_value: Variant = hero_dict.get("attack", null)
+		if attack_gain > 0 and _is_integral_number(attack_value) and int(attack_value) >= 0:
+			hero_dict["attack"] = int(attack_value) + attack_gain
+		else:
+			attack_gain = 0
+		var defense_value: Variant = hero_dict.get("defense", null)
+		if defense_gain > 0 and _is_integral_number(defense_value) and int(defense_value) >= 0:
+			hero_dict["defense"] = int(defense_value) + defense_gain
+		else:
+			defense_gain = 0
+		if hp_gain > 0 or attack_gain > 0 or defense_gain > 0:
+			combat_growth = {
+				"hit_die": hit_die,
+				"hp_gain": hp_gain,
+				"attack_gain": attack_gain,
+				"defense_gain": defense_gain,
+				"hp_after": int(hero_dict.get("hp", 0)) if _is_integral_number(hero_dict.get("hp", 0)) else 0,
+				"max_hp_after": int(hero_dict.get("max_hp", 0)) if _is_integral_number(hero_dict.get("max_hp", 0)) else 0,
+				"attack_after": int(hero_dict.get("attack", 0)) if _is_integral_number(hero_dict.get("attack", 0)) else 0,
+				"defense_after": int(hero_dict.get("defense", 0)) if _is_integral_number(hero_dict.get("defense", 0)) else 0
+			}
 	var hero_id := String(hero_dict.get("id", ""))
 	var hero_name := String(hero_dict.get("name", ""))
 	return {
@@ -230,6 +270,7 @@ func apply_xp(hero: Variant, amount: Variant, catalogs: Dictionary) -> Dictionar
 		"asi_levels": asi_levels,
 		"proficiency_bonus": proficiency_bonus_for_level(target_level, catalogs),
 		"spell_slots": spell_slots_for(hero_dict, catalogs),
+		"combat_growth": combat_growth,
 		"next_level_xp": next_level_xp(target_level, xp_after, catalogs),
 		"max_level": max_level,
 		"at_max_level": _xp_for_level_in(progression, target_level + 1) < 0,
@@ -240,7 +281,9 @@ func _build_unlock_context(hero: Dictionary, catalogs: Dictionary, target_level:
 		"ok": false,
 		"abilities": [],
 		"allowed_ability_ids": [],
-		"ability_catalog": {}
+		"ability_catalog": {},
+		"class_id": "",
+		"hit_die": ""
 	}
 	# Only a fully valid RPG profile may receive unlocked abilities; malformed rpg
 	# data is left untouched (only level/xp are updated).
@@ -279,7 +322,24 @@ func _build_unlock_context(hero: Dictionary, catalogs: Dictionary, target_level:
 	context["abilities"] = normalized_abilities
 	context["allowed_ability_ids"] = allowed
 	context["ability_catalog"] = abilities_catalog
+	context["class_id"] = class_id
+	context["hit_die"] = str(class_entry.get("hit_die", ""))
 	return context
+
+# Среднее значение хитового кубика класса (`NdM`): ceil(N*(M+1)/2), например
+# 1d10 → 6, 1d8 → 5, 1d6 → 4; невалидная строка → 0.
+func _hit_die_gain(hit_die: String) -> int:
+	var text := hit_die.strip_edges().to_lower()
+	var parts := text.split("d")
+	if parts.size() != 2:
+		return 0
+	if not parts[0].is_valid_int() or not parts[1].is_valid_int():
+		return 0
+	var count := int(parts[0])
+	var sides := int(parts[1])
+	if count < 1 or count > 999 or sides < 2 or sides > 999:
+		return 0
+	return int(ceil(float(count) * float(sides + 1) / 2.0))
 
 func _read_progression(catalogs: Dictionary) -> Dictionary:
 	if catalogs.is_empty():
@@ -407,6 +467,7 @@ func _fail_result(message: String, reason: String) -> Dictionary:
 		"asi_levels": [],
 		"proficiency_bonus": 0,
 		"spell_slots": {},
+		"combat_growth": {},
 		"next_level_xp": 0,
 		"max_level": 0,
 		"at_max_level": false,

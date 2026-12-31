@@ -301,3 +301,7 @@ func _test_custom_rules_applied() -> void:
 	_check(battle.enemies.size() == 3, "custom rules: defaults restored on next setup")
 	_check(is_equal_approx(battle.turn_interval, 0.85), "custom rules: default turn interval restored")
 	_check(battle.hero_damage_spread == 3 and battle.enemy_damage_spread == 2, "custom rules: default spreads restored")
+	if battle.enemies.size() == 3:
+		var fallback_enemy: Dictionary = battle.enemies[0]
+		# Fallback-константы синхронизированы с `data/battle_rules.json` (этап 17).
+		_check(int(fallback_enemy.get("hp", 0)) == 65 and int(fallback_enemy.get("attack", 0)) == 9 and int(fallback_enemy.get("defense", 0)) == 3, "custom rules: fallback enemy stats match battle_rules")
