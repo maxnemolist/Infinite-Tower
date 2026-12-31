@@ -1,0 +1,276 @@
+extends SceneTree
+
+const EventLogFormatter = preload("res://scripts/presentation/event_log_formatter.gd")
+const HeroLifeFormatter = preload("res://scripts/presentation/hero_life_formatter.gd")
+
+var _passed := 0
+var _failed := 0
+
+func _init() -> void:
+	_run_tests()
+	print("\nPresentationFormatters tests: %d passed, %d failed" % [_passed, _failed])
+	quit(1 if _failed > 0 else 0)
+
+func _run_tests() -> void:
+	_test_hero_life_placeholder()
+	_test_hero_life_core()
+	_test_hero_life_initiative()
+	_test_hero_life_relationships()
+	_test_hero_life_memories()
+	_test_event_log_battle()
+	_test_event_log_guild()
+	_test_event_log_commander()
+
+func _check(condition: bool, message: String) -> void:
+	if condition:
+		_passed += 1
+	else:
+		_failed += 1
+		printerr("FAIL: " + message)
+
+func _test_hero_life_placeholder() -> void:
+	var formatter = HeroLifeFormatter.new()
+	var no_life: String = formatter.format({"id": "x", "name": "Странник", "class": "Путник"})
+	_check(no_life.begins_with("Странник — Путник"), "placeholder: name and class")
+	_check(no_life.contains("Личность ещё не раскрыта."), "placeholder: message")
+	_check(not no_life.contains("Память") and not no_life.contains("Отношения"), "placeholder: no life sections")
+	var null_life: String = formatter.format({"name": "Без", "class": "Класс", "life": null})
+	_check(null_life.contains("Личность ещё не раскрыта."), "placeholder: null life")
+	var bad_life: String = formatter.format({"name": "Строка", "life": "не объект"})
+	_check(bad_life.contains("Личность ещё не раскрыта."), "placeholder: non-dictionary life")
+	_check(formatter.format({}).begins_with("Герой —"), "placeholder: empty hero safe")
+
+func _test_hero_life_core() -> void:
+	var formatter = HeroLifeFormatter.new()
+	var life := {
+		"personality": {
+			"bio": "Короткая история.",
+			"strengths": ["Смелость", " "],
+			"weaknesses": [],
+			"preferences": ["Бой"],
+			"traits": {"courage": 82, "unknown_trait": 10},
+			"values": {"loyalty": 78}
+		},
+		"state": {"mood": 62, "custom_meter": 42},
+		"goals": [
+			{"id": "g1", "title": "Цель", "progress": 40, "status": "active"},
+			{"id": "g2", "progress": 5, "status": "failed"},
+			{"progress": 0}
+		]
+	}
+	var text: String = formatter.format({"id": "h1", "name": "Рейн", "class": "Воин", "life": life})
+	_check(text.contains("Короткая история."), "core: bio")
+	_check(text.contains("Сильные стороны: Смелость"), "core: strengths trimmed")
+	_check(not text.contains("Слабые стороны:"), "core: empty weaknesses omitted")
+	_check(text.contains("Предпочтения: Бой"), "core: preferences")
+	_check(text.contains("Смелость 82"), "core: known trait label")
+	_check(text.contains("unknown_trait 10"), "core: unknown trait kept")
+	_check(text.contains("Верность 78"), "core: value label")
+	_check(text.contains("Состояние: Настроение 62 · custom_meter 42"), "core: state with unknown numeric field")
+	_check(text.contains("• Цель — 40% (активна)"), "core: active goal")
+	_check(text.contains("• g2 — 5% (провалена)"), "core: goal title falls back to id")
+	_check(text.contains("• Без названия — 0% (активна)"), "core: goal without title/id")
+	_check(text.contains("Отношения: пока ни с кем не сложились."), "core: empty relationships")
+	_check(text.contains("Память: пока пуста."), "core: empty memories")
+	_check(not text.contains("Склонность:"), "core: no initiative without context")
+	var bad_state: Dictionary = {"id": "h1", "life": {"state": {"mood": "x", "stress": null, "fatigue": 10}}}
+	var bad_state_text: String = formatter.format(bad_state)
+	_check(not bad_state_text.contains("Настроение") and not bad_state_text.contains("Стресс"), "core: non-numeric known fields skipped")
+	_check(bad_state_text.contains("Усталость 10"), "core: numeric known field kept beside malformed ones")
+	var bad_personality: Dictionary = {"id": "h1", "life": {"personality": {"traits": {"courage": null, "caution": 20}}}}
+	_check(formatter.format(bad_personality).contains("Осторожность 20") and not formatter.format(bad_personality).contains("Смелость"), "core: malformed trait skipped")
+
+func _test_hero_life_initiative() -> void:
+	var formatter = HeroLifeFormatter.new()
+	var hero := {"id": "h1", "name": "Рейн", "class": "Воин", "life": {}}
+	var with_explanation: String = formatter.format(hero, {"initiative": {"label": "Отдых", "explanation": "Нуждается в отдыхе."}})
+	_check(with_explanation.contains("Склонность: Отдых — Нуждается в отдыхе."), "initiative: label and explanation")
+	var label_only: String = formatter.format(hero, {"initiative": {"label": "Учёба", "explanation": "  "}})
+	_check(label_only.contains("Склонность: Учёба\n") or label_only.ends_with("Склонность: Учёба"), "initiative: label without explanation")
+	_check(not label_only.contains("Склонность: Учёба —"), "initiative: no dangling dash")
+	var no_label: String = formatter.format(hero, {"initiative": {"label": "", "explanation": "Текст"}})
+	_check(not no_label.contains("Склонность"), "initiative: empty label ignored")
+	var bad_initiative: String = formatter.format(hero, {"initiative": "Отдых"})
+	_check(not bad_initiative.contains("Склонность"), "initiative: non-dictionary ignored")
+	var numeric_label: String = formatter.format(hero, {"initiative": {"label": 5, "explanation": "x"}})
+	_check(not numeric_label.contains("Склонность"), "initiative: non-string label ignored")
+
+func _test_hero_life_relationships() -> void:
+	var formatter = HeroLifeFormatter.new()
+	var heroes := [
+		{"id": "h1", "name": "Рейн"},
+		{"id": "h2", "name": "Лира"}
+	]
+	var hero := {
+		"id": "h1",
+		"name": "Рейн",
+		"class": "Воин",
+		"life": {
+			"relationships": {
+				"h2": {"trust": 12, "respect": 0, "affection": 3, "rivalry": 0, "tension": 0, "gratitude": 0},
+				"h1": {"trust": 99},
+				"h3": {"trust": 0},
+				"h4": {"trust": 5, "unknown_score": 7, "bad": "x"},
+				"h5": "не объект"
+			}
+		}
+	}
+	var text: String = formatter.format(hero, {"heroes": heroes})
+	_check(text.contains("Отношения:"), "relationships: heading")
+	_check(text.contains("• Лира: доверие 12 · привязанность 3"), "relationships: partner name and non-zero scores")
+	_check(not text.contains("• Рейн: доверие 99"), "relationships: self link skipped")
+	_check(text.contains("• h3: без оценок"), "relationships: zero scores placeholder and unknown id fallback")
+	_check(text.contains("• h4: доверие 5 · unknown_score 7"), "relationships: unknown numeric score kept, non-numeric skipped")
+	_check(not text.contains("h5"), "relationships: non-dictionary scores skipped")
+	var bad_context: String = formatter.format(hero, {"heroes": "нет"})
+	_check(bad_context.contains("• h2: доверие 12 · привязанность 3"), "relationships: non-array heroes context safe")
+	var empty_only: Dictionary = {"id": "h1", "life": {"relationships": {"h2": {"trust": 0}}}}
+	_check(formatter.format(empty_only).contains("• h2: без оценок"), "relationships: zero-only scores formatted as placeholder")
+	var bad_type: Dictionary = {"id": "h1", "life": {"relationships": []}}
+	_check(formatter.format(bad_type).contains("Отношения: пока ни с кем не сложились."), "relationships: non-dictionary treated as empty")
+
+func _test_hero_life_memories() -> void:
+	var formatter = HeroLifeFormatter.new()
+	var heroes := [
+		{"id": "h1", "name": "Рейн"},
+		{"id": "h2", "name": "Лира"}
+	]
+	var hero := {
+		"id": "h1",
+		"name": "Рейн",
+		"class": "Воин",
+		"life": {
+			"memories": [
+				{"type": "recognition", "participants": ["h1", "h2"], "game_time": 3, "valence": 30, "importance": 25, "context": "commander_praise"},
+				{"type": "defeat", "participants": [], "game_time": 2, "valence": -30, "importance": 35, "context": "battle_defeat"},
+				{"type": "achievement", "participants": ["h2", "h9", 7], "game_time": 4, "valence": 30, "importance": 35, "context": "goal_completed:goal_x"},
+				{"type": "injustice", "game_time": 5, "valence": -35, "importance": 35, "context": "goal_failed:goal_y"}
+			]
+		}
+	}
+	var text: String = formatter.format(hero, {"heroes": heroes})
+	_check(text.contains("Память:"), "memories: heading")
+	_check(text.contains("• [день 3] признание (тон +30 · важность 25) — похвала командира; с: Лира"), "memories: praise entry with context and partner")
+	_check(not text.contains("с: Рейн"), "memories: self participant excluded")
+	_check(text.contains("• [день 2] поражение (тон -30 · важность 35) — поражение в бою"), "memories: negative valence")
+	_check(text.contains("цель выполнена; с: Лира, h9"), "memories: goal completion context and unknown participant fallback")
+	_check(text.contains("• [день 5] несправедливость (тон -35 · важность 35) — цель провалена"), "memories: failed goal context")
+	var malformed_hero: Dictionary = {
+		"id": "h1",
+		"life": {
+			"memories": [
+				{"type": "mystery", "game_time": -2, "context": "custom_context"},
+				{"type": 5, "game_time": "вчера", "valence": "злой", "importance": null},
+				"не объект"
+			]
+		}
+	}
+	var malformed_text: String = formatter.format(malformed_hero, {"heroes": heroes})
+	_check(malformed_text.contains("• [день 0] mystery — custom_context"), "memories: unknown type/context and negative day clamped")
+	_check(malformed_text.contains("• [день 0] событие"), "memories: non-string type falls back")
+	_check(formatter.format({"id": "h1", "life": {"memories": "нет"}}).contains("Память: пока пуста."), "memories: non-array treated as empty")
+	_check(formatter.format({"id": "h1", "life": {"memories": [1, 2]}}).contains("Память: пока пуста."), "memories: invalid entries ignored")
+	var many: Dictionary = {"id": "h1", "name": "Рейн", "class": "Воин", "life": {"memories": []}}
+	for index in range(7):
+		many["life"]["memories"].append({"type": "victory", "game_time": index, "valence": 10, "importance": 10, "context": "battle_victory"})
+	var many_text: String = formatter.format(many)
+	_check(many_text.contains("Память: последние 5 из 7"), "memories: limited to last five")
+	_check(not many_text.contains("[день 1]") and not many_text.contains("[день 0]"), "memories: oldest entries hidden")
+	_check(many_text.contains("[день 2]") and many_text.contains("[день 6]"), "memories: latest entries shown")
+	var exactly_five: Dictionary = {"id": "h1", "name": "Рейн", "class": "Воин", "life": {"memories": []}}
+	for index in range(5):
+		exactly_five["life"]["memories"].append({"type": "victory", "game_time": index, "valence": 10, "importance": 10, "context": "battle_victory"})
+	_check(not formatter.format(exactly_five).contains("последние"), "memories: no truncation notice at five")
+
+func _test_event_log_battle() -> void:
+	var formatter = EventLogFormatter.new()
+	_check(formatter.format_battle_event({"type": "battle_started", "floor": 2}) == "Испытание этажа 2 началось.", "battle: started")
+	_check(formatter.format_battle_event({"type": "hero_attack", "actor": "Рейн", "target": "Гоблин", "damage": 5}).contains("Рейн[/color] наносит 5 урона: Гоблин."), "battle: hero attack")
+	var reasoned: String = formatter.format_battle_event({"type": "hero_attack", "actor": "Рейн", "target": "Гоблин", "damage": 5, "decision_reason": "finish_target"})
+	_check(reasoned.contains("(добивает цель)"), "battle: decision reason appended")
+	_check(not formatter.format_battle_event({"type": "hero_attack", "actor": "Рейн", "target": "Гоблин", "damage": 5, "decision_reason": "unknown"}).contains("("), "battle: unknown reason omitted")
+	_check(formatter.format_battle_event({"type": "enemy_defeated", "target": "Гоблин"}).contains("Гоблин повержен."), "battle: enemy defeated")
+	_check(formatter.format_battle_event({"type": "enemy_attack", "actor": "Гоблин", "target": "Рейн", "damage": 3}) == "Гоблин атакует Рейн: 3 урона.", "battle: enemy attack")
+	_check(formatter.format_battle_event({"type": "hero_defeated", "target": "Рейн"}).contains("Рейн выведен из строя!"), "battle: hero defeated")
+	_check(formatter.format_battle_event({"type": "focus_order"}).contains("Приказ:"), "battle: focus order")
+	_check(formatter.format_battle_event({"type": "unknown"}) == "", "battle: unknown event empty")
+	for reason in ["finish_target", "protect_allies", "counter_threat", "exploit_weakness", "commander_focus_order"]:
+		_check(not formatter.decision_reason_label(reason).is_empty(), "battle: reason label %s" % reason)
+	_check(formatter.decision_reason_label("nope") == "", "battle: unknown reason label empty")
+
+func _test_event_log_guild() -> void:
+	var formatter = EventLogFormatter.new()
+	var heroes := [
+		{"id": "h1", "name": "Рейн", "life": {"goals": [{"id": "goal_rein", "title": "Не отступить"}]}},
+		{"id": "h2", "name": "Лира", "life": {"goals": [{"id": "goal_lira", "title": "Карта троп"}]}}
+	]
+	var full: String = formatter.format_guild_event({
+		"hero_id": "h1",
+		"hero_name": "Рейн",
+		"type": "rest",
+		"label": "Отдых",
+		"partner_id": "h2",
+		"explanation": "Нужен отдых.",
+		"goals_progressed": [{"id": "goal_rein", "progress": 100, "completed": true}],
+		"goals_completed": ["goal_rein", "goal_lira"]
+	}, heroes)
+	_check(full == "Рейн: Отдых (в паре: Лира) — Нужен отдых. (цель «Не отступить» выполнена; цель «goal_lira» выполнена)", "guild: full event with dedup and titles")
+	var progress: String = formatter.format_guild_event({"hero_id": "h2", "hero_name": "Лира", "type": "explore", "goals_progressed": [{"id": "goal_lira", "progress": 20, "completed": false}]}, heroes)
+	_check(progress == "Лира: explore (цель «Карта троп»: 20%)", "guild: activity type fallback and progress")
+	var no_hero_list: String = formatter.format_guild_event({"hero_id": "h2", "type": "study", "goals_progressed": [{"id": "goal_lira", "progress": 40}]})
+	_check(no_hero_list == "Герой: study (цель «goal_lira»: 40%)", "guild: missing hero list falls back to id")
+	var untitled: String = formatter.format_guild_event({"hero_name": "", "label": "", "goals_completed": [""]})
+	_check(untitled.begins_with("Герой: занятие (цель «Без названия» выполнена)"), "guild: minimal event safe")
+	var minimal: String = formatter.format_guild_event({"hero_name": "", "label": "", "goals_progressed": null, "goals_completed": null, "partner_id": null})
+	_check(minimal == "Герой: занятие", "guild: null fields safe")
+	var unknown_partner: String = formatter.format_guild_event({"hero_name": "Рейн", "label": "Общение", "partner_id": " h999 "}, heroes)
+	_check(unknown_partner == "Рейн: Общение (в паре: h999)", "guild: unknown partner id falls back to raw id")
+	_check(formatter.guild_failure_label("invalid_cycles") == "недопустимое число дней", "guild: failure label")
+	_check(formatter.guild_failure_label("other") == "other", "guild: unknown failure label passthrough")
+
+func _test_event_log_commander() -> void:
+	var formatter = EventLogFormatter.new()
+	var heroes := [{"id": "h1", "name": "Рейн", "life": {"goals": [{"id": "goal_rein", "title": "Не отступить"}]}}]
+	var praise: String = formatter.format_commander_action({
+		"action": "praise",
+		"event_type": "commander_praise",
+		"hero_id": "h1",
+		"hero_name": "Рейн",
+		"state_changes": {"mood": 5, "trust_in_commander": 4},
+		"memory_added": true,
+		"goals_progressed": [],
+		"goals_completed": []
+	}, heroes)
+	_check(praise == "Командир: похвала — Рейн. Состояние: Настроение +5, Доверие командиру +4. Запись добавлена в память.", "commander: praise formatted")
+	var reprimand: String = formatter.format_commander_action({
+		"action": "reprimand",
+		"hero_id": "h1",
+		"hero_name": "Рейн",
+		"state_changes": {"mood": -5, "stress": 4},
+		"memory_added": true
+	}, heroes)
+	_check(reprimand.contains("Командир: порицание — Рейн."), "commander: reprimand label")
+	_check(reprimand.contains("Настроение -5, Стресс +4"), "commander: signed deltas ordered")
+	var rest_goal: String = formatter.format_commander_action({
+		"action": "rest",
+		"hero_id": "h1",
+		"hero_name": "Рейн",
+		"state_changes": {"stress": -8, "fatigue": -15, "custom_gauge": -2},
+		"memory_added": false,
+		"goals_progressed": [{"id": "goal_rein", "progress": 25, "completed": false}],
+		"goals_completed": []
+	}, heroes)
+	_check(rest_goal == "Командир: отдых — Рейн. Состояние: Стресс -8, Усталость -15, custom_gauge -2. Цели: цель «Не отступить»: 25%.", "commander: rest with goal progress")
+	var completed: String = formatter.format_commander_action({
+		"action": "rest",
+		"hero_id": "h1",
+		"state_changes": {},
+		"goals_progressed": [{"id": "goal_rein", "progress": 100, "completed": true}]
+	}, heroes)
+	_check(completed == "Командир: отдых — Герой. Цели: цель «Не отступить» выполнена.", "commander: minimal hero name and completed goal")
+	var plain: String = formatter.format_commander_action({}, heroes)
+	_check(plain == "Командир: действие — Герой.", "commander: empty result safe")
+	_check(formatter.format_commander_action({"action": "dance", "hero_name": "Лира"}).begins_with("Командир: dance — Лира."), "commander: unknown action passthrough")
+	_check(formatter.commander_failure_label("hero_not_found") == "герой не найден", "commander: failure label")
+	_check(formatter.commander_failure_label("no_effect") == "состояние героя не изменилось", "commander: no-effect failure label")
+	_check(formatter.commander_failure_label("custom") == "custom", "commander: unknown failure passthrough")

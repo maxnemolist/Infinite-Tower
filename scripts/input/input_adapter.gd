@@ -8,14 +8,62 @@ const CMD_TOGGLE_SPEED := "toggle_speed"
 const CMD_FOCUS_TARGET := "focus_target"
 const CMD_GUILD_DAY := "guild_day"
 const CMD_SAVE := "save"
+const CMD_PRAISE := "praise"
+const CMD_REPRIMAND := "reprimand"
+const CMD_REST := "rest"
+
+const DEFAULT_KEY_BINDINGS := {
+	KEY_ENTER: CMD_START_BATTLE,
+	KEY_SPACE: CMD_TOGGLE_PAUSE,
+	KEY_T: CMD_TOGGLE_SPEED,
+	KEY_F: CMD_FOCUS_TARGET,
+	KEY_G: CMD_GUILD_DAY,
+	KEY_S: CMD_SAVE,
+	KEY_1: CMD_PRAISE,
+	KEY_2: CMD_REPRIMAND,
+	KEY_3: CMD_REST
+}
+
+var key_bindings := {}
+
+func _init() -> void:
+	key_bindings = DEFAULT_KEY_BINDINGS.duplicate()
 
 func bind_button(button: BaseButton, command: String, payload: Dictionary = {}) -> void:
 	if button == null:
 		return
 	button.pressed.connect(_on_button_pressed.bind(command, payload))
 
+func bind_key(keycode: int, command: String) -> void:
+	if keycode == KEY_NONE:
+		return
+	if command.is_empty():
+		key_bindings.erase(keycode)
+		return
+	key_bindings[keycode] = command
+
 func send_command(command: String, payload: Dictionary = {}) -> void:
 	command_requested.emit(command, payload)
+
+# Converts keyboard presses into commands for the game controller. Returns true when the
+# event was consumed (mapped to a command); key releases, echo repeats, modified keys and
+# unbound keys are ignored. Physical keycode is preferred so letter shortcuts still work
+# on non-Latin keyboard layouts (for example Russian).
+func handle_key_event(event: InputEvent) -> bool:
+	if not (event is InputEventKey):
+		return false
+	var key_event: InputEventKey = event
+	if not key_event.pressed or key_event.echo:
+		return false
+	if key_event.ctrl_pressed or key_event.alt_pressed or key_event.meta_pressed:
+		return false
+	var keycode := key_event.physical_keycode
+	if keycode == KEY_NONE:
+		keycode = key_event.keycode
+	if not key_bindings.has(keycode):
+		return false
+	send_command(String(key_bindings[keycode]), {})
+	return true
 
 func _on_button_pressed(command: String, payload: Dictionary) -> void:
 	command_requested.emit(command, payload)

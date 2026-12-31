@@ -85,10 +85,10 @@
 
 ### Текущие архитектурные долги (учитывать при планировании)
 
-- `scripts/core/game.gd` — всё ещё совмещает UI-контроллер, боевой цикл и форматирование логов/отчётов (TD-09); профиль/сохранения/награды/гильдейская симуляция уже вынесены в `application`/`domain`.
+- `scripts/core/game.gd` — ещё совмещает UI-сборку и боевой цикл-контроллер (TD-09); форматирование личности/журнала вынесено в `scripts/presentation`, профиль/сохранения/награды/гильдейская симуляция — в `application`/`domain`.
 - `scripts/combat/battle_manager.gd` — профиль не мутирует (работает с копией), события структурированные без BBCode, RNG с seed, параметры врагов/наград из `data/battle_rules.json`; остаются формулы урона/награды в коде с data-коэффициентами (TD-16).
 - `data/heroes.json`, `data/battle_rules.json`, `data/guild_activities.json` загружаются валидируемыми загрузчиками; fallback-отряд/правила/активности остаются в коде.
-- Выделены `scripts/domain/character`, `scripts/domain/guild`, `scripts/application`, `scripts/infrastructure` (включая `SaveRepository` и `SaveMigrations`), `scripts/input`; слоя `presentation` и клавиатурных привязок пока нет (TD-19), UI-код в `game.gd`.
+- Выделены `scripts/domain/character`, `scripts/domain/guild`, `scripts/application`, `scripts/infrastructure` (включая `SaveRepository` и `SaveMigrations`), `scripts/presentation` (форматтеры личности и журнала), `scripts/input` (кнопки и клавиатурные привязки); UI-сборка и контроллер остаются в `game.gd` (TD-09), safe area/адаптивные колонки — TD-14.
 
 ---
 
@@ -127,7 +127,7 @@
 
 ### Текущее покрытие (на 2026-12-31)
 
-Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон: **1471 passed, 0 failed** в 19 наборах.
+Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон: **1665 passed, 0 failed** в 20 наборах.
 
 | Набор | Что проверяет | Проверок |
 |---|---|---|
@@ -138,10 +138,11 @@
 | `tests/test_battle_manager.gd` | изоляция профиля, RNG, фокус-приказ, лимит delta, события, правила, решения в событиях | 119 |
 | `tests/test_battle_rules_loader.gd` | загрузка и валидация `data/battle_rules.json` | 44 |
 | `tests/test_battle_result_service.gd` | награды, восстановление героев, кастомные правила | 18 |
-| `tests/test_game_session.gd` | сессия: старт из данных, победа/поражение, события личности, прогресс целей, инициативы, цикл гильдии/fallback/миграция, save/load, `guild_time`/backup, повреждённый сейв, миграция legacy-`life` | 107 |
-| `tests/test_game_flow.gd` | UI/поток: выбор героя и панель личности, старт по команде, бой, сохранение в бою, победа, перезагрузка, autosave, причина решения в логе, день гильдии, журнал и сохранение `guild_time` | 88 |
+| `tests/test_game_session.gd` | сессия: старт из данных, победа/поражение, события личности, прогресс целей, инициативы, цикл гильдии/fallback/миграция, save/load, `guild_time`/backup, повреждённый сейв, миграция legacy-`life`, влияние командира (похвала/порицание/отдых, no-effect, ошибки, персистентность), доступ к активностям гильдии | 149 |
+| `tests/test_game_flow.gd` | UI/поток: выбор героя и панель личности (память, отношения, склонность), командирские кнопки и клавиши 1/2/3, старт по команде, бой, сохранение в бою, победа, перезагрузка, autosave, причина решения в логе, день гильдии, журнал и сохранение `guild_time`, фокус кнопок | 116 |
 | `tests/test_hero_content_loader.gd` | загрузка и валидация `data/heroes.json`, блока `life` и целей | 63 |
-| `tests/test_input_adapter.gd` | команды кнопок и payload (включая `CMD_GUILD_DAY`) | 10 |
+| `tests/test_input_adapter.gd` | команды кнопок и payload (включая `CMD_GUILD_DAY` и команды командира), клавиатурные привязки (физический keycode, модификаторы, rebind/unbind) | 49 |
+| `tests/test_presentation_formatters.gd` | форматтеры `scripts/presentation`: личность/состояние/цели/память/отношения/склонность, журнал боя/гильдии/командира, fallback-ы и защита от некорректных данных | 85 |
 | `tests/test_project_settings.gd` | landscape, stretch/aspect, main scene | 5 |
 | `tests/test_character_life_model.gd` | схема личности, значения по умолчанию, валидация и нормализация (включая цели, триггеры и предикат нейтрального placeholder) | 162 |
 | `tests/test_character_life_service.gd` | детерминированные события (включая активности гильдии), память, отношения, `adjust_trait`, жизненный цикл целей, слоты и отказы | 202 |
