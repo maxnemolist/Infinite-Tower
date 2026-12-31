@@ -125,7 +125,7 @@
         "ability_scores": {"STR": 8, "DEX": 12, "CON": 14, "INT": 10, "WIS": 15, "CHA": 13},
         "skills": ["skill_arcana", "skill_persuasion"],
         "proficiencies": ["armor_light", "armor_medium", "shield", "weapons_simple"],
-        "known_spells": ["spell_mending_light", "spell_warding_veil"],
+        "known_spells": ["spell_mending_light", "spell_warding_veil", "spell_shield_of_faith", "spell_guiding_bolt"],
         "abilities": ["ability_mending_prayer"],
         "equipment": {"weapon": null, "armor": "item_leather_armor", "trinket": "item_scout_lantern"},
         "inventory": [{"item_id": "item_restoration_draught", "quantity": 2}]

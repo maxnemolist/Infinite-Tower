@@ -130,7 +130,9 @@
       ],
       "spell_ids": [
         "spell_mending_light",
-        "spell_warding_veil"
+        "spell_warding_veil",
+        "spell_shield_of_faith",
+        "spell_guiding_bolt"
       ],
       "ability_ids": [
         "ability_mending_prayer"

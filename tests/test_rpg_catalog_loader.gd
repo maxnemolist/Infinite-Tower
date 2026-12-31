@@ -189,10 +189,10 @@ func _test_real_catalogs() -> void:
 	_check((data["subclasses"] as Array).size() == 3, "real: 3 subclasses")
 	_check((data["backgrounds"] as Array).size() == 2, "real: 2 backgrounds")
 	_check((data["class_abilities"] as Array).size() == 10, "real: 10 class abilities")
-	_check((data["spells"] as Array).size() == 4, "real: 4 spells")
+	_check((data["spells"] as Array).size() == 6, "real: 6 spells")
 	_check((data["items"] as Array).size() == 6, "real: 6 items")
 	_check((data["monsters"] as Array).size() == 3, "real: 3 monsters")
-	_check((data["conditions"] as Array).size() == 3, "real: 3 conditions")
+	_check((data["conditions"] as Array).size() == 4, "real: 4 conditions")
 	var progression: Dictionary = data["progression"]
 	_check(int(progression.get("max_level", 0)) == 20, "real: progression max_level 20")
 	_check((progression.get("levels", []) as Array).size() == 20, "real: 20 progression levels")
@@ -246,6 +246,8 @@ func _test_real_catalogs() -> void:
 	if classes.has("class_support"):
 		_check(String(classes["class_support"]["hit_die"]) == "1d8", "class support: hit die")
 		_check(String(classes["class_support"].get("spellcasting_ability", "")) == "WIS", "class support: WIS casting")
+		var support_spells: Array = classes["class_support"]["spell_ids"]
+		_check(support_spells.size() == 4 and support_spells.has("spell_shield_of_faith") and support_spells.has("spell_guiding_bolt"), "class support: shield of faith and guiding bolt")
 	if classes.has("class_archer"):
 		_check(String(classes["class_archer"]["hit_die"]) == "1d10", "class archer: hit die")
 		_check(not classes["class_archer"].has("spellcasting_ability"), "class archer: no casting")
@@ -279,6 +281,17 @@ func _test_real_catalogs() -> void:
 	var frightened := _find_entry(data["conditions"], "condition_frightened")
 	if not frightened.is_empty():
 		_check(not String(frightened.get("adaptation", "")).is_empty(), "condition frightened: adaptation note")
+		_check((frightened["effects"] as Array) == [{"type": "attack_disadvantage"}], "condition frightened: attack disadvantage effect")
+		_check(int(frightened["duration_rounds"]) == 10, "condition frightened: 10 rounds")
+	var helped := _find_entry(data["conditions"], "condition_helped")
+	if not helped.is_empty():
+		_check(not String(helped.get("adaptation", "")).is_empty(), "condition helped: adaptation note")
+		_check((helped["effects"] as Array) == [{"type": "attack_advantage"}], "condition helped: attack advantage effect")
+		_check(int(helped["duration_rounds"]) == 0, "condition helped: persists until consumed (duration 0)")
+	var shielded := _find_entry(data["conditions"], "condition_shielded")
+	if not shielded.is_empty():
+		_check((shielded["effects"] as Array) == [{"type": "defense_bonus", "amount": 2}], "condition shielded: defense +2")
+		_check(int(shielded["duration_rounds"]) == 10, "condition shielded: 10 rounds")
 
 	for subclass in data["subclasses"]:
 		_check(classes.has(String(subclass["class_id"])), "subclass %s: class exists" % String(subclass["id"]))
@@ -290,7 +303,21 @@ func _test_real_catalogs() -> void:
 	var spells := {}
 	for spell in data["spells"]:
 		spells[String(spell["id"])] = spell
-	_check(spells.has("spell_ember_bolt") and spells.has("spell_warding_veil") and spells.has("spell_mending_light") and spells.has("spell_cinder_fan"), "spells: four expected ids")
+	_check(spells.has("spell_ember_bolt") and spells.has("spell_warding_veil") and spells.has("spell_mending_light") and spells.has("spell_cinder_fan") and spells.has("spell_shield_of_faith") and spells.has("spell_guiding_bolt"), "spells: six expected ids")
+	if spells.has("spell_shield_of_faith"):
+		var shield_of_faith: Dictionary = spells["spell_shield_of_faith"]
+		_check(int(shield_of_faith["level"]) == 1, "shield of faith: level 1")
+		_check(String(shield_of_faith["casting_time"]) == "action" and bool(shield_of_faith["concentration"]), "shield of faith: action, concentration")
+		_check(int(shield_of_faith["duration_rounds"]) == 10 and int(shield_of_faith["range_ft"]) == 60, "shield of faith: 10 rounds, 60 ft")
+		_check((shield_of_faith["condition_ids"] as Array) == ["condition_shielded"], "shield of faith: shielded condition")
+		_check(shield_of_faith["damage_dice"] == null and shield_of_faith["healing_dice"] == null, "shield of faith: no dice")
+	if spells.has("spell_guiding_bolt"):
+		var guiding_bolt: Dictionary = spells["spell_guiding_bolt"]
+		_check(int(guiding_bolt["level"]) == 1, "guiding bolt: level 1")
+		_check(String(guiding_bolt["damage_dice"]) == "4d6" and String(guiding_bolt["damage_type"]) == "radiant", "guiding bolt: 4d6 radiant")
+		_check(bool(guiding_bolt["requires_attack_roll"]), "guiding bolt: requires attack roll")
+		_check((guiding_bolt["condition_ids"] as Array) == ["condition_helped"], "guiding bolt: helped condition")
+		_check(int(guiding_bolt["range_ft"]) == 120, "guiding bolt: 120 ft")
 	if spells.has("spell_ember_bolt"):
 		_check(String(spells["spell_ember_bolt"]["damage_dice"]) == "1d10", "ember bolt: 1d10")
 		_check(bool(spells["spell_ember_bolt"]["requires_attack_roll"]), "ember bolt: attack roll")
@@ -334,7 +361,7 @@ func _test_real_catalogs() -> void:
 	for condition in data["conditions"]:
 		condition_ids.append(String(condition["id"]))
 		_check((condition["effects"] as Array).size() >= 1, "condition %s: effects" % String(condition["id"]))
-	for required_condition in ["condition_slowed", "condition_shielded", "condition_frightened"]:
+	for required_condition in ["condition_slowed", "condition_shielded", "condition_frightened", "condition_helped"]:
 		_check(condition_ids.has(required_condition), "condition %s present" % required_condition)
 
 	var levels: Array = progression["levels"]
@@ -671,6 +698,21 @@ func _test_catalog_negative_cases() -> void:
 	)
 	_fixture_catalog("condition duration negative", "conditions", func(root: Dictionary) -> void:
 		(root["entries"] as Array)[0]["duration_rounds"] = -1
+	)
+	_fixture_catalog("condition attack advantage with amount", "conditions", func(root: Dictionary) -> void:
+		(root["entries"] as Array)[3]["effects"] = [{"type": "attack_advantage", "amount": 1}]
+	)
+	_fixture_catalog("condition attack disadvantage not boolean field", "conditions", func(root: Dictionary) -> void:
+		(root["entries"] as Array)[2]["effects"] = [{"type": "attack_disadvantage", "value": "yes"}]
+	)
+	_fixture_catalog("condition unknown effect type", "conditions", func(root: Dictionary) -> void:
+		(root["entries"] as Array)[0]["effects"] = [{"type": "frighten_aura"}]
+	)
+	_fixture_catalog("spell condition-only effect rejected", "spells", func(root: Dictionary) -> void:
+		(root["entries"] as Array)[0]["effects"] = [{"type": "attack_advantage"}]
+	)
+	_fixture_catalog("race condition-only effect rejected", "races", func(root: Dictionary) -> void:
+		(root["entries"] as Array)[0]["traits"][0]["effects"] = [{"type": "attack_disadvantage"}]
 	)
 
 	_fixture_catalog("spell unknown school", "spells", func(root: Dictionary) -> void:
@@ -1023,6 +1065,12 @@ func _test_positive_custom_fixtures() -> void:
 	if not condition_data.is_empty():
 		var slowed := _find_entry(condition_data["conditions"], "condition_slowed")
 		_check(String((slowed["effects"] as Array)[0]["value"]) == "condition_frightened", "valid condition_apply fixture: normalized effect")
+	var roll_mode_data := _fixture_catalog_valid("attack disadvantage effect fixture", "conditions", func(root: Dictionary) -> void:
+		(root["entries"] as Array)[1]["effects"] = [{"type": "attack_disadvantage"}]
+	)
+	if not roll_mode_data.is_empty():
+		var fixture_condition := _find_entry(roll_mode_data["conditions"], "condition_shielded")
+		_check((fixture_condition["effects"] as Array) == [{"type": "attack_disadvantage"}], "valid attack_disadvantage fixture: normalized effect")
 	var spell_data := _fixture_catalog_valid("spell_grant within spells", "spells", func(root: Dictionary) -> void:
 		(root["entries"] as Array)[0]["effects"] = [{"type": "spell_grant", "value": "spell_cinder_fan"}]
 	)

@@ -45,6 +45,7 @@ var rpg_consumables_enabled := true
 var rpg_critical_enabled := false
 var rpg_spells_enabled := false
 var rpg_attack_rolls_enabled := false
+var rpg_conditions_enabled := false
 var rpg_consumable_usage: Dictionary = {}
 # `spell_warding_veil`: индекс героя в `party` → бонус защиты, активный до
 # начала его следующего хода (в текущей тиковой модели — до конца фазы врагов).
@@ -77,6 +78,7 @@ func setup(source_party: Array[Dictionary], source_floor: int, source_rules: Dic
 		hero_copy.erase("rpg_passive_round")
 		hero_copy.erase("rpg_consumables")
 		hero_copy.erase("rpg_spells")
+		hero_copy.erase("rpg_conditions")
 		party.append(hero_copy)
 	enemies.clear()
 	var count_base := _rule_int("enemy_count_base", 3)
@@ -156,7 +158,7 @@ func _init_rpg_spell_state() -> void:
 	if not rpg_spells_enabled or rpg_catalogs.is_empty():
 		return
 	for hero in party:
-		var state: Dictionary = rpg_service.spell_state(hero, rpg_catalogs)
+		var state: Dictionary = rpg_service.spell_state(hero, rpg_catalogs, {"conditions_enabled": rpg_conditions_enabled})
 		if not state.is_empty():
 			hero["rpg_spells"] = state
 
@@ -173,6 +175,7 @@ func _apply_rules(source_rules: Dictionary) -> void:
 	rpg_critical_enabled = _rule_bool("rpg_critical_enabled", false)
 	rpg_spells_enabled = _rule_bool("rpg_spells_enabled", false)
 	rpg_attack_rolls_enabled = _rule_bool("rpg_attack_rolls_enabled", false)
+	rpg_conditions_enabled = _rule_bool("rpg_conditions_enabled", false)
 
 func _rule_bool(key: String, default_value: bool) -> bool:
 	if rules.has(key) and typeof(rules[key]) == TYPE_BOOL:
@@ -272,7 +275,7 @@ func _process_round() -> void:
 		if result != 2:
 			if String(ability_decision.get("action", "")) == "ability" and not ability_is_heal:
 				result = _process_rpg_ability(hero, ability_decision)
-			elif spell_action == "spell" and spell_category == "damage":
+			elif spell_action == "spell" and (spell_category == "damage" or spell_category == "buff"):
 				result = _process_rpg_spell(hero, spell_decision)
 		var attack_consumed := result == 2
 		living_enemies = _living(enemies)
@@ -302,61 +305,64 @@ func _process_round() -> void:
 			break
 		var target: Dictionary = _pick_random_unit(targets)
 		var enemy_attack_roll := 0
+		var enemy_attack_rolls: Array = []
+		var enemy_attack_mode := ""
 		var warding_bonus := 0
+		# Защита цели с учётом состояний (например, «Под защитой» +2).
+		var target_defense := _effective_defense(target)
 		if rpg_attack_rolls_enabled:
-			enemy_attack_roll = rng.randi_range(1, 20)
-			if not _attack_roll_hits(int(enemy.attack), int(target.defense), enemy_attack_roll):
+			var roll_result := _roll_attack_d20(_condition_attack_advantage(target), _condition_attack_disadvantage(enemy))
+			enemy_attack_roll = int(roll_result["roll"])
+			enemy_attack_rolls = roll_result["rolls"]
+			enemy_attack_mode = String(roll_result["mode"])
+			_consume_attack_advantage(target)
+			if not _attack_roll_hits(int(enemy.attack), target_defense, enemy_attack_roll):
 				# Промах без завесы — реакция не срабатывает и ячейка не тратится.
-				battle_event.emit({
+				battle_event.emit(_enemy_attack_event_fields({
 					"type": "enemy_attack",
 					"actor": String(enemy.name),
 					"target": String(target.name),
 					"damage": 0,
 					"target_hp": int(target.hp),
-					"miss": true,
-					"attack_roll": enemy_attack_roll
-				})
+					"miss": true
+				}, enemy_attack_roll, enemy_attack_rolls, enemy_attack_mode))
 				continue
 			# Атака попала бы без завесы — реакция срабатывает (если есть завеса и
 			# ячейка), затем попадание проверяется уже с бонусом к защите (порог и урон).
 			warding_bonus = _rpg_warding_veil_bonus(target, enemy, true)
-			if not _attack_roll_hits(int(enemy.attack), int(target.defense) + warding_bonus, enemy_attack_roll):
-				battle_event.emit({
+			if not _attack_roll_hits(int(enemy.attack), target_defense + warding_bonus, enemy_attack_roll):
+				battle_event.emit(_enemy_attack_event_fields({
 					"type": "enemy_attack",
 					"actor": String(enemy.name),
 					"target": String(target.name),
 					"damage": 0,
 					"target_hp": int(target.hp),
-					"miss": true,
-					"attack_roll": enemy_attack_roll
-				})
+					"miss": true
+				}, enemy_attack_roll, enemy_attack_rolls, enemy_attack_mode))
 				continue
 		else:
 			warding_bonus = _rpg_warding_veil_bonus(target, enemy)
-		var damage := maxi(1, int(enemy.attack) - (int(target.defense) + warding_bonus) + rng.randi_range(-enemy_damage_spread, enemy_damage_spread))
+		var damage := maxi(1, int(enemy.attack) - (target_defense + warding_bonus) + rng.randi_range(-enemy_damage_spread, enemy_damage_spread))
 		target.hp = maxi(0, int(target.hp) - damage)
 		if int(target.hp) == 0:
 			target.alive = false
-			var defeat_event := {
+			var defeat_event := _enemy_attack_event_fields({
 				"type": "hero_defeated",
 				"actor": String(enemy.name),
 				"target": String(target.name),
 				"damage": damage
-			}
-			if rpg_attack_rolls_enabled:
-				defeat_event["attack_roll"] = enemy_attack_roll
+			}, enemy_attack_roll, enemy_attack_rolls, enemy_attack_mode)
 			battle_event.emit(defeat_event)
 		else:
-			var enemy_attack_event := {
+			var enemy_attack_event := _enemy_attack_event_fields({
 				"type": "enemy_attack",
 				"actor": String(enemy.name),
 				"target": String(target.name),
 				"damage": damage,
 				"target_hp": int(target.hp)
-			}
-			if rpg_attack_rolls_enabled:
-				enemy_attack_event["attack_roll"] = enemy_attack_roll
+			}, enemy_attack_roll, enemy_attack_rolls, enemy_attack_mode)
 			battle_event.emit(enemy_attack_event)
+	_tick_conditions()
 
 # Реакция `spell_warding_veil`: герой с известной завесой и ячейкой получает
 # `defense_bonus` к защите до начала своего следующего хода (до конца фазы
@@ -375,7 +381,7 @@ func _rpg_warding_veil_bonus(target: Dictionary, enemy: Dictionary, force_trigge
 		return 0
 	if rpg_warding_active.has(target_index):
 		return int(rpg_warding_active[target_index])
-	if not force_trigger and int(enemy.get("attack", 0)) <= int(target.get("defense", 0)):
+	if not force_trigger and int(enemy.get("attack", 0)) <= _effective_defense(target):
 		return 0
 	if not target.has("rpg_spells"):
 		return 0
@@ -616,6 +622,36 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 	var reason := String(decision.get("reason", ""))
 	var explanation := String(decision.get("explanation", ""))
 	var actor_name := String(hero.get("name", ""))
+	# Заклинание-состояние на себя (Щит веры): тратит действие и ячейку,
+	# накладывает состояния из `spell.conditions` (цель — заклинатель).
+	if category == "buff":
+		if not rpg_conditions_enabled:
+			return 0
+		var buff_conditions: Array = _spell_condition_list(spell, "self")
+		if buff_conditions.is_empty():
+			return 0
+		var buff_slot_remaining := _consume_spell_slot(state, spell_level)
+		battle_event.emit({
+			"type": "spell_cast",
+			"spell_id": spell_id,
+			"spell_name": spell_name,
+			"spell_level": spell_level,
+			"category": "buff",
+			"actor": actor_name,
+			"target": actor_name,
+			"heal": 0,
+			"hp": int(hero.get("hp", 0)),
+			"damage": 0,
+			"target_hp": 0,
+			"target_id": "",
+			"area": false,
+			"slot_remaining": buff_slot_remaining,
+			"decision_reason": reason,
+			"explanation": explanation
+		})
+		for condition in buff_conditions:
+			_apply_condition(hero, condition, spell_id)
+		return 2
 	if category == "heal":
 		var healing_dice := String(spell.get("healing_dice", ""))
 		var heal_roll: int = rpg_service.roll_dice(healing_dice, rng)
@@ -630,6 +666,7 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 		var actual_heal := hp_after - hp_before
 		if actual_heal <= 0:
 			return 0
+		var heal_conditions: Array = _spell_condition_list(spell, "self")
 		var heal_slot_remaining := _consume_spell_slot(state, spell_level)
 		hero["hp"] = hp_after
 		battle_event.emit({
@@ -650,6 +687,10 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 			"decision_reason": reason,
 			"explanation": explanation
 		})
+		# Self-состояния лечащего заклинания (например, «Щит веры» на «Тёплом
+		# свете») накладываются на заклинателя после успешного лечения.
+		for condition in heal_conditions:
+			_apply_condition(hero, condition, spell_id)
 		return 2
 	if category != "damage":
 		return 0
@@ -675,10 +716,11 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 	if targets.is_empty():
 		return 0
 	var slot_remaining := _consume_spell_slot(state, spell_level)
+	var damage_conditions: Array = _spell_condition_list(spell, "enemy")
 	for target in targets:
 		if int(target.get("hp", 0)) <= 0 or not bool(target.get("alive", true)):
 			continue
-		var base_damage := maxi(1, int(hero.get("attack", 0)) - int(target.get("defense", 0)) + rng.randi_range(-hero_damage_spread, hero_damage_spread))
+		var base_damage := maxi(1, int(hero.get("attack", 0)) - _effective_defense(target) + rng.randi_range(-hero_damage_spread, hero_damage_spread))
 		var damage := base_damage + spell_damage_roll
 		target["hp"] = maxi(0, int(target["hp"]) - damage)
 		battle_event.emit({
@@ -701,6 +743,10 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 		})
 		if int(target["hp"]) == 0:
 			battle_event.emit({"type": "enemy_defeated", "target": String(target.get("name", ""))})
+		else:
+			# Состояние на цель («Наведённая цель»): только по выжившей цели.
+			for condition in damage_conditions:
+				_apply_condition(target, condition, spell_id)
 	return 2
 
 ## Расходник лечит владельца по `heal_dice` предмета. С этапа 18 (балансовый
@@ -848,6 +894,9 @@ func _process_rpg_ability(hero: Dictionary, decision: Dictionary) -> int:
 # натуральная 1 — промах, натуральная 20 — попадание; иначе попадание при
 # `roll + attack >= 10 + defense` (AC = defense + 10). Урон при попадании и
 # крит считаются как раньше; заклинания проверку попадания не используют.
+# С этапа 26 (срез 11) `defense` — эффективная защита цели с учётом состояний
+# (`defense_bonus`, например «Под защитой» +2), а бросок может идти с
+# преимуществом/помехой (`_roll_attack_d20`).
 func _attack_roll_hits(attack_value: int, defense_value: int, roll: int) -> bool:
 	if roll <= 1:
 		return false
@@ -855,14 +904,211 @@ func _attack_roll_hits(attack_value: int, defense_value: int, roll: int) -> bool
 		return true
 	return roll + attack_value >= 10 + defense_value
 
+# Бросок d20 атаки с преимуществом/помехой (срез 11): преимущество — лучший из
+# двух d20, помеха — худший из двух; преимущество и помеха взаимно гасятся
+# (один d20, как в источнике). Возвращает `{roll, rolls, mode}`: `mode` —
+# "advantage", "disadvantage" или "" (обычный бросок); `rolls` — выпавшие кости.
+func _roll_attack_d20(advantage: bool, disadvantage: bool) -> Dictionary:
+	var first := rng.randi_range(1, 20)
+	if advantage == disadvantage:
+		return {"roll": first, "rolls": [first], "mode": ""}
+	var second := rng.randi_range(1, 20)
+	if advantage:
+		return {"roll": maxi(first, second), "rolls": [first, second], "mode": "advantage"}
+	return {"roll": mini(first, second), "rolls": [first, second], "mode": "disadvantage"}
+
+# --- Состояния в бою (срез 11, TD-43) ---------------------------------------
+# Runtime-состояния юнита: `unit["rpg_conditions"]` = {condition_id: {id, name,
+# remaining_rounds, duration_rounds, defense_bonus, attack_advantage,
+# attack_disadvantage}}. Накладываются заклинаниями с `condition_ids`
+# («Щит веры» → «Под защитой», «Путеводный луч» → «Наведённая цель»);
+# `remaining_rounds == 0` — до конца боя. Условие `attack_advantage` на юните
+# означает преимущество атакующих по нему (расходуется после первого броска
+# атаки по нему); `attack_disadvantage` — помеха его собственным броскам атаки.
+
+func _conditions_of(unit: Dictionary) -> Dictionary:
+	var raw: Variant = unit.get("rpg_conditions", null)
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {}
+	return raw
+
+# Накладывает нормализованное состояние (`RpgCombatService.spell_state`) на
+# юнита; повторное наложение заменяет запись и обновляет длительность.
+func _apply_condition(unit: Dictionary, condition: Dictionary, source: String = "") -> void:
+	if not rpg_conditions_enabled:
+		return
+	var condition_id := String(condition.get("id", "")).strip_edges()
+	if condition_id.is_empty():
+		return
+	var duration_rounds := maxi(0, int(condition.get("duration_rounds", 0)))
+	var entry := {
+		"id": condition_id,
+		"name": String(condition.get("name", condition_id)),
+		"remaining_rounds": duration_rounds,
+		"duration_rounds": duration_rounds,
+		"defense_bonus": int(condition.get("defense_bonus", 0)),
+		"attack_advantage": bool(condition.get("attack_advantage", false)),
+		"attack_disadvantage": bool(condition.get("attack_disadvantage", false))
+	}
+	var conditions: Dictionary = _conditions_of(unit)
+	conditions[condition_id] = entry
+	unit["rpg_conditions"] = conditions
+	battle_event.emit({
+		"type": "condition_applied",
+		"condition_id": condition_id,
+		"condition_name": String(entry["name"]),
+		"target": String(unit.get("name", "")),
+		"target_id": String(unit.get("id", "")),
+		"source": source,
+		"duration_rounds": duration_rounds
+	})
+
+# Снимает состояние с юнита (ключ — исходный ключ словаря `rpg_conditions`,
+# включая нестроковый у малформленной записи); при `emit_expired` эмитит
+# `condition_expired` (`reason`: "consumed" — использовано атакой, "expired" —
+# истекла длительность).
+func _remove_condition(unit: Dictionary, condition_id: Variant, emit_expired: bool = false, reason: String = "expired") -> void:
+	var conditions: Dictionary = _conditions_of(unit)
+	if not conditions.has(condition_id):
+		return
+	var raw_entry: Variant = conditions[condition_id]
+	var event_condition_id := str(condition_id)
+	var condition_name := event_condition_id
+	if typeof(raw_entry) == TYPE_DICTIONARY:
+		var entry_dict: Dictionary = raw_entry
+		event_condition_id = str(entry_dict.get("id", condition_id))
+		condition_name = str(entry_dict.get("name", event_condition_id))
+	conditions.erase(condition_id)
+	unit["rpg_conditions"] = conditions
+	if emit_expired:
+		battle_event.emit({
+			"type": "condition_expired",
+			"condition_id": event_condition_id,
+			"condition_name": condition_name,
+			"target": String(unit.get("name", "")),
+			"target_id": String(unit.get("id", "")),
+			"reason": reason
+		})
+
+# Расходует преимущество атакующих против цели («Наведённая цель») после броска
+# атаки по ней — независимо от попадания (как `_consume_helped` в источнике).
+# Снимаются только состояния с флагом `attack_advantage` (остальные эффекты,
+# включая defense_bonus, не затрагиваются).
+func _consume_attack_advantage(target: Dictionary) -> void:
+	if not rpg_conditions_enabled:
+		return
+	var conditions: Dictionary = _conditions_of(target)
+	var to_remove: Array = []
+	for key in conditions.keys():
+		var entry: Variant = conditions[key]
+		if typeof(entry) == TYPE_DICTIONARY and bool((entry as Dictionary).get("attack_advantage", false)):
+			to_remove.append(key)
+	for condition_key in to_remove:
+		_remove_condition(target, condition_key, true, "consumed")
+
+# Конец раунда: состояния с ограниченной длительностью теряют 1 раунд;
+# достигшие 0 снимаются с событием `condition_expired` (reason "expired").
+# Погибшие юниты не тикаются (события для них не эмитятся).
+func _tick_conditions() -> void:
+	if not rpg_conditions_enabled:
+		return
+	for unit in party:
+		_tick_unit_conditions(unit)
+	for enemy in enemies:
+		_tick_unit_conditions(enemy)
+
+func _tick_unit_conditions(unit: Dictionary) -> void:
+	if int(unit.get("hp", 0)) <= 0 or not bool(unit.get("alive", true)):
+		return
+	var conditions: Dictionary = _conditions_of(unit)
+	if conditions.is_empty():
+		return
+	var expired: Array = []
+	for key in conditions.keys():
+		var entry: Variant = conditions[key]
+		if typeof(entry) != TYPE_DICTIONARY:
+			expired.append(key)
+			continue
+		var entry_dict: Dictionary = entry
+		var remaining := int(entry_dict.get("remaining_rounds", 0))
+		if remaining <= 0:
+			continue
+		remaining -= 1
+		entry_dict["remaining_rounds"] = remaining
+		conditions[key] = entry_dict
+		if remaining <= 0:
+			expired.append(key)
+	unit["rpg_conditions"] = conditions
+	for condition_key in expired:
+		_remove_condition(unit, condition_key, true, "expired")
+
+func _condition_defense_bonus(unit: Dictionary) -> int:
+	if not rpg_conditions_enabled:
+		return 0
+	var total := 0
+	for entry in _conditions_of(unit).values():
+		if typeof(entry) == TYPE_DICTIONARY:
+			total += int((entry as Dictionary).get("defense_bonus", 0))
+	return total
+
+# Защита с учётом состояний (`defense_bonus`), используется в проверке
+# попадания и расчёте урона (аналогично бонусу экипировки и завесы).
+func _effective_defense(unit: Dictionary) -> int:
+	return int(unit.get("defense", 0)) + _condition_defense_bonus(unit)
+
+# Есть ли у атакующих преимущество против этого юнита (`attack_advantage`).
+func _condition_attack_advantage(unit: Dictionary) -> bool:
+	if not rpg_conditions_enabled:
+		return false
+	for entry in _conditions_of(unit).values():
+		if typeof(entry) == TYPE_DICTIONARY and bool((entry as Dictionary).get("attack_advantage", false)):
+			return true
+	return false
+
+# Есть ли у юнита помеха на его броски атаки (`attack_disadvantage`).
+func _condition_attack_disadvantage(unit: Dictionary) -> bool:
+	if not rpg_conditions_enabled:
+		return false
+	for entry in _conditions_of(unit).values():
+		if typeof(entry) == TYPE_DICTIONARY and bool((entry as Dictionary).get("attack_disadvantage", false)):
+			return true
+	return false
+
+# Нормализованные состояния заклинания для указанной цели ("self" | "enemy").
+func _spell_condition_list(spell: Dictionary, target_kind: String) -> Array:
+	if String(spell.get("condition_target", "")) != target_kind:
+		return []
+	var raw: Variant = spell.get("conditions", [])
+	if typeof(raw) != TYPE_ARRAY:
+		return []
+	return raw as Array
+
+# Добавляет к событию вражеской атаки поля броска d20 при включённом правиле.
+func _enemy_attack_event_fields(base: Dictionary, roll: int, rolls: Array, mode: String) -> Dictionary:
+	if rpg_attack_rolls_enabled:
+		base["attack_roll"] = roll
+		base["attack_rolls"] = rolls
+		if not mode.is_empty():
+			base["attack_mode"] = mode
+	return base
+
 func _perform_hero_attack(hero: Dictionary, target: Dictionary, decision: Dictionary) -> void:
 	if int(target.get("hp", 0)) <= 0 or not bool(target.get("alive", true)):
 		return
 	var attack_roll := 0
+	var attack_rolls: Array = []
+	var attack_mode := ""
+	# Защита цели фиксируется до броска/расходования преимущества (симметрично
+	# фазе врагов: снятие состояния не меняет защиту в этом же ударе).
+	var target_defense := _effective_defense(target)
 	if rpg_attack_rolls_enabled:
-		attack_roll = rng.randi_range(1, 20)
-		if not _attack_roll_hits(int(hero.attack), int(target.defense), attack_roll):
-			battle_event.emit({
+		var roll_result := _roll_attack_d20(_condition_attack_advantage(target), _condition_attack_disadvantage(hero))
+		attack_roll = int(roll_result["roll"])
+		attack_rolls = roll_result["rolls"]
+		attack_mode = String(roll_result["mode"])
+		_consume_attack_advantage(target)
+		if not _attack_roll_hits(int(hero.attack), target_defense, attack_roll):
+			var miss_event := {
 				"type": "hero_attack",
 				"actor": String(hero.name),
 				"target": String(target.name),
@@ -871,11 +1117,15 @@ func _perform_hero_attack(hero: Dictionary, target: Dictionary, decision: Dictio
 				"target_hp": int(target.hp),
 				"miss": true,
 				"attack_roll": attack_roll,
+				"attack_rolls": attack_rolls,
 				"decision_reason": String(decision.get("reason", "")),
 				"decision_score": float(decision.get("score", 0.0))
-			})
+			}
+			if not attack_mode.is_empty():
+				miss_event["attack_mode"] = attack_mode
+			battle_event.emit(miss_event)
 			return
-	var base_damage := maxi(1, int(hero.attack) - int(target.defense) + rng.randi_range(-hero_damage_spread, hero_damage_spread))
+	var base_damage := maxi(1, int(hero.attack) - target_defense + rng.randi_range(-hero_damage_spread, hero_damage_spread))
 	var critical := false
 	var critical_roll := 0
 	var critical_threshold := 20
@@ -900,6 +1150,9 @@ func _perform_hero_attack(hero: Dictionary, target: Dictionary, decision: Dictio
 	}
 	if rpg_attack_rolls_enabled:
 		attack_event["attack_roll"] = attack_roll
+		attack_event["attack_rolls"] = attack_rolls
+		if not attack_mode.is_empty():
+			attack_event["attack_mode"] = attack_mode
 	if rpg_critical_enabled:
 		attack_event["critical_roll"] = critical_roll
 		attack_event["critical_threshold"] = critical_threshold

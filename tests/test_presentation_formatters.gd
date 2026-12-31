@@ -18,6 +18,7 @@ func _run_tests() -> void:
 	_test_hero_life_relationships()
 	_test_hero_life_memories()
 	_test_event_log_battle()
+	_test_event_log_conditions()
 	_test_event_log_guild()
 	_test_event_log_commander()
 	_test_event_log_purchase()
@@ -379,3 +380,61 @@ func _test_event_log_skill_check() -> void:
 	})
 	_check(custom == "Лира: проверка «Выживание»: d20 10 + 6 (характеристика +2, способности +2 («X»)) = 16 против 12 — успех; найдено золота: +5.", "skill check: bonus names filtered and custom reward")
 	_check(formatter.format_skill_check({"hero_name": "Лира", "skill_name": "Выживание", "roll": 1, "total_modifier": 0, "total": 1, "dc": 12}).ends_with("против 12 — провал."), "skill check: zero modifier and missing fields safe")
+
+func _test_event_log_conditions() -> void:
+	var formatter = EventLogFormatter.new()
+	# Заклинание-состояние на себя (Щит веры).
+	_check(formatter.format_battle_event({
+		"type": "spell_cast", "actor": "Мира", "spell_name": "Щит веры",
+		"category": "buff", "spell_level": 1,
+		"explanation": "Защитное состояние не активно — заклинание «Щит веры»."
+	}) == "[color=#9ed8ff]Мира[/color] применяет «Щит веры». Защитное состояние не активно — заклинание «Щит веры».", "conditions: buff spell cast line")
+	_check(formatter.format_battle_event({
+		"type": "spell_cast", "actor": "Мира", "spell_name": "Щит веры", "category": "buff"
+	}) == "[color=#9ed8ff]Мира[/color] применяет «Щит веры».", "conditions: buff spell cast line without explanation")
+	# Наложение состояния.
+	_check(formatter.format_battle_event({
+		"type": "condition_applied", "target": "Мира", "condition_name": "Под защитой",
+		"condition_id": "condition_shielded", "duration_rounds": 10
+	}) == "Мира: состояние «Под защитой» (раундов: 10).", "conditions: applied line with duration")
+	_check(formatter.format_battle_event({
+		"type": "condition_applied", "target": "Манекен", "condition_name": "Наведённая цель",
+		"condition_id": "condition_helped", "duration_rounds": 1
+	}) == "Манекен: состояние «Наведённая цель» (раундов: 1).", "conditions: applied line one round")
+	_check(formatter.format_battle_event({
+		"type": "condition_applied", "target": "Мираж", "condition_name": "Вечное", "duration_rounds": 0
+	}) == "Мираж: состояние «Вечное» до конца боя.", "conditions: applied line until end of battle")
+	_check(formatter.format_battle_event({
+		"type": "condition_applied", "condition_id": "condition_x", "duration_rounds": 2
+	}) == "Цель: состояние «condition_x» (раундов: 2).", "conditions: applied line fallbacks")
+	# Снятие состояния: истечение и расходование.
+	_check(formatter.format_battle_event({
+		"type": "condition_expired", "target": "Мира", "condition_name": "Под защитой",
+		"condition_id": "condition_shielded", "reason": "expired"
+	}) == "Мира: состояние «Под защитой» завершилось.", "conditions: expired line")
+	_check(formatter.format_battle_event({
+		"type": "condition_expired", "target": "Манекен", "condition_name": "Наведённая цель",
+		"condition_id": "condition_helped", "reason": "consumed"
+	}) == "Манекен: состояние «Наведённая цель» использовано.", "conditions: consumed line")
+	_check(formatter.format_battle_event({
+		"type": "condition_expired", "condition_id": "condition_y", "reason": "other"
+	}) == "Цель: состояние «condition_y» завершилось.", "conditions: expired line fallbacks")
+	# Бросок атаки с преимуществом/помехой.
+	_check(formatter.format_battle_event({
+		"type": "hero_attack", "actor": "Рейн", "target": "Гоблин", "damage": 5, "attack_mode": "advantage"
+	}) == "[color=#9ed8ff]Рейн[/color] наносит 5 урона: Гоблин (преимущество).", "conditions: hero attack advantage suffix")
+	_check(formatter.format_battle_event({
+		"type": "hero_attack", "actor": "Рейн", "target": "Гоблин", "damage": 5, "attack_mode": "advantage", "critical": true, "decision_reason": "finish_target"
+	}) == "[color=#9ed8ff]Рейн[/color] наносит 5 урона: Гоблин (преимущество). Крит! (добивает цель)", "conditions: hero crit advantage suffix with reason")
+	_check(formatter.format_battle_event({
+		"type": "hero_attack", "actor": "Рейн", "target": "Гоблин", "damage": 0, "miss": true, "attack_roll": 3, "attack_mode": "disadvantage", "decision_reason": "finish_target"
+	}) == "[color=#9ed8ff]Рейн[/color] промахивается: Гоблин (помеха). (добивает цель)", "conditions: hero miss disadvantage suffix with reason")
+	_check(formatter.format_battle_event({
+		"type": "enemy_attack", "actor": "Гоблин", "target": "Рейн", "damage": 3, "attack_mode": "advantage"
+	}) == "Гоблин атакует Рейн (преимущество): 3 урона.", "conditions: enemy attack advantage suffix")
+	_check(formatter.format_battle_event({
+		"type": "enemy_attack", "actor": "Гоблин", "target": "Рейн", "damage": 0, "miss": true, "attack_roll": 12, "attack_mode": "disadvantage"
+	}) == "Гоблин промахивается: Рейн (помеха).", "conditions: enemy miss disadvantage suffix")
+	_check(formatter.format_battle_event({
+		"type": "hero_attack", "actor": "Рейн", "target": "Гоблин", "damage": 5, "attack_mode": "unknown"
+	}) == "[color=#9ed8ff]Рейн[/color] наносит 5 урона: Гоблин.", "conditions: unknown attack mode ignored")

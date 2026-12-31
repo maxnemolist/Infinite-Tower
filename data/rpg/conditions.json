@@ -37,11 +37,10 @@
     {
       "id": "condition_frightened",
       "name": "Испуг",
-      "description": "Пока источник страха виден, броски атаки получают −2.",
+      "description": "Пока источник страха виден, броски атаки совершаются с помехой: бросок d20 делается дважды и берётся худший результат.",
       "effects": [
         {
-          "type": "attack_bonus",
-          "amount": -2
+          "type": "attack_disadvantage"
         }
       ],
       "stackable": false,
@@ -49,7 +48,23 @@
       "tags": [
         "debuff"
       ],
-      "adaptation": "В срезе — штраф −2 к броскам атаки; в источнике — помеха на броски атаки."
+      "adaptation": "Учитывается только помеха на броски атаки (как в источнике: ConditionType.FRIGHTENED в CONDITIONS_IMPOSING_ATTACK_DISADVANTAGE); запрет приближаться к источнику страха и штрафы к проверкам не моделируются."
+    },
+    {
+      "id": "condition_helped",
+      "name": "Наведённая цель",
+      "description": "Следующая атака по цели совершается с преимуществом: бросок d20 делается дважды и берётся лучший результат.",
+      "effects": [
+        {
+          "type": "attack_advantage"
+        }
+      ],
+      "stackable": false,
+      "duration_rounds": 0,
+      "tags": [
+        "debuff"
+      ],
+      "adaptation": "Преимущество на следующую атаку по цели (как в источнике: ConditionType.HELPED в CONDITIONS_GRANTING_ADVANTAGE_AGAINST); снимается после первого броска атаки по цели (независимо от попадания), без ограничения по раундам (duration_rounds 0 — до расхода или конца боя)."
     }
   ]
 }

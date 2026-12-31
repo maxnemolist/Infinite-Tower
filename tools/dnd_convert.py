@@ -287,7 +287,7 @@ CLASSES = [
         "skill_choices": {"choose": 1, "options": ["skill_persuasion"]},
         "proficiencies": ["armor_light", "armor_medium", "shield", "weapons_simple"],
         "spellcasting_ability": "WIS",
-        "spell_ids": ["spell_mending_light", "spell_warding_veil"],
+        "spell_ids": ["spell_mending_light", "spell_warding_veil", "spell_shield_of_faith", "spell_guiding_bolt"],
         "ability_ids": ["ability_mending_prayer"],
         "tags": ["caster", "support"],
     },
@@ -493,6 +493,7 @@ SPELLS = [
         "healing_dice": None,
         "saving_throw": None,
         "requires_attack_roll": True,
+        "source_condition": None,
         "condition_ids": [],
         "area_radius_ft": 0,
         "effects": [],
@@ -515,6 +516,7 @@ SPELLS = [
         "healing_dice": None,
         "saving_throw": None,
         "requires_attack_roll": False,
+        "source_condition": None,
         "condition_ids": [],
         "area_radius_ft": 0,
         "effects": [{"type": "defense_bonus", "amount": 5, "note": "до начала следующего хода"}],
@@ -537,6 +539,7 @@ SPELLS = [
         "healing_dice": "1d8",
         "saving_throw": None,
         "requires_attack_roll": False,
+        "source_condition": None,
         "condition_ids": [],
         "area_radius_ft": 0,
         "effects": [],
@@ -559,10 +562,61 @@ SPELLS = [
         "healing_dice": None,
         "saving_throw": "DEX",
         "requires_attack_roll": False,
+        "source_condition": None,
         "condition_ids": [],
         "area_radius_ft": 15,
         "effects": [],
         "tags": ["area", "fire"],
+    },
+    {
+        # Адаптация среза: в источнике — бонусное действие и цель-союзник в
+        # пределах 60 футов; в срезе — действие, цель — сам заклинатель;
+        # концентрация не моделируется, длительность — 10 раундов из состояния.
+        "id": "spell_shield_of_faith",
+        "source_spell": "Shield of Faith",
+        "name": "Щит веры",
+        "description": "Мерцающий щит света окутывает заклинателя: +2 к защите на 10 раундов.",
+        "level": 1,
+        "school": "abjuration",
+        "casting_time": "action",
+        "source_casting_time": "bonus_action",
+        "range_ft": 60,
+        "components": ["V", "S", "M"],
+        "concentration": True,
+        "duration_rounds": 10,
+        "damage_dice": None,
+        "damage_type": None,
+        "healing_dice": None,
+        "saving_throw": None,
+        "requires_attack_roll": False,
+        "source_condition": "Shielded",
+        "condition_ids": ["condition_shielded"],
+        "area_radius_ft": 0,
+        "effects": [],
+        "tags": ["buff", "defense", "radiant"],
+    },
+    {
+        "id": "spell_guiding_bolt",
+        "source_spell": "Guiding Bolt",
+        "name": "Путеводный луч",
+        "description": "Сноп света обжигает цель и указывает путь союзникам: следующая атака по цели совершается с преимуществом.",
+        "level": 1,
+        "school": "evocation",
+        "casting_time": "action",
+        "range_ft": 120,
+        "components": ["V", "S"],
+        "concentration": False,
+        "duration_rounds": 0,
+        "damage_dice": "4d6",
+        "damage_type": "radiant",
+        "healing_dice": None,
+        "saving_throw": None,
+        "requires_attack_roll": True,
+        "source_condition": "Helped",
+        "condition_ids": ["condition_helped"],
+        "area_radius_ft": 0,
+        "effects": [],
+        "tags": ["offense", "radiant"],
     },
 ]
 
@@ -663,11 +717,22 @@ CONDITIONS = [
         "id": "condition_frightened",
         "source_condition": "Frightened",
         "name": "Испуг",
-        "description": "Пока источник страха виден, броски атаки получают −2.",
-        "adaptation": "В срезе — штраф −2 к броскам атаки; в источнике — помеха на броски атаки.",
-        "effects": [{"type": "attack_bonus", "amount": -2}],
+        "description": "Пока источник страха виден, броски атаки совершаются с помехой: бросок d20 делается дважды и берётся худший результат.",
+        "adaptation": "Учитывается только помеха на броски атаки (как в источнике: ConditionType.FRIGHTENED в CONDITIONS_IMPOSING_ATTACK_DISADVANTAGE); запрет приближаться к источнику страха и штрафы к проверкам не моделируются.",
+        "effects": [{"type": "attack_disadvantage"}],
         "stackable": False,
         "duration_rounds": 10,
+        "tags": ["debuff"],
+    },
+    {
+        "id": "condition_helped",
+        "source_condition": "Helped",
+        "name": "Наведённая цель",
+        "description": "Следующая атака по цели совершается с преимуществом: бросок d20 делается дважды и берётся лучший результат.",
+        "adaptation": "Преимущество на следующую атаку по цели (как в источнике: ConditionType.HELPED в CONDITIONS_GRANTING_ADVANTAGE_AGAINST); снимается после первого броска атаки по цели (независимо от попадания), без ограничения по раундам (duration_rounds 0 — до расхода или конца боя).",
+        "effects": [{"type": "attack_advantage"}],
+        "stackable": False,
+        "duration_rounds": 0,
         "tags": ["debuff"],
     },
 ]
@@ -735,7 +800,11 @@ def build_catalogs(source: Path) -> dict[str, bytes]:
     from engine.spells import SPELL_CATALOG, get_spell_slots
     from engine.inventory import ITEM_CATALOG
     from engine.npc_library import get_archetype
-    from engine.conditions import ConditionType
+    from engine.conditions import (
+        CONDITIONS_GRANTING_ADVANTAGE_AGAINST,
+        CONDITIONS_IMPOSING_ATTACK_DISADVANTAGE,
+        ConditionType,
+    )
 
     catalogs: dict[str, Any] = {}
 
@@ -841,9 +910,40 @@ def build_catalogs(source: Path) -> dict[str, bytes]:
     catalogs["races"] = _entry("races", race_entries)
 
     # --- conditions ---
+    # Механика состояний сверяется с таблицами источника:
+    # - Frightened → помеха на броски атаки (CONDITIONS_IMPOSING_ATTACK_DISADVANTAGE);
+    # - Helped → преимущество для атакующих по цели (CONDITIONS_GRANTING_ADVANTAGE_AGAINST);
+    # - Shielded → +2 к защите (_shield_ac_bonus в engine/combat.py; здесь — defense_bonus 2);
+    # - Slowed → −10 футов скорости (movement; в срезе движение не моделируется).
+    _assert(
+        ConditionType.FRIGHTENED in CONDITIONS_IMPOSING_ATTACK_DISADVANTAGE,
+        "source: Frightened imposes attack disadvantage",
+    )
+    _assert(
+        ConditionType.HELPED in CONDITIONS_GRANTING_ADVANTAGE_AGAINST,
+        "source: Helped grants advantage against the target",
+    )
     condition_entries = []
     for spec in CONDITIONS:
-        ConditionType(spec["source_condition"])
+        condition_type = ConditionType(spec["source_condition"])
+        if condition_type == ConditionType.FRIGHTENED:
+            _assert(
+                condition_type in CONDITIONS_IMPOSING_ATTACK_DISADVANTAGE,
+                "frightened: attack disadvantage set",
+            )
+            _assert(
+                spec["effects"] == [{"type": "attack_disadvantage"}],
+                "frightened: slice effect is attack_disadvantage",
+            )
+        if condition_type == ConditionType.HELPED:
+            _assert(
+                condition_type in CONDITIONS_GRANTING_ADVANTAGE_AGAINST,
+                "helped: advantage against set",
+            )
+            _assert(
+                spec["effects"] == [{"type": "attack_advantage"}],
+                "helped: slice effect is attack_advantage",
+            )
         condition_out = {
             "id": spec["id"],
             "name": spec["name"],
@@ -859,14 +959,35 @@ def build_catalogs(source: Path) -> dict[str, bytes]:
     catalogs["conditions"] = _entry("conditions", condition_entries)
 
     # --- spells (mechanics extracted from SPELL_CATALOG and asserted) ---
+    conditions_by_id = {condition_spec["id"]: condition_spec for condition_spec in CONDITIONS}
     spell_entries = []
     for spec in SPELLS:
         source_spell = SPELL_CATALOG[spec["source_spell"]]
+        # Длительность заклинания в раундах и (для заклинаний с состояниями)
+        # длительность накладываемого состояния сверяются с источником/каталогом.
+        _assert(
+            int(source_spell.duration_rounds or 0) == spec["duration_rounds"],
+            f"{spec['source_spell']} duration_rounds",
+        )
+        for condition_id in spec["condition_ids"]:
+            _assert(condition_id in conditions_by_id, f"{spec['id']} condition {condition_id} exists")
+            _assert(
+                conditions_by_id[condition_id]["duration_rounds"] == spec["duration_rounds"],
+                f"{spec['id']} condition {condition_id} duration matches spell",
+            )
         _assert(source_spell.level == spec["level"], f"{spec['source_spell']} level")
         _assert(SCHOOLS[source_spell.school.value] == spec["school"], f"{spec['source_spell']} school")
+        # source_casting_time задаётся только при осознанной адаптации типа
+        # исполнения (Shield of Faith: bonus_action → action); иначе тип
+        # исполнения совпадает с источником.
+        source_casting_time = CASTING_TIMES[source_spell.casting_time.value]
         _assert(
-            CASTING_TIMES[source_spell.casting_time.value] == spec["casting_time"],
-            f"{spec['source_spell']} casting_time",
+            source_casting_time == spec.get("source_casting_time", spec["casting_time"]),
+            f"{spec['source_spell']} source casting_time",
+        )
+        _assert(
+            source_spell.condition_applied == spec["source_condition"],
+            f"{spec['source_spell']} condition_applied",
         )
         _assert(bool(source_spell.concentration) == spec["concentration"], f"{spec['source_spell']} concentration")
         _assert(
