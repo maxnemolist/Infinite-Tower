@@ -1,35 +1,25 @@
-extends RefCounted
+extends "res://scripts/infrastructure/save_repository.gd"
 
 const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
+const SaveMigrations = preload("res://scripts/infrastructure/save_migrations.gd")
 
 const SAVE_PATH := "user://save_v1.json"
 const SAVE_VERSION := 1
-const SAVE_SCHEMA_VERSION := 1
+const SAVE_SCHEMA_VERSION := SaveMigrations.LATEST_SCHEMA_VERSION
 const DEFAULT_PROFILE_ID := "local-profile"
 const DEFAULT_CLIENT_ID := "local-client"
 const BACKUP_SUFFIX := ".bak"
 const TEMP_SUFFIX := ".tmp"
 
-const LOAD_OK := 0
-const LOAD_NOT_FOUND := 1
-const LOAD_RECOVERED_FROM_BACKUP := 2
-const LOAD_CORRUPT := 3
-const LOAD_UNSUPPORTED_VERSION := 4
-const LOAD_INVALID_STRUCTURE := 5
-const LOAD_READ_ERROR := 6
-
 const REQUIRED_HERO_FIELDS := ["id", "name", "class", "level", "hp", "max_hp", "attack", "defense", "alive", "xp"]
 const MAX_PARTY_SIZE := 5
 
 var save_path: String
-var last_load_status: int = LOAD_NOT_FOUND
-var last_save_error: String = ""
-var last_archived_path: String = ""
-var last_found_version: int = -1
 var profile_id: String = DEFAULT_PROFILE_ID
 var client_id: String = DEFAULT_CLIENT_ID
 var revision: int = 0
 var _life_model := CharacterLifeModel.new()
+var _migrations := SaveMigrations.new()
 
 func _init(path: String = SAVE_PATH, client_id_value: String = DEFAULT_CLIENT_ID) -> void:
 	save_path = path
@@ -197,6 +187,17 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 			"error": "неподдерживаемая версия сохранения: %d" % version,
 			"found_version": version
 		}
+	var migration := _migrations.migrate(root)
+	if not bool(migration["ok"]):
+		if String(migration.get("error_code", "")) == "unsupported_schema_version":
+			return {
+				"status": LOAD_UNSUPPORTED_VERSION,
+				"payload": {},
+				"error": String(migration["error"]),
+				"found_version": int(migration.get("found_schema_version", -1))
+			}
+		return _invalid(String(migration["error"]))
+	root = migration["root"]
 	var raw_heroes: Variant = root.get("heroes", null)
 	if typeof(raw_heroes) != TYPE_ARRAY:
 		return _invalid("поле heroes отсутствует или не является массивом")
@@ -253,6 +254,8 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 	}
 
 func _extract_metadata(root: Dictionary) -> Dictionary:
+	# schema_version is already normalized by SaveMigrations in _validate_payload;
+	# this check stays as a defensive guard for direct metadata extraction.
 	var schema_version := SAVE_SCHEMA_VERSION
 	if root.has("schema_version"):
 		if not _is_integral_number(root["schema_version"]):
@@ -348,13 +351,7 @@ func _validate_hero(raw: Variant, index: int) -> Dictionary:
 	return {"ok": true, "error": "", "hero": normalized}
 
 func _is_integral_number(value: Variant) -> bool:
-	if typeof(value) == TYPE_INT:
-		var int_value := int(value)
-		return int_value >= -2147483648 and int_value <= 2147483647
-	if typeof(value) == TYPE_FLOAT:
-		var number := float(value)
-		return is_finite(number) and number == floor(number) and number >= -2147483648.0 and number <= 2147483647.0
-	return false
+	return SaveMigrations.is_integral_int32(value)
 
 func _invalid(reason: String) -> Dictionary:
 	return {"status": LOAD_INVALID_STRUCTURE, "payload": {}, "error": reason}

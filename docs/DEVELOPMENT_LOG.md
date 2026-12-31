@@ -203,6 +203,18 @@
 
 ---
 
+## 2026-12-31 — Этап TD-18/TD-19: SaveRepository и версионные миграции
+
+- **Ветка/PR:** `feature/save-repository-migrations` (от `feature/legacy-hero-migration`; отдельный PR).
+- **Сделано:** добавлен интерфейс `SaveRepository` (`scripts/infrastructure/save_repository.gd`): статусы загрузки, `last_save_error`, `last_archived_path`, `last_found_version`, контракт `load_game()`/`save_game()` (plain dictionaries, без Node); `SaveManager` теперь наследует `SaveRepository` (удалены дублирующие объявления статусов/полей, поведение сохранено); `GameSession` работает через подменяемый `save_repository` (инъекция в конструктор/сеттер; для не-`SaveManager` репозитория `save_manager` обнуляется, UI читает `last_save_error` из репозитория; `load_or_create` сбрасывает `floor`/`gold`/`guild_time`). Добавлен `SaveMigrations` (`scripts/infrastructure/save_migrations.gd`): определяет версию схемы (отсутствие `schema_version` = legacy 0), применяет цепочку миграций к deep copy входа до `LATEST_SCHEMA_VERSION=1` (0→1; identity для 1 с нормализацией float→int), возвращает `error_code`; будущие/отрицательные версии → `LOAD_UNSUPPORTED_VERSION` (без автоподгрузки backup) с `found_version`, невалидные типы → `LOAD_INVALID_STRUCTURE`; общий `is_integral_int32` используется и в `SaveManager`. Интегрирован в `SaveManager._validate_payload` до валидации полей. Формат и `schema_version=1` сохранены; legacy-сейвы и явный `schema_version=0` грузятся через миграцию.
+- **Аудит:** независимый read-only аудит (Critical/High нет); исправлены Medium (будущая `schema_version` → `LOAD_UNSUPPORTED_VERSION` без отката на backup; синхронизация `save_manager`/`save_repository` через сеттер и инъекцию, UI читает ошибку репозитория) и Low/Nit (общий int32-хелпер, удалён магический сентинел, тесты deep-copy вложенных данных, точные статусы репозитория, файловые тесты schema edge cases/backup schema 0, коды ошибок в `SaveMigrations`, сброс `floor`/`gold` при новой игре).
+- **Тесты:** новые `test_save_migrations.gd` (35) и `test_save_repository.gd` (31; in-memory репозиторий, инъекция, обнуление stale `save_manager`, recovered notice, ошибка сохранения); `SaveMetadata` 104 (миграция schema 0, backup schema 0, future schema → unsupported без backup, файловые edge cases типов/границ); `SaveManager` 189 и остальные наборы без регрессий; всего **19 наборов — 1471 passed, 0 failed**.
+- **Проверено:** полный прогон 19 наборов — 1471 passed, 0 failed, exit 0; синтаксис затронутых скриптов и headless-сцена — exit 0; добавлены `.uid` новых скриптов.
+- **Ограничения:** слой `presentation` и клавиатурные привязки не выделены (TD-19 остаётся partial); вложенная схема `life.goals` / downgrade — TD-36; облачный репозиторий не реализуется без решения владельца.
+- **Следующий этап:** аудит diff TD-18/TD-19, затем TD-38 (память/отношения/инициативы и командирские инструменты в UI) или `presentation`-слой/клавиатурные привязки.
+
+---
+
 ## Шаблон записи
 
 ```markdown

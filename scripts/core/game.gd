@@ -612,5 +612,5 @@ func _on_save() -> void:
 	if saved_ok:
 		_append_log("Прогресс сохранён.")
 	else:
-		_append_log("[color=#ff9d9d]Не удалось сохранить прогресс: %s[/color]" % save_manager.last_save_error)
+		_append_log("[color=#ff9d9d]Не удалось сохранить прогресс: %s[/color]" % session.save_repository.last_save_error)
 	_refresh_ui()

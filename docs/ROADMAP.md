@@ -49,8 +49,8 @@
 - [x] Загрузчик контента из `data/heroes.json` с валидацией для стартового отряда (BUG-07 частично; враги/награды/формулы ещё в коде).
 - [ ] DTO/модель героя и единая нормализация — частично: загрузчик нормализует поля, доменной модели нет (BUG-16).
 - [x] Вынести параметры врагов, имена, награды и коэффициенты формул боя в `data/battle_rules.json` с валидацией (BUG-07 частично; формулы и fallback остаются в коде).
-- [ ] Постепенное выделение слоёв `scripts/domain`, `application`, `presentation`, `input`, `infrastructure` — частично: есть `application` (`game_session`, `battle_result_service`) и `infrastructure` (загрузчики); `game.gd` всё ещё совмещает UI и контроллер (BUG-27).
-- [ ] `SaveRepository` и версионирование с `schema_version`/метаданными, миграции — частично: `schema_version` и метаданные профиля добавлены в `SaveManager`, legacy v1 загружается; интерфейса `SaveRepository` и миграций будущих версий нет (BUG-24).
+- [ ] Постепенное выделение слоёв `scripts/domain`, `application`, `presentation`, `input`, `infrastructure` — частично: есть `domain` (character, guild), `application` (`game_session`, `battle_result_service`), `infrastructure` (загрузчики, `SaveRepository`, `SaveMigrations`) и `input`; `presentation` не выделен, `game.gd` всё ещё совмещает UI и контроллер (BUG-27, TD-19).
+- [x] `SaveRepository` и версионирование с `schema_version`/метаданными, миграции: `SaveRepository` выделен в `scripts/infrastructure` и реализуется `SaveManager`; `GameSession` использует подменяемый `save_repository`; `SaveMigrations` мигрирует legacy-схему 0→1 и отклоняет будущие/невалидные версии; `schema_version` и метаданные профиля сохраняются (BUG-24, TD-18/TD-19; остатки — `presentation` и клавиатурные привязки).
 - [x] Базовый слой команд ввода `InputAdapter` для кнопок (BUG-26; клавиатурные привязки и жесты не добавлены).
 - [x] Жизненный цикл приложения: сохранение при сворачивании/закрытии/Back (BUG-18; проверено симуляцией уведомления в тесте, на Android-устройстве не проверялось).
 
