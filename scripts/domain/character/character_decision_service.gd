@@ -35,8 +35,12 @@ func choose_attack_target(actor: Dictionary, allies: Array[Dictionary], enemies:
 	var empathy := int(traits.get("empathy", 50))
 	var stress := int(state.get("stress", 0))
 	var confidence := int(state.get("confidence", 50))
+	var defeat_memory_weight := _defeat_memory_weight(life["memories"])
 	var threat_factor := (0.2 + float(caution) / 100.0 * 0.6 + float(courage) / 100.0 * 0.2) * (1.0 - float(stress) / 200.0)
+	threat_factor *= 1.0 + 0.2 * defeat_memory_weight
+	var ally_bond_weight := _wounded_ally_bond_weight(actor_id, allies, life["relationships"])
 	var ally_needs_help := _has_wounded_ally(actor_id, allies)
+	var protection_factor := float(empathy) / 100.0 * 0.5 + ally_bond_weight * 0.5
 	var hero_attack := int(actor.get("attack", 0))
 	var best_enemy: Dictionary = living_enemies[0]
 	var best_components := {}
@@ -57,8 +61,8 @@ func choose_attack_target(actor: Dictionary, allies: Array[Dictionary], enemies:
 		var hp_ratio := clampf(float(enemy_hp) / float(enemy_max_hp), 0.0, 1.0)
 		var weakness_score := (1.0 - hp_ratio) * 12.0 * (0.5 + float(ambition) / 100.0)
 		var protection_score := 0.0
-		if ally_needs_help:
-			protection_score = clampf(float(enemy_attack) * 3.0, 0.0, 100.0) * (float(empathy) / 100.0) * 0.5
+		if ally_needs_help and protection_factor > 0.0:
+			protection_score = clampf(float(enemy_attack) * 3.0, 0.0, 100.0) * protection_factor
 		var total := finish_score + threat_score + weakness_score + protection_score
 		var reason := _pick_reason(finish_score, protection_score, threat_score, weakness_score)
 		var components := {
@@ -84,17 +88,47 @@ func _get_life(actor: Dictionary) -> Dictionary:
 
 func _has_wounded_ally(actor_id: String, allies: Array[Dictionary]) -> bool:
 	for ally in allies:
-		if typeof(ally) != TYPE_DICTIONARY:
-			continue
-		if String(ally.get("id", "")) == actor_id:
-			continue
-		if not bool(ally.get("alive", true)) or int(ally.get("hp", 1)) <= 0:
-			continue
-		var max_hp := maxi(1, int(ally.get("max_hp", 1)))
-		var ratio := float(int(ally.get("hp", 0))) / float(max_hp)
-		if ratio < LOW_ALLY_HP_RATIO:
+		if _is_wounded_ally(actor_id, ally):
 			return true
 	return false
+
+func _is_wounded_ally(actor_id: String, ally: Dictionary) -> bool:
+	if typeof(ally) != TYPE_DICTIONARY:
+		return false
+	if String(ally.get("id", "")) == actor_id:
+		return false
+	if not bool(ally.get("alive", true)) or int(ally.get("hp", 1)) <= 0:
+		return false
+	var max_hp := maxi(1, int(ally.get("max_hp", 1)))
+	var ratio := float(int(ally.get("hp", 0))) / float(max_hp)
+	return ratio < LOW_ALLY_HP_RATIO
+
+func _defeat_memory_weight(memories: Array) -> float:
+	var total := 0.0
+	for record in memories:
+		if typeof(record) != TYPE_DICTIONARY:
+			continue
+		var memory: Dictionary = record
+		var memory_type := String(memory.get("type", ""))
+		if memory_type == "defeat" or memory_type == "humiliation" or memory_type == "injustice":
+			total += float(clampi(int(memory.get("importance", 0)), 0, 100))
+	return clampf(total / 100.0, 0.0, 1.0)
+
+func _wounded_ally_bond_weight(actor_id: String, allies: Array[Dictionary], relationships: Dictionary) -> float:
+	var max_bond := 0.0
+	for ally in allies:
+		if not _is_wounded_ally(actor_id, ally):
+			continue
+		var other_id := String(ally.get("id", ""))
+		if not relationships.has(other_id):
+			continue
+		var rel_value: Variant = relationships[other_id]
+		if typeof(rel_value) != TYPE_DICTIONARY:
+			continue
+		var rel: Dictionary = rel_value
+		var bond := (float(rel.get("trust", 0)) + float(rel.get("affection", 0)) + float(rel.get("gratitude", 0))) / 300.0
+		max_bond = maxf(max_bond, clampf(bond, 0.0, 1.0))
+	return max_bond
 
 func _pick_reason(finish_score: float, protection_score: float, threat_score: float, weakness_score: float) -> String:
 	if finish_score > 0.0 and finish_score >= protection_score and finish_score >= threat_score and finish_score >= weakness_score:

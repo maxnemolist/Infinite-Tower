@@ -24,6 +24,8 @@ func _run_tests() -> void:
 	_test_dead_enemies_are_ignored()
 	_test_deterministic_and_pure()
 	_test_hero_without_life_uses_defaults()
+	_test_defeat_memory_increases_threat()
+	_test_relationship_increases_ally_protection()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -182,3 +184,46 @@ func _test_hero_without_life_uses_defaults() -> void:
 	_check(String(result["actor_id"]) == "legacy", "legacy: actor id")
 	_check(String(result["target_id"]) == "e1", "legacy: default decision still picks threat")
 	_check(not hero.has("life"), "legacy: decision does not mutate actor")
+
+func _test_defeat_memory_increases_threat() -> void:
+	var without_memory := _make_hero("h001", 10)
+	var with_memory := _make_hero("h001", 10)
+	with_memory["life"]["memories"] = [
+		{"type": "defeat", "participants": [], "game_time": 1, "valence": -30, "importance": 100, "context": "battle_defeat"}
+	]
+	var enemies: Array[Dictionary] = [_make_enemy("e0", 50, 20), _make_enemy("e1", 50, 5)]
+	var base_result: Dictionary = _service.choose_attack_target(without_memory, [without_memory], enemies)
+	var memory_result: Dictionary = _service.choose_attack_target(with_memory, [with_memory], enemies)
+	var base_threat := float((base_result["scores"]["e0"] as Dictionary)["threat"])
+	var memory_threat := float((memory_result["scores"]["e0"] as Dictionary)["threat"])
+	_check(memory_threat > base_threat, "memory: defeat memory increases threat caution")
+	_check(is_equal_approx(memory_threat, base_threat * 1.2), "memory: full defeat memory adds 20 percent")
+	_check(String(memory_result["target_id"]) == "e0", "memory: dangerous target still chosen")
+	var positive_memory := _make_hero("h001", 10)
+	positive_memory["life"]["memories"] = [
+		{"type": "victory", "participants": [], "game_time": 1, "valence": 40, "importance": 100, "context": "battle_victory"}
+	]
+	var positive_result: Dictionary = _service.choose_attack_target(positive_memory, [positive_memory], enemies)
+	var positive_threat := float((positive_result["scores"]["e0"] as Dictionary)["threat"])
+	_check(is_equal_approx(positive_threat, base_threat), "memory: positive memory does not add defeat caution")
+
+func _test_relationship_increases_ally_protection() -> void:
+	var hero_no_bond := _make_hero("h001", 5, {"caution": 10, "courage": 10, "ambition": 10, "empathy": 50})
+	var hero_bond := _make_hero("h001", 5, {"caution": 10, "courage": 10, "ambition": 10, "empathy": 50})
+	hero_bond["life"]["relationships"] = {"h002": {"trust": 100, "affection": 100, "gratitude": 100}}
+	_check(bool(_model.validate(hero_bond["life"], "h001")["ok"]), "relationship: fixture life is valid")
+	var wounded := _make_hero("h002", 10)
+	wounded["hp"] = 10
+	wounded["max_hp"] = 100
+	var allies: Array[Dictionary] = []
+	var enemies: Array[Dictionary] = [_make_enemy("e0", 50, 25)]
+	allies = [hero_no_bond, wounded]
+	var no_bond_result: Dictionary = _service.choose_attack_target(hero_no_bond, allies, enemies)
+	allies = [hero_bond, wounded]
+	var bond_result: Dictionary = _service.choose_attack_target(hero_bond, allies, enemies)
+	var base_protection := float((no_bond_result["scores"]["e0"] as Dictionary)["protection"])
+	var bond_protection := float((bond_result["scores"]["e0"] as Dictionary)["protection"])
+	_check(bond_protection > base_protection, "relationship: bond increases ally protection score")
+	_check(is_equal_approx(bond_protection, base_protection * 3.0), "relationship: full bond triples protection factor")
+	_check(String(bond_result["reason"]) == "protect_allies", "relationship: protection becomes primary reason")
+	_check(String(no_bond_result["reason"]) == "counter_threat", "relationship: no bond keeps threat reason")
