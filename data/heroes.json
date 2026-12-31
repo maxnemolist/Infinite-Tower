@@ -43,7 +43,7 @@
         },
         "state": {"mood": 58, "stress": 12, "fatigue": 10, "confidence": 55, "satisfaction": 60, "trust_in_commander": 54, "motivation": 62},
         "goals": [
-          {"id": "goal_lira_horizons", "title": "Нанести на карту новые тропы Башни", "description": "Собрать сведения о неизвестных переходах и не дать отряду заблудиться.", "progress": 0, "status": "active", "trigger": "battle_victory", "progress_per_trigger": 20}
+          {"id": "goal_lira_horizons", "title": "Нанести на карту новые тропы Башни", "description": "Собрать сведения о неизвестных переходах и не дать отряду заблудиться.", "progress": 0, "status": "active", "trigger": "explore", "progress_per_trigger": 20}
         ]
       }
     },
@@ -66,7 +66,7 @@
         },
         "state": {"mood": 55, "stress": 22, "fatigue": 18, "confidence": 66, "satisfaction": 50, "trust_in_commander": 48, "motivation": 68},
         "goals": [
-          {"id": "goal_elvin_runes", "title": "Разгадать письмена Башни", "description": "Найти источник древних знаков и понять, кто оставил их на этажах.", "progress": 0, "status": "active", "trigger": "battle_victory", "progress_per_trigger": 20}
+          {"id": "goal_elvin_runes", "title": "Разгадать письмена Башни", "description": "Найти источник древних знаков и понять, кто оставил их на этажах.", "progress": 0, "status": "active", "trigger": "study", "progress_per_trigger": 20}
         ]
       }
     },

@@ -26,6 +26,7 @@ func _init() -> void:
 func _run_tests() -> void:
 	_test_content_hero_life_roundtrip()
 	_test_legacy_save_gets_default_life()
+	_test_legacy_goal_format_normalized()
 	_test_invalid_life_is_rejected()
 
 func _check(condition: bool, message: String) -> void:
@@ -138,6 +139,30 @@ func _test_legacy_save_gets_default_life() -> void:
 	_check(manager.last_load_status == SaveManagerScript.LOAD_OK, "legacy: reload OK")
 	var reloaded_heroes: Array = reloaded.get("heroes", [])
 	_check(reloaded_heroes.size() == 1 and (reloaded_heroes[0] as Dictionary).has("life"), "legacy: life persisted after migration")
+
+func _test_legacy_goal_format_normalized() -> void:
+	_cleanup()
+	var hero := _legacy_hero()
+	hero["life"] = {
+		"goals": [{"id": "g_old", "title": "Старая цель", "description": "Без триггера", "progress": 40, "status": "active"}]
+	}
+	if not _write_raw(JSON.stringify({"version": 1, "heroes": [hero], "floor": 1, "gold": 100})):
+		return
+	var manager = SaveManagerScript.new(TEST_PATH)
+	var loaded: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManagerScript.LOAD_OK, "legacy goal: load OK")
+	var loaded_heroes: Array = loaded.get("heroes", [])
+	_check(loaded_heroes.size() == 1, "legacy goal: one hero")
+	if loaded_heroes.size() == 1:
+		var goals: Array = ((loaded_heroes[0] as Dictionary).get("life", {}) as Dictionary).get("goals", [])
+		_check(goals.size() == 1, "legacy goal: goal preserved")
+		if goals.size() == 1:
+			var goal: Dictionary = goals[0]
+			_check(String(goal.get("id", "")) == "g_old", "legacy goal: id preserved")
+			_check(int(goal.get("progress", -1)) == 40, "legacy goal: progress preserved")
+			_check(String(goal.get("trigger", "x")) == "" and int(goal.get("progress_per_trigger", -1)) == 0, "legacy goal: trigger defaults normalized")
+	_check(manager.save_game({"heroes": loaded_heroes, "floor": 1, "gold": 100}), "legacy goal: save succeeds")
+	_check(manager.load_game().get("heroes", []).size() == 1, "legacy goal: reload OK")
 
 func _test_invalid_life_is_rejected() -> void:
 	_cleanup()

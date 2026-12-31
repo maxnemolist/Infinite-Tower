@@ -28,6 +28,10 @@ func _run_tests() -> void:
 	_test_manual_goal_progress()
 	_test_fail_goal()
 	_test_add_goal_limits()
+	_test_inactive_goal_slot_reuse()
+	_test_active_goal_at_100_completes_on_event()
+	_test_activity_triggers_are_not_events()
+	_test_failed_operations_do_not_create_life()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -296,3 +300,61 @@ func _test_add_goal_limits() -> void:
 	_check(not _service.add_goal(hero, {"id": "g6", "title": "Цель 6"}), "add goal: limit enforced")
 	var hero2 := _make_hero("h002")
 	_check(not _service.add_goal(hero2, {"id": "g7", "title": "Плохой триггер", "trigger": "bad", "progress_per_trigger": 10}), "add goal: invalid trigger rejected")
+
+func _test_inactive_goal_slot_reuse() -> void:
+	var hero := _make_hero("h001")
+	var failed_first := {"id": "g1", "title": "Цель 1"}
+	_check(_service.add_goal(hero, failed_first), "slot: add first goal")
+	_check(_service.fail_goal(hero, "g1"), "slot: fail first goal")
+	for i in range(2, 6):
+		_check(_service.add_goal(hero, {"id": "g%d" % i, "title": "Цель %d" % i}), "slot: add active #%d" % i)
+	_check((hero["life"]["goals"] as Array).size() == CharacterLifeModel.MAX_GOALS, "slot: full at max")
+	_check(not _service.remove_goal(hero, "g2"), "slot: active goal cannot be removed")
+	_check(_service.remove_goal(hero, "g1"), "slot: inactive goal can be removed")
+	_check((hero["life"]["goals"] as Array).size() == 4, "slot: removal frees space")
+	_check(not _service.remove_goal(hero, "g1"), "slot: removed goal cannot be removed twice")
+	_check(not _service.remove_goal(hero, ""), "slot: empty goal id rejected")
+	_check(_service.add_goal(hero, {"id": "g6", "title": "Цель 6"}), "slot: new goal fits after removal")
+	_check(_service.fail_goal(hero, "g6"), "slot: fail newest goal")
+	_check(_service.add_goal(hero, {"id": "g7", "title": "Цель 7"}), "slot: full list auto-archives oldest inactive goal")
+	var ids := []
+	for goal in hero["life"]["goals"]:
+		ids.append(String(goal["id"]))
+	_check(not ids.has("g6"), "slot: oldest inactive goal archived automatically")
+	_check(ids.has("g7"), "slot: new goal stored after auto-archive")
+	_check(not _service.add_goal(hero, {"id": "g8", "title": "Цель 8"}), "slot: all-active list still rejects new goal")
+
+func _test_active_goal_at_100_completes_on_event() -> void:
+	var hero := _make_hero("h001")
+	_check(_service.add_goal(hero, {"id": "g_ready", "title": "Готова", "progress": 100, "trigger": "battle_victory", "progress_per_trigger": 20}), "at100: add active goal with progress 100")
+	var result: Dictionary = _service.apply_event(hero, {"type": "battle_victory", "game_time": 4})
+	_check(bool(result["applied"]), "at100: event applied")
+	_check((result["goals_completed"] as Array) == ["g_ready"], "at100: goal completed on matching event")
+	var goal: Dictionary = (hero["life"]["goals"] as Array)[0]
+	_check(String(goal["status"]) == "completed" and int(goal["progress"]) == 100, "at100: status completed and progress 100")
+	_check((hero["life"]["memories"] as Array).size() == 2, "at100: event memory plus achievement memory")
+	_check(int((hero["life"]["state"] as Dictionary)["confidence"]) == 56, "at100: event +4 and goal +2 confidence")
+	var entries: Array = result["goals_progressed"]
+	_check(entries.size() == 1 and bool((entries[0] as Dictionary)["completed"]), "at100: progressed entry marked completed")
+
+func _test_activity_triggers_are_not_events() -> void:
+	var hero := _make_hero("h001")
+	_check(_service.add_goal(hero, {"id": "g_study", "title": "Учиться", "trigger": "study", "progress_per_trigger": 30}), "activity: add study goal")
+	var event_result: Dictionary = _service.apply_event(hero, {"type": "study"})
+	_check(not bool(event_result["applied"]) and String(event_result["reason"]) == "unknown_event", "activity: study is not an apply_event event")
+	_check(int((hero["life"]["goals"] as Array)[0]["progress"]) == 0, "activity: progress unchanged after unknown event")
+	var manual: Dictionary = _service.progress_goal(hero, "g_study", 30, 2)
+	_check(bool(manual["ok"]) and int(manual["progress"]) == 30, "activity: manual progress works for study goal")
+
+func _test_failed_operations_do_not_create_life() -> void:
+	var legacy := {"id": "legacy", "name": "Без личности"}
+	_check(not _service.add_goal(legacy, {"id": "bad"}), "mutate: invalid goal rejected for legacy hero")
+	_check(not legacy.has("life"), "mutate: rejected add_goal does not attach default life")
+	_check(not bool(_service.progress_goal(legacy, "missing", 10)["ok"]), "mutate: missing goal rejected")
+	_check(not legacy.has("life"), "mutate: rejected progress_goal does not attach default life")
+	_check(not _service.fail_goal(legacy, "missing"), "mutate: missing goal fail rejected")
+	_check(not legacy.has("life"), "mutate: rejected fail_goal does not attach default life")
+	_check(not _service.remove_goal(legacy, "missing"), "mutate: missing goal remove rejected")
+	_check(not legacy.has("life"), "mutate: rejected remove_goal does not attach default life")
+	_check(_service.add_goal(legacy, {"id": "g1", "title": "Цель"}), "mutate: valid add_goal works for legacy hero")
+	_check(legacy.has("life") and (legacy["life"]["goals"] as Array).size() == 1, "mutate: successful add_goal attaches life")

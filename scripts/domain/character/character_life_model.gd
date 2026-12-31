@@ -6,6 +6,9 @@ const STATE_KEYS := ["mood", "stress", "fatigue", "confidence", "satisfaction", 
 const RELATIONSHIP_KEYS := ["trust", "respect", "affection", "rivalry", "tension", "gratitude"]
 const MEMORY_TYPES := ["aid", "betrayal", "victory", "defeat", "injustice", "recognition", "humiliation", "conflict", "reconciliation", "achievement", "revelation"]
 const GOAL_STATUSES := ["active", "completed", "failed"]
+# Event triggers are applied by CharacterLifeService.apply_event; activity triggers
+# (training/study/social/explore) drive CharacterInitiativeService and are advanced through
+# progress_goal or future guild simulation events.
 const GOAL_TRIGGERS := ["battle_victory", "battle_defeat", "commander_praise", "commander_unfair", "rest", "shared_training", "training", "study", "social", "explore"]
 const PERSONALITY_KEYS := ["traits", "values", "bio", "strengths", "weaknesses", "preferences"]
 const GOAL_KEYS := ["id", "title", "description", "progress", "status", "trigger", "progress_per_trigger"]
@@ -183,6 +186,8 @@ func _validate_goals(raw: Variant) -> Dictionary:
 			if typeof(item["status"]) != TYPE_STRING or not GOAL_STATUSES.has(String(item["status"])):
 				return {"ok": false, "error": "goal[%d].status недопустим" % index, "goals": []}
 			status = String(item["status"])
+		if status == "completed" and progress != 100:
+			return {"ok": false, "error": "goal[%d]: завершённая цель должна иметь progress 100" % index, "goals": []}
 		var trigger := ""
 		if item.has("trigger"):
 			if typeof(item["trigger"]) != TYPE_STRING:

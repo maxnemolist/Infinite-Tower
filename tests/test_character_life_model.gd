@@ -164,6 +164,7 @@ func _test_invalid_cases() -> void:
 	cases.append({"name": "goal progress step zero", "life": {"goals": [{"id": "g1", "title": "x", "trigger": "battle_victory", "progress_per_trigger": 0}]}})
 	cases.append({"name": "goal progress step above 100", "life": {"goals": [{"id": "g1", "title": "x", "trigger": "battle_victory", "progress_per_trigger": 101}]}})
 	cases.append({"name": "goal progress step not int", "life": {"goals": [{"id": "g1", "title": "x", "trigger": "battle_victory", "progress_per_trigger": "20"}]}})
+	cases.append({"name": "completed goal progress below 100", "life": {"goals": [{"id": "g1", "title": "x", "status": "completed", "progress": 50}]}})
 	cases.append({"name": "memories not array", "life": {"memories": {}}})
 	var many_memories: Array = []
 	for i in range(21):

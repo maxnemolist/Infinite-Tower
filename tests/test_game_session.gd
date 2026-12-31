@@ -79,7 +79,7 @@ func _test_battle_results_and_save() -> void:
 	_check(session.floor_number == 2 and session.gold == 135, "result: victory progress")
 	_check(_all_heroes_full(session.heroes), "result: heroes restored after victory")
 	_check(int(victory.get("life_events_applied", 0)) == 5, "result: life events applied to party")
-	_check(int(victory.get("goals_progressed", -1)) == 3, "result: victory progressed three personal goals")
+	_check(int(victory.get("goals_progressed", -1)) == 1, "result: victory progressed only the battle_victory goal")
 	_check(int(victory.get("goals_completed", -1)) == 0, "result: no goal completed in one victory")
 	var first_life: Dictionary = session.heroes[0].get("life", {})
 	_check(int((first_life.get("state", {}) as Dictionary).get("mood", 0)) == 67, "result: victory changed mood")

@@ -4,29 +4,46 @@ const CharacterLifeModel = preload("res://scripts/domain/character/character_lif
 const ALLOWED_TYPES := ["rest", "training", "study", "social", "explore"]
 const GOAL_BONUS_PER_GOAL := 50.0
 const MAX_GOAL_BONUS := 100.0
+const REASON_EXPLANATIONS := {
+	"advances_goal": "Выбирает занятие, продвигающее личную цель.",
+	"needs_rest": "Устал(а) и нуждается в отдыхе.",
+	"trains": "Хочет поддерживать форму тренировками.",
+	"studies": "Склонен(на) к учёбе и размышлениям.",
+	"socializes": "Ищет общения и поддержки товарищей.",
+	"explores": "Стремится к новым впечатлениям и открытиям.",
+	"no_options": "Нет доступных занятий.",
+	"no_valid_options": "Нет допустимых вариантов занятий.",
+	"available": "Доступное занятие."
+}
 
 var _model := CharacterLifeModel.new()
 
+# Deterministically picks one initiative among validated options without mutating inputs.
+# Options must have unique non-empty string ids, a type from ALLOWED_TYPES and a string label;
+# invalid options are skipped. Ties are resolved in favour of the first valid option.
 func choose_initiative(hero: Dictionary, options: Array[Dictionary]) -> Dictionary:
 	if options.is_empty():
-		return {
-			"action_id": "",
-			"type": "",
-			"label": "",
-			"score": 0.0,
-			"reason": "no_options",
-			"goal_id": "",
-			"components": {}
-		}
+		return _empty_result("no_options")
 	var life := _get_life(hero)
 	var base_scores := _base_scores(life)
 	var best_result := {}
 	var best_score := -1.0
+	var seen_ids := {}
 	for option in options:
 		if typeof(option) != TYPE_DICTIONARY:
 			continue
+		if typeof(option.get("id", null)) != TYPE_STRING:
+			continue
+		var option_id := String(option["id"]).strip_edges()
+		if option_id.is_empty() or seen_ids.has(option_id):
+			continue
 		var option_type := String(option.get("type", ""))
-		var type_score := float(base_scores.get(option_type, 0.0)) if ALLOWED_TYPES.has(option_type) else 0.0
+		if not ALLOWED_TYPES.has(option_type):
+			continue
+		if typeof(option.get("label", null)) != TYPE_STRING:
+			continue
+		seen_ids[option_id] = true
+		var type_score := float(base_scores.get(option_type, 0.0))
 		var goal_match := _matching_goal(life, option_type)
 		var goal_count := int(goal_match["count"])
 		var goal_bonus := minf(MAX_GOAL_BONUS, GOAL_BONUS_PER_GOAL * float(goal_count))
@@ -34,11 +51,12 @@ func choose_initiative(hero: Dictionary, options: Array[Dictionary]) -> Dictiona
 		var components := {"type_score": type_score, "goal_bonus": goal_bonus}
 		var reason := "advances_goal" if goal_bonus > 0.0 else _reason_for_type(option_type)
 		var candidate := {
-			"action_id": String(option.get("id", "")),
+			"action_id": option_id,
 			"type": option_type,
-			"label": String(option.get("label", "")),
+			"label": String(option["label"]),
 			"score": total,
 			"reason": reason,
+			"explanation": String(REASON_EXPLANATIONS.get(reason, REASON_EXPLANATIONS["available"])),
 			"goal_id": String(goal_match["goal_id"]),
 			"components": components
 		}
@@ -46,16 +64,20 @@ func choose_initiative(hero: Dictionary, options: Array[Dictionary]) -> Dictiona
 			best_score = total
 			best_result = candidate
 	if best_result.is_empty():
-		return {
-			"action_id": "",
-			"type": "",
-			"label": "",
-			"score": 0.0,
-			"reason": "no_valid_options",
-			"goal_id": "",
-			"components": {}
-		}
+		return _empty_result("no_valid_options")
 	return best_result
+
+func _empty_result(reason: String) -> Dictionary:
+	return {
+		"action_id": "",
+		"type": "",
+		"label": "",
+		"score": 0.0,
+		"reason": reason,
+		"explanation": String(REASON_EXPLANATIONS.get(reason, "")),
+		"goal_id": "",
+		"components": {}
+	}
 
 func _get_life(hero: Dictionary) -> Dictionary:
 	var result := _model.validate(hero.get("life", null), String(hero.get("id", "")))
@@ -106,6 +128,8 @@ func _matching_goal(life: Dictionary, option_type: String) -> Dictionary:
 			first_goal_id = String(goal.get("id", ""))
 	return {"count": count, "goal_id": first_goal_id}
 
+# "shared_training" goals are advanced by group training events; a training initiative
+# counts as a candidate way to pursue them until guild simulation models group activities.
 func _trigger_matches(option_type: String, trigger: String) -> bool:
 	if option_type == "training":
 		return trigger == "training" or trigger == "shared_training"

@@ -22,6 +22,10 @@ func _run_tests() -> void:
 	_test_social_affinity()
 	_test_deterministic_and_pure()
 	_test_unknown_option_type_and_legacy_hero()
+	_test_invalid_options_rejected()
+	_test_inactive_goals_ignored()
+	_test_goal_id_prefers_highest_progress()
+	_test_training_matches_shared_training_goal()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -62,6 +66,7 @@ func _test_exhausted_hero_chooses_rest() -> void:
 	_check(String(result["action_id"]) == "opt_rest", "rest: exhausted hero chooses rest")
 	_check(String(result["type"]) == "rest", "rest: selected type")
 	_check(String(result["reason"]) == "needs_rest", "rest: reason")
+	_check(not String(result.get("explanation", "")).is_empty(), "rest: explanation present")
 	var components: Dictionary = result["components"]
 	_check(float(components.get("goal_bonus", -1.0)) == 0.0, "rest: no goal bonus")
 	_check(is_equal_approx(float(result["score"]), 59.5), "rest: score formula")
@@ -151,6 +156,67 @@ func _test_unknown_option_type_and_legacy_hero() -> void:
 	_check(String(result["reason"]) == "needs_rest", "legacy: default rest reason")
 	_check(not legacy.has("life"), "legacy: actor not mutated")
 	var unknown_result: Dictionary = _service.choose_initiative(legacy, [{"id": "opt_unknown", "type": "unknown", "label": "Неизвестно"}])
-	_check(String(unknown_result["action_id"]) == "opt_unknown", "unknown: option still returned")
-	_check(String(unknown_result["reason"]) == "available", "unknown: fallback reason")
+	_check(String(unknown_result["action_id"]) == "", "unknown: invalid option rejected")
+	_check(String(unknown_result["reason"]) == "no_valid_options", "unknown: no_valid_options reason")
 	_check(is_equal_approx(float(unknown_result["score"]), 0.0), "unknown: zero score")
+	_check(not String(unknown_result["explanation"]).is_empty(), "unknown: explanation present")
+
+func _test_invalid_options_rejected() -> void:
+	var goal_hero := _make_hero({}, {}, {}, [
+		{"id": "g_event", "title": "Победная цель", "trigger": "battle_victory", "progress_per_trigger": 20}
+	])
+	var options: Array[Dictionary] = [
+		{"id": "bad", "type": "battle_victory", "label": "Не активность"},
+		{"id": "", "type": "study", "label": "Пустой id"},
+		{"id": "bad_label", "type": "social", "label": 5},
+		{"id": "opt_rest", "type": "rest", "label": "Отдохнуть"},
+		{"id": "dup", "type": "rest", "label": "Первая"},
+		{"id": "dup", "type": "study", "label": "Дубликат id"}
+	]
+	var result: Dictionary = _service.choose_initiative(goal_hero, options)
+	_check(String(result["action_id"]) == "opt_rest", "invalid: unknown type cannot win via event goal bonus")
+	_check(String(result["reason"]) == "needs_rest", "invalid: valid option selected without goal bonus")
+	_check(String(result["goal_id"]) == "", "invalid: event-goal ignored for activity option")
+	var empty_id_only: Array[Dictionary] = [{"id": "  ", "type": "rest", "label": "Отдых"}]
+	var rejected: Dictionary = _service.choose_initiative(goal_hero, empty_id_only)
+	_check(String(rejected["reason"]) == "no_valid_options", "invalid: blank id rejected")
+	var non_string_id: Array[Dictionary] = [{"id": 5, "type": "rest", "label": "Отдых"}]
+	_check(String(_service.choose_initiative(goal_hero, non_string_id)["reason"]) == "no_valid_options", "invalid: non-string id rejected")
+
+func _test_inactive_goals_ignored() -> void:
+	var hero := _make_hero({}, {}, {}, [
+		{"id": "g_done", "title": "Завершена", "progress": 100, "status": "completed", "trigger": "rest", "progress_per_trigger": 25},
+		{"id": "g_failed", "title": "Провалена", "progress": 10, "status": "failed", "trigger": "rest", "progress_per_trigger": 25}
+	])
+	var options: Array[Dictionary] = [
+		{"id": "opt_rest", "type": "rest", "label": "Отдохнуть"},
+		{"id": "opt_study", "type": "study", "label": "Учиться"}
+	]
+	var result: Dictionary = _service.choose_initiative(hero, options)
+	_check(String(result["action_id"]) == "opt_study", "inactive goals: completed/failed goals give no bonus")
+	_check(String(result["reason"]) == "studies", "inactive goals: baseline reason")
+	_check(String(result["goal_id"]) == "", "inactive goals: no goal id reported")
+
+func _test_goal_id_prefers_highest_progress() -> void:
+	var hero := _make_hero({}, {}, {}, [
+		{"id": "g_low", "title": "Начата", "progress": 10, "status": "active", "trigger": "rest", "progress_per_trigger": 20},
+		{"id": "g_high", "title": "Почти готова", "progress": 40, "status": "active", "trigger": "rest", "progress_per_trigger": 20}
+	])
+	var options: Array[Dictionary] = [{"id": "opt_rest", "type": "rest", "label": "Отдохнуть"}]
+	var result: Dictionary = _service.choose_initiative(hero, options)
+	_check(String(result["action_id"]) == "opt_rest", "goal id: rest selected")
+	_check(String(result["goal_id"]) == "g_high", "goal id: most progressed matching goal reported")
+	_check(is_equal_approx(float(result["components"]["goal_bonus"]), 100.0), "goal id: two matching goals capped at 100")
+
+func _test_training_matches_shared_training_goal() -> void:
+	var hero := _make_hero({}, {}, {}, [
+		{"id": "g_shared", "title": "Общие занятия", "trigger": "shared_training", "progress_per_trigger": 25}
+	])
+	var options: Array[Dictionary] = [
+		{"id": "opt_train", "type": "training", "label": "Тренироваться"},
+		{"id": "opt_study", "type": "study", "label": "Учиться"}
+	]
+	var result: Dictionary = _service.choose_initiative(hero, options)
+	_check(String(result["action_id"]) == "opt_train", "shared training: training option satisfies shared_training goal")
+	_check(String(result["reason"]) == "advances_goal", "shared training: reason advances_goal")
+	_check(String(result["goal_id"]) == "g_shared", "shared training: goal id reported")

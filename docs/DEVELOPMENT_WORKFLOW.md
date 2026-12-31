@@ -127,7 +127,7 @@
 
 ### Текущее покрытие (на 2026-12-31)
 
-Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон: **976 passed, 0 failed** в 15 наборах.
+Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон: **1041 passed, 0 failed** в 15 наборах.
 
 | Набор | Что проверяет | Проверок |
 |---|---|---|
@@ -141,10 +141,10 @@
 | `tests/test_hero_content_loader.gd` | загрузка и валидация `data/heroes.json`, блока `life` и целей | 63 |
 | `tests/test_input_adapter.gd` | команды кнопок и payload | 9 |
 | `tests/test_project_settings.gd` | landscape, stretch/aspect, main scene | 5 |
-| `tests/test_character_life_model.gd` | схема личности, значения по умолчанию, валидация и нормализация (включая цели и триггеры) | 148 |
-| `tests/test_character_life_service.gd` | детерминированные события, память, отношения, `adjust_trait`, жизненный цикл целей | 147 |
-| `tests/test_character_persistence.gd` | сохранение/загрузка `life` и целей, legacy-миграция, отклонение невалидных данных | 41 |
-| `tests/test_character_initiative_service.gd` | детерминированный выбор инициативы по состоянию, целям и чертам | 30 |
+| `tests/test_character_life_model.gd` | схема личности, значения по умолчанию, валидация и нормализация (включая цели и триггеры) | 150 |
+| `tests/test_character_life_service.gd` | детерминированные события, память, отношения, `adjust_trait`, жизненный цикл целей, слоты и отказы | 186 |
+| `tests/test_character_persistence.gd` | сохранение/загрузка `life` и целей, legacy-миграция (включая старый формат целей), отклонение невалидных данных | 49 |
+| `tests/test_character_initiative_service.gd` | детерминированный выбор инициативы по состоянию, целям и чертам, валидация options, объяснимость | 46 |
 | `tests/test_character_decision_service.gd` | детерминированный выбор цели по личности/состоянию/союзникам/приказу/памяти/отношениям, чистота | 42 |
 
 Ручные проверки в графическом режиме и проверка на Android-устройстве остаются ручными; Android-сборка не настроена.
@@ -265,7 +265,7 @@ gh repo view maxnemolist/Infinite-Tower --json nameWithOwner,visibility,defaultB
 ### Godot и тесты
 
 - Godot 4.8 доступен только как `./Godot_v4.8-stable_win64.exe` в корне; в `PATH` отсутствует.
-- Headless-импорт и загрузка сцены выполняются успешно; суммарный прогон автотестов: `976 passed, 0 failed` (ожидаемые ERROR/WARNING от негативных сценариев).
+- Headless-импорт и загрузка сцены выполняются успешно; суммарный прогон автотестов: `1041 passed, 0 failed` (ожидаемые ERROR/WARNING от негативных сценариев).
 - Автотесты ядра, контента, сессии и smoke-потока добавлены в `tests/`; Android SDK/JDK и export templates не проверялись, Android-сборка не выполнялась.
 
 ### Продуктовые ограничения (из аудита, вне рамок настройки)

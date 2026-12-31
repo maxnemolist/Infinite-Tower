@@ -31,13 +31,16 @@ const EVENT_EFFECTS := {
 
 var model := CharacterLifeModel.new()
 
+# Applies a named life event once. The contract is at-most-once at the application layer:
+# repeating the same event applies its effects again (event_id deduplication is future work).
+# Activity goals (training/study/social/explore) are not events here; advance them with progress_goal.
 func apply_event(hero: Dictionary, event: Dictionary) -> Dictionary:
 	var event_type := String(event.get("type", ""))
 	if not EVENT_EFFECTS.has(event_type):
 		return {"applied": false, "type": event_type, "reason": "unknown_event", "state_changes": {}, "memory_added": false, "relationship_applied": false, "goals_progressed": [], "goals_completed": []}
 	var hero_id := String(hero.get("id", ""))
 	var effect: Dictionary = EVENT_EFFECTS[event_type]
-	var life: Dictionary = model.ensure_life(hero).duplicate(true)
+	var life: Dictionary = _copy_life(hero)
 	var state_effect: Dictionary = effect.get("state", {})
 	var state_changes := _add_state_delta(life, state_effect)
 	var relationship_applied := false
@@ -106,10 +109,11 @@ func apply_event(hero: Dictionary, event: Dictionary) -> Dictionary:
 
 func add_goal(hero: Dictionary, goal: Dictionary) -> bool:
 	var hero_id := String(hero.get("id", ""))
-	var life: Dictionary = model.ensure_life(hero).duplicate(true)
+	var life: Dictionary = _copy_life(hero)
 	var goals: Array = life["goals"]
 	if goals.size() >= CharacterLifeModel.MAX_GOALS:
-		return false
+		if not _remove_oldest_inactive_goal(goals):
+			return false
 	goals.append(goal.duplicate(true))
 	var validation := model.validate(life, hero_id)
 	if not bool(validation["ok"]):
@@ -117,11 +121,34 @@ func add_goal(hero: Dictionary, goal: Dictionary) -> bool:
 	hero["life"] = validation["life"]
 	return true
 
+func remove_goal(hero: Dictionary, goal_id: String) -> bool:
+	var hero_id := String(hero.get("id", ""))
+	var target_id := goal_id.strip_edges()
+	if target_id.is_empty():
+		return false
+	var life: Dictionary = _copy_life(hero)
+	var goals: Array = life["goals"]
+	for index in range(goals.size()):
+		var goal: Variant = goals[index]
+		if typeof(goal) != TYPE_DICTIONARY:
+			continue
+		if String(goal.get("id", "")) != target_id:
+			continue
+		if String(goal.get("status", "active")) == "active":
+			return false
+		goals.remove_at(index)
+		var validation := model.validate(life, hero_id)
+		if not bool(validation["ok"]):
+			return false
+		hero["life"] = validation["life"]
+		return true
+	return false
+
 func progress_goal(hero: Dictionary, goal_id: String, delta: int, game_time: int = 0) -> Dictionary:
 	var hero_id := String(hero.get("id", ""))
 	if goal_id.is_empty():
 		return {"ok": false, "reason": "empty_goal_id", "progress": 0, "completed": false, "state_changes": {}, "memory_added": false}
-	var life: Dictionary = model.ensure_life(hero).duplicate(true)
+	var life: Dictionary = _copy_life(hero)
 	var found := false
 	var goal: Dictionary = {}
 	for candidate in life["goals"]:
@@ -154,7 +181,7 @@ func fail_goal(hero: Dictionary, goal_id: String, game_time: int = 0) -> bool:
 	var hero_id := String(hero.get("id", ""))
 	if goal_id.is_empty():
 		return false
-	var life: Dictionary = model.ensure_life(hero).duplicate(true)
+	var life: Dictionary = _copy_life(hero)
 	var goal: Dictionary = {}
 	var found := false
 	for candidate in life["goals"]:
@@ -194,7 +221,7 @@ func update_relationship(hero: Dictionary, other_id_value: String, deltas: Dicti
 	for key in deltas.keys():
 		if not CharacterLifeModel.RELATIONSHIP_KEYS.has(key) or not model._is_integral_number(deltas[key]):
 			return false
-	var life: Dictionary = model.ensure_life(hero).duplicate(true)
+	var life: Dictionary = _copy_life(hero)
 	var rels: Dictionary = life["relationships"]
 	if not rels.has(other_id):
 		if rels.size() >= CharacterLifeModel.MAX_RELATIONSHIPS:
@@ -212,7 +239,7 @@ func update_relationship(hero: Dictionary, other_id_value: String, deltas: Dicti
 func adjust_trait(hero: Dictionary, trait_key: String, delta: int) -> bool:
 	if not CharacterLifeModel.TRAIT_KEYS.has(trait_key):
 		return false
-	var life: Dictionary = model.ensure_life(hero).duplicate(true)
+	var life: Dictionary = _copy_life(hero)
 	var traits: Dictionary = life["personality"]["traits"]
 	traits[trait_key] = clampi(int(traits.get(trait_key, CharacterLifeModel.DEFAULT_SCORE)) + delta, 0, 100)
 	var validation := model.validate(life, String(hero.get("id", "")))
@@ -220,6 +247,22 @@ func adjust_trait(hero: Dictionary, trait_key: String, delta: int) -> bool:
 		return false
 	hero["life"] = validation["life"]
 	return true
+
+func _copy_life(hero: Dictionary) -> Dictionary:
+	var result := model.validate(hero.get("life", null), String(hero.get("id", "")))
+	if bool(result["ok"]):
+		return (result["life"] as Dictionary).duplicate(true)
+	return model.default_life()
+
+func _remove_oldest_inactive_goal(goals: Array) -> bool:
+	for index in range(goals.size()):
+		var goal: Variant = goals[index]
+		if typeof(goal) != TYPE_DICTIONARY:
+			continue
+		if String(goal.get("status", "active")) != "active":
+			goals.remove_at(index)
+			return true
+	return false
 
 func _add_state_delta(life: Dictionary, deltas: Dictionary) -> Dictionary:
 	var changes := {}
@@ -247,7 +290,7 @@ func _advance_triggered_goals(life: Dictionary, hero_id: String, event_type: Str
 			continue
 		var before := int(goal.get("progress", 0))
 		var after := mini(100, before + step)
-		if after == before:
+		if after == before and after < 100:
 			continue
 		goal["progress"] = after
 		var entry := {"id": String(goal.get("id", "")), "progress": after, "delta": after - before, "completed": false}
