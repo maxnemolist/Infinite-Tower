@@ -59,6 +59,8 @@ var hero_scroll: ScrollContainer
 var hero_container: VBoxContainer
 var hero_detail_portrait: TextureRect
 var hero_detail_label: Label
+var collection_summary_label: Label
+var collection_container: VBoxContainer
 var center_scroll: ScrollContainer
 var enemy_container: VBoxContainer
 var mission_scroll: ScrollContainer
@@ -76,6 +78,8 @@ var claim_missions_button: Button
 var buy_button: Button
 var sell_button: Button
 var transfer_button: Button
+var promote_button: Button
+var demote_button: Button
 var praise_button: Button
 var reprimand_button: Button
 var rest_button: Button
@@ -285,6 +289,19 @@ func _build_columns() -> void:
 	hero_detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hero_detail_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	party_scroll_content.add_child(hero_detail_label)
+	# Коллекция героев (TD-45): все герои — отряд и резерв — с выбором карточки.
+	var collection_heading := _make_heading("КОЛЛЕКЦИЯ ГЕРОЕВ")
+	party_scroll_content.add_child(collection_heading)
+	collection_summary_label = Label.new()
+	collection_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	collection_summary_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	collection_summary_label.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
+	collection_summary_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
+	party_scroll_content.add_child(collection_summary_label)
+	collection_container = VBoxContainer.new()
+	collection_container.add_theme_constant_override("separation", 8)
+	collection_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	party_scroll_content.add_child(collection_container)
 
 	# --- Поле сражения -------------------------------------------------------
 	var center := _make_panel("ПОЛЕ СРАЖЕНИЯ")
@@ -369,6 +386,12 @@ func _build_columns() -> void:
 	controls_list.add_child(sell_button)
 	transfer_button = _make_button("Передать настой", InputAdapter.CMD_TRANSFER_ITEM, "transfer")
 	controls_list.add_child(transfer_button)
+	var roster_heading := _make_heading("Состав отряда")
+	controls_list.add_child(roster_heading)
+	promote_button = _make_button("Взять в отряд", InputAdapter.CMD_PROMOTE_RESERVE, "promote")
+	controls_list.add_child(promote_button)
+	demote_button = _make_button("В резерв", InputAdapter.CMD_DEMOTE_PARTY, "demote")
+	controls_list.add_child(demote_button)
 	var commander_heading := _make_heading("Влияние командира")
 	controls_list.add_child(commander_heading)
 	praise_button = _make_button("Похвалить", InputAdapter.CMD_PRAISE, "praise")
@@ -596,8 +619,8 @@ func render_hero_cards(display_heroes: Array, selected_id: String) -> void:
 		card.focus_mode = Control.FOCUS_NONE
 		card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		card.text = _hero_card_text(hero)
-		var hero_id := String(hero.get("id", ""))
-		card.icon = assets.hero_texture(hero_id, String(hero.get("class", "")), String(hero.get("rarity", "")))
+		var hero_id := _safe_text(hero.get("id", ""), "")
+		card.icon = assets.hero_texture(hero_id, _safe_text(hero.get("class", ""), ""), _safe_text(hero.get("rarity", ""), ""))
 		card.expand_icon = false
 		card.add_theme_constant_override("icon_max_width", CARD_PORTRAIT_MAX_WIDTH)
 		card.pressed.connect(_on_hero_card_pressed.bind(hero_id))
@@ -618,8 +641,89 @@ func highlight_selected(display_heroes: Array, selected_id: String) -> void:
 			var hero_variant: Variant = display_heroes[index]
 			var is_selected := false
 			if typeof(hero_variant) == TYPE_DICTIONARY:
-				is_selected = String((hero_variant as Dictionary).get("id", "")) == selected_id
+				is_selected = _safe_text((hero_variant as Dictionary).get("id", ""), "") == selected_id.strip_edges()
 			(card as Button).modulate = HERO_CARD_SELECTED_COLOR if is_selected else HERO_CARD_DEFAULT_COLOR
+
+func set_collection_summary(text: String) -> void:
+	if collection_summary_label != null:
+		collection_summary_label.text = text
+
+## Отрисовывает карточки коллекции (отряд и резерв) в порядке переданных
+## записей представления коллекции; выбор сообщает сигналом `hero_selected`.
+## Карточки — кнопки 48 px без фокуса с портретом героя.
+func render_collection(entries: Array, selected_id: String) -> void:
+	if collection_container == null:
+		return
+	_clear_children(collection_container)
+	for entry_variant in entries:
+		if typeof(entry_variant) != TYPE_DICTIONARY:
+			continue
+		var entry: Dictionary = entry_variant
+		var card := Button.new()
+		card.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		card.custom_minimum_size.y = UiTheme.MIN_TOUCH_TARGET
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.focus_mode = Control.FOCUS_NONE
+		card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		card.text = _collection_card_text(entry)
+		var hero_id := _safe_text(entry.get("hero_id", ""), "")
+		card.icon = assets.hero_texture(hero_id, _safe_text(entry.get("class", ""), ""), _safe_text(entry.get("rarity", ""), ""))
+		card.expand_icon = false
+		card.add_theme_constant_override("icon_max_width", CARD_PORTRAIT_MAX_WIDTH)
+		card.pressed.connect(_on_hero_card_pressed.bind(hero_id))
+		card.modulate = HERO_CARD_SELECTED_COLOR if hero_id == selected_id else HERO_CARD_DEFAULT_COLOR
+		collection_container.add_child(card)
+
+func highlight_collection_selected(entries: Array, selected_id: String) -> void:
+	if collection_container == null:
+		return
+	for index in range(entries.size()):
+		if index >= collection_container.get_child_count():
+			break
+		var card: Variant = collection_container.get_child(index)
+		if card is Button:
+			var entry_variant: Variant = entries[index]
+			var is_selected := false
+			if typeof(entry_variant) == TYPE_DICTIONARY:
+				is_selected = _safe_text((entry_variant as Dictionary).get("hero_id", ""), "") == selected_id.strip_edges()
+			(card as Button).modulate = HERO_CARD_SELECTED_COLOR if is_selected else HERO_CARD_DEFAULT_COLOR
+
+func _collection_card_text(entry: Dictionary) -> String:
+	var hero_name := _safe_text(entry.get("name", ""), "Герой")
+	var hero_class := _safe_text(entry.get("class", ""), "Герой")
+	var rarity := _safe_text(entry.get("rarity", ""), "")
+	var identity := hero_class if rarity.is_empty() else "%s · %s" % [hero_class, rarity]
+	var slot := maxi(0, _safe_int(entry.get("slot", 0), 0)) + 1
+	var raw_in_party: Variant = entry.get("in_party", null)
+	var in_party := bool(raw_in_party) if typeof(raw_in_party) == TYPE_BOOL else false
+	var location_text := ("Отряд · место %d" % slot) if in_party else ("Резерв · %d" % slot)
+	var duplicate_count := maxi(0, _safe_int(entry.get("duplicate_count", 0), 0))
+	if duplicate_count > 0:
+		location_text += " · дубликаты: %d" % duplicate_count
+	return "%s · %s\nУР. %d   HP %d/%d   ATK %d   DEF %d\n%s" % [
+		hero_name,
+		identity,
+		maxi(1, _safe_int(entry.get("level", 1), 1)),
+		maxi(0, _safe_int(entry.get("hp", 0), 0)),
+		maxi(0, _safe_int(entry.get("max_hp", 0), 0)),
+		maxi(0, _safe_int(entry.get("attack", 0), 0)),
+		maxi(0, _safe_int(entry.get("defense", 0), 0)),
+		location_text,
+	]
+
+func _safe_text(value: Variant, fallback: String) -> String:
+	if typeof(value) == TYPE_STRING:
+		var text := String(value).strip_edges()
+		if not text.is_empty():
+			return text
+	return fallback
+
+func _safe_int(value: Variant, fallback: int) -> int:
+	if typeof(value) == TYPE_INT:
+		return int(value)
+	if typeof(value) == TYPE_FLOAT and is_finite(float(value)):
+		return int(value)
+	return fallback
 
 func _hero_card_text(hero: Dictionary) -> String:
 	var hero_name := String(hero.get("name", "Герой"))

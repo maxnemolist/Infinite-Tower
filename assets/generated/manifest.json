@@ -2,7 +2,7 @@
   "schema_version": 1,
   "generator": "tools/build_placeholder_assets.gd",
   "note": "Original procedural placeholder art. Regenerate with tools/build_placeholder_assets.gd; runtime falls back to ProceduralArt if a file is missing.",
-  "asset_count": 34,
+  "asset_count": 36,
   "assets": [
     {
       "path": "res://assets/generated/backgrounds/tower_banner.png",
@@ -35,6 +35,14 @@
       "height": 32,
       "sha256": "f6428e506431853e22070241d9608f4065660397eaecce56f860654143ad448c",
       "pixel_sha256": "20c3806a18c2ab2d48763db77afa1b36e783fb015c79c06f0df8a27936085973"
+    },
+    {
+      "path": "res://assets/generated/icons/demote.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "32a171d7d781817824a091b0ea97818093e4a336a8bac2e7b3622bc0a2820270",
+      "pixel_sha256": "0a2a42dbb0314c6c5daa891bbd8589e634ed10f7a7e28540a627ee75a39b33ee"
     },
     {
       "path": "res://assets/generated/icons/floor.png",
@@ -107,6 +115,14 @@
       "height": 32,
       "sha256": "35f850d9c0245843bb9a711ee1c810c18b7c3916dea7db0a8939e36c7ec62e0b",
       "pixel_sha256": "d173b2124111ce5920ff66e5b3c19f29956d523d373c952e3243fe44955d3e6c"
+    },
+    {
+      "path": "res://assets/generated/icons/promote.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "e6c246d12bb21c1b7ca69fbb53bd2c1e55777c905b965e6ac447967ecd9d2445",
+      "pixel_sha256": "dce624347a19af329194a75c9e4bbef428787a21ce45ac153420a55a8051e0ad"
     },
     {
       "path": "res://assets/generated/icons/reprimand.png",

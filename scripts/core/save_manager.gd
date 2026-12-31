@@ -230,7 +230,10 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 		normalized_heroes.append(normalized_hero)
 	var owned_ids := {}
 	for normalized_hero in normalized_heroes:
-		owned_ids[String(normalized_hero["id"]).strip_edges()] = true
+		var normalized_id := String(normalized_hero["id"]).strip_edges()
+		if owned_ids.has(normalized_id):
+			return _invalid("дублирующийся id героя: %s" % normalized_id)
+		owned_ids[normalized_id] = true
 	var reserve_result := _validate_reserve(root.get("reserve", null), owned_ids)
 	if not bool(reserve_result["ok"]):
 		return _invalid(String(reserve_result["error"]))
@@ -556,6 +559,7 @@ func _validate_hero(raw: Variant, index: int) -> Dictionary:
 	if attack < 0 or defense < 0 or xp < 0:
 		return {"ok": false, "error": "у героя #%d отрицательные характеристики" % (index + 1), "hero": {}}
 	var normalized: Dictionary = hero.duplicate(true)
+	normalized["id"] = String(hero["id"]).strip_edges()
 	normalized["level"] = level
 	normalized["hp"] = hp
 	normalized["max_hp"] = max_hp

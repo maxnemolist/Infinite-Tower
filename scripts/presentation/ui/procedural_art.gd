@@ -78,8 +78,9 @@ const ENEMY_SPECS: Array[Dictionary] = [
 
 const ICON_NAMES: Array[String] = [
 	"start", "pause", "speed", "focus", "guild_day", "summon", "summon_multi",
-	"missions", "buy", "sell", "transfer", "praise", "reprimand", "rest",
-	"save", "floor", "gold", "guild", "party", "battle", "controls",
+	"missions", "buy", "sell", "transfer", "promote", "demote", "praise",
+	"reprimand", "rest", "save", "floor", "gold", "guild", "party", "battle",
+	"controls",
 ]
 
 # --- Публичный контракт -----------------------------------------------------
@@ -1170,6 +1171,18 @@ static func icon(icon_name: String) -> Image:
 			c.polygon([Vector2(21, 6), Vector2(21, 16), Vector2(28, 11)], accent)
 			c.line(Vector2(27, 21), Vector2(8, 21), 2.6, light)
 			c.polygon([Vector2(11, 16), Vector2(11, 26), Vector2(4, 21)], light)
+		"promote":
+			# Стрелка вверх из резерва в отряд: подъём к строю.
+			c.line(Vector2(16, 27), Vector2(16, 10), 3.0, accent)
+			c.polygon([Vector2(16, 4), Vector2(24.5, 13.5), Vector2(7.5, 13.5)], accent)
+			c.line(Vector2(7, 28), Vector2(25, 28), 2.4, light)
+			c.circle(16, 21.5, 2.2, gold)
+		"demote":
+			# Стрелка вниз из отряда в резерв: спуск в запас.
+			c.line(Vector2(16, 5), Vector2(16, 22), 3.0, light)
+			c.polygon([Vector2(16, 28), Vector2(24.5, 18.5), Vector2(7.5, 18.5)], light)
+			c.line(Vector2(7, 4), Vector2(25, 4), 2.4, accent)
+			c.circle(16, 10.5, 2.2, gold)
 		"praise":
 			c.line(Vector2(7, 18), Vector2(15, 10), 3.0, success)
 			c.line(Vector2(15, 10), Vector2(23, 18), 3.0, success)
