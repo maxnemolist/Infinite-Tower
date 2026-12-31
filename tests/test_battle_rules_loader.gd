@@ -65,15 +65,15 @@ func _valid_rules() -> Dictionary:
 		"enemy_hp_base": 55,
 		"enemy_hp_per_floor": 12,
 		"enemy_hp_per_index": 8,
-		"enemy_attack_base": 9,
-		"enemy_attack_per_floor": 2,
+		"enemy_attack_base": 8,
+		"enemy_attack_per_floor": 1,
 		"enemy_defense_base": 2,
 		"enemy_defense_per_floor": 1,
 		"enemy_names": ["Пещерный зверь", "Теневой охотник", "Страж руин"],
 		"reward_base_gold": 30,
 		"reward_gold_per_floor": 5,
-		"reward_base_xp": 60,
-		"reward_xp_per_floor": 15,
+		"reward_base_xp": 80,
+		"reward_xp_per_floor": 30,
 		"rpg_abilities_enabled": true,
 		"rpg_equipment_enabled": true,
 		"rpg_consumables_enabled": true,
@@ -91,12 +91,12 @@ func _test_real_rules_file() -> void:
 	_check(int(rules.get("enemy_count_base", 0)) == 3, "real rules: enemy count base")
 	_check(int(rules.get("reward_base_gold", 0)) == 30, "real rules: reward base gold")
 	_check(int(rules.get("reward_gold_per_floor", 0)) == 5, "real rules: reward per floor")
-	_check(int(rules.get("reward_base_xp", 0)) == 60, "real rules: reward base xp")
-	_check(int(rules.get("reward_xp_per_floor", 0)) == 15, "real rules: reward xp per floor")
-	# Балансовый проход (этап 17, docs/BALANCE_PASS.md): параметры врагов зафиксированы.
+	_check(int(rules.get("reward_base_xp", 0)) == 80, "real rules: reward base xp")
+	_check(int(rules.get("reward_xp_per_floor", 0)) == 30, "real rules: reward xp per floor")
+	# Балансовые проходы (этапы 17 и 21, docs/BALANCE_PASS.md): параметры врагов зафиксированы (hp_per_floor 12→10→12).
 	_check(int(rules.get("enemy_attack_base", 0)) == 8, "real rules: enemy attack base 8")
 	_check(int(rules.get("enemy_attack_per_floor", 0)) == 1, "real rules: enemy attack per floor 1")
-	_check(int(rules.get("enemy_hp_per_floor", 0)) == 10, "real rules: enemy hp per floor 10")
+	_check(int(rules.get("enemy_hp_per_floor", 0)) == 12, "real rules: enemy hp per floor 12")
 	_check(typeof(rules.get("rpg_abilities_enabled", null)) == TYPE_BOOL and bool(rules.get("rpg_abilities_enabled", false)), "real rules: rpg abilities enabled bool")
 	_check(typeof(rules.get("rpg_equipment_enabled", null)) == TYPE_BOOL and bool(rules.get("rpg_equipment_enabled", false)), "real rules: rpg equipment enabled bool")
 	_check(typeof(rules.get("rpg_consumables_enabled", null)) == TYPE_BOOL and bool(rules.get("rpg_consumables_enabled", false)), "real rules: rpg consumables enabled bool")

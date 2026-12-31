@@ -41,6 +41,7 @@ func _run_tests() -> void:
 	_test_progression_summary()
 	_test_catalogs_not_mutated()
 	_test_combat_growth()
+	_test_asi()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -571,3 +572,118 @@ func _test_catalogs_not_mutated() -> void:
 	_service.progression_summary(hero, _catalogs)
 	_service.spell_slots_for(hero, _catalogs)
 	_check(_snapshot(_catalogs) == snapshot, "catalogs: service does not mutate catalog data")
+
+func _test_asi() -> void:
+	# Воин 1→4: ASI на 4 уровне, STR 15→17 (наибольшая характеристика).
+	var warrior := _clone_hero("h001")
+	var r4: Dictionary = _service.apply_xp(warrior, 2700, _catalogs)
+	_check(bool(r4.get("ok", false)) and int(warrior.get("level", 0)) == 4, "asi: warrior reaches level 4")
+	var improvements: Array = r4.get("ability_score_improvements", [])
+	_check(improvements.size() == 1, "asi: one improvement at level 4")
+	if improvements.size() == 1:
+		var info: Dictionary = improvements[0]
+		_check(int(info.get("level", 0)) == 4 and String(info.get("ability_id", "")) == "STR" and int(info.get("amount", 0)) == 2 and int(info.get("score_before", 0)) == 15 and int(info.get("score_after", 0)) == 17, "asi: warrior STR 15 -> 17 at level 4")
+	var warrior_scores: Dictionary = (warrior["rpg"] as Dictionary)["ability_scores"]
+	_check(int(warrior_scores.get("STR", 0)) == 17 and int(warrior_scores.get("DEX", 0)) == 12, "asi: only chosen ability changed")
+	var level_ups: Array = r4.get("level_ups", [])
+	_check(level_ups.size() == 3, "asi: three level ups 1->4")
+	if level_ups.size() == 3:
+		_check(((level_ups[0] as Dictionary).get("asi_applied", {"x": 1}) as Dictionary).is_empty() and ((level_ups[1] as Dictionary).get("asi_applied", {"x": 1}) as Dictionary).is_empty(), "asi: levels 2-3 have no ASI applied")
+		_check(bool((level_ups[2] as Dictionary).get("ability_score_improvement", false)) and String(((level_ups[2] as Dictionary).get("asi_applied", {}) as Dictionary).get("ability_id", "")) == "STR", "asi: level 4 level_up carries asi_applied")
+	# Кастеры: заклинательная характеристика (Маг INT, Поддержка WIS); Лучник/Страж — наибольшая.
+	var mage := _clone_hero("h003")
+	var mage_report: Dictionary = _service.apply_xp(mage, 2700, _catalogs)
+	_check(bool(mage_report.get("ok", false)) and int(((mage["rpg"] as Dictionary)["ability_scores"] as Dictionary).get("INT", 0)) == 17, "asi: mage INT 15 -> 17 (spellcasting)")
+	var support := _clone_hero("h004")
+	var support_report: Dictionary = _service.apply_xp(support, 2700, _catalogs)
+	_check(bool(support_report.get("ok", false)) and int(((support["rpg"] as Dictionary)["ability_scores"] as Dictionary).get("WIS", 0)) == 17, "asi: support WIS 15 -> 17 (spellcasting)")
+	var archer := _clone_hero("h002")
+	var archer_report: Dictionary = _service.apply_xp(archer, 2700, _catalogs)
+	_check(bool(archer_report.get("ok", false)) and int(((archer["rpg"] as Dictionary)["ability_scores"] as Dictionary).get("DEX", 0)) == 17, "asi: archer DEX 15 -> 17")
+	var guardian := _clone_hero("h005")
+	var guardian_report: Dictionary = _service.apply_xp(guardian, 2700, _catalogs)
+	_check(bool(guardian_report.get("ok", false)) and int(((guardian["rpg"] as Dictionary)["ability_scores"] as Dictionary).get("STR", 0)) == 17, "asi: guardian STR 15 -> 17")
+	# Прыжок 1→5: ASI применяется один раз (только на 4 уровне).
+	var jumper := _clone_hero("h001")
+	var jump: Dictionary = _service.apply_xp(jumper, 6500, _catalogs)
+	var jump_improvements: Array = jump.get("ability_score_improvements", [])
+	_check(jump_improvements.size() == 1 and int((jump_improvements[0] as Dictionary).get("level", 0)) == 4 and int(((jumper["rpg"] as Dictionary)["ability_scores"] as Dictionary).get("STR", 0)) == 17, "asi: jump 1->5 applies ASI once")
+	# Потолок 20: 19 + 2 -> 20 (amount 1); 20 -> без изменений.
+	var cap_hero := _clone_hero("h001")
+	((cap_hero["rpg"] as Dictionary)["ability_scores"] as Dictionary)["STR"] = 19
+	var cap_report: Dictionary = _service.apply_xp(cap_hero, 2700, _catalogs)
+	var cap_improvements: Array = cap_report.get("ability_score_improvements", [])
+	_check(cap_improvements.size() == 1 and int((cap_improvements[0] as Dictionary).get("amount", 0)) == 1, "asi: cap 20 trims amount to 1")
+	_check(int(((cap_hero["rpg"] as Dictionary)["ability_scores"] as Dictionary).get("STR", 0)) == 20, "asi: capped score is 20")
+	var full_hero := _clone_hero("h001")
+	((full_hero["rpg"] as Dictionary)["ability_scores"] as Dictionary)["STR"] = 20
+	var full_report: Dictionary = _service.apply_xp(full_hero, 2700, _catalogs)
+	var fallback_improvements: Array = full_report.get("ability_score_improvements", [])
+	_check(fallback_improvements.size() == 1 and String((fallback_improvements[0] as Dictionary).get("ability_id", "")) == "CON" and int((fallback_improvements[0] as Dictionary).get("score_before", 0)) == 14 and int((fallback_improvements[0] as Dictionary).get("score_after", 0)) == 16, "asi: capped primary falls back to next highest (CON 14 -> 16)")
+	_check(int(((full_hero["rpg"] as Dictionary)["ability_scores"] as Dictionary).get("STR", 0)) == 20 and int(((full_hero["rpg"] as Dictionary)["ability_scores"] as Dictionary).get("CON", 0)) == 16, "asi: fallback changes only next highest ability")
+	_check(int(full_hero.get("level", 0)) == 4, "asi: fallback hero still reaches level 4")
+	# Заклинательная характеристика на 20: приоритет переходит к наибольшей другой.
+	var capped_mage := _clone_hero("h003")
+	((capped_mage["rpg"] as Dictionary)["ability_scores"] as Dictionary)["INT"] = 20
+	var capped_mage_report: Dictionary = _service.apply_xp(capped_mage, 2700, _catalogs)
+	var capped_mage_improvements: Array = capped_mage_report.get("ability_score_improvements", [])
+	_check(capped_mage_improvements.size() == 1 and String((capped_mage_improvements[0] as Dictionary).get("ability_id", "")) == "DEX" and int((capped_mage_improvements[0] as Dictionary).get("score_after", 0)) == 16, "asi: capped spellcasting falls back to next highest (mage DEX 14 -> 16)")
+	_check(int(((capped_mage["rpg"] as Dictionary)["ability_scores"] as Dictionary).get("INT", 0)) == 20 and int(((capped_mage["rpg"] as Dictionary)["ability_scores"] as Dictionary).get("DEX", 0)) == 16, "asi: capped mage INT unchanged, DEX raised")
+	# Все характеристики на 20: улучшение не применяется, asi_applied пуст.
+	var all_cap := _clone_hero("h001")
+	var all_cap_scores: Dictionary = (all_cap["rpg"] as Dictionary)["ability_scores"]
+	for ability_id in ["STR", "DEX", "CON", "INT", "WIS", "CHA"]:
+		all_cap_scores[ability_id] = 20
+	var all_cap_report: Dictionary = _service.apply_xp(all_cap, 2700, _catalogs)
+	_check((all_cap_report.get("ability_score_improvements", [1]) as Array).is_empty(), "asi: all abilities at 20 yields no improvement")
+	_check(((all_cap_report.get("level_ups", []) as Array)[2] as Dictionary).get("asi_applied", {"x": 1}).is_empty(), "asi: all abilities at 20 level_up asi_applied empty")
+	_check((all_cap_report.get("asi_levels", []) as Array) == [4] and int(all_cap.get("level", 0)) == 4, "asi: all cap still reports ASI level and level 4")
+	# Несколько ASI за один прыжок (синтетическая таблица до 9 уровня, ASI на 4 и 8):
+	# STR 15→17 на 4 ур., затем 17→19 на 8 ур.; две записи с уровнями 4 и 8.
+	var extended_catalogs: Dictionary = _catalogs.duplicate(true)
+	var raw_levels: Array = (extended_catalogs["progression"] as Dictionary)["levels"]
+	var template_level: Dictionary = (raw_levels[4] as Dictionary).duplicate(true)
+	for extra_level in range(6, 10):
+		var extra_entry: Dictionary = template_level.duplicate(true)
+		extra_entry["level"] = extra_level
+		extra_entry["xp_required"] = 6500 + (extra_level - 5) * 2500
+		extra_entry["proficiency_bonus"] = 3
+		extra_entry["ability_score_improvement"] = (extra_level == 8)
+		raw_levels.append(extra_entry)
+	(extended_catalogs["progression"] as Dictionary)["max_level"] = 9
+	var multi_asi := _clone_hero("h001")
+	var multi_report: Dictionary = _service.apply_xp(multi_asi, 6500 + 4 * 2500, extended_catalogs)
+	_check(bool(multi_report.get("ok", false)) and int(multi_asi.get("level", 0)) == 9, "asi: synthetic table reaches level 9")
+	var multi_improvements: Array = multi_report.get("ability_score_improvements", [])
+	_check(multi_improvements.size() == 2, "asi: jump 1->9 applies two ASIs")
+	if multi_improvements.size() == 2:
+		var first_asi: Dictionary = multi_improvements[0]
+		var second_asi: Dictionary = multi_improvements[1]
+		_check(int(first_asi.get("level", 0)) == 4 and String(first_asi.get("ability_id", "")) == "STR" and int(first_asi.get("score_before", 0)) == 15 and int(first_asi.get("score_after", 0)) == 17, "asi: first ASI at level 4 STR 15 -> 17")
+		_check(int(second_asi.get("level", 0)) == 8 and String(second_asi.get("ability_id", "")) == "STR" and int(second_asi.get("score_before", 0)) == 17 and int(second_asi.get("score_after", 0)) == 19, "asi: second ASI at level 8 STR 17 -> 19")
+	var multi_level_ups: Array = multi_report.get("level_ups", [])
+	_check(multi_level_ups.size() == 8, "asi: jump 1->9 has eight level ups")
+	if multi_level_ups.size() == 8:
+		_check(int((multi_level_ups[2] as Dictionary).get("level", 0)) == 4 and String(((multi_level_ups[2] as Dictionary).get("asi_applied", {}) as Dictionary).get("ability_id", "")) == "STR" and int(((multi_level_ups[2] as Dictionary).get("asi_applied", {}) as Dictionary).get("score_after", 0)) == 17, "asi: level 4 level_up carries first ASI")
+		_check(int((multi_level_ups[6] as Dictionary).get("level", 0)) == 8 and String(((multi_level_ups[6] as Dictionary).get("asi_applied", {}) as Dictionary).get("ability_id", "")) == "STR" and int(((multi_level_ups[6] as Dictionary).get("asi_applied", {}) as Dictionary).get("score_after", 0)) == 19, "asi: level 8 level_up carries second ASI")
+		_check(((multi_level_ups[3] as Dictionary).get("asi_applied", {"x": 1}) as Dictionary).is_empty() and ((multi_level_ups[4] as Dictionary).get("asi_applied", {"x": 1}) as Dictionary).is_empty() and ((multi_level_ups[5] as Dictionary).get("asi_applied", {"x": 1}) as Dictionary).is_empty(), "asi: non-ASI levels 5-7 have empty asi_applied")
+	_check(int(((multi_asi["rpg"] as Dictionary)["ability_scores"] as Dictionary).get("STR", 0)) == 19, "asi: multi-ASI final STR 19")
+	_check((_catalogs["progression"] as Dictionary)["max_level"] == 5, "asi: original catalogs not mutated by synthetic table")
+	# Нет ASI на уровнях 2-3; легаси/невалидный rpg без ASI.
+	var low := _clone_hero("h001")
+	var low_report: Dictionary = _service.apply_xp(low, 900, _catalogs)
+	_check(int(low.get("level", 0)) == 3 and (low_report.get("ability_score_improvements", [1]) as Array).is_empty() and (low_report.get("asi_levels", [1]) as Array).is_empty(), "asi: no ASI before level 4")
+	var legacy := _legacy_hero()
+	var legacy_report: Dictionary = _service.apply_xp(legacy, 2700, _catalogs)
+	_check(int(legacy.get("level", 0)) == 4 and (legacy_report.get("asi_levels", []) as Array) == [4] and (legacy_report.get("ability_score_improvements", [1]) as Array).is_empty() and not legacy.has("rpg"), "asi: legacy hero no ASI applied")
+	var bad_rpg := _clone_hero("h001")
+	(bad_rpg["rpg"] as Dictionary).erase("race_id")
+	var bad_report: Dictionary = _service.apply_xp(bad_rpg, 2700, _catalogs)
+	_check((bad_report.get("ability_score_improvements", [1]) as Array).is_empty() and int(bad_rpg.get("level", 0)) == 4, "asi: invalid rpg no ASI applied")
+	_check(int(((bad_rpg["rpg"] as Dictionary)["ability_scores"] as Dictionary).get("STR", 0)) == 15, "asi: invalid rpg scores unchanged")
+	# Каталоги не мутированы; _fail_result содержит пустой список улучшений.
+	var catalogs_before := _snapshot(_catalogs)
+	_service.apply_xp(_clone_hero("h001"), 6500, _catalogs)
+	_check(_snapshot(_catalogs) == catalogs_before, "asi: catalogs not mutated")
+	var fail: Dictionary = _service.apply_xp("bad", 100, _catalogs)
+	_check(fail.has("ability_score_improvements") and (fail.get("ability_score_improvements", null) as Array).is_empty(), "asi: fail result has empty improvements")

@@ -2,8 +2,8 @@ extends RefCounted
 
 const BASE_VICTORY_GOLD := 30
 const VICTORY_GOLD_PER_FLOOR := 5
-const BASE_VICTORY_XP := 60
-const VICTORY_XP_PER_FLOOR := 15
+const BASE_VICTORY_XP := 80
+const VICTORY_XP_PER_FLOOR := 30
 
 func victory_gold_reward(floor_number: int, rules: Dictionary = {}) -> int:
 	var base_gold := _rule_int(rules, "reward_base_gold", BASE_VICTORY_GOLD)
