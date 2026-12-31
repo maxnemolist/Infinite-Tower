@@ -96,7 +96,10 @@ func _test_ui() -> void:
 	broken.save_manager.save_path = SAVE_PATH
 	root.add_child(broken)
 	await process_frame
+	# Панель героя при старте уже запросила каталоги, поэтому меняем загрузчик и
+	# сбрасываем кэш сессии, чтобы воспроизвести недоступность RPG-каталогов.
 	broken.session._rpg_loader = BrokenRpgLoader.new()
+	broken.session._rpg_catalogs = {}
 	broken.battle_rules = {
 		"reward_base_gold": 0,
 		"reward_gold_per_floor": 0,
@@ -110,5 +113,8 @@ func _test_ui() -> void:
 	_check(not broken_log.contains("Опыт отряда:"), "ui broken: no xp grant line")
 	_check(int(broken.heroes[0].get("xp", -1)) == 0 and int(broken.heroes[0].get("level", 0)) == 1, "ui broken: hero progression unchanged")
 	_check(broken_log.contains("Прогресс сохранён."), "ui broken: autosave still works with valid SaveManager catalogs")
+	var broken_detail: String = broken.hero_detail_label.text
+	_check(broken_detail.contains("RPG-профиль") and broken_detail.contains("Народ: race_human"), "ui broken: RPG panel falls back to raw ids without catalogs")
+	_check(broken_detail.contains("СИЛ 15 (+2)") and not broken_detail.contains("к урону"), "ui broken: RPG panel uses base scores without bonuses")
 	broken.queue_free()
 	await process_frame
