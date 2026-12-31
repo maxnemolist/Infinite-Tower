@@ -252,7 +252,7 @@ func _refresh_hero_cards(display_heroes: Array[Dictionary]) -> void:
 		card.focus_mode = Control.FOCUS_NONE
 		card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var alive_text := "В строю" if bool(hero.get("alive", true)) else "Выведен из строя"
-		card.text = "%s · %s\nУР. %d   HP %d/%d   ATK %d   DEF %d\n%s" % [hero.name, hero.get("class", "Герой"), hero.level, hero.hp, hero.max_hp, hero.attack, hero.defense, alive_text]
+		card.text = "%s · %s\nУР. %d   ОПЫТ %d   HP %d/%d   ATK %d   DEF %d\n%s" % [hero.name, hero.get("class", "Герой"), hero.level, int(hero.get("xp", 0)), hero.hp, hero.max_hp, hero.attack, hero.defense, alive_text]
 		var hero_id := String(hero.get("id", ""))
 		card.pressed.connect(_select_hero.bind(hero_id))
 		if hero_id == selected_hero_id:
@@ -388,6 +388,41 @@ func _on_battle_finished(victory: bool) -> void:
 	if victory:
 		var reward := int(result.get("gold_reward", 0))
 		_append_log("Победа! Получено золото: %d. Открыт следующий этаж." % reward)
+		var xp_reward := int(result.get("xp_reward", 0))
+		if xp_reward > 0:
+			if bool(result.get("xp_skipped", false)):
+				_append_log("Опыт не начислен: RPG-каталоги недоступны.")
+			else:
+				_append_log("Опыт отряда: +%d (получено героям: %d)." % [xp_reward, int(result.get("xp_applied", 0))])
+				var xp_events: Variant = result.get("xp_events", [])
+				if typeof(xp_events) == TYPE_ARRAY:
+					for xp_event in (xp_events as Array):
+						if typeof(xp_event) != TYPE_DICTIONARY or not bool(xp_event.get("ok", false)):
+							continue
+						if int(xp_event.get("levels_gained", 0)) <= 0:
+							continue
+						var hero_name := String(xp_event.get("hero_name", "Герой"))
+						var level_ups: Variant = xp_event.get("level_ups", [])
+						if typeof(level_ups) == TYPE_ARRAY and not (level_ups as Array).is_empty():
+							for level_up in (level_ups as Array):
+								if typeof(level_up) != TYPE_DICTIONARY:
+									continue
+								var reached_level := int(level_up.get("level", 0))
+								if reached_level <= 0:
+									continue
+								_append_log("%s достигает уровня %d!" % [hero_name, reached_level])
+								var unlocked_names: Array[String] = []
+								for unlocked in (level_up.get("unlocked_abilities", []) as Array):
+									if typeof(unlocked) == TYPE_DICTIONARY:
+										var ability_name := String(unlocked.get("name", "")).strip_edges()
+										if not ability_name.is_empty():
+											unlocked_names.append(ability_name)
+								if not unlocked_names.is_empty():
+									_append_log("%s: новые способности — %s." % [hero_name, ", ".join(unlocked_names)])
+								if bool(level_up.get("ability_score_improvement", false)):
+									_append_log("%s: доступно улучшение характеристик (ASI)." % hero_name)
+						else:
+							_append_log("%s достигает уровня %d!" % [hero_name, int(xp_event.get("level_after", 0))])
 	else:
 		_append_log("Отряд не смог завершить испытание. Попробуйте снова.")
 	var progressed := int(result.get("goals_progressed", 0))
@@ -395,6 +430,7 @@ func _on_battle_finished(victory: bool) -> void:
 	if progressed > 0 or completed > 0:
 		_append_log("Личные цели отряда: прогресс %d, завершено %d." % [progressed, completed])
 	_on_save()
+	_refresh_ui()
 
 func _on_guild_day() -> void:
 	if battle_running:

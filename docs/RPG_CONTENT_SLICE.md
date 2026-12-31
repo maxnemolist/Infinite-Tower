@@ -104,7 +104,7 @@ python tools/dnd_convert.py --source <DND_Master_AI> --check
 ## 6. Что осталось (следующие этапы)
 
 1. ~~**RPG-профиль героя (этап 2):**~~ выполнено — `hero.rpg` в `data/heroes.json`, `RpgProfileModel`, `schema_version=2` + миграция v1→v2, legacy-восстановление, roundtrip-тесты (`docs/RPG_PROFILE_INTEGRATION.md`). `life` не смешивается с `rpg`.
-2. **Прогрессия (этап 3):** начисление XP/уровней по `progression.json` через `GameSession`, выдача способностей с учётом `min_level`.
+2. ~~**Прогрессия (этап 3):**~~ выполнено — `RpgProgressionService`, XP за победы, уровни/способности по `min_level`, ячейки, сохранение и UI (`docs/HERO_PROGRESSION.md`).
 3. **Боевая адаптация (этап 4):** поэтапное подключение способностей/состояний/AC к `BattleManager` и `CharacterDecisionService` при сохранении текущих тестов боя.
 4. **Предметы и экипировка (этап 5).**
 5. **Мир и гильдия (этап 6).** Расширение каталогов (18 навыков, 31 класс, 68 заклинаний, 29 архетипов и т.д.) — по мере появления механик, без раздувания среза.
@@ -112,6 +112,6 @@ python tools/dnd_convert.py --source <DND_Master_AI> --check
 ## 7. Проверки
 
 - `tests/test_rpg_catalog_loader.gd` — загрузка реальных каталогов, состав/значения/типы (включая `min_level` и `adaptation`), manifest/атрибуция/`file_sha256`, перекрёстные ссылки, отсутствие локальных путей/runtime-зависимости, негативные manifest- и catalog-кейсы, позитивные фикстуры (`condition_apply` в состояниях, `spell_grant` в заклинаниях, пустые ячейки кастера, `reach`); изолированный `user://rpg_catalog_tests`, очистка после прогона.
-- Полный прогон 23 наборов на 2026-12-31: **2767 passed, 0 failed**, все exit 0 (`test_rpg_catalog_loader.gd` — 613; этап 2 добавил `test_rpg_profile_model.gd` 319 и `test_rpg_persistence.gd` 84, `test_hero_content_loader.gd` 135).
+- Полный прогон 26 наборов на 2026-12-31: **3273 passed, 0 failed**, все exit 0 (`test_rpg_catalog_loader.gd` — 613; этап 2 добавил `test_rpg_profile_model.gd` 319 и `test_rpg_persistence.gd` 84, `test_hero_content_loader.gd` 135; этап 3 — `test_rpg_progression_service.gd` 345, `test_progression_persistence.gd` 118, `test_progression_ui.gd` 24).
 - `--headless --path . --quit-after 10` и `--resolution 800x450` — exit 0.
 - `tools/dnd_convert.py --check` — «catalogs up to date (13 files)», exit 0.

@@ -1,0 +1,114 @@
+extends SceneTree
+
+const SaveManagerScript = preload("res://scripts/core/save_manager.gd")
+const SAVE_DIR := "user://progression_ui_tests"
+const SAVE_PATH := "user://progression_ui_tests/progression_ui_save.json"
+
+var _passed := 0
+var _failed := 0
+
+class BrokenRpgLoader:
+	var last_error := "fake rpg catalogs failure"
+	func load_all(_base_dir: String = "") -> Dictionary:
+		return {}
+
+func _init() -> void:
+	call_deferred("_run")
+
+func _run() -> void:
+	var dir_error := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SAVE_DIR))
+	if dir_error != OK and DirAccess.open(SAVE_DIR) == null:
+		printerr("FAIL: unable to create test directory %s (error %d)" % [SAVE_DIR, dir_error])
+		quit(1)
+		return
+	_cleanup()
+	await process_frame
+	await _test_ui()
+	_cleanup()
+	print("\nProgressionUI tests: %d passed, %d failed" % [_passed, _failed])
+	quit(1 if _failed > 0 else 0)
+
+func _check(condition: bool, message: String) -> void:
+	if condition:
+		_passed += 1
+	else:
+		_failed += 1
+		printerr("FAIL: " + message)
+
+func _cleanup() -> void:
+	var dir := DirAccess.open(SAVE_DIR)
+	if dir == null:
+		return
+	for file_name in dir.get_files():
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE_DIR + "/" + file_name))
+
+func _test_ui() -> void:
+	var scene: PackedScene = load("res://scenes/main.tscn")
+	_check(scene != null, "ui: main scene loads")
+	if scene == null:
+		return
+	var game = scene.instantiate()
+	game.save_manager.save_path = SAVE_PATH
+	root.add_child(game)
+	await process_frame
+	_check(game.hero_container.get_child_count() == 5, "ui: five hero cards")
+	var initial_card := game.hero_container.get_child(0) as Button
+	_check(initial_card != null and initial_card.text.contains("ОПЫТ 0"), "ui: initial card shows xp 0")
+	_check(initial_card != null and initial_card.text.contains("УР. 1"), "ui: initial card shows level 1")
+
+	game.battle_rules = {
+		"reward_base_gold": 5,
+		"reward_gold_per_floor": 0,
+		"reward_base_xp": 6500,
+		"reward_xp_per_floor": 0
+	}
+	game._on_battle_finished(true)
+	await process_frame
+	var log_text: String = game.log_box.get_parsed_text()
+	_check(log_text.contains("Опыт отряда: +6500 (получено героям: 5)."), "ui: xp log line")
+	_check(log_text.contains("Рейн достигает уровня 2!"), "ui: level 2 log line")
+	_check(log_text.contains("Рейн достигает уровня 5!"), "ui: level 5 log line")
+	_check(log_text.contains("Рейн: новые способности — Рывок действия."), "ui: action surge log line")
+	_check(log_text.contains("Рейн: новые способности — Точный расчёт."), "ui: improved critical log line")
+	_check(log_text.contains("Рейн: доступно улучшение характеристик (ASI)."), "ui: ASI log line")
+	_check(not log_text.contains("Опыт не начислен"), "ui: no skip message on success")
+	_check(log_text.contains("Прогресс сохранён."), "ui: autosave logged")
+
+	var upgraded_card := game.hero_container.get_child(0) as Button
+	_check(upgraded_card != null and upgraded_card.text.contains("УР. 5"), "ui: card shows level 5 after battle")
+	_check(upgraded_card != null and upgraded_card.text.contains("ОПЫТ 6500"), "ui: card shows xp 6500 after battle")
+	_check(int(game.heroes[0].get("level", 0)) == 5 and int(game.heroes[0].get("xp", 0)) == 6500, "ui: session hero updated")
+	_check((game.heroes[0]["rpg"]["abilities"] as Array).has("ability_action_surge"), "ui: unlocked ability present")
+	_check(game.status_label.text.contains("Этаж 2") and game.status_label.text.contains("Золото 105"), "ui: status reflects progress")
+
+	var manager = SaveManagerScript.new(SAVE_PATH)
+	var saved: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManagerScript.LOAD_OK, "ui: saved progress loads")
+	_check(int(saved.get("schema_version", 0)) == 2, "ui: saved schema 2")
+	var saved_heroes: Array = saved.get("heroes", [])
+	_check(saved_heroes.size() == 5 and int((saved_heroes[0] as Dictionary).get("level", 0)) == 5 and int((saved_heroes[0] as Dictionary).get("xp", 0)) == 6500, "ui: saved hero level and xp")
+
+	game.queue_free()
+	await process_frame
+	_cleanup()
+
+	var broken = scene.instantiate()
+	broken.save_manager.save_path = SAVE_PATH
+	root.add_child(broken)
+	await process_frame
+	broken.session._rpg_loader = BrokenRpgLoader.new()
+	broken.battle_rules = {
+		"reward_base_gold": 0,
+		"reward_gold_per_floor": 0,
+		"reward_base_xp": 100,
+		"reward_xp_per_floor": 0
+	}
+	broken._on_battle_finished(true)
+	await process_frame
+	var broken_log: String = broken.log_box.get_parsed_text()
+	_check(broken_log.contains("Опыт не начислен: RPG-каталоги недоступны."), "ui broken: skip message logged")
+	_check(not broken_log.contains("Опыт отряда:"), "ui broken: no xp grant line")
+	_check(int(broken.heroes[0].get("xp", -1)) == 0 and int(broken.heroes[0].get("level", 0)) == 1, "ui broken: hero progression unchanged")
+	_check(broken_log.contains("Прогресс сохранён."), "ui broken: autosave still works with valid SaveManager catalogs")
+	broken.queue_free()
+	await process_frame
