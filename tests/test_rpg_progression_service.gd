@@ -40,6 +40,7 @@ func _run_tests() -> void:
 	_test_invalid_progression_data()
 	_test_progression_summary()
 	_test_catalogs_not_mutated()
+	_test_combat_growth()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -415,6 +416,153 @@ func _test_progression_summary() -> void:
 	var missing_catalogs: Dictionary = _service.progression_summary(_clone_hero("h001"), {})
 	_check(not bool(missing_catalogs["ok"]) and String(missing_catalogs["reason"]) == "invalid_progression", "summary: missing catalogs rejected")
 	_check(int(missing_catalogs.get("max_level", -1)) == 0 and int(missing_catalogs.get("xp", -1)) == 0, "summary failure: missing catalogs safe defaults")
+
+func _test_combat_growth() -> void:
+	# Воин 1 -> 2 (300 XP): +6 hp/max_hp (1d10), +1 attack, +1 defense (чётный уровень 2).
+	var warrior := _clone_hero("h001")
+	var warrior_base_hp := int(warrior.get("hp", 0))
+	var warrior_base_attack := int(warrior.get("attack", 0))
+	var warrior_base_defense := int(warrior.get("defense", 0))
+	var r2: Dictionary = _service.apply_xp(warrior, 300, _catalogs)
+	var growth2: Dictionary = r2.get("combat_growth", {})
+	_check(bool(r2.get("ok", false)) and int(warrior.get("level", 0)) == 2, "growth: warrior reaches level 2")
+	_check(int(warrior.get("hp", 0)) == warrior_base_hp + 6 and int(warrior.get("max_hp", 0)) == warrior_base_hp + 6, "growth: warrior 1->2 hp +6 (1d10)")
+	_check(int(warrior.get("attack", 0)) == warrior_base_attack + 1, "growth: warrior 1->2 attack +1")
+	_check(int(warrior.get("defense", 0)) == warrior_base_defense + 1, "growth: warrior 1->2 defense +1 (even level)")
+	_check(String(growth2.get("hit_die", "")) == "1d10" and int(growth2.get("hp_gain", 0)) == 6 and int(growth2.get("attack_gain", 0)) == 1 and int(growth2.get("defense_gain", 0)) == 1, "growth: report fields 1->2")
+	_check(int(growth2.get("hp_after", 0)) == warrior_base_hp + 6 and int(growth2.get("attack_after", 0)) == warrior_base_attack + 1 and int(growth2.get("defense_after", 0)) == warrior_base_defense + 1, "growth: report after values")
+	# Воин 2 -> 3 (ещё 600 XP): +6 hp, +1 attack, defense не растёт (уровень 3).
+	var r3: Dictionary = _service.apply_xp(warrior, 600, _catalogs)
+	var growth3: Dictionary = r3.get("combat_growth", {})
+	_check(int(warrior.get("level", 0)) == 3 and int(warrior.get("hp", 0)) == warrior_base_hp + 12, "growth: warrior 2->3 hp +6")
+	_check(int(warrior.get("attack", 0)) == warrior_base_attack + 2, "growth: warrior 2->3 attack +1")
+	_check(int(warrior.get("defense", 0)) == warrior_base_defense + 1 and int(growth3.get("defense_gain", -1)) == 0, "growth: warrior 2->3 defense +0")
+	# Воин 3 -> 4 (ещё 1800 XP): +6 hp, +1 attack, +1 defense (уровень 4), ASI фиксируется.
+	var r4: Dictionary = _service.apply_xp(warrior, 1800, _catalogs)
+	_check(int(warrior.get("level", 0)) == 4 and int(warrior.get("defense", 0)) == warrior_base_defense + 2 and (r4.get("asi_levels", []) as Array) == [4], "growth: warrior 3->4 defense +1 and ASI level 4")
+	# Воин 4 -> 5 (ещё 3800 XP): +6 hp, +1 attack, defense не растёт.
+	_service.apply_xp(warrior, 3800, _catalogs)
+	_check(int(warrior.get("level", 0)) == 5 and int(warrior.get("hp", 0)) == warrior_base_hp + 24 and int(warrior.get("attack", 0)) == warrior_base_attack + 4 and int(warrior.get("defense", 0)) == warrior_base_defense + 2, "growth: warrior to level 5 totals hp +24, attack +4, defense +2")
+	# Маг 1 -> 2 (1d6): +4 hp, +1 attack, +1 defense.
+	var mage := _clone_hero("h003")
+	var mage_hp := int(mage.get("hp", 0))
+	var mage_attack := int(mage.get("attack", 0))
+	var mage_defense := int(mage.get("defense", 0))
+	_service.apply_xp(mage, 300, _catalogs)
+	_check(int(mage.get("hp", 0)) == mage_hp + 4 and int(mage.get("attack", 0)) == mage_attack + 1 and int(mage.get("defense", 0)) == mage_defense + 1, "growth: mage 1->2 +4 hp (1d6), +1 attack, +1 defense")
+	# Поддержка 1 -> 2 (1d8): +5 hp.
+	var support := _clone_hero("h004")
+	var support_hp := int(support.get("hp", 0))
+	_service.apply_xp(support, 300, _catalogs)
+	_check(int(support.get("hp", 0)) == support_hp + 5, "growth: support 1->2 +5 hp (1d8)")
+	# Страж 1 -> 2 (1d10): +6 hp.
+	var guardian := _clone_hero("h005")
+	var guardian_hp := int(guardian.get("hp", 0))
+	_service.apply_xp(guardian, 300, _catalogs)
+	_check(int(guardian.get("hp", 0)) == guardian_hp + 6, "growth: guardian 1->2 +6 hp (1d10)")
+	# Нет повышения уровня — combat_growth пуст, статы не меняются.
+	var no_level := _clone_hero("h001")
+	var no_level_hp := int(no_level.get("hp", 0))
+	var no_level_attack := int(no_level.get("attack", 0))
+	var no_level_defense := int(no_level.get("defense", 0))
+	var r_none: Dictionary = _service.apply_xp(no_level, 299, _catalogs)
+	_check((r_none.get("combat_growth", {}) as Dictionary).is_empty() and int(no_level.get("hp", 0)) == no_level_hp and int(no_level.get("attack", 0)) == no_level_attack and int(no_level.get("defense", 0)) == no_level_defense, "growth: no level up keeps stats and empty report")
+	# Легаси-герой без rpg: уровень/опыт меняются, боевые характеристики — нет.
+	var legacy := _legacy_hero()
+	var legacy_report: Dictionary = _service.apply_xp(legacy, 300, _catalogs)
+	_check(bool(legacy_report.get("ok", false)) and int(legacy.get("level", 0)) == 2 and int(legacy.get("hp", 0)) == 100 and int(legacy.get("attack", 0)) == 10 and int(legacy.get("defense", 0)) == 5, "growth: legacy hero without rpg gets no combat growth")
+	_check((legacy_report.get("combat_growth", {}) as Dictionary).is_empty(), "growth: legacy hero report empty")
+	# Невалидный rpg: роста нет.
+	var invalid := _clone_hero("h001")
+	(invalid["rpg"] as Dictionary).erase("race_id")
+	var invalid_report: Dictionary = _service.apply_xp(invalid, 300, _catalogs)
+	_check(int(invalid.get("level", 0)) == 2 and int(invalid.get("hp", 0)) == warrior_base_hp and int(invalid.get("attack", 0)) == warrior_base_attack, "growth: invalid rpg gets no combat growth")
+	_check((invalid_report.get("combat_growth", {}) as Dictionary).is_empty(), "growth: invalid rpg report empty")
+	# Нечисловые hp/max_hp не растут, attack/defense растут.
+	var weird := _clone_hero("h001")
+	weird["hp"] = "bad"
+	weird["max_hp"] = null
+	var weird_attack := int(weird.get("attack", 0))
+	var weird_report: Dictionary = _service.apply_xp(weird, 300, _catalogs)
+	var weird_growth: Dictionary = weird_report.get("combat_growth", {})
+	_check(int(weird_growth.get("hp_gain", -1)) == 0 and String(weird.get("hp", "")) == "bad" and int(weird.get("attack", 0)) == weird_attack + 1, "growth: malformed hp fields skipped, attack still grows")
+	# Раненый герой остаётся ранен на ту же величину (hp и max_hp растут одинаково).
+	var wounded := _clone_hero("h001")
+	wounded["hp"] = 100
+	var wounded_max := int(wounded.get("max_hp", 0))
+	_service.apply_xp(wounded, 300, _catalogs)
+	_check(int(wounded.get("hp", 0)) == 106 and int(wounded.get("max_hp", 0)) == wounded_max + 6, "growth: wounded hero keeps missing hp amount")
+	# Прыжок 1 -> 5 одним вызовом (6500 XP): hit_die×4, attack +4, defense +2.
+	var jumper := _clone_hero("h001")
+	var jumper_hp := int(jumper.get("hp", 0))
+	var jumper_attack := int(jumper.get("attack", 0))
+	var jumper_defense := int(jumper.get("defense", 0))
+	var jump_report: Dictionary = _service.apply_xp(jumper, 6500, _catalogs)
+	var jump_growth: Dictionary = jump_report.get("combat_growth", {})
+	_check(int(jumper.get("level", 0)) == 5 and int(jumper.get("hp", 0)) == jumper_hp + 24 and int(jumper.get("attack", 0)) == jumper_attack + 4 and int(jumper.get("defense", 0)) == jumper_defense + 2, "growth: single 1->5 jump hp +24, attack +4, defense +2")
+	_check(int(jump_growth.get("hp_gain", 0)) == 24 and int(jump_growth.get("attack_gain", 0)) == 4 and int(jump_growth.get("defense_gain", 0)) == 2, "growth: jump report gains")
+	# Невалидные hit_die в каталоге: hp не растёт, attack/defense растут.
+	var bad_dice_cases: Array = ["d10", "0d6", "1d1", "1d", "", 123, null]
+	for bad_dice in bad_dice_cases:
+		var bad_catalog: Dictionary = _catalogs.duplicate(true)
+		for entry in (bad_catalog["classes"] as Array):
+			if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "class_warrior":
+				(entry as Dictionary)["hit_die"] = bad_dice
+		var dice_hero := _clone_hero("h001")
+		var dice_hp := int(dice_hero.get("hp", 0))
+		var dice_attack := int(dice_hero.get("attack", 0))
+		var dice_report: Dictionary = _service.apply_xp(dice_hero, 300, bad_catalog)
+		var dice_growth: Dictionary = dice_report.get("combat_growth", {})
+		_check(int(dice_hero.get("hp", 0)) == dice_hp and int(dice_growth.get("hp_gain", -1)) == 0, "growth: invalid hit_die %s gives no hp gain" % str(bad_dice))
+		_check(int(dice_hero.get("attack", 0)) == dice_attack + 1 and int(dice_hero.get("defense", 0)) == int(_clone_hero("h001").get("defense", 0)) + 1, "growth: invalid hit_die %s still grows attack/defense" % str(bad_dice))
+	# Отрицательные/дробные/NaN/INF поля героя пропускаются; целочисленный float нормализуется.
+	var bad_stats_cases: Array = [
+		[{"hp": -10, "max_hp": -10}, "negative hp"],
+		[{"hp": 100.5, "max_hp": 100.5}, "fractional hp"],
+		[{"hp": NAN, "max_hp": NAN}, "nan hp"],
+		[{"hp": INF, "max_hp": INF}, "inf hp"],
+		[{"max_hp": 0, "hp": 0}, "zero max_hp"],
+		[{"attack": -3, "defense": -1}, "negative attack/defense"],
+		[{"attack": "5", "defense": null}, "non-numeric attack/defense"]
+	]
+	for bad_case in bad_stats_cases:
+		var stats_hero := _clone_hero("h001")
+		var patch: Dictionary = bad_case[0]
+		for key in patch.keys():
+			stats_hero[key] = patch[key]
+		var before_values: Dictionary = {}
+		for key in patch.keys():
+			before_values[key] = stats_hero.get(key, null)
+		var stats_report: Dictionary = _service.apply_xp(stats_hero, 300, _catalogs)
+		var stats_growth: Dictionary = stats_report.get("combat_growth", {})
+		_check(bool(stats_report.get("ok", false)), "growth: malformed stats %s still levels up" % bad_case[1])
+		if patch.has("hp") or patch.has("max_hp"):
+			var hp_gain_zero := int(stats_growth.get("hp_gain", -1)) == 0
+			var hp_unchanged := true
+			for key in ["hp", "max_hp"]:
+				if patch.has(key):
+					var before: Variant = before_values.get(key, null)
+					var after: Variant = stats_hero.get(key, null)
+					if typeof(before) == TYPE_FLOAT and typeof(after) == TYPE_FLOAT and is_nan(float(before)):
+						hp_unchanged = hp_unchanged and is_nan(float(after))
+					else:
+						hp_unchanged = hp_unchanged and after == before
+			_check(hp_gain_zero and hp_unchanged, "growth: malformed hp %s skipped" % bad_case[1])
+		if patch.has("attack"):
+			_check(int(stats_growth.get("attack_gain", -1)) == 0 and stats_hero.get("attack", null) == before_values.get("attack", null), "growth: malformed attack %s skipped" % bad_case[1])
+		if patch.has("defense"):
+			_check(int(stats_growth.get("defense_gain", -1)) == 0 and stats_hero.get("defense", null) == before_values.get("defense", null), "growth: malformed defense %s skipped" % bad_case[1])
+	# Целочисленные float нормализуются в int и получают рост.
+	var float_hero := _clone_hero("h001")
+	float_hero["hp"] = 145.0
+	float_hero["max_hp"] = 145.0
+	float_hero["attack"] = 22.0
+	float_hero["defense"] = 8.0
+	_service.apply_xp(float_hero, 300, _catalogs)
+	_check(typeof(float_hero.get("hp", null)) == TYPE_INT and int(float_hero.get("hp", 0)) == 151 and int(float_hero.get("max_hp", 0)) == 151 and int(float_hero.get("attack", 0)) == 23 and int(float_hero.get("defense", 0)) == 9, "growth: integral float stats normalized and grown")
+	# Отчёт ошибки содержит combat_growth = {}.
+	var fail_report: Dictionary = _service.apply_xp(_clone_hero("h001"), -5, _catalogs)
+	_check(not bool(fail_report.get("ok", true)) and fail_report.has("combat_growth") and (fail_report.get("combat_growth", null) as Dictionary).is_empty(), "growth: failure report includes empty combat_growth")
 
 func _test_catalogs_not_mutated() -> void:
 	var snapshot := _snapshot(_catalogs)

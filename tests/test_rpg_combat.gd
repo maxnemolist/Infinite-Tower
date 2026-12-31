@@ -424,7 +424,7 @@ func _test_battle_action_surge_and_rollback() -> void:
 		_check(String(event.get("ability_id", "")) == "ability_action_surge", "battle surge: ability id")
 		_check(String(event.get("ability_name", "")) == "Рывок действия", "battle surge: ability name")
 		_check(int(event.get("heal", -1)) == 0, "battle surge: no heal")
-		_check(event.has("hp") and int(event.get("hp", -1)) == 145, "battle surge: event includes current hp")
+		_check(event.has("hp") and int(event.get("hp", -1)) == 151, "battle surge: event includes current hp")
 		_check(int(event.get("uses_remaining", -1)) == 0, "battle surge: uses depleted")
 		_check(not String(event.get("explanation", "")).is_empty(), "battle surge: explanation present")
 	_check(_events_of_type(events, "hero_attack").size() == 2, "battle surge: extra attack in round 1")
@@ -876,14 +876,14 @@ func _test_passive_abilities() -> void:
 	slayer_battle.start()
 	slayer_battle.advance(0.85)
 	var slayer_round_one := _events_of_type(slayer_data["events"], "hero_attack")
-	_check(slayer_round_one.size() == 1 and int((slayer_round_one[0] as Dictionary).get("damage", 0)) == 27, "passives slayer: no bonus against full-hp target")
+	_check(slayer_round_one.size() == 1 and int((slayer_round_one[0] as Dictionary).get("damage", 0)) == 29, "passives slayer: no bonus against full-hp target")
 	_check(not (slayer_battle.party[0] as Dictionary).has("rpg_abilities") and (slayer_battle.party[0] as Dictionary).has("rpg_passives"), "passives: archer has passives state only")
 	slayer_battle.advance(0.85)
 	var slayer_round_two := _events_of_type(slayer_data["events"], "hero_attack")
 	_check(slayer_round_two.size() == 2, "passives slayer: one attack per round")
 	if slayer_round_two.size() == 2:
 		var second_damage := int((slayer_round_two[1] as Dictionary).get("damage", 0))
-		_check(second_damage >= 28 and second_damage <= 35, "passives slayer: +1d8 against already wounded target")
+		_check(second_damage >= 30 and second_damage <= 37, "passives slayer: +1d8 against already wounded target")
 	_check(not archer3_hero.has("rpg_passives") and not archer3_hero.has("rpg_passive_round"), "passives: source hero unaffected")
 
 	# --- Battle: extra attack (+1 normal attack; slayer applies once per turn) ---
@@ -895,16 +895,16 @@ func _test_passive_abilities() -> void:
 	var archer5_attacks := _events_of_type(archer5_data["events"], "hero_attack")
 	_check(archer5_attacks.size() == 2, "passives extra attack: level 5 archer makes two attacks per round")
 	if archer5_attacks.size() == 2:
-		_check(int((archer5_attacks[0] as Dictionary).get("damage", 0)) == 27, "passives extra attack: first attack on full-hp target without slayer bonus")
+		_check(int((archer5_attacks[0] as Dictionary).get("damage", 0)) == 31, "passives extra attack: first attack on full-hp target without slayer bonus")
 		var second_hit := int((archer5_attacks[1] as Dictionary).get("damage", 0))
-		_check(second_hit >= 28 and second_hit <= 35, "passives extra attack: second attack triggers slayer once per turn")
+		_check(second_hit >= 32 and second_hit <= 39, "passives extra attack: second attack triggers slayer once per turn")
 	archer5_battle.advance(0.85)
 	var archer5_round_two := _events_of_type(archer5_data["events"], "hero_attack")
 	_check(archer5_round_two.size() == 4, "passives extra attack: two attacks in second round")
 	if archer5_round_two.size() == 4:
 		var first_r2 := int((archer5_round_two[2] as Dictionary).get("damage", 0))
 		var second_r2 := int((archer5_round_two[3] as Dictionary).get("damage", 0))
-		_check(first_r2 >= 28 and first_r2 <= 35 and second_r2 == 27, "passives slayer: once per turn even with extra attack")
+		_check(first_r2 >= 32 and first_r2 <= 39 and second_r2 == 31, "passives slayer: once per turn even with extra attack")
 
 	var guardian5_hero := _hero_at_level("h005", 6500)
 	var guardian5_data := _setup_battle([guardian5_hero], _combat_rules(), 43, true)
@@ -914,7 +914,7 @@ func _test_passive_abilities() -> void:
 	var guardian5_attacks := _events_of_type(guardian5_data["events"], "hero_attack")
 	_check(guardian5_attacks.size() == 2, "passives extra attack: level 5 guardian makes two attacks")
 	if guardian5_attacks.size() == 2:
-		_check(int((guardian5_attacks[0] as Dictionary).get("damage", 0)) == 15 and int((guardian5_attacks[1] as Dictionary).get("damage", 0)) == 15, "passives extra attack: guardian has no slayer bonus")
+		_check(int((guardian5_attacks[0] as Dictionary).get("damage", 0)) == 19 and int((guardian5_attacks[1] as Dictionary).get("damage", 0)) == 19, "passives extra attack: guardian has no slayer bonus")
 
 	# Extra attack stops when the last enemy dies on the first attack.
 	var lethal_rules := _combat_rules({"enemy_hp_base": 10, "enemy_count_base": 1, "enemy_count_max": 1})
@@ -989,7 +989,7 @@ func _test_passive_abilities() -> void:
 	var forged_high_attacks := _events_of_type(forged_high_data["events"], "hero_attack")
 	_check(forged_high_attacks.size() == 2, "passives forged: exactly one extra attack from catalog")
 	if forged_high_attacks.size() == 2:
-		_check(int((forged_high_attacks[0] as Dictionary).get("damage", 0)) == 15, "passives forged: forged slayer dropped")
+		_check(int((forged_high_attacks[0] as Dictionary).get("damage", 0)) == 19, "passives forged: forged slayer dropped")
 
 	# --- Determinism: same seed gives identical passive rolls ---
 	var det_a := _hero_at_level("h002", 6500)
@@ -1028,16 +1028,16 @@ func _test_passive_abilities() -> void:
 	var surge_attacks := _events_of_type(surge_events, "hero_attack")
 	_check(surge_attacks.size() == 2, "passives slayer+surge: extra and normal attack")
 	if surge_attacks.size() == 2:
-		_check(int((surge_attacks[0] as Dictionary).get("damage", 0)) == 22 and not (surge_attacks[0] as Dictionary).has("passive_bonus"), "passives slayer+surge: first hit on full-hp enemy has no bonus")
+		_check(int((surge_attacks[0] as Dictionary).get("damage", 0)) == 24 and not (surge_attacks[0] as Dictionary).has("passive_bonus"), "passives slayer+surge: first hit on full-hp enemy has no bonus")
 		var surge_second := int((surge_attacks[1] as Dictionary).get("damage", 0))
-		_check(surge_second >= 23 and surge_second <= 30, "passives slayer+surge: second hit adds 1d8")
+		_check(surge_second >= 25 and surge_second <= 32, "passives slayer+surge: second hit adds 1d8")
 		_check(String((surge_attacks[1] as Dictionary).get("passive_id", "")) == "ability_colossus_slayer" and int((surge_attacks[1] as Dictionary).get("passive_bonus", 0)) >= 1, "passives slayer+surge: event exposes passive bonus")
 	surge_battle.advance(0.85)
 	var surge_round_two := _events_of_type(surge_events, "hero_attack")
 	_check(surge_round_two.size() == 3, "passives slayer+surge: one attack in next round after surge spent")
 	if surge_round_two.size() == 3:
 		var surge_r2 := int((surge_round_two[2] as Dictionary).get("damage", 0))
-		_check(surge_r2 >= 23 and surge_r2 <= 30 and int((surge_round_two[2] as Dictionary).get("passive_bonus", 0)) >= 1, "passives slayer+surge: bonus applied again in next round")
+		_check(surge_r2 >= 25 and surge_r2 <= 32 and int((surge_round_two[2] as Dictionary).get("passive_bonus", 0)) >= 1, "passives slayer+surge: bonus applied again in next round")
 
 	# --- Hearth ward cap at max_hp ---
 	var ward_cap := _hero_at_level("h004", 900)
@@ -1100,7 +1100,7 @@ func _test_passive_abilities() -> void:
 	var zero_attacks := _events_of_type(zero_events, "hero_attack")
 	_check(zero_attacks.size() == 2, "passives zero dice: two rounds attacked")
 	if zero_attacks.size() == 2:
-		_check(int((zero_attacks[1] as Dictionary).get("damage", 0)) == 27 and not (zero_attacks[1] as Dictionary).has("passive_bonus"), "passives zero dice: non-positive bonus adds nothing and is not consumed")
+		_check(int((zero_attacks[1] as Dictionary).get("damage", 0)) == 29 and not (zero_attacks[1] as Dictionary).has("passive_bonus"), "passives zero dice: non-positive bonus adds nothing and is not consumed")
 
 	# --- Forged passive state with rule disabled / no catalogs and forged round state ---
 	var forged_disabled := _hero_at_level("h005", 6500)
@@ -1559,39 +1559,39 @@ func _test_critical_hits() -> void:
 		var improved_19 := _run_single_attack(improved, crit_rules, seed_19)
 		var plain_19 := _run_single_attack(plain, crit_rules, seed_19)
 		_check(int(improved_19.get("critical_roll", 0)) == 19 and int(improved_19.get("critical_threshold", 0)) == 19 and bool(improved_19.get("critical", false)), "critical: improved critical crits on 19")
-		_check(int(improved_19.get("damage", 0)) == 44, "critical: improved critical doubles damage on 19")
+		_check(int(improved_19.get("damage", 0)) == 48, "critical: improved critical doubles damage on 19")
 		_check(int(plain_19.get("critical_roll", 0)) == 19 and int(plain_19.get("critical_threshold", 0)) == 20 and not bool(plain_19.get("critical", false)), "critical: plain hero does not crit on 19")
 		_check(not plain_19.has("critical"), "critical: non-critical event has no critical flag")
-		_check(int(plain_19.get("damage", 0)) == 22, "critical: plain hero deals normal damage on 19")
+		_check(int(plain_19.get("damage", 0)) == 24, "critical: plain hero deals normal damage on 19")
 	var seed_20 := _find_critical_seed(improved, crit_rules, 20)
 	_check(seed_20 > 0, "critical: found seed with natural roll 20")
 	if seed_20 > 0:
 		var improved_20 := _run_single_attack(improved, crit_rules, seed_20)
 		var plain_20 := _run_single_attack(plain, crit_rules, seed_20)
-		_check(bool(improved_20.get("critical", false)) and int(improved_20.get("damage", 0)) == 44 and int(improved_20.get("critical_threshold", 0)) == 19, "critical: improved hero crits on 20")
-		_check(bool(plain_20.get("critical", false)) and int(plain_20.get("damage", 0)) == 44 and int(plain_20.get("critical_threshold", 0)) == 20, "critical: any hero crits on natural 20")
+		_check(bool(improved_20.get("critical", false)) and int(improved_20.get("damage", 0)) == 48 and int(improved_20.get("critical_threshold", 0)) == 19, "critical: improved hero crits on 20")
+		_check(bool(plain_20.get("critical", false)) and int(plain_20.get("damage", 0)) == 48 and int(plain_20.get("critical_threshold", 0)) == 20, "critical: any hero crits on natural 20")
 	var seed_low := _find_critical_seed(improved, crit_rules, 5)
 	_check(seed_low > 0, "critical: found seed with natural roll 5")
 	if seed_low > 0:
 		var improved_low := _run_single_attack(improved, crit_rules, seed_low)
-		_check(not bool(improved_low.get("critical", false)) and int(improved_low.get("damage", 0)) == 22, "critical: low roll deals normal damage")
+		_check(not bool(improved_low.get("critical", false)) and int(improved_low.get("damage", 0)) == 24, "critical: low roll deals normal damage")
 		_check(int(improved_low.get("critical_roll", 0)) == 5 and int(improved_low.get("critical_threshold", 0)) == 19, "critical: event exposes roll and threshold")
 
 	# Rule disabled or absent: no critical rolls at all, even on natural 20.
 	var disabled_rules := _combat_rules({"rpg_critical_enabled": false})
 	if seed_20 > 0:
 		var disabled_event := _run_single_attack(improved, disabled_rules, seed_20)
-		_check(not disabled_event.has("critical_roll") and not disabled_event.has("critical") and int(disabled_event.get("damage", 0)) == 22, "critical: disabled rule produces no crit fields")
+		_check(not disabled_event.has("critical_roll") and not disabled_event.has("critical") and int(disabled_event.get("damage", 0)) == 24, "critical: disabled rule produces no crit fields")
 	var missing_rules := _combat_rules()
 	missing_rules.erase("rpg_critical_enabled")
 	if seed_20 > 0:
 		var missing_event := _run_single_attack(improved, missing_rules, seed_20)
-		_check(not missing_event.has("critical_roll") and not missing_event.has("critical") and int(missing_event.get("damage", 0)) == 22, "critical: missing rule key defaults to disabled")
+		_check(not missing_event.has("critical_roll") and not missing_event.has("critical") and int(missing_event.get("damage", 0)) == 24, "critical: missing rule key defaults to disabled")
 	# Abilities disabled: improved critical passive is off, threshold reverts to 20.
 	var abilities_off_rules := _combat_rules({"rpg_critical_enabled": true, "rpg_abilities_enabled": false})
 	if seed_19 > 0:
 		var abilities_off_event := _run_single_attack(improved, abilities_off_rules, seed_19)
-		_check(int(abilities_off_event.get("critical_roll", 0)) == 19 and int(abilities_off_event.get("critical_threshold", 0)) == 20 and not bool(abilities_off_event.get("critical", false)) and int(abilities_off_event.get("damage", 0)) == 22, "critical: improved passive requires abilities enabled")
+		_check(int(abilities_off_event.get("critical_roll", 0)) == 19 and int(abilities_off_event.get("critical_threshold", 0)) == 20 and not bool(abilities_off_event.get("critical", false)) and int(abilities_off_event.get("damage", 0)) == 24, "critical: improved passive requires abilities enabled")
 
 	# Critical doubles passive damage bonus as part of total damage (archer slayer on wounded target).
 	var archer3 := _hero_at_level("h002", 900)
@@ -1615,7 +1615,7 @@ func _test_critical_hits() -> void:
 		if attacks.size() >= 2 and int((attacks[1] as Dictionary).get("critical_roll", 0)) == 20 and int((attacks[1] as Dictionary).get("passive_bonus", 0)) >= 1:
 			crit_slayer_seed = candidate
 			var second_attack: Dictionary = attacks[1]
-			var expected_damage := (27 + int(second_attack.get("passive_bonus", 0))) * 2
+			var expected_damage := (29 + int(second_attack.get("passive_bonus", 0))) * 2
 			_check(bool(second_attack.get("critical", false)) and int(second_attack.get("critical_threshold", 0)) == 20, "critical: archer crits on natural 20")
 			_check(int(second_attack.get("damage", 0)) == expected_damage, "critical: doubles base damage plus passive bonus")
 			_check(int(second_attack.get("passive_bonus", 0)) >= 1, "critical: passive bonus preserved in event")
@@ -1625,7 +1625,7 @@ func _test_critical_hits() -> void:
 	var seed_20_slayer := _find_critical_seed(archer3, crit_rules, 20)
 	if seed_20_slayer > 0:
 		var first_event := _run_single_attack(archer3, crit_rules, seed_20_slayer)
-		_check(bool(first_event.get("critical", false)) and not first_event.has("passive_bonus") and int(first_event.get("damage", 0)) == 54, "critical: full-hp target crit doubles base damage only")
+		_check(bool(first_event.get("critical", false)) and not first_event.has("passive_bonus") and int(first_event.get("damage", 0)) == 58, "critical: full-hp target crit doubles base damage only")
 
 	# Determinism with criticals enabled.
 	if crit_slayer_seed > 0:
@@ -1660,10 +1660,10 @@ func _test_critical_hits() -> void:
 		for bad_range in [2, 14, 21, "19", 19.5, null]:
 			var bad_catalogs := _crit_catalogs_with_range(bad_range)
 			var bad_event := _run_single_attack(improved, crit_rules, seed_15, bad_catalogs)
-			_check(int(bad_event.get("critical_roll", 0)) == 15 and int(bad_event.get("critical_threshold", 0)) == 20 and not bool(bad_event.get("critical", false)) and int(bad_event.get("damage", 0)) == 22, "critical range: invalid range %s ignored (threshold 20)" % str(bad_range))
+			_check(int(bad_event.get("critical_roll", 0)) == 15 and int(bad_event.get("critical_threshold", 0)) == 20 and not bool(bad_event.get("critical", false)) and int(bad_event.get("damage", 0)) == 24, "critical range: invalid range %s ignored (threshold 20)" % str(bad_range))
 		var range_15_catalogs := _crit_catalogs_with_range(15)
 		var range_15_event := _run_single_attack(improved, crit_rules, seed_15, range_15_catalogs)
-		_check(int(range_15_event.get("critical_threshold", 0)) == 15 and bool(range_15_event.get("critical", false)) and int(range_15_event.get("damage", 0)) == 44, "critical range: whitelisted range 15 crits on 15")
+		_check(int(range_15_event.get("critical_threshold", 0)) == 15 and bool(range_15_event.get("critical", false)) and int(range_15_event.get("damage", 0)) == 48, "critical range: whitelisted range 15 crits on 15")
 	# Forged improved critical passive is not accepted from input.
 	if seed_19 > 0:
 		var forged_rules_hero := plain.duplicate(true)
@@ -1696,7 +1696,7 @@ func _test_critical_hits() -> void:
 			for attack_event in surge_attacks:
 				if bool((attack_event as Dictionary).get("critical", false)):
 					any_crit = true
-					_check(int((attack_event as Dictionary).get("damage", 0)) == 44, "critical surge: critical attack doubles warrior damage")
+					_check(int((attack_event as Dictionary).get("damage", 0)) == 46, "critical surge: critical attack doubles warrior damage")
 			_check(any_crit, "critical surge: critical attack found among surge attacks")
 			break
 	_check(surge_crit_seed > 0, "critical surge: found seed with critical action surge attack")
@@ -1722,7 +1722,7 @@ func _test_critical_hits() -> void:
 		if extra_attacks.size() >= 2 and int((extra_attacks[1] as Dictionary).get("critical_roll", 0)) == 20 and int((extra_attacks[1] as Dictionary).get("passive_bonus", 0)) >= 1:
 			extra_crit_seed = candidate
 			var extra_second: Dictionary = extra_attacks[1]
-			_check(bool(extra_second.get("critical", false)) and int(extra_second.get("damage", 0)) == (27 + int(extra_second.get("passive_bonus", 0))) * 2, "critical extra attack: critical doubles damage with slayer bonus")
+			_check(bool(extra_second.get("critical", false)) and int(extra_second.get("damage", 0)) == (31 + int(extra_second.get("passive_bonus", 0))) * 2, "critical extra attack: critical doubles damage with slayer bonus")
 			_check(int((extra_attacks[0] as Dictionary).get("critical_roll", 0)) != 0, "critical extra attack: first attack also rolls d20")
 			break
 	_check(extra_crit_seed > 0, "critical extra attack: found seed with critical follow-up attack")

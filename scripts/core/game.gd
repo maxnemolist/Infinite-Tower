@@ -428,6 +428,14 @@ func _on_battle_finished(victory: bool) -> void:
 									_append_log("%s: новые способности — %s." % [hero_name, ", ".join(unlocked_names)])
 								if bool(level_up.get("ability_score_improvement", false)):
 									_append_log("%s: доступно улучшение характеристик (ASI)." % hero_name)
+							var growth: Variant = xp_event.get("combat_growth", {})
+							if typeof(growth) == TYPE_DICTIONARY and not (growth as Dictionary).is_empty():
+								var growth_dict: Dictionary = growth
+								var hp_gain := int(growth_dict.get("hp_gain", 0))
+								var attack_gain := int(growth_dict.get("attack_gain", 0))
+								var defense_gain := int(growth_dict.get("defense_gain", 0))
+								if hp_gain > 0 or attack_gain > 0 or defense_gain > 0:
+									_append_log("%s: HP +%d, атака +%d, защита +%d." % [hero_name, hp_gain, attack_gain, defense_gain])
 						else:
 							_append_log("%s достигает уровня %d!" % [hero_name, int(xp_event.get("level_after", 0))])
 	else:
