@@ -56,6 +56,12 @@ func format_battle_event(event: Dictionary) -> String:
 		"battle_started":
 			return "Испытание этажа %d началось." % int(event.get("floor", 1))
 		"hero_attack":
+			if bool(event.get("miss", false)):
+				var miss_line := "[color=#9ed8ff]%s[/color] промахивается: %s." % [String(event.get("actor", "")), String(event.get("target", ""))]
+				var miss_reason := decision_reason_label(String(event.get("decision_reason", "")))
+				if miss_reason.is_empty():
+					return miss_line
+				return "%s (%s)" % [miss_line, miss_reason]
 			var attack_line := "[color=#9ed8ff]%s[/color] наносит %d урона: %s." % [String(event.get("actor", "")), int(event.get("damage", 0)), String(event.get("target", ""))]
 			if bool(event.get("critical", false)):
 				attack_line += " Крит!"
@@ -66,6 +72,8 @@ func format_battle_event(event: Dictionary) -> String:
 		"enemy_defeated":
 			return "[color=#f6cf83]%s повержен.[/color]" % String(event.get("target", ""))
 		"enemy_attack":
+			if bool(event.get("miss", false)):
+				return "%s промахивается: %s." % [String(event.get("actor", "")), String(event.get("target", ""))]
 			return "%s атакует %s: %d урона." % [String(event.get("actor", "")), String(event.get("target", "")), int(event.get("damage", 0))]
 		"hero_defeated":
 			return "[color=#ff9d9d]%s выведен из строя![/color]" % String(event.get("target", ""))

@@ -500,6 +500,9 @@ func _test_full_flow() -> void:
 	(game.hero_container.get_child(0) as Button).pressed.emit()
 	_check(game.selected_hero_id == "h001", "flow: first hero reselected after commander action")
 
+	# Детерминированный seed боя (правило rpg_attack_rolls_enabled может давать
+	# промахи): выбран seed, при котором в первом раунде есть урон по отряду и бой не завершён.
+	game.battle_seed = 1
 	game.start_button.pressed.emit()
 	_check(game.battle_running, "flow: battle started via input command")
 	_check(game.start_button.disabled, "flow: start disabled during battle")

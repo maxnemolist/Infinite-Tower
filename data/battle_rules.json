@@ -24,5 +24,6 @@
   "rpg_equipment_enabled": true,
   "rpg_consumables_enabled": true,
   "rpg_critical_enabled": true,
-  "rpg_spells_enabled": true
+  "rpg_spells_enabled": true,
+  "rpg_attack_rolls_enabled": true
 }
