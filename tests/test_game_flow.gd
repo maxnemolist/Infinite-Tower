@@ -74,14 +74,14 @@ func _test_full_flow() -> void:
 	_check(game.hero_container.get_child_count() == 5, "flow: hero cards rendered")
 	_check(game.enemy_container.get_child_count() == 1, "flow: empty enemy placeholder rendered")
 
-	game._on_start_battle()
-	_check(game.battle_running, "flow: battle started")
+	game.start_button.pressed.emit()
+	_check(game.battle_running, "flow: battle started via input command")
 	_check(game.start_button.disabled, "flow: start disabled during battle")
 	_check(not game.pause_button.disabled and not game.focus_button.disabled and not game.speed_button.disabled, "flow: battle controls enabled")
 	_check(game.battle != null and game.battle.party.size() == 5, "flow: battle party has 5 heroes")
 
-	game._on_focus_order()
-	_check(game.battle.focus_order, "flow: focus order issued")
+	game.focus_button.pressed.emit()
+	_check(game.battle.focus_order, "flow: focus order issued via input command")
 	_check(game.focus_button.disabled, "flow: focus button disabled while order active")
 	_check(game.focus_button.text == "Приказ активен", "flow: focus indicator shown")
 	_check(game.log_box.get_parsed_text().contains("Приказ"), "flow: focus order logged")

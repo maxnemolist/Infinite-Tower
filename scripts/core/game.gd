@@ -3,10 +3,12 @@ extends Control
 const Battle = preload("res://scripts/combat/battle_manager.gd")
 const BattleRulesLoader = preload("res://scripts/infrastructure/battle_rules_loader.gd")
 const GameSession = preload("res://scripts/application/game_session.gd")
+const InputAdapter = preload("res://scripts/input/input_adapter.gd")
 const SaveManager = preload("res://scripts/core/save_manager.gd")
 
 var battle: Battle
 var session := GameSession.new()
+var input_adapter := InputAdapter.new()
 var battle_rules_loader := BattleRulesLoader.new()
 var battle_rules: Dictionary = {}
 var battle_running := false
@@ -40,6 +42,7 @@ var speed_button: Button
 
 func _ready() -> void:
 	battle_rules = battle_rules_loader.load_rules()
+	input_adapter.command_requested.connect(_on_command_requested)
 	session.load_or_create()
 	_build_ui()
 	_refresh_ui()
@@ -122,15 +125,15 @@ func _build_ui() -> void:
 	var controls := _make_panel("УПРАВЛЕНИЕ")
 	controls.custom_minimum_size.x = 230
 	columns.add_child(controls)
-	start_button = _make_button("Начать бой", _on_start_battle)
+	start_button = _make_button("Начать бой", InputAdapter.CMD_START_BATTLE)
 	controls.add_child(start_button)
-	pause_button = _make_button("Пауза", _on_pause)
+	pause_button = _make_button("Пауза", InputAdapter.CMD_TOGGLE_PAUSE)
 	controls.add_child(pause_button)
-	speed_button = _make_button("Скорость: x1", _on_speed)
+	speed_button = _make_button("Скорость: x1", InputAdapter.CMD_TOGGLE_SPEED)
 	controls.add_child(speed_button)
-	focus_button = _make_button("Тактический приказ", _on_focus_order)
+	focus_button = _make_button("Тактический приказ", InputAdapter.CMD_FOCUS_TARGET)
 	controls.add_child(focus_button)
-	var save_button := _make_button("Сохранить", _on_save)
+	var save_button := _make_button("Сохранить", InputAdapter.CMD_SAVE)
 	controls.add_child(save_button)
 
 func _make_panel(panel_title: String) -> VBoxContainer:
@@ -143,12 +146,25 @@ func _make_panel(panel_title: String) -> VBoxContainer:
 	panel.add_child(heading)
 	return panel
 
-func _make_button(caption: String, callback: Callable) -> Button:
+func _make_button(caption: String, command: String) -> Button:
 	var button := Button.new()
 	button.text = caption
 	button.custom_minimum_size.y = 48
-	button.pressed.connect(callback)
+	input_adapter.bind_button(button, command)
 	return button
+
+func _on_command_requested(command: String, _payload: Dictionary = {}) -> void:
+	match command:
+		InputAdapter.CMD_START_BATTLE:
+			_on_start_battle()
+		InputAdapter.CMD_TOGGLE_PAUSE:
+			_on_pause()
+		InputAdapter.CMD_TOGGLE_SPEED:
+			_on_speed()
+		InputAdapter.CMD_FOCUS_TARGET:
+			_on_focus_order()
+		InputAdapter.CMD_SAVE:
+			_on_save()
 
 func _clear_children(container: Container) -> void:
 	for child in container.get_children():
