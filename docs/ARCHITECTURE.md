@@ -18,13 +18,15 @@ InfiniteTower/
 ├── README.md
 ├── assets/
 ├── data/
+│   └── rpg/                  # D&D-inspired каталоги + manifest.json (docs/RPG_CONTENT_SLICE.md)
 ├── scenes/
 ├── scripts/
 │   ├── domain/
 │   ├── application/
 │   ├── presentation/
 │   ├── input/
-│   └── infrastructure/
+│   └── infrastructure/       # загрузчики, SaveRepository, rpg/rpg_catalog_loader.gd
+├── tools/                    # офлайн-конвертеры (не входят в runtime/export)
 ├── tests/
 ├── docs/
 └── export_presets.cfg
@@ -70,6 +72,7 @@ InfiniteTower/
 - UI вызывает application use cases, но не рассчитывает урон.
 - SaveRepository сохраняет DTO/словари, а не ссылки на Node.
 - Контент загружается из JSON/Resources и валидируется.
+- D&D-inspired RPG-контент читается только из собственных `data/rpg/*` через `rpg_catalog_loader.gd` (manifest + sha256 + схема + ссылки); DND_Master_AI и `tools/` не входят в runtime/export.
 
 ## План внедрения
 1. Стабилизировать локальную модель профиля и версионированные сохранения.

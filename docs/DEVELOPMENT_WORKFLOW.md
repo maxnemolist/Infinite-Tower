@@ -88,6 +88,7 @@
 - `scripts/core/game.gd` — ещё совмещает UI-сборку и боевой цикл-контроллер (TD-09); форматирование личности/журнала вынесено в `scripts/presentation`, профиль/сохранения/награды/гильдейская симуляция — в `application`/`domain`.
 - `scripts/combat/battle_manager.gd` — профиль не мутирует (работает с копией), события структурированные без BBCode, RNG с seed, параметры врагов/наград из `data/battle_rules.json`; остаются формулы урона/награды в коде с data-коэффициентами (TD-16).
 - `data/heroes.json`, `data/battle_rules.json`, `data/guild_activities.json` загружаются валидируемыми загрузчиками; fallback-отряд/правила/активности остаются в коде.
+- `data/rpg/*` (12 каталогов + `manifest.json` с sha256 и источниками) загружаются `scripts/infrastructure/rpg/rpg_catalog_loader.gd`; офлайн-конвертер `tools/dnd_convert.py` в runtime не входит; RPG-профиль героя и сохранения ещё не интегрированы (`docs/RPG_CONTENT_SLICE.md`).
 - Выделены `scripts/domain/character`, `scripts/domain/guild`, `scripts/application`, `scripts/infrastructure` (включая `SaveRepository` и `SaveMigrations`), `scripts/presentation` (форматтеры личности и журнала), `scripts/input` (кнопки и клавиатурные привязки); UI-сборка и контроллер остаются в `game.gd` (TD-09), safe area/адаптивные колонки — TD-14.
 
 ---
@@ -127,7 +128,7 @@
 
 ### Текущее покрытие (на 2026-12-31)
 
-Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон: **1665 passed, 0 failed** в 20 наборах.
+Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон на 2026-12-31: **2278 passed, 0 failed** в 21 наборе.
 
 | Набор | Что проверяет | Проверок |
 |---|---|---|
@@ -151,6 +152,7 @@
 | `tests/test_guild_activities_loader.gd` | загрузка и валидация `data/guild_activities.json` | 56 |
 | `tests/test_guild_simulation_service.gd` | детерминированные циклы жизни гильдии, занятия, пары, цели, границы, валидация героев/активностей | 100 |
 | `tests/test_character_decision_service.gd` | детерминированный выбор цели по личности/состоянию/союзникам/приказу/памяти/отношениям, чистота | 42 |
+| `tests/test_rpg_catalog_loader.gd` | D&D-inspired RPG-каталоги `data/rpg/*`: manifest/sha256/источники/`file_sha256`, схемы и типы, `min_level`/`adaptation`, эффекты и ссылки, прогрессия/ASI, негативные manifest/каталог-кейсы, позитивные фикстуры ссылок, отсутствие runtime-зависимости | 613 |
 
 Ручные проверки в графическом режиме и проверка на Android-устройстве остаются ручными; Android-сборка не настроена.
 
@@ -270,7 +272,7 @@ gh repo view maxnemolist/Infinite-Tower --json nameWithOwner,visibility,defaultB
 ### Godot и тесты
 
 - Godot 4.8 доступен только как `./Godot_v4.8-stable_win64.exe` в корне; в `PATH` отсутствует.
-- Headless-импорт и загрузка сцены выполняются успешно; суммарный прогон автотестов: `1471 passed, 0 failed` (ожидаемые ERROR/WARNING от негативных сценариев).
+- Headless-импорт и загрузка сцены выполняются успешно; суммарный прогон автотестов на 2026-12-31: `2278 passed, 0 failed` в 21 наборе (ожидаемые ERROR/WARNING от негативных сценариев).
 - Автотесты ядра, контента, сессии и smoke-потока добавлены в `tests/`; Android SDK/JDK и export templates не проверялись, Android-сборка не выполнялась.
 
 ### Продуктовые ограничения (из аудита, вне рамок настройки)

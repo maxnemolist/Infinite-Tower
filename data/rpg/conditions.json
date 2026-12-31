@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "catalog": "conditions",
+  "entries": [
+    {
+      "id": "condition_slowed",
+      "name": "Замедление",
+      "description": "Движение даётся тяжелее: скорость снижена на 10 футов.",
+      "effects": [
+        {
+          "type": "movement",
+          "amount": -10
+        }
+      ],
+      "stackable": false,
+      "duration_rounds": 0,
+      "tags": [
+        "debuff"
+      ]
+    },
+    {
+      "id": "condition_shielded",
+      "name": "Под защитой",
+      "description": "Мерцающая пелена или щит веры дают +2 к защите.",
+      "effects": [
+        {
+          "type": "defense_bonus",
+          "amount": 2
+        }
+      ],
+      "stackable": false,
+      "duration_rounds": 10,
+      "tags": [
+        "buff"
+      ]
+    },
+    {
+      "id": "condition_frightened",
+      "name": "Испуг",
+      "description": "Пока источник страха виден, броски атаки получают −2.",
+      "effects": [
+        {
+          "type": "attack_bonus",
+          "amount": -2
+        }
+      ],
+      "stackable": false,
+      "duration_rounds": 10,
+      "tags": [
+        "debuff"
+      ],
+      "adaptation": "В срезе — штраф −2 к броскам атаки; в источнике — помеха на броски атаки."
+    }
+  ]
+}

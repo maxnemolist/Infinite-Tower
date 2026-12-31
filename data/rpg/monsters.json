@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "catalog": "monsters",
+  "entries": [
+    {
+      "id": "monster_cave_beast",
+      "name": "Пещерный зверь",
+      "description": "Мохнатый обитатель нижних ярусов: бьёт лапой и клыками, полагаясь на ярость, а не на хитрость.",
+      "tier": "elite",
+      "challenge_rating": "1",
+      "creature_type": "beast",
+      "size": "large",
+      "armor_class": 11,
+      "hit_points": 34,
+      "speed_ft": 40,
+      "ability_scores": {
+        "STR": 19,
+        "DEX": 10,
+        "CON": 16,
+        "INT": 2,
+        "WIS": 13,
+        "CHA": 7
+      },
+      "multiattack_count": 2,
+      "attacks": [
+        {
+          "name": "Укус",
+          "damage_dice": "1d8+4",
+          "damage_type": "piercing",
+          "to_hit_bonus": 6,
+          "range_type": "melee",
+          "range_ft": 0
+        },
+        {
+          "name": "Коготь",
+          "damage_dice": "1d8+4",
+          "damage_type": "slashing",
+          "to_hit_bonus": 6,
+          "range_type": "melee",
+          "range_ft": 0
+        }
+      ],
+      "damage_resistances": [],
+      "damage_immunities": [],
+      "damage_vulnerabilities": [],
+      "tags": [
+        "beast",
+        "cave"
+      ]
+    },
+    {
+      "id": "monster_shadow_hunter",
+      "name": "Теневой охотник",
+      "description": "Сутулая фигура, скользящая по краю света: в её когтях застывает тепло.",
+      "tier": "elite",
+      "challenge_rating": "1",
+      "creature_type": "undead",
+      "size": "medium",
+      "armor_class": 12,
+      "hit_points": 22,
+      "speed_ft": 30,
+      "ability_scores": {
+        "STR": 13,
+        "DEX": 15,
+        "CON": 10,
+        "INT": 7,
+        "WIS": 10,
+        "CHA": 6
+      },
+      "multiattack_count": 2,
+      "attacks": [
+        {
+          "name": "Укус",
+          "damage_dice": "1d6+2",
+          "damage_type": "piercing",
+          "to_hit_bonus": 4,
+          "range_type": "melee",
+          "range_ft": 0
+        },
+        {
+          "name": "Когти",
+          "damage_dice": "2d4+2",
+          "damage_type": "slashing",
+          "to_hit_bonus": 4,
+          "range_type": "melee",
+          "range_ft": 0
+        }
+      ],
+      "damage_resistances": [],
+      "damage_immunities": [],
+      "damage_vulnerabilities": [],
+      "tags": [
+        "undead",
+        "shadow"
+      ]
+    },
+    {
+      "id": "monster_ruin_guardian",
+      "name": "Страж руин",
+      "description": "Огромный древний великан, сросшийся с камнем и корнями: охраняет забытые залы от непрошеных гостей.",
+      "tier": "elite",
+      "challenge_rating": "1/2",
+      "creature_type": "giant",
+      "size": "large",
+      "armor_class": 11,
+      "hit_points": 59,
+      "speed_ft": 30,
+      "ability_scores": {
+        "STR": 19,
+        "DEX": 8,
+        "CON": 16,
+        "INT": 5,
+        "WIS": 7,
+        "CHA": 7
+      },
+      "multiattack_count": 1,
+      "attacks": [
+        {
+          "name": "Дубина",
+          "damage_dice": "2d8+4",
+          "damage_type": "bludgeoning",
+          "to_hit_bonus": 6,
+          "range_type": "melee",
+          "range_ft": 0
+        }
+      ],
+      "damage_resistances": [],
+      "damage_immunities": [],
+      "damage_vulnerabilities": [],
+      "tags": [
+        "giant",
+        "ruins"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,194 @@
+{
+  "schema_version": 1,
+  "catalog": "class_abilities",
+  "entries": [
+    {
+      "id": "ability_second_wind",
+      "name": "Второе дыхание",
+      "description": "Бонусным действием воин восстанавливает 1d10 здоровья. Два применения до длительного отдыха.",
+      "activation": "bonus_action",
+      "uses_per_rest": 2,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "heal",
+          "value": "1d10"
+        }
+      ],
+      "adaptation": "Число применений в срезе фиксировано (2; в источнике — бонус мастерства), добавка «+ уровень воина» к лечению опущена. База лечения 1d10 сохранена.",
+      "tags": [
+        "warrior",
+        "healing"
+      ]
+    },
+    {
+      "id": "ability_action_surge",
+      "name": "Рывок действия",
+      "description": "Один раз до длительного отдыха воин получает дополнительное действие.",
+      "activation": "free",
+      "uses_per_rest": 1,
+      "min_level": 2,
+      "effects": [
+        {
+          "type": "action_grant",
+          "value": "extra_action",
+          "amount": 1
+        }
+      ],
+      "tags": [
+        "warrior",
+        "tempo"
+      ]
+    },
+    {
+      "id": "ability_favored_enemy",
+      "name": "Заклятый враг",
+      "description": "Следопыт получает +2 к проверкам Выживания при выслеживании избранного врага.",
+      "activation": "passive",
+      "uses_per_rest": 0,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "skill_bonus",
+          "value": "skill_survival",
+          "amount": 2
+        }
+      ],
+      "adaptation": "В срезе — +2 к навыку Выживание; в источнике — преимущество на проверки Выживания/Интеллекта по избранному врагу.",
+      "tags": [
+        "archer",
+        "tracking"
+      ]
+    },
+    {
+      "id": "ability_extra_attack",
+      "name": "Дополнительная атака",
+      "description": "При действии атаки персонаж совершает две атаки вместо одной.",
+      "activation": "passive",
+      "uses_per_rest": 0,
+      "min_level": 5,
+      "effects": [
+        {
+          "type": "extra_attack",
+          "amount": 1
+        }
+      ],
+      "tags": [
+        "martial"
+      ]
+    },
+    {
+      "id": "ability_arcane_recovery",
+      "name": "Магическое восстановление",
+      "description": "Во время короткого отдыха маг восстанавливает одну потраченную ячейку заклинаний. Одно применение до длительного отдыха.",
+      "activation": "rest",
+      "uses_per_rest": 1,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "resource_grant",
+          "value": "spell_slot",
+          "amount": 1
+        }
+      ],
+      "tags": [
+        "mage",
+        "resource"
+      ]
+    },
+    {
+      "id": "ability_mending_prayer",
+      "name": "Молитва восстановления",
+      "description": "Действием поддержка лечит союзника на 1d4 здоровья. Два применения до длительного отдыха.",
+      "activation": "action",
+      "uses_per_rest": 2,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "heal",
+          "value": "1d4"
+        }
+      ],
+      "adaptation": "Оригинальная адаптация Divine Domain: лечение 1d4; выбор домена в срез не входит.",
+      "tags": [
+        "support",
+        "healing"
+      ]
+    },
+    {
+      "id": "ability_lay_on_hands",
+      "name": "Возложение рук",
+      "description": "Действием страж лечит союзника на 1d8 здоровья. Одно применение до длительного отдыха.",
+      "activation": "action",
+      "uses_per_rest": 1,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "heal",
+          "value": "1d8"
+        }
+      ],
+      "adaptation": "Упрощено до лечения 1d8 за применение; в источнике — запас лечения 5 × уровень.",
+      "tags": [
+        "guardian",
+        "healing"
+      ]
+    },
+    {
+      "id": "ability_improved_critical",
+      "name": "Точный расчёт",
+      "description": "Критический удар при результате 19–20 на к20.",
+      "activation": "passive",
+      "uses_per_rest": 0,
+      "min_level": 3,
+      "effects": [
+        {
+          "type": "critical_range",
+          "amount": 19
+        }
+      ],
+      "tags": [
+        "vanguard",
+        "offense"
+      ]
+    },
+    {
+      "id": "ability_hearth_ward",
+      "name": "Тепло очага",
+      "description": "Любое лечебное заклинание восстанавливает на 2 дополнительных здоровья.",
+      "activation": "passive",
+      "uses_per_rest": 0,
+      "min_level": 3,
+      "effects": [
+        {
+          "type": "heal_bonus",
+          "amount": 2
+        }
+      ],
+      "adaptation": "В срезе — фиксированный +2 к лечению; в источнике — 2 + уровень заклинания.",
+      "tags": [
+        "hearth_keeper",
+        "healing"
+      ]
+    },
+    {
+      "id": "ability_colossus_slayer",
+      "name": "Добивающий удар",
+      "description": "Против уже раненой цели один раз за раунд персонаж добавляет 1d8 урона.",
+      "activation": "passive",
+      "uses_per_rest": 0,
+      "min_level": 3,
+      "effects": [
+        {
+          "type": "damage_bonus",
+          "value": "1d8"
+        }
+      ],
+      "adaptation": "Условие «по уже раненой цели» и «раз за раунд» — уточнение среза; база 1d8 из источника.",
+      "tags": [
+        "shadow_master",
+        "offense"
+      ]
+    }
+  ]
+}

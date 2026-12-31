@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "catalog": "items",
+  "entries": [
+    {
+      "id": "item_guard_blade",
+      "name": "Клинок стража",
+      "description": "Надёжный прямой меч с широким долом — оружие тех, кто привык держать строй.",
+      "item_type": "weapon",
+      "weight": 3.0,
+      "value_gp": 15,
+      "rarity": "common",
+      "stackable": false,
+      "tags": [
+        "weapon",
+        "martial"
+      ],
+      "weapon_category": "martial_melee",
+      "damage_dice": "1d8",
+      "damage_type": "slashing",
+      "properties": [
+        "versatile"
+      ],
+      "range_ft": 0
+    },
+    {
+      "id": "item_scout_bow",
+      "name": "Лук разведчика",
+      "description": "Короткий гибкий лук, удобный в тесных коридорах и зарослях.",
+      "item_type": "weapon",
+      "weight": 2.0,
+      "value_gp": 25,
+      "rarity": "common",
+      "stackable": false,
+      "tags": [
+        "weapon",
+        "ranged"
+      ],
+      "weapon_category": "simple_ranged",
+      "damage_dice": "1d6",
+      "damage_type": "piercing",
+      "properties": [
+        "ammunition",
+        "two_handed"
+      ],
+      "range_ft": 80
+    },
+    {
+      "id": "item_leather_armor",
+      "name": "Кожаный доспех",
+      "description": "Просмоленная кожа с мягкой подкладкой: не сковывает движений.",
+      "item_type": "armor",
+      "weight": 10.0,
+      "value_gp": 10,
+      "rarity": "common",
+      "stackable": false,
+      "tags": [
+        "armor",
+        "light"
+      ],
+      "armor_category": "light",
+      "base_ac": 11,
+      "dex_cap": null,
+      "strength_required": 0,
+      "stealth_disadvantage": false
+    },
+    {
+      "id": "item_restoration_draught",
+      "name": "Настой восстановления",
+      "description": "Терпкий травяной настой, возвращающий силы раненому.",
+      "item_type": "potion",
+      "weight": 0.5,
+      "value_gp": 50,
+      "rarity": "common",
+      "stackable": true,
+      "tags": [
+        "consumable",
+        "healing"
+      ],
+      "heal_dice": "2d4+2"
+    },
+    {
+      "id": "item_scout_lantern",
+      "name": "Походный фонарь",
+      "description": "Закрытый фонарь с тёплым огоньком: освещает путь и не выдаёт отряд издалека.",
+      "item_type": "adventuring_gear",
+      "weight": 1.0,
+      "value_gp": 0,
+      "rarity": "common",
+      "stackable": true,
+      "tags": [
+        "gear",
+        "light"
+      ]
+    },
+    {
+      "id": "item_guard_shield",
+      "name": "Щит стража",
+      "description": "Обитый железом круглый щит, добавляющий +2 к защите.",
+      "item_type": "shield",
+      "weight": 6.0,
+      "value_gp": 10,
+      "rarity": "common",
+      "stackable": false,
+      "tags": [
+        "armor",
+        "shield"
+      ],
+      "defense_bonus": 2
+    }
+  ]
+}

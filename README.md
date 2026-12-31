@@ -32,11 +32,12 @@
 - `scripts/core` — запуск игры и локальное сохранение.
 - `scripts/domain/character` — модель личности/состояния/целей героя, детерминированные события, выбор цели в бою и инициативы (`docs/CHARACTER_LIFE_SYSTEM.md`).
 - `scripts/domain/guild` — детерминированная симуляция жизни гильдии (занятия, связи, прогресс целей).
-- `scripts/infrastructure` — валидируемые загрузчики данных героев, правил боя и активностей гильдии, `SaveRepository` и `SaveMigrations`.
+- `scripts/infrastructure` — валидируемые загрузчики данных героев, правил боя, активностей гильдии и RPG-каталогов (`rpg/rpg_catalog_loader.gd`), `SaveRepository` и `SaveMigrations`.
 - `scripts/presentation` — форматтеры текста: панель личности героя (память, отношения, склонность) и журнал боя/гильдии/командира.
-- `data` — исходные данные контента (`heroes.json` с профилями личности, `battle_rules.json`, `guild_activities.json`).
+- `data` — исходные данные контента (`heroes.json` с профилями личности, `battle_rules.json`, `guild_activities.json`, `rpg/*` — D&D-inspired каталоги с `manifest.json`).
+- `tools` — офлайн-инструменты разработки (`dnd_convert.py` — конвертер DND_Master_AI → `data/rpg/*`; в runtime/export не входит).
 - `scenes` — основная сцена.
-- `docs` — ТЗ, архитектура, спринты, аудит, roadmap, техдолг и журнал разработки.
+- `docs` — ТЗ, архитектура, спринты, аудит, roadmap, техдолг и журнал разработки; RPG-срез — `docs/RPG_CONTENT_SLICE.md`.
 - `tests` — автоматические тесты Godot headless.
 
 ## Проверки
@@ -44,6 +45,7 @@
 & .\Godot_v4.8-stable_win64.exe --headless --path . --script res://tests/test_save_manager.gd
 & .\Godot_v4.8-stable_win64.exe --headless --path . --script res://tests/test_battle_manager.gd
 & .\Godot_v4.8-stable_win64.exe --headless --path . --script res://tests/test_game_flow.gd
+& .\Godot_v4.8-stable_win64.exe --headless --path . --script res://tests/test_rpg_catalog_loader.gd
 ```
 Полный список тестов и регламент — в `docs/DEVELOPMENT_WORKFLOW.md` и `docs/DEVELOPMENT_LOG.md`.
 
