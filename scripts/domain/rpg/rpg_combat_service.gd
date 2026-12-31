@@ -14,7 +14,10 @@ extends RefCounted
 ## - ability_extra_attack (дополнительная атака: +1 обычная атака за ход);
 ## - ability_improved_critical (точный расчёт: критический удар d20 на 19–20
 ##   при включённом правиле `rpg_critical_enabled`).
-## Не подключены: ability_favored_enemy (навыковые проверки вне боя) — TD-43.
+## Вне боя: ability_favored_enemy (навыковые проверки, +2 к Выживанию) подключена
+## через RpgSkillCheckService (`scripts/domain/rpg/rpg_skill_check_service.gd`);
+## в бою способность не действует и в passive_state не входит. Остаются
+## AC/d20-проверки попадания/преимущество и состояния — TD-43.
 ## Расходники в бою (consumable_state): предметы из `hero.rpg.inventory`
 ## (в срезе — только `potion` с `heal_dice`) дают лечение по кубику предмета;
 ## невалидные записи инвентаря отсекаются валидацией профиля, а предметы

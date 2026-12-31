@@ -10,6 +10,7 @@ const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loa
 const RpgCatalogLoader = preload("res://scripts/infrastructure/rpg/rpg_catalog_loader.gd")
 const RpgProfileModel = preload("res://scripts/domain/rpg/rpg_profile_model.gd")
 const RpgProgressionService = preload("res://scripts/domain/rpg/rpg_progression_service.gd")
+const RpgSkillCheckService = preload("res://scripts/domain/rpg/rpg_skill_check_service.gd")
 const SaveManager = preload("res://scripts/core/save_manager.gd")
 const SaveRepository = preload("res://scripts/infrastructure/save_repository.gd")
 # Commander influence actions map to CharacterLifeService events.
@@ -36,6 +37,7 @@ var battle_result_service := BattleResultService.new()
 var character_life_service := CharacterLifeService.new()
 var character_initiative_service := CharacterInitiativeService.new()
 var rpg_progression_service := RpgProgressionService.new()
+var rpg_skill_check_service := RpgSkillCheckService.new()
 var guild_activities_loader = GuildActivitiesLoader.new()
 var guild_simulation_service := GuildSimulationService.new()
 var hero_content_loader = HeroContentLoader.new()
@@ -505,12 +507,63 @@ func suggest_party_initiatives(options: Array[Dictionary]) -> Array[Dictionary]:
 		})
 	return suggestions
 
+# Запускает `cycles` дней гильдии и после успешной симуляции проводит навыковые
+# проверки разведки (герои, выбравшие `explore`, бросают Выживание против DC 12;
+# успех приносит золото). Проверки детерминированы (seed от игрового времени,
+# героя и навыка), не зависят от `rpg_abilities_enabled` боя; способность
+# «Заклятый враг» (`ability_favored_enemy`) даёт +2 к проверке Выживания.
+# В отчёт добавляются `skill_checks` (список проверок) и `exploration_gold`
+# (суммарное начисленное золото); при недоступных каталогах проверки безопасно
+# пропускаются (`skill_checks: []`, `exploration_gold: 0`).
 func simulate_guild_cycle(cycles: int = 1) -> Dictionary:
 	_ensure_guild_activities()
 	var report: Dictionary = guild_simulation_service.simulate(heroes, guild_activities, cycles, guild_time)
 	if bool(report.get("ok", false)):
 		guild_time = int(report.get("game_time", guild_time))
+		_resolve_guild_skill_checks(report)
 	return report
+
+func _resolve_guild_skill_checks(report: Dictionary) -> void:
+	report["skill_checks"] = []
+	report["exploration_gold"] = 0
+	var raw_events: Variant = report.get("events", [])
+	if typeof(raw_events) != TYPE_ARRAY:
+		return
+	var catalogs := _get_rpg_catalogs()
+	if catalogs.is_empty():
+		return
+	var checks: Array = []
+	var total_gold := 0
+	for event_value in (raw_events as Array):
+		if typeof(event_value) != TYPE_DICTIONARY:
+			continue
+		var event: Dictionary = event_value
+		if String(event.get("type", "")) != "explore":
+			continue
+		var hero_id := String(event.get("hero_id", "")).strip_edges()
+		var hero: Dictionary = _find_hero(hero_id)
+		if hero.is_empty():
+			continue
+		# Штатный GuildSimulationService всегда пишет game_time события (день
+		# цикла); при его отсутствии берём guild_time — для одного цикла это
+		# совпадает с днём события, для нескольких — последний день.
+		var check_game_time := int(event.get("game_time", guild_time))
+		var check: Dictionary = rpg_skill_check_service.explore_check(hero, catalogs, check_game_time)
+		if not bool(check.get("ok", false)):
+			continue
+		check["hero_id"] = hero_id
+		check["hero_name"] = String(hero.get("name", "Герой"))
+		check["cycle"] = int(event.get("cycle", 0))
+		check["game_time"] = check_game_time
+		total_gold += maxi(0, int(check.get("reward_gold", 0)))
+		checks.append(check)
+	var gold_before := gold
+	if total_gold > 0:
+		gold = mini(2147483647, gold + total_gold)
+	report["skill_checks"] = checks
+	# Фактический прирост золота (с учётом clamp по int32); в записях проверок
+	# reward_gold остаётся номинальной наградой (EXPLORE_GOLD_REWARD).
+	report["exploration_gold"] = gold - gold_before
 
 func get_guild_activities() -> Array[Dictionary]:
 	_ensure_guild_activities()

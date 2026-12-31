@@ -21,6 +21,7 @@ func _run_tests() -> void:
 	_test_event_log_guild()
 	_test_event_log_commander()
 	_test_event_log_purchase()
+	_test_event_log_skill_check()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -295,3 +296,44 @@ func _test_event_log_purchase() -> void:
 	_check(formatter.purchase_failure_label("invalid_quantity") == "некорректное количество", "purchase: invalid quantity label")
 	_check(formatter.purchase_failure_label("total_cost_limit") == "сумма покупки слишком велика", "purchase: total cost limit label")
 	_check(formatter.purchase_failure_label("custom") == "custom", "purchase: unknown failure passthrough")
+
+func _test_event_log_skill_check() -> void:
+	var formatter = EventLogFormatter.new()
+	var success_line: String = formatter.format_skill_check({
+		"hero_name": "Лира", "skill_name": "Выживание",
+		"roll": 13, "total_modifier": 6, "total": 19, "dc": 12,
+		"ability_modifier": 2, "proficient": true, "proficiency_bonus": 2,
+		"ability_bonus": 2, "ability_bonus_names": ["Заклятый враг"],
+		"success": true, "reward_gold": 10
+	})
+	_check(success_line == "Лира: проверка «Выживание»: d20 13 + 6 (характеристика +2, мастерство +2, способности +2 («Заклятый враг»)) = 19 против 12 — успех; найдено золота: +10.", "skill check: success formatted")
+	var failure_line: String = formatter.format_skill_check({
+		"hero_name": "Лира", "skill_name": "Выживание",
+		"roll": 3, "total_modifier": 6, "total": 9, "dc": 12,
+		"ability_modifier": 2, "proficient": true, "proficiency_bonus": 2,
+		"ability_bonus": 2, "ability_bonus_names": ["Заклятый враг"],
+		"success": false, "reward_gold": 10
+	})
+	_check(failure_line == "Лира: проверка «Выживание»: d20 3 + 6 (характеристика +2, мастерство +2, способности +2 («Заклятый враг»)) = 9 против 12 — провал.", "skill check: failure formatted without reward")
+	_check(formatter.format_skill_check({}) == "", "skill check: empty entry returns empty")
+	var fallback: String = formatter.format_skill_check({
+		"roll": 5, "total_modifier": -1, "total": 4, "dc": 10,
+		"ability_modifier": -1, "success": false, "reward_gold": 10
+	})
+	_check(fallback == "Герой: проверка «Навык»: d20 5 - 1 (характеристика -1) = 4 против 10 — провал.", "skill check: fallback names and negative modifier")
+	var no_bonus: String = formatter.format_skill_check({
+		"hero_name": "Рейн", "skill_name": "Выживание",
+		"roll": 10, "total_modifier": 4, "total": 14, "dc": 12,
+		"ability_modifier": 2, "proficient": true, "proficiency_bonus": 2,
+		"success": true, "reward_gold": 0
+	})
+	_check(no_bonus == "Рейн: проверка «Выживание»: d20 10 + 4 (характеристика +2, мастерство +2) = 14 против 12 — успех.", "skill check: no ability bonus or reward suffix")
+	var custom: String = formatter.format_skill_check({
+		"hero_name": "Лира", "skill_name": "Выживание",
+		"roll": 10, "total_modifier": 6, "total": 16, "dc": 12,
+		"ability_modifier": 2, "proficient": false, "proficiency_bonus": 0,
+		"ability_bonus": 2, "ability_bonus_names": [" ", "X"],
+		"success": true, "reward_gold": 5
+	})
+	_check(custom == "Лира: проверка «Выживание»: d20 10 + 6 (характеристика +2, способности +2 («X»)) = 16 против 12 — успех; найдено золота: +5.", "skill check: bonus names filtered and custom reward")
+	_check(formatter.format_skill_check({"hero_name": "Лира", "skill_name": "Выживание", "roll": 1, "total_modifier": 0, "total": 1, "dc": 12}).ends_with("против 12 — провал."), "skill check: zero modifier and missing fields safe")

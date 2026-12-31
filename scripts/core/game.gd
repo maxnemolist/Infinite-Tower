@@ -483,6 +483,14 @@ func _on_guild_day() -> void:
 		for event in (raw_events as Array):
 			if typeof(event) == TYPE_DICTIONARY:
 				_append_log(_format_guild_event(event))
+	var raw_checks: Variant = report.get("skill_checks", [])
+	if typeof(raw_checks) == TYPE_ARRAY:
+		for check in (raw_checks as Array):
+			if typeof(check) != TYPE_DICTIONARY:
+				continue
+			var check_line := event_log_formatter.format_skill_check(check)
+			if not check_line.is_empty():
+				_append_log(check_line)
 	var progressed := int(report.get("goals_progressed", 0))
 	var completed := int(report.get("goals_completed", 0))
 	if progressed > 0 or completed > 0:
