@@ -34,6 +34,16 @@
 
 ---
 
+## 2026-12-31 — Этап 2.1: платформенные настройки Android/UI
+
+- **Ветка/PR:** `feature/project-bootstrap`, PR #1 (продолжение).
+- **Сделано:** в `project.godot` исправлена ориентация Android `window/handheld/orientation=0` (Landscape, BUG-01) и добавлен `window/stretch/aspect="expand"` (BUG-20 частично). Добавлен `tests/test_project_settings.gd` (5 проверок: ориентация, stretch mode/aspect, main scene).
+- **Проверено:** `ProjectSettings tests: 5 passed, 0 failed`; `BattleManager tests: 112 passed, 0 failed`; `BattleResultService tests: 14 passed, 0 failed`; `SaveManager tests: 154 passed, 0 failed`; `GameFlow tests: 38 passed, 0 failed`; headless-сцена exit 0.
+- **Осталось:** TD-14 (safe area/адаптивные колонки), TD-16–TD-28.
+- **Следующий этап:** data-driven контент героев из `data/heroes.json` с валидацией (BUG-07, BUG-16).
+
+---
+
 ## Шаблон записи
 
 ```markdown

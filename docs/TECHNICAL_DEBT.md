@@ -28,8 +28,8 @@
 | TD-11 | UI/UX | P1 | Отступы `margin_*` заданы у `VBoxContainer` и не работают | BUG-09 | Fixed: корневой `MarginContainer` |
 | TD-12 | Производительность | P1 | UI врагов пересоздаётся каждый кадр боя | BUG-10 | Fixed: обновление только по `state_changed`/UI-событиям |
 | TD-13 | UI/UX | P1 | Карточки героев не обновляются во время боя | BUG-11 | Fixed: карточки строятся из `battle.party` на `state_changed` |
-| TD-14 | UI/UX | P1 | Малые touch-цели, нет scroll/safe area, `aspect=keep` | BUG-20 | Partial: `MarginContainer`, кнопки 48 dp, прокрутка отряда; safe area и адаптивные колонки остаются |
-| TD-15 | Android | P1 | `window/handheld/orientation=1` (Portrait) вместо landscape | BUG-01 | Open |
+| TD-14 | UI/UX | P1 | Малые touch-цели, нет scroll/safe area, `aspect=keep` | BUG-20 | Partial: `MarginContainer`, кнопки 48 dp, прокрутка отряда, `aspect="expand"`; safe area и адаптивные колонки остаются |
+| TD-15 | Android | P1 | `window/handheld/orientation=1` (Portrait) вместо landscape | BUG-01 | Fixed: `orientation=0` (Landscape), тест `test_project_settings.gd` |
 | TD-16 | Данные | P1 | `data/heroes.json` не используется, герои/враги/награды захардкожены | BUG-07 | Open |
 | TD-17 | Данные | P1 | Нет DTO/модели героя и единой нормализации | BUG-16 | Open |
 | TD-18 | Сохранения | P1 | Нет метаданных профиля и миграций версий | BUG-24 | Open |
