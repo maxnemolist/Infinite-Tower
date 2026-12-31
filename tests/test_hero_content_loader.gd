@@ -106,6 +106,11 @@ func _test_real_content_rpg() -> void:
 	_check(String(guardian_rpg.get("race_id", "")) == "race_dwarf" and String(guardian_rpg.get("class_id", "")) == "class_guardian", "rpg: h005 dwarf guardian")
 	_check(guardian_rpg.has("subclass_id") and guardian_rpg["subclass_id"] == null, "rpg: h005 no subclass")
 	_check((guardian_rpg.get("abilities", []) as Array) == ["ability_lay_on_hands"], "rpg: h005 abilities at level 1")
+	for index in range(heroes.size()):
+		var hero_rpg: Dictionary = heroes[index].get("rpg", {})
+		var inv: Array = hero_rpg.get("inventory", [])
+		var expected_qty := 2 if String(heroes[index].get("id", "")) == "h004" else 1
+		_check(inv.size() == 1 and String((inv[0] as Dictionary).get("item_id", "")) == "item_restoration_draught" and int((inv[0] as Dictionary).get("quantity", 0)) == expected_qty, "rpg: %s starter inventory quantity" % String(heroes[index].get("id", "")))
 
 func _test_real_content_file() -> void:
 	var loader = HeroContentLoader.new()

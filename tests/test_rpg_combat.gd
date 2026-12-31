@@ -46,6 +46,7 @@ func _run_tests() -> void:
 	_test_action_surge_kills_last_enemy()
 	_test_battle_healing_abilities()
 	_test_passive_abilities()
+	_test_consumables()
 	_test_forged_rpg_abilities_rejected()
 
 func _check(condition: bool, message: String) -> void:
@@ -127,7 +128,8 @@ func _combat_rules(overrides: Dictionary = {}) -> Dictionary:
 		"enemy_defense_per_floor": 0,
 		"enemy_names": ["Манекен"],
 		"rpg_abilities_enabled": true,
-		"rpg_equipment_enabled": false
+		"rpg_equipment_enabled": false,
+		"rpg_consumables_enabled": false
 	}
 	for key in overrides.keys():
 		rules[key] = overrides[key]
@@ -1092,6 +1094,286 @@ func _test_passive_abilities() -> void:
 	forged_round_data["battle"].advance(0.85)
 	var live_round: Variant = (forged_round_data["battle"].party[0] as Dictionary).get("rpg_passive_round", null)
 	_check(typeof(live_round) == TYPE_DICTIONARY and not bool((live_round as Dictionary).get("slayer_used", true)), "passives forged round: round state initialized fresh")
+
+func _test_consumables() -> void:
+	# --- consumable_state ---
+	var warrior := _clone_hero("h001")
+	var warrior_consumables: Dictionary = _combat.consumable_state(warrior, _catalogs)
+	_check(warrior_consumables.size() == 1 and warrior_consumables.has("item_restoration_draught"), "consumables: warrior has draught")
+	if warrior_consumables.has("item_restoration_draught"):
+		var draught: Dictionary = warrior_consumables["item_restoration_draught"]
+		_check(String(draught.get("name", "")) == "Настой восстановления", "consumables: name from catalog")
+		_check(String(draught.get("heal_dice", "")) == "2d4+2", "consumables: heal dice from catalog")
+		_check(int(draught.get("quantity", 0)) == 1 and int(draught.get("quantity_remaining", 0)) == 1, "consumables: quantity 1")
+	var support_consumables: Dictionary = _combat.consumable_state(_clone_hero("h004"), _catalogs)
+	_check(int((support_consumables.get("item_restoration_draught", {}) as Dictionary).get("quantity", 0)) == 2, "consumables: support has stacked quantity 2")
+	var no_inventory := _clone_hero("h001")
+	(no_inventory["rpg"] as Dictionary).erase("inventory")
+	_check(_combat.consumable_state(no_inventory, _catalogs).is_empty(), "consumables: hero without inventory empty")
+	var invalid_warrior := _clone_hero("h001")
+	(invalid_warrior["rpg"] as Dictionary).erase("race_id")
+	_check(_combat.consumable_state(invalid_warrior, _catalogs).is_empty(), "consumables: invalid rpg empty")
+	_check(_combat.consumable_state(warrior, {}).is_empty(), "consumables: empty catalogs empty")
+	var bad_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (bad_catalog["items"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "item_restoration_draught":
+			(entry as Dictionary)["heal_dice"] = "not-dice"
+	_check(_combat.consumable_state(warrior, bad_catalog).is_empty(), "consumables: invalid catalog dice skipped")
+	var state_snapshot := JSON.stringify(warrior_consumables)
+	_check(JSON.stringify(_combat.consumable_state(warrior, _catalogs)) == state_snapshot and JSON.stringify(warrior_consumables) == state_snapshot, "consumables: independent per call")
+
+	# --- choose_rpg_consumable ---
+	var enemies: Array[Dictionary] = [{"id": "e0", "name": "Манекен", "hp": 50, "max_hp": 50, "attack": 5, "defense": 0, "alive": true}]
+	var actor := _clone_hero("h002")
+	actor["hp"] = 30
+	actor["max_hp"] = 95
+	actor["alive"] = true
+	var actor_state: Dictionary = _combat.consumable_state(actor, _catalogs)
+	var actor_snapshot := JSON.stringify(actor_state)
+	var choice: Dictionary = _decision.choose_rpg_consumable(actor, enemies, {"consumables": actor_state})
+	_check(String(choice.get("action", "")) == "consumable" and String(choice.get("item_id", "")) == "item_restoration_draught", "consumable decision: wounded hero drinks")
+	_check(String(choice.get("item_name", "")) == "Настой восстановления" and String(choice.get("reason", "")) == "wounded_self", "consumable decision: name and reason")
+	_check(String(choice.get("explanation", "")) == "Здоровье 32% не выше порога 40%.", "consumable decision: explanation with percents")
+	_check(float(choice.get("score", 0.0)) == 100.0, "consumable decision: score")
+	_check(JSON.stringify(actor_state) == actor_snapshot and int(actor["hp"]) == 30, "consumable decision: no mutation")
+	actor["hp"] = 38
+	_check(String(_decision.choose_rpg_consumable(actor, enemies, {"consumables": actor_state}).get("action", "")) == "consumable", "consumable decision: exact 40% boundary triggers")
+	actor["hp"] = 39
+	_check(String(_decision.choose_rpg_consumable(actor, enemies, {"consumables": actor_state}).get("action", "")) == "none", "consumable decision: above threshold does nothing")
+	actor["hp"] = 38
+	_check(String(_decision.choose_rpg_consumable(actor, enemies, {"consumables": actor_state, "consumable_threshold": 0.5}).get("explanation", "")) == "Здоровье 40% не выше порога 50%.", "consumable decision: threshold override")
+	actor["hp"] = 95
+	_check(String(_decision.choose_rpg_consumable(actor, enemies, {"consumables": actor_state}).get("action", "")) == "none", "consumable decision: full hp does nothing")
+	actor["hp"] = 30
+	var dead_actor := actor.duplicate(true)
+	dead_actor["alive"] = false
+	_check(String(_decision.choose_rpg_consumable(dead_actor, enemies, {"consumables": actor_state}).get("action", "")) == "none", "consumable decision: dead actor does nothing")
+	_check(String(_decision.choose_rpg_consumable(actor, [], {"consumables": actor_state}).get("action", "")) == "none", "consumable decision: no enemies does nothing")
+	var spent_state: Dictionary = actor_state.duplicate(true)
+	spent_state["item_restoration_draught"]["quantity_remaining"] = 0
+	_check(String(_decision.choose_rpg_consumable(actor, enemies, {"consumables": spent_state}).get("action", "")) == "none", "consumable decision: spent quantity does nothing")
+	_check(String(_decision.choose_rpg_consumable(actor, enemies, {"consumables": {}}).get("action", "")) == "none" and String(_decision.choose_rpg_consumable(actor, enemies, {}).get("reason", "")) == "no_consumable", "consumable decision: empty result shape")
+
+	# --- Battle: archer drinks draught (action consumed) ---
+	var archer := _clone_hero("h002")
+	archer["hp"] = 30
+	archer["max_hp"] = 95
+	archer["alive"] = true
+	var potion_data := _setup_battle([archer], _combat_rules({"rpg_consumables_enabled": true}), 101, true)
+	var potion_battle = potion_data["battle"]
+	potion_battle.start()
+	potion_battle.advance(0.85)
+	var potion_events := _events_of_type(potion_data["events"], "consumable_used")
+	_check(potion_events.size() == 1, "battle consumable: one consumable event")
+	if potion_events.size() == 1:
+		var potion_event: Dictionary = potion_events[0]
+		_check(String(potion_event.get("item_id", "")) == "item_restoration_draught", "battle consumable: item id")
+		_check(String(potion_event.get("item_name", "")) == "Настой восстановления", "battle consumable: item name")
+		var potion_heal := int(potion_event.get("heal", 0))
+		_check(potion_heal >= 4 and potion_heal <= 10, "battle consumable: heal in 2d4+2 range")
+		_check(int(potion_event.get("hp", -1)) == 30 + potion_heal, "battle consumable: hp after heal")
+		_check(int(potion_event.get("quantity_remaining", -1)) == 0, "battle consumable: quantity decremented")
+		_check(not String(potion_event.get("explanation", "")).is_empty(), "battle consumable: explanation present")
+	_check(_events_of_type(potion_data["events"], "hero_attack").is_empty(), "battle consumable: action consumed, no attack in round 1")
+	_check(_events_of_type(potion_data["events"], "ability_used").is_empty(), "battle consumable: no ability for archer")
+	_check(not archer.has("rpg_consumables") and int(((archer["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 1, "battle consumable: source profile unaffected")
+	potion_battle.advance(0.85)
+	potion_battle.advance(0.85)
+	_check(_events_of_type(potion_data["events"], "consumable_used").size() == 1, "battle consumable: no second use after depleted")
+	_check(_events_of_type(potion_data["events"], "hero_attack").size() >= 1, "battle consumable: attacks resume after potion spent")
+	_check(int((potion_battle.party[0] as Dictionary)["rpg_consumables"]["item_restoration_draught"]["quantity_remaining"]) == 0, "battle consumable: state depleted")
+
+	# --- Healing ability first, then stacked potions, then attacks ---
+	var support := _clone_hero("h004")
+	support["hp"] = 20
+	support["max_hp"] = 105
+	support["alive"] = true
+	var support_data := _setup_battle([support], _combat_rules({"rpg_consumables_enabled": true}), 103, true)
+	var support_battle = support_data["battle"]
+	support_battle.start()
+	for _round in range(5):
+		support_battle.advance(0.85)
+	_check(_events_of_type(support_data["events"], "ability_used").size() == 2, "battle consumable priority: mending prayer used first twice")
+	var support_potions := _events_of_type(support_data["events"], "consumable_used")
+	_check(support_potions.size() == 2, "battle consumable priority: potions used after heals depleted")
+	if support_potions.size() == 2:
+		_check(int((support_potions[0] as Dictionary).get("quantity_remaining", -1)) == 1, "battle consumable stack: first potion leaves 1")
+		_check(int((support_potions[1] as Dictionary).get("quantity_remaining", -1)) == 0, "battle consumable stack: second potion leaves 0")
+	_check(_events_of_type(support_data["events"], "hero_attack").size() == 1, "battle consumable priority: attack resumes on round 5")
+	_check(int((support_battle.party[0] as Dictionary)["rpg_consumables"]["item_restoration_draught"]["quantity_remaining"]) == 0, "battle consumable stack: state depleted")
+
+	# --- Potion preferred over action surge when badly wounded ---
+	var surge_hero := _warrior(2)
+	surge_hero["hp"] = 20
+	surge_hero["max_hp"] = 145
+	surge_hero["alive"] = true
+	var surge_data := _setup_battle([surge_hero], _combat_rules({"rpg_consumables_enabled": true}), 105, true)
+	var surge_battle = surge_data["battle"]
+	surge_battle.start()
+	surge_battle.advance(0.85)
+	surge_battle.advance(0.85)
+	_check(_events_of_type(surge_data["events"], "ability_used").size() == 2, "battle consumable vs surge: second wind used twice first")
+	_check(_events_of_type(surge_data["events"], "consumable_used").is_empty(), "battle consumable vs surge: no potion while second wind available")
+	var attacks_before_potion := _events_of_type(surge_data["events"], "hero_attack").size()
+	_check(attacks_before_potion == 2, "battle consumable vs surge: bonus_action heal still attacks twice")
+	surge_battle.advance(0.85)
+	var surge_potions := _events_of_type(surge_data["events"], "consumable_used")
+	_check(surge_potions.size() == 1 and int((surge_potions[0] as Dictionary).get("quantity_remaining", -1)) == 0, "battle consumable vs surge: potion used before action surge")
+	_check(_events_of_type(surge_data["events"], "hero_attack").size() == attacks_before_potion, "battle consumable vs surge: potion consumes action")
+	surge_battle.advance(0.85)
+	var surge_abilities := _events_of_type(surge_data["events"], "ability_used")
+	_check(surge_abilities.size() == 3 and String((surge_abilities[2] as Dictionary).get("ability_id", "")) == "ability_action_surge", "battle consumable vs surge: action surge used after potion spent")
+	_check(_events_of_type(surge_data["events"], "hero_attack").size() == attacks_before_potion + 2, "battle consumable vs surge: surge extra and normal attacks")
+
+	# --- Rollback and missing catalogs ---
+	var no_consumable := _clone_hero("h002")
+	no_consumable["hp"] = 30
+	no_consumable["max_hp"] = 95
+	var no_consumable_data := _setup_battle([no_consumable], _combat_rules(), 101, true)
+	_check(not (no_consumable_data["battle"].party[0] as Dictionary).has("rpg_consumables"), "battle consumable rollback: no consumables state")
+	no_consumable_data["battle"].start()
+	no_consumable_data["battle"].advance(0.85)
+	_check(_events_of_type(no_consumable_data["events"], "consumable_used").is_empty(), "battle consumable rollback: no consumable events")
+	_check(_events_of_type(no_consumable_data["events"], "hero_attack").size() == 1, "battle consumable rollback: normal attack")
+	var disabled_abilities := _clone_hero("h002")
+	disabled_abilities["hp"] = 30
+	disabled_abilities["max_hp"] = 95
+	var disabled_abilities_data := _setup_battle([disabled_abilities], _combat_rules({"rpg_abilities_enabled": false, "rpg_consumables_enabled": true}), 101, true)
+	disabled_abilities_data["battle"].start()
+	disabled_abilities_data["battle"].advance(0.85)
+	_check(_events_of_type(disabled_abilities_data["events"], "consumable_used").size() == 1, "battle consumable: works independently of abilities rule")
+	var no_catalogs := _clone_hero("h002")
+	no_catalogs["hp"] = 30
+	no_catalogs["max_hp"] = 95
+	var no_catalogs_data := _setup_battle([no_catalogs], _combat_rules({"rpg_consumables_enabled": true}), 101, false)
+	_check(not (no_catalogs_data["battle"].party[0] as Dictionary).has("rpg_consumables"), "battle consumable no catalogs: no state")
+	no_catalogs_data["battle"].start()
+	no_catalogs_data["battle"].advance(0.85)
+	_check(_events_of_type(no_catalogs_data["events"], "consumable_used").is_empty(), "battle consumable no catalogs: no consumable events")
+
+	# --- Cap at max_hp ---
+	var capped := _clone_hero("h002")
+	capped["hp"] = 2
+	capped["max_hp"] = 6
+	capped["alive"] = true
+	var cap_data := _setup_battle([capped], _combat_rules({"rpg_consumables_enabled": true}), 109, true)
+	cap_data["battle"].start()
+	cap_data["battle"].advance(0.85)
+	var cap_events := _events_of_type(cap_data["events"], "consumable_used")
+	_check(cap_events.size() == 1, "battle consumable cap: potion used once")
+	if cap_events.size() == 1:
+		_check(int((cap_events[0] as Dictionary).get("hp", -1)) == 6 and int((cap_events[0] as Dictionary).get("heal", -1)) == 4, "battle consumable cap: heal capped at max_hp")
+		_check(int((cap_events[0] as Dictionary).get("quantity_remaining", -1)) == 0, "battle consumable cap: quantity consumed")
+
+	# --- Forged consumables are cleared or replaced by catalog ---
+	var forged := _clone_hero("h002")
+	forged["hp"] = 30
+	forged["max_hp"] = 95
+	forged["alive"] = true
+	forged["rpg_consumables"] = {"item_restoration_draught": {"id": "item_restoration_draught", "name": "Подделка", "heal_dice": "99d99", "quantity": 99, "quantity_remaining": 99}}
+	var forged_data := _setup_battle([forged], _combat_rules({"rpg_consumables_enabled": true}), 107, true)
+	var forged_battle = forged_data["battle"]
+	var forged_state: Dictionary = (forged_battle.party[0] as Dictionary).get("rpg_consumables", {})
+	_check(String((forged_state.get("item_restoration_draught", {}) as Dictionary).get("name", "")) == "Настой восстановления" and int((forged_state.get("item_restoration_draught", {}) as Dictionary).get("quantity_remaining", -1)) == 1, "battle consumable forged: state replaced by catalog")
+	forged_battle.start()
+	forged_battle.advance(0.85)
+	var forged_events := _events_of_type(forged_data["events"], "consumable_used")
+	_check(forged_events.size() == 1 and int((forged_events[0] as Dictionary).get("heal", 0)) >= 4 and int((forged_events[0] as Dictionary).get("heal", 0)) <= 10, "battle consumable forged: heal bounded by catalog dice")
+	var forged_off := _clone_hero("h002")
+	forged_off["hp"] = 30
+	forged_off["max_hp"] = 95
+	forged_off["rpg_consumables"] = {"item_restoration_draught": {"id": "item_restoration_draught", "name": "Подделка", "heal_dice": "99d99", "quantity": 99, "quantity_remaining": 99}}
+	var forged_off_data := _setup_battle([forged_off], _combat_rules({"rpg_consumables_enabled": false}), 107, true)
+	_check(not (forged_off_data["battle"].party[0] as Dictionary).has("rpg_consumables"), "battle consumable forged disabled: cleared")
+	forged_off_data["battle"].start()
+	forged_off_data["battle"].advance(0.85)
+	_check(_events_of_type(forged_off_data["events"], "consumable_used").is_empty() and _events_of_type(forged_off_data["events"], "hero_attack").size() == 1, "battle consumable forged disabled: no consumable and normal attack")
+	var forged_empty := _clone_hero("h002")
+	(forged_empty["rpg"] as Dictionary).erase("inventory")
+	forged_empty["hp"] = 30
+	forged_empty["max_hp"] = 95
+	forged_empty["rpg_consumables"] = {"item_restoration_draught": {"id": "item_restoration_draught", "name": "Подделка", "heal_dice": "99d99", "quantity": 99, "quantity_remaining": 99}}
+	var forged_empty_data := _setup_battle([forged_empty], _combat_rules({"rpg_consumables_enabled": true}), 107, true)
+	_check(not (forged_empty_data["battle"].party[0] as Dictionary).has("rpg_consumables"), "battle consumable forged no inventory: cleared")
+	forged_empty_data["battle"].start()
+	forged_empty_data["battle"].advance(0.85)
+	_check(_events_of_type(forged_empty_data["events"], "consumable_used").is_empty(), "battle consumable forged no inventory: no consumable used")
+	_check(_events_of_type(forged_empty_data["events"], "hero_attack").size() == 1, "battle consumable forged no inventory: normal attack")
+
+	# --- Missing rule key defaults to enabled; both flags disabled clears state ---
+	var default_rules := _combat_rules()
+	default_rules.erase("rpg_consumables_enabled")
+	var default_archer := _clone_hero("h002")
+	default_archer["hp"] = 30
+	default_archer["max_hp"] = 95
+	default_archer["alive"] = true
+	var default_data := _setup_battle([default_archer], default_rules, 117, true)
+	var default_battle = default_data["battle"]
+	default_battle.start()
+	default_battle.advance(0.85)
+	_check(_events_of_type(default_data["events"], "consumable_used").size() == 1, "battle consumable: missing rule key defaults to enabled")
+	var both_off_hero := _warrior(2)
+	both_off_hero["hp"] = 20
+	both_off_hero["max_hp"] = 145
+	both_off_hero["alive"] = true
+	var both_off_data := _setup_battle([both_off_hero], _combat_rules({"rpg_abilities_enabled": false, "rpg_consumables_enabled": false}), 117, true)
+	var both_off_battle = both_off_data["battle"]
+	_check(not (both_off_battle.party[0] as Dictionary).has("rpg_abilities") and not (both_off_battle.party[0] as Dictionary).has("rpg_consumables"), "battle consumable: both flags off clears abilities and consumables")
+	both_off_battle.start()
+	both_off_battle.advance(0.85)
+	_check(_events_of_type(both_off_data["events"], "ability_used").is_empty() and _events_of_type(both_off_data["events"], "consumable_used").is_empty(), "battle consumable: both flags off no ability or consumable events")
+	_check(_events_of_type(both_off_data["events"], "hero_attack").size() == 1, "battle consumable: both flags off normal attack")
+
+	# --- Zero/negative heal dice: no event, quantity and action preserved ---
+	var zero_dice_catalogs: Dictionary = _catalogs.duplicate(true)
+	for entry in (zero_dice_catalogs["items"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "item_restoration_draught":
+			(entry as Dictionary)["heal_dice"] = "1d4-4"
+	var zero_dice_hero := _clone_hero("h002")
+	zero_dice_hero["hp"] = 30
+	zero_dice_hero["max_hp"] = 95
+	zero_dice_hero["alive"] = true
+	var zero_battle = BattleManager.new(119)
+	zero_battle.setup([zero_dice_hero], 1, _combat_rules({"rpg_consumables_enabled": true}), zero_dice_catalogs)
+	var zero_events: Array = []
+	zero_battle.battle_event.connect(func(event: Dictionary) -> void:
+		zero_events.append(event.duplicate(true))
+	)
+	zero_battle.start()
+	zero_battle.advance(0.85)
+	_check(_events_of_type(zero_events, "consumable_used").is_empty(), "battle consumable zero heal: no consumable event")
+	_check(_events_of_type(zero_events, "hero_attack").size() == 1, "battle consumable zero heal: action not consumed")
+	_check(int(((zero_battle.party[0] as Dictionary)["rpg_consumables"]["item_restoration_draught"] as Dictionary).get("quantity_remaining", -1)) == 1, "battle consumable zero heal: quantity preserved")
+
+	# --- Determinism and formatter ---
+	var det_a := _clone_hero("h002")
+	det_a["hp"] = 30
+	det_a["max_hp"] = 95
+	det_a["alive"] = true
+	var det_b := _clone_hero("h002")
+	det_b["hp"] = 30
+	det_b["max_hp"] = 95
+	det_b["alive"] = true
+	var det_run_a := _setup_battle([det_a], _combat_rules({"rpg_consumables_enabled": true}), 113, true)
+	var det_run_b := _setup_battle([det_b], _combat_rules({"rpg_consumables_enabled": true}), 113, true)
+	(det_run_a["battle"] as Object).start()
+	(det_run_b["battle"] as Object).start()
+	(det_run_a["battle"] as Object).advance(0.85)
+	(det_run_b["battle"] as Object).advance(0.85)
+	(det_run_a["battle"] as Object).advance(0.85)
+	(det_run_b["battle"] as Object).advance(0.85)
+	_check(JSON.stringify(det_run_a["events"]) == JSON.stringify(det_run_b["events"]), "battle consumable: deterministic events")
+	var potion_line: String = _formatter.format_battle_event({
+		"type": "consumable_used",
+		"actor": "Лайн",
+		"item_name": "Настой восстановления",
+		"heal": 6,
+		"explanation": "Здоровье 32% не выше порога 40%."
+	})
+	_check(potion_line.contains("Лайн") and potion_line.contains("Настой восстановления"), "formatter consumable: actor and item")
+	_check(potion_line.contains("Восстановлено HP: 6") and potion_line.contains("Здоровье 32%"), "formatter consumable: heal and explanation")
+	var potion_fallback: String = _formatter.format_battle_event({"type": "consumable_used"})
+	_check(potion_fallback.contains("Герой") and potion_fallback.contains("Предмет"), "formatter consumable: fallback")
 
 func _test_forged_rpg_abilities_rejected() -> void:
 	# Rule disabled: forged state must be cleared and never used.

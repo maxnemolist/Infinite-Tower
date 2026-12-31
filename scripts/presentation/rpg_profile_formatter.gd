@@ -3,7 +3,7 @@ extends RefCounted
 ## Форматтер RPG-профиля героя для панели UI (TD-41).
 ## Отделён от HeroLifeFormatter: формирует отдельный блок «RPG-профиль»
 ## (народ, класс, специализация, предыстория, уровень/опыт/PB, характеристики,
-## навыки, владения, заклинания, способности, экипировка) и не смешивает его
+## навыки, владения, заклинания, способности, экипировка, инвентарь) и не смешивает его
 ## с Character Life. Только чтение данных; защищён от некорректных полей.
 
 const RpgProfileModel = preload("res://scripts/domain/rpg/rpg_profile_model.gd")
@@ -74,6 +74,7 @@ func format(hero: Variant, catalogs: Variant) -> String:
 	lines.append("Заклинания: %s" % _join_named(profile.get("known_spells", []), indexes["spells"]))
 	lines.append("Способности: %s" % _join_named(profile.get("abilities", []), indexes["class_abilities"]))
 	lines.append(_format_equipment_line(hero_dict, profile, safe_catalogs, indexes["items"], is_valid))
+	lines.append(_format_inventory_line(profile, indexes["items"]))
 	return "\n".join(lines)
 
 func _format_progression_line(hero: Dictionary, catalogs: Dictionary) -> String:
@@ -153,6 +154,30 @@ func _format_equipment_line(hero: Dictionary, profile: Dictionary, catalogs: Dic
 	var trinket_text := _equipment_slot_text(equipment.get("trinket", null), items)
 	return "Экипировка: оружие — %s; броня — %s; безделушка — %s" % [weapon_text, armor_text, trinket_text]
 
+func _format_inventory_line(profile: Dictionary, items: Dictionary) -> String:
+	var raw_inventory: Variant = profile.get("inventory", [])
+	if typeof(raw_inventory) != TYPE_ARRAY or (raw_inventory as Array).is_empty():
+		return "Инвентарь: —"
+	var parts: Array[String] = []
+	var seen := {}
+	for entry in (raw_inventory as Array):
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue
+		var item_id := _safe_string((entry as Dictionary).get("item_id", ""))
+		if item_id.is_empty() or seen.has(item_id):
+			continue
+		if parts.size() >= RpgProfileModel.MAX_INVENTORY_ITEMS:
+			break
+		var quantity_value: Variant = (entry as Dictionary).get("quantity", null)
+		if not _is_integral_number(quantity_value) or int(quantity_value) < 1:
+			continue
+		seen[item_id] = true
+		var quantity := mini(int(quantity_value), RpgProfileModel.MAX_ITEM_QUANTITY)
+		parts.append("%s ×%d" % [_entry_name(items, item_id), quantity])
+	if parts.is_empty():
+		return "Инвентарь: —"
+	return "Инвентарь: %s" % ", ".join(parts)
+
 func _equipment_slot_text(raw_item: Variant, items: Dictionary) -> String:
 	if raw_item == null:
 		return "нет"
@@ -209,8 +234,25 @@ func _sanitize_raw_profile(raw: Dictionary) -> Dictionary:
 		"proficiencies": _safe_string_array(raw.get("proficiencies", [])),
 		"known_spells": _safe_string_array(raw.get("known_spells", [])),
 		"abilities": _safe_string_array(raw.get("abilities", [])),
-		"equipment": (raw_equipment as Dictionary).duplicate(true) if typeof(raw_equipment) == TYPE_DICTIONARY else {}
+		"equipment": (raw_equipment as Dictionary).duplicate(true) if typeof(raw_equipment) == TYPE_DICTIONARY else {},
+		"inventory": _safe_inventory(raw.get("inventory", []))
 	}
+
+func _safe_inventory(raw: Variant) -> Array:
+	if typeof(raw) != TYPE_ARRAY:
+		return []
+	var result: Array = []
+	for entry in (raw as Array):
+		if result.size() >= RpgProfileModel.MAX_INVENTORY_ITEMS:
+			break
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue
+		var item_id := _safe_string((entry as Dictionary).get("item_id", ""))
+		var quantity_value: Variant = (entry as Dictionary).get("quantity", null)
+		if item_id.is_empty() or not _is_integral_number(quantity_value) or int(quantity_value) < 1:
+			continue
+		result.append({"item_id": item_id, "quantity": mini(int(quantity_value), RpgProfileModel.MAX_ITEM_QUANTITY)})
+	return result
 
 func _safe_string(value: Variant) -> String:
 	if typeof(value) != TYPE_STRING:

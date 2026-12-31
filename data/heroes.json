@@ -19,7 +19,8 @@
         "proficiencies": ["armor_light", "armor_medium", "armor_heavy", "shield", "weapons_simple", "weapons_martial"],
         "known_spells": [],
         "abilities": ["ability_second_wind"],
-        "equipment": {"weapon": "item_guard_blade", "armor": "item_leather_armor", "trinket": "item_scout_lantern"}
+        "equipment": {"weapon": "item_guard_blade", "armor": "item_leather_armor", "trinket": "item_scout_lantern"},
+        "inventory": [{"item_id": "item_restoration_draught", "quantity": 1}]
       },
       "life": {
         "personality": {
@@ -54,7 +55,8 @@
         "proficiencies": ["armor_light", "armor_medium", "shield", "weapons_simple", "weapons_martial"],
         "known_spells": [],
         "abilities": ["ability_favored_enemy"],
-        "equipment": {"weapon": "item_scout_bow", "armor": "item_leather_armor", "trinket": "item_scout_lantern"}
+        "equipment": {"weapon": "item_scout_bow", "armor": "item_leather_armor", "trinket": "item_scout_lantern"},
+        "inventory": [{"item_id": "item_restoration_draught", "quantity": 1}]
       },
       "life": {
         "personality": {
@@ -89,7 +91,8 @@
         "proficiencies": ["weapons_simple"],
         "known_spells": ["spell_ember_bolt", "spell_warding_veil", "spell_cinder_fan"],
         "abilities": ["ability_arcane_recovery"],
-        "equipment": {"weapon": null, "armor": "item_leather_armor", "trinket": "item_scout_lantern"}
+        "equipment": {"weapon": null, "armor": "item_leather_armor", "trinket": "item_scout_lantern"},
+        "inventory": [{"item_id": "item_restoration_draught", "quantity": 1}]
       },
       "life": {
         "personality": {
@@ -124,7 +127,8 @@
         "proficiencies": ["armor_light", "armor_medium", "shield", "weapons_simple"],
         "known_spells": ["spell_mending_light", "spell_warding_veil"],
         "abilities": ["ability_mending_prayer"],
-        "equipment": {"weapon": null, "armor": "item_leather_armor", "trinket": "item_scout_lantern"}
+        "equipment": {"weapon": null, "armor": "item_leather_armor", "trinket": "item_scout_lantern"},
+        "inventory": [{"item_id": "item_restoration_draught", "quantity": 2}]
       },
       "life": {
         "personality": {
@@ -159,7 +163,8 @@
         "proficiencies": ["armor_light", "armor_medium", "armor_heavy", "shield", "weapons_simple", "weapons_martial"],
         "known_spells": [],
         "abilities": ["ability_lay_on_hands"],
-        "equipment": {"weapon": "item_guard_blade", "armor": "item_guard_shield", "trinket": "item_scout_lantern"}
+        "equipment": {"weapon": "item_guard_blade", "armor": "item_guard_shield", "trinket": "item_scout_lantern"},
+        "inventory": [{"item_id": "item_restoration_draught", "quantity": 1}]
       },
       "life": {
         "personality": {

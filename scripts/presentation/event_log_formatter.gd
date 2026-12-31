@@ -60,6 +60,19 @@ func format_battle_event(event: Dictionary) -> String:
 			if not ability_explanation.is_empty():
 				ability_line += " %s" % ability_explanation
 			return ability_line
+		"consumable_used":
+			var item_actor := String(event.get("actor", "Герой"))
+			var item_name := String(event.get("item_name", "Предмет"))
+			if item_name.is_empty():
+				item_name = "Предмет"
+			var item_heal := int(event.get("heal", 0))
+			var item_line := "[color=#9ed8ff]%s[/color] использует «%s»." % [item_actor, item_name]
+			if item_heal > 0:
+				item_line += " Восстановлено HP: %d." % item_heal
+			var item_explanation := String(event.get("explanation", "")).strip_edges()
+			if not item_explanation.is_empty():
+				item_line += " %s" % item_explanation
+			return item_line
 	return ""
 
 func decision_reason_label(reason: String) -> String:

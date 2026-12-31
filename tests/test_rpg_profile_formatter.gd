@@ -67,8 +67,9 @@ func _test_heroes_real_data() -> void:
 	_check(text.contains("Заклинания: —"), "h001: no spells")
 	_check(text.contains("Способности: Второе дыхание"), "h001: abilities")
 	_check(text.contains("Экипировка: оружие — Клинок стража (+4 к урону); броня — Кожаный доспех (+1 к защите); безделушка — Походный фонарь"), "h001: equipment with bonuses")
+	_check(text.contains("Инвентарь: Настой восстановления ×1"), "h001: inventory line")
 	_check(not text.contains("race_human") and not text.contains("class_warrior") and not text.contains("item_guard_blade") and not text.contains("skill_athletics"), "h001: raw ids not shown")
-	_check(text.split("\n").size() == 10, "h001: ten formatted lines")
+	_check(text.split("\n").size() == 11, "h001: eleven formatted lines")
 
 	var h002_text: String = _formatter.format(_clone_hero("h002"), _catalogs)
 	_check(h002_text.contains("Народ: Эльфы • Класс: Лучник • Специализация: Мастер тени"), "h002: identity")
@@ -77,6 +78,7 @@ func _test_heroes_real_data() -> void:
 	_check(h002_text.contains("Скрытность") and h002_text.contains("Выживание"), "h002: skills")
 	_check(h002_text.contains("Способности: Заклятый враг"), "h002: abilities")
 	_check(h002_text.contains("оружие — Лук разведчика (+3 к урону)"), "h002: bow bonus")
+	_check(h002_text.contains("Инвентарь: Настой восстановления ×1"), "h002: inventory line")
 	_check(h002_text.contains("броня — Кожаный доспех (+1 к защите)"), "h002: armor bonus")
 
 	var h003_text: String = _formatter.format(_clone_hero("h003"), _catalogs)
@@ -93,6 +95,7 @@ func _test_heroes_real_data() -> void:
 	_check(h004_text.contains("МДР 16 (+3)"), "h004: WIS 15+1=16")
 	_check(h004_text.contains("Способности: Молитва восстановления"), "h004: abilities")
 	_check(h004_text.contains("Владения: лёгкие доспехи, средние доспехи, щиты, простое оружие"), "h004: proficiencies")
+	_check(h004_text.contains("Инвентарь: Настой восстановления ×2"), "h004: stacked inventory quantity")
 
 	var h005_text: String = _formatter.format(_clone_hero("h005"), _catalogs)
 	_check(h005_text.contains("Народ: Дворфы • Класс: Страж • Специализация: —"), "h005: identity")
@@ -152,6 +155,7 @@ func _test_malformed_and_unknown_data() -> void:
 	_check(empty_text.contains("Навыки: —") and empty_text.contains("Владения: —"), "empty rpg: skills/proficiencies placeholders")
 	_check(empty_text.contains("Заклинания: —") and empty_text.contains("Способности: —"), "empty rpg: spells/abilities placeholders")
 	_check(empty_text.contains("Экипировка: оружие — нет; броня — нет; безделушка — нет"), "empty rpg: equipment placeholders")
+	_check(empty_text.contains("Инвентарь: —"), "empty rpg: inventory placeholder")
 
 	var unknown_rpg := {
 		"race_id": "race_missing",
@@ -163,7 +167,8 @@ func _test_malformed_and_unknown_data() -> void:
 		"proficiencies": ["custom_tag"],
 		"known_spells": ["spell_missing"],
 		"abilities": ["ability_missing"],
-		"equipment": {"weapon": "item_missing"}
+		"equipment": {"weapon": "item_missing"},
+		"inventory": [{"item_id": "item_missing", "quantity": 3}]
 	}
 	var unknown_hero := _clone_hero("h001")
 	unknown_hero["rpg"] = unknown_rpg
@@ -174,6 +179,7 @@ func _test_malformed_and_unknown_data() -> void:
 	_check(unknown_text.contains("Навыки: skill_missing") and unknown_text.contains("Владения: custom_tag"), "unknown skills/proficiencies: fallback")
 	_check(unknown_text.contains("Заклинания: spell_missing") and unknown_text.contains("Способности: ability_missing"), "unknown spells/abilities: fallback")
 	_check(unknown_text.contains("оружие — item_missing; броня — нет; безделушка — нет"), "unknown equipment: fallback without bonuses")
+	_check(unknown_text.contains("Инвентарь: item_missing ×3"), "unknown inventory: fallback without crash")
 	_check(not unknown_text.contains("к урону"), "invalid profile: no equipment bonus text")
 	_check(not unknown_text.contains("к защите"), "invalid profile: no defense bonus text")
 
@@ -183,9 +189,22 @@ func _test_malformed_and_unknown_data() -> void:
 	broken_equipment["rpg"]["proficiencies"] = [5, ""]
 	broken_equipment["rpg"]["known_spells"] = []
 	broken_equipment["rpg"]["abilities"] = [null]
+	broken_equipment["rpg"]["inventory"] = "bad"
 	var broken_text: String = _formatter.format(broken_equipment, _catalogs)
 	_check(broken_text.contains("Навыки: —") and broken_text.contains("Владения: —"), "malformed arrays: placeholders")
 	_check(broken_text.contains("Экипировка: оружие — нет; броня — нет; безделушка — нет"), "malformed equipment: placeholders")
+	_check(broken_text.contains("Инвентарь: —"), "malformed inventory: placeholder")
+	var bad_inventory := _clone_hero("h001")
+	bad_inventory["rpg"]["inventory"] = [{"item_id": 5, "quantity": 1}, {"item_id": "item_restoration_draught", "quantity": 0}, {"item_id": "item_restoration_draught", "quantity": 1}, {"item_id": "item_restoration_draught", "quantity": 2}]
+	var bad_inventory_text: String = _formatter.format(bad_inventory, _catalogs)
+	_check(bad_inventory_text.contains("Инвентарь: Настой восстановления ×1"), "inventory fallback: skips invalid entries and duplicates")
+	var huge_inventory := _clone_hero("h001")
+	var many_inventory: Array = []
+	for index in range(12):
+		many_inventory.append({"item_id": "item_%d" % index, "quantity": 2147483647})
+	huge_inventory["rpg"]["inventory"] = many_inventory
+	var huge_text: String = _formatter.format(huge_inventory, _catalogs)
+	_check(huge_text.contains("Инвентарь: item_0 ×99, item_1 ×99, item_2 ×99, item_3 ×99, item_4 ×99, item_5 ×99, item_6 ×99, item_7 ×99") and not huge_text.contains("item_8"), "inventory fallback: entries and quantity clamped")
 	_check(broken_text.contains("СИЛ 15 (+2)") and not broken_text.contains("СИЛ 16"), "invalid profile: base scores without racial bonus")
 
 	var null_races: Dictionary = _catalogs.duplicate(true)
@@ -217,6 +236,7 @@ func _test_malformed_and_unknown_data() -> void:
 	_check(no_catalogs_text.contains("СИЛ 15 (+2)"), "no catalogs: base ability score without race bonus")
 	_check(no_catalogs_text.contains("Навыки: skill_athletics, skill_perception, skill_survival"), "no catalogs: raw skill ids")
 	_check(no_catalogs_text.contains("оружие — item_guard_blade"), "no catalogs: raw item id")
+	_check(no_catalogs_text.contains("Инвентарь: item_restoration_draught ×1"), "no catalogs: raw inventory item id")
 	var bad_catalogs_text: String = _formatter.format(_clone_hero("h001"), [])
 	_check(bad_catalogs_text.contains("Народ: race_human"), "non-dict catalogs: fallback without crash")
 

@@ -13,6 +13,10 @@ extends RefCounted
 ## Не подключены: ability_favored_enemy (навыковые проверки вне боя),
 ## ability_improved_critical (критический удар d20 не введён),
 ## ability_arcane_recovery (отдых/ячейки вне боя) — TD-43.
+## Расходники в бою (consumable_state): предметы из `hero.rpg.inventory`
+## (в срезе — только `potion` с `heal_dice`) дают лечение по кубику предмета;
+## невалидные записи инвентаря отсекаются валидацией профиля, а предметы
+## каталога с отсутствующим/невалидным `heal_dice` пропускаются в состоянии.
 ## Не зависит от UI/файлов; при отсутствии/невалидности `hero.rpg` или каталогов
 ## возвращает пустое состояние (старое поведение боя сохраняется).
 ## Предусловие: `catalogs` — результат `RpgCatalogLoader.load_all()`.
@@ -42,6 +46,52 @@ func ability_state(hero: Variant, catalogs: Dictionary) -> Dictionary:
 
 func passive_state(hero: Variant, catalogs: Dictionary) -> Dictionary:
 	return _collect_abilities(hero, catalogs, PASSIVE_ABILITY_IDS)
+
+## Состояние расходуемых предметов героя для боя: `id`, `name`, `heal_dice`,
+## `quantity`, `quantity_remaining`. Только после полной валидации `hero.rpg`
+## и только предметы с валидным `heal_dice` из каталога `items`.
+func consumable_state(hero: Variant, catalogs: Dictionary) -> Dictionary:
+	if typeof(hero) != TYPE_DICTIONARY or catalogs.is_empty():
+		return {}
+	var hero_dict: Dictionary = hero
+	var raw_rpg: Variant = hero_dict.get("rpg", null)
+	if typeof(raw_rpg) != TYPE_DICTIONARY:
+		return {}
+	var validation: Dictionary = _profile_model.validate(
+		raw_rpg,
+		catalogs,
+		hero_dict.get("level", null),
+		"combat rpg"
+	)
+	if not bool(validation["ok"]):
+		return {}
+	var profile: Dictionary = validation["profile"]
+	var raw_inventory: Variant = profile.get("inventory", [])
+	if typeof(raw_inventory) != TYPE_ARRAY:
+		return {}
+	var items_catalog := _index_items(catalogs)
+	var state := {}
+	for entry in (raw_inventory as Array):
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue
+		var item_id := String((entry as Dictionary).get("item_id", "")).strip_edges()
+		var quantity := int((entry as Dictionary).get("quantity", 0))
+		if item_id.is_empty() or quantity <= 0 or state.has(item_id):
+			continue
+		if not items_catalog.has(item_id):
+			continue
+		var item: Dictionary = items_catalog[item_id]
+		var heal_dice := String(item.get("heal_dice", "")).strip_edges()
+		if heal_dice.is_empty() or not _matches_dice_expression(heal_dice):
+			continue
+		state[item_id] = {
+			"id": item_id,
+			"name": String(item.get("name", item_id)),
+			"heal_dice": heal_dice,
+			"quantity": quantity,
+			"quantity_remaining": quantity
+		}
+	return state
 
 func _collect_abilities(hero: Variant, catalogs: Dictionary, supported_ids: Array) -> Dictionary:
 	if typeof(hero) != TYPE_DICTIONARY or catalogs.is_empty():
@@ -181,8 +231,14 @@ func heal_roll(ability_entry: Dictionary, rng: RandomNumberGenerator) -> int:
 	return 0
 
 func _index_abilities(catalogs: Dictionary) -> Dictionary:
+	return _index_catalog(catalogs, "class_abilities")
+
+func _index_items(catalogs: Dictionary) -> Dictionary:
+	return _index_catalog(catalogs, "items")
+
+func _index_catalog(catalogs: Dictionary, catalog_name: String) -> Dictionary:
 	var result := {}
-	var raw: Variant = catalogs.get("class_abilities", null)
+	var raw: Variant = catalogs.get(catalog_name, null)
 	if typeof(raw) != TYPE_ARRAY:
 		return result
 	for entry in (raw as Array):

@@ -68,7 +68,8 @@ func _combat_rules(overrides: Dictionary = {}) -> Dictionary:
 		"enemy_defense_per_floor": 0,
 		"enemy_names": ["Манекен"],
 		"rpg_abilities_enabled": true,
-		"rpg_equipment_enabled": true
+		"rpg_equipment_enabled": true,
+		"rpg_consumables_enabled": false
 	}
 	for key in overrides.keys():
 		rules[key] = overrides[key]
