@@ -48,6 +48,7 @@ func _run_tests() -> void:
 	_test_passive_abilities()
 	_test_consumables()
 	_test_consumable_usage()
+	_test_critical_hits()
 	_test_forged_rpg_abilities_rejected()
 
 func _check(condition: bool, message: String) -> void:
@@ -107,6 +108,14 @@ func _forged_passives() -> Dictionary:
 			"uses_per_rest": 99,
 			"uses_remaining": 99,
 			"effects": [{"type": "heal_bonus", "amount": 99}]
+		},
+		"ability_improved_critical": {
+			"id": "ability_improved_critical",
+			"name": "Подделка",
+			"activation": "passive",
+			"uses_per_rest": 99,
+			"uses_remaining": 99,
+			"effects": [{"type": "critical_range", "amount": 2}]
 		}
 	}
 
@@ -130,7 +139,8 @@ func _combat_rules(overrides: Dictionary = {}) -> Dictionary:
 		"enemy_names": ["Манекен"],
 		"rpg_abilities_enabled": true,
 		"rpg_equipment_enabled": false,
-		"rpg_consumables_enabled": false
+		"rpg_consumables_enabled": false,
+		"rpg_critical_enabled": false
 	}
 	for key in overrides.keys():
 		rules[key] = overrides[key]
@@ -612,6 +622,14 @@ func _forged_healing_abilities() -> Dictionary:
 			"uses_per_rest": 99,
 			"uses_remaining": 99,
 			"effects": [{"type": "heal", "value": "99d99"}]
+		},
+		"ability_improved_critical": {
+			"id": "ability_improved_critical",
+			"name": "Подделка",
+			"activation": "passive",
+			"uses_per_rest": 99,
+			"uses_remaining": 99,
+			"effects": [{"type": "critical_range", "amount": 2}]
 		}
 	}
 
@@ -775,7 +793,11 @@ func _test_passive_abilities() -> void:
 		_check(String(support_passives["ability_hearth_ward"].get("name", "")) == "Тепло очага", "passives: hearth ward name")
 		_check(int(_combat.passive_amount(support_passives, "heal_bonus")) == 2, "passives: hearth ward heal bonus 2")
 	var warrior3 := _hero_at_level("h001", 900)
-	_check(_combat.passive_state(warrior3, _catalogs).is_empty(), "passives: improved critical not supported yet")
+	var warrior3_passives: Dictionary = _combat.passive_state(warrior3, _catalogs)
+	_check(warrior3_passives.size() == 1 and warrior3_passives.has("ability_improved_critical"), "passives: level 3 vanguard has improved critical")
+	if warrior3_passives.has("ability_improved_critical"):
+		_check(String(warrior3_passives["ability_improved_critical"].get("name", "")) == "Точный расчёт", "passives: improved critical name")
+		_check(int(_combat.passive_amount(warrior3_passives, "critical_range")) == 19, "passives: improved critical range 19")
 	var guardian5 := _hero_at_level("h005", 6500)
 	var guardian_passives: Dictionary = _combat.passive_state(guardian5, _catalogs)
 	_check(guardian_passives.size() == 1 and guardian_passives.has("ability_extra_attack"), "passives: level 5 guardian has extra attack")
@@ -1469,6 +1491,259 @@ func _test_consumable_usage() -> void:
 	_check(_formatter.format_consumable_spent({"hero_name": "Мира", "item_name": "Настой восстановления", "quantity": 2}) == "Мира: израсходовано «Настой восстановления» ×2.", "formatter spent: full line")
 	_check(_formatter.format_consumable_spent({"quantity": 1}) == "Герой: израсходовано «Предмет» ×1.", "formatter spent: fallback names")
 	_check(_formatter.format_consumable_spent({"hero_name": "Мира", "item_name": "Настой", "quantity": 0}) == "", "formatter spent: zero quantity hidden")
+
+func _critical_warrior(keep_improved: bool) -> Dictionary:
+	var hero := _hero_at_level("h001", 900)
+	hero["hp"] = 145
+	hero["max_hp"] = 145
+	hero["alive"] = true
+	var abilities: Array = hero["rpg"]["abilities"]
+	abilities.erase("ability_action_surge")
+	if not keep_improved:
+		abilities.erase("ability_improved_critical")
+		hero["rpg"]["subclass_id"] = null
+	return hero
+
+func _run_single_attack(hero: Dictionary, rules: Dictionary, seed_value: int, catalogs: Variant = null) -> Dictionary:
+	var battle = BattleManager.new(seed_value)
+	var hero_copy: Dictionary = hero.duplicate(true)
+	var party: Array[Dictionary] = [hero_copy]
+	var active_catalogs: Dictionary = _catalogs if typeof(catalogs) != TYPE_DICTIONARY else catalogs
+	battle.setup(party, 1, rules, active_catalogs)
+	var events: Array = []
+	battle.battle_event.connect(func(event: Dictionary) -> void:
+		events.append(event.duplicate(true))
+	)
+	battle.start()
+	battle.advance(0.85)
+	var attacks := _events_of_type(events, "hero_attack")
+	if attacks.is_empty():
+		return {}
+	return attacks[0]
+
+func _find_critical_seed(hero: Dictionary, rules: Dictionary, desired_roll: int, limit: int = 400, catalogs: Variant = null) -> int:
+	var hero_copy_for_rules: Dictionary = hero.duplicate(true)
+	for candidate in range(1, limit + 1):
+		var event := _run_single_attack(hero_copy_for_rules, rules, candidate, catalogs)
+		if not event.is_empty() and int(event.get("critical_roll", 0)) == desired_roll:
+			return candidate
+	return 0
+
+func _crit_catalogs_with_range(amount: Variant) -> Dictionary:
+	var modified: Dictionary = _catalogs.duplicate(true)
+	for entry in (modified["class_abilities"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "ability_improved_critical":
+			for effect in ((entry as Dictionary).get("effects", []) as Array):
+				if typeof(effect) == TYPE_DICTIONARY and String((effect as Dictionary).get("type", "")) == "critical_range":
+					(effect as Dictionary)["amount"] = amount
+	return modified
+
+func _test_critical_hits() -> void:
+	var crit_rules := _combat_rules({"rpg_critical_enabled": true})
+	var improved := _critical_warrior(true)
+	var plain := _critical_warrior(false)
+	# Same seed produces the same d20 roll for both heroes (identical attack/defense/enemy).
+	var seed_19 := _find_critical_seed(improved, crit_rules, 19)
+	_check(seed_19 > 0, "critical: found seed with natural roll 19")
+	if seed_19 > 0:
+		var improved_19 := _run_single_attack(improved, crit_rules, seed_19)
+		var plain_19 := _run_single_attack(plain, crit_rules, seed_19)
+		_check(int(improved_19.get("critical_roll", 0)) == 19 and int(improved_19.get("critical_threshold", 0)) == 19 and bool(improved_19.get("critical", false)), "critical: improved critical crits on 19")
+		_check(int(improved_19.get("damage", 0)) == 44, "critical: improved critical doubles damage on 19")
+		_check(int(plain_19.get("critical_roll", 0)) == 19 and int(plain_19.get("critical_threshold", 0)) == 20 and not bool(plain_19.get("critical", false)), "critical: plain hero does not crit on 19")
+		_check(not plain_19.has("critical"), "critical: non-critical event has no critical flag")
+		_check(int(plain_19.get("damage", 0)) == 22, "critical: plain hero deals normal damage on 19")
+	var seed_20 := _find_critical_seed(improved, crit_rules, 20)
+	_check(seed_20 > 0, "critical: found seed with natural roll 20")
+	if seed_20 > 0:
+		var improved_20 := _run_single_attack(improved, crit_rules, seed_20)
+		var plain_20 := _run_single_attack(plain, crit_rules, seed_20)
+		_check(bool(improved_20.get("critical", false)) and int(improved_20.get("damage", 0)) == 44 and int(improved_20.get("critical_threshold", 0)) == 19, "critical: improved hero crits on 20")
+		_check(bool(plain_20.get("critical", false)) and int(plain_20.get("damage", 0)) == 44 and int(plain_20.get("critical_threshold", 0)) == 20, "critical: any hero crits on natural 20")
+	var seed_low := _find_critical_seed(improved, crit_rules, 5)
+	_check(seed_low > 0, "critical: found seed with natural roll 5")
+	if seed_low > 0:
+		var improved_low := _run_single_attack(improved, crit_rules, seed_low)
+		_check(not bool(improved_low.get("critical", false)) and int(improved_low.get("damage", 0)) == 22, "critical: low roll deals normal damage")
+		_check(int(improved_low.get("critical_roll", 0)) == 5 and int(improved_low.get("critical_threshold", 0)) == 19, "critical: event exposes roll and threshold")
+
+	# Rule disabled or absent: no critical rolls at all, even on natural 20.
+	var disabled_rules := _combat_rules({"rpg_critical_enabled": false})
+	if seed_20 > 0:
+		var disabled_event := _run_single_attack(improved, disabled_rules, seed_20)
+		_check(not disabled_event.has("critical_roll") and not disabled_event.has("critical") and int(disabled_event.get("damage", 0)) == 22, "critical: disabled rule produces no crit fields")
+	var missing_rules := _combat_rules()
+	missing_rules.erase("rpg_critical_enabled")
+	if seed_20 > 0:
+		var missing_event := _run_single_attack(improved, missing_rules, seed_20)
+		_check(not missing_event.has("critical_roll") and not missing_event.has("critical") and int(missing_event.get("damage", 0)) == 22, "critical: missing rule key defaults to disabled")
+	# Abilities disabled: improved critical passive is off, threshold reverts to 20.
+	var abilities_off_rules := _combat_rules({"rpg_critical_enabled": true, "rpg_abilities_enabled": false})
+	if seed_19 > 0:
+		var abilities_off_event := _run_single_attack(improved, abilities_off_rules, seed_19)
+		_check(int(abilities_off_event.get("critical_roll", 0)) == 19 and int(abilities_off_event.get("critical_threshold", 0)) == 20 and not bool(abilities_off_event.get("critical", false)) and int(abilities_off_event.get("damage", 0)) == 22, "critical: improved passive requires abilities enabled")
+
+	# Critical doubles passive damage bonus as part of total damage (archer slayer on wounded target).
+	var archer3 := _hero_at_level("h002", 900)
+	archer3["hp"] = 95
+	archer3["max_hp"] = 95
+	archer3["alive"] = true
+	var crit_slayer_seed := 0
+	for candidate in range(1, 600):
+		var battle = BattleManager.new(candidate)
+		var archer_copy: Dictionary = archer3.duplicate(true)
+		var party: Array[Dictionary] = [archer_copy]
+		battle.setup(party, 1, crit_rules, _catalogs)
+		var events: Array = []
+		battle.battle_event.connect(func(event: Dictionary) -> void:
+			events.append(event.duplicate(true))
+		)
+		battle.start()
+		battle.advance(0.85)
+		battle.advance(0.85)
+		var attacks := _events_of_type(events, "hero_attack")
+		if attacks.size() >= 2 and int((attacks[1] as Dictionary).get("critical_roll", 0)) == 20 and int((attacks[1] as Dictionary).get("passive_bonus", 0)) >= 1:
+			crit_slayer_seed = candidate
+			var second_attack: Dictionary = attacks[1]
+			var expected_damage := (27 + int(second_attack.get("passive_bonus", 0))) * 2
+			_check(bool(second_attack.get("critical", false)) and int(second_attack.get("critical_threshold", 0)) == 20, "critical: archer crits on natural 20")
+			_check(int(second_attack.get("damage", 0)) == expected_damage, "critical: doubles base damage plus passive bonus")
+			_check(int(second_attack.get("passive_bonus", 0)) >= 1, "critical: passive bonus preserved in event")
+			break
+	_check(crit_slayer_seed > 0, "critical: found seed for critical with slayer bonus")
+	# First attack on full-hp enemy had no slayer bonus, so a critical there doubles only base damage.
+	var seed_20_slayer := _find_critical_seed(archer3, crit_rules, 20)
+	if seed_20_slayer > 0:
+		var first_event := _run_single_attack(archer3, crit_rules, seed_20_slayer)
+		_check(bool(first_event.get("critical", false)) and not first_event.has("passive_bonus") and int(first_event.get("damage", 0)) == 54, "critical: full-hp target crit doubles base damage only")
+
+	# Determinism with criticals enabled.
+	if crit_slayer_seed > 0:
+		var det_a := _hero_at_level("h002", 900)
+		var det_b := _hero_at_level("h002", 900)
+		var run_a = BattleManager.new(crit_slayer_seed)
+		var run_b = BattleManager.new(crit_slayer_seed)
+		var party_a: Array[Dictionary] = [det_a]
+		var party_b: Array[Dictionary] = [det_b]
+		run_a.setup(party_a, 1, crit_rules, _catalogs)
+		run_b.setup(party_b, 1, crit_rules, _catalogs)
+		var events_a: Array = []
+		var events_b: Array = []
+		run_a.battle_event.connect(func(event: Dictionary) -> void:
+			events_a.append(event.duplicate(true))
+		)
+		run_b.battle_event.connect(func(event: Dictionary) -> void:
+			events_b.append(event.duplicate(true))
+		)
+		run_a.start()
+		run_b.start()
+		run_a.advance(0.85)
+		run_b.advance(0.85)
+		run_a.advance(0.85)
+		run_b.advance(0.85)
+		_check(JSON.stringify(events_a) == JSON.stringify(events_b), "critical: deterministic events with criticals")
+
+	# critical_range whitelist 15..20 (invalid values keep threshold 20; 15 works).
+	var seed_15 := _find_critical_seed(improved, crit_rules, 15)
+	_check(seed_15 > 0, "critical range: found seed with natural roll 15")
+	if seed_15 > 0:
+		for bad_range in [2, 14, 21, "19", 19.5, null]:
+			var bad_catalogs := _crit_catalogs_with_range(bad_range)
+			var bad_event := _run_single_attack(improved, crit_rules, seed_15, bad_catalogs)
+			_check(int(bad_event.get("critical_roll", 0)) == 15 and int(bad_event.get("critical_threshold", 0)) == 20 and not bool(bad_event.get("critical", false)) and int(bad_event.get("damage", 0)) == 22, "critical range: invalid range %s ignored (threshold 20)" % str(bad_range))
+		var range_15_catalogs := _crit_catalogs_with_range(15)
+		var range_15_event := _run_single_attack(improved, crit_rules, seed_15, range_15_catalogs)
+		_check(int(range_15_event.get("critical_threshold", 0)) == 15 and bool(range_15_event.get("critical", false)) and int(range_15_event.get("damage", 0)) == 44, "critical range: whitelisted range 15 crits on 15")
+	# Forged improved critical passive is not accepted from input.
+	if seed_19 > 0:
+		var forged_rules_hero := plain.duplicate(true)
+		forged_rules_hero["rpg_passives"] = _forged_passives()
+		var forged_rules_event := _run_single_attack(forged_rules_hero, crit_rules, seed_19)
+		_check(int(forged_rules_event.get("critical_roll", 0)) == 19 and int(forged_rules_event.get("critical_threshold", 0)) == 20 and not bool(forged_rules_event.get("critical", false)), "critical: forged improved critical passive rejected")
+
+	# Critical applies to action surge attacks as well.
+	var surge_hero := _warrior(2)
+	surge_hero["hp"] = 145
+	surge_hero["max_hp"] = 145
+	surge_hero["alive"] = true
+	var surge_crit_seed := 0
+	for candidate in range(1, 400):
+		var surge_battle = BattleManager.new(candidate)
+		var surge_copy: Dictionary = surge_hero.duplicate(true)
+		var surge_party: Array[Dictionary] = [surge_copy]
+		surge_battle.setup(surge_party, 1, crit_rules, _catalogs)
+		var surge_events: Array = []
+		surge_battle.battle_event.connect(func(event: Dictionary) -> void:
+			surge_events.append(event.duplicate(true))
+		)
+		surge_battle.start()
+		surge_battle.advance(0.85)
+		var surge_attacks := _events_of_type(surge_events, "hero_attack")
+		if surge_attacks.size() >= 2 and (int((surge_attacks[0] as Dictionary).get("critical_roll", 0)) == 20 or int((surge_attacks[1] as Dictionary).get("critical_roll", 0)) == 20):
+			surge_crit_seed = candidate
+			_check(int((surge_attacks[0] as Dictionary).get("critical_roll", 0)) != 0 and int((surge_attacks[1] as Dictionary).get("critical_roll", 0)) != 0, "critical surge: both surge and normal attack roll d20")
+			var any_crit := false
+			for attack_event in surge_attacks:
+				if bool((attack_event as Dictionary).get("critical", false)):
+					any_crit = true
+					_check(int((attack_event as Dictionary).get("damage", 0)) == 44, "critical surge: critical attack doubles warrior damage")
+			_check(any_crit, "critical surge: critical attack found among surge attacks")
+			break
+	_check(surge_crit_seed > 0, "critical surge: found seed with critical action surge attack")
+
+	# Critical applies to extra_attack as well (archer 5 with extra attack and slayer).
+	var archer5_crit := _hero_at_level("h002", 6500)
+	archer5_crit["hp"] = 95
+	archer5_crit["max_hp"] = 95
+	archer5_crit["alive"] = true
+	var extra_crit_seed := 0
+	for candidate in range(1, 600):
+		var extra_battle = BattleManager.new(candidate)
+		var extra_copy: Dictionary = archer5_crit.duplicate(true)
+		var extra_party: Array[Dictionary] = [extra_copy]
+		extra_battle.setup(extra_party, 1, crit_rules, _catalogs)
+		var extra_events: Array = []
+		extra_battle.battle_event.connect(func(event: Dictionary) -> void:
+			extra_events.append(event.duplicate(true))
+		)
+		extra_battle.start()
+		extra_battle.advance(0.85)
+		var extra_attacks := _events_of_type(extra_events, "hero_attack")
+		if extra_attacks.size() >= 2 and int((extra_attacks[1] as Dictionary).get("critical_roll", 0)) == 20 and int((extra_attacks[1] as Dictionary).get("passive_bonus", 0)) >= 1:
+			extra_crit_seed = candidate
+			var extra_second: Dictionary = extra_attacks[1]
+			_check(bool(extra_second.get("critical", false)) and int(extra_second.get("damage", 0)) == (27 + int(extra_second.get("passive_bonus", 0))) * 2, "critical extra attack: critical doubles damage with slayer bonus")
+			_check(int((extra_attacks[0] as Dictionary).get("critical_roll", 0)) != 0, "critical extra attack: first attack also rolls d20")
+			break
+	_check(extra_crit_seed > 0, "critical extra attack: found seed with critical follow-up attack")
+
+	# Enemy attacks never crit even with criticals enabled.
+	var enemy_rules := _combat_rules({"rpg_critical_enabled": true, "enemy_attack_base": 5})
+	var enemy_hero := _clone_hero("h002")
+	enemy_hero["hp"] = 95
+	enemy_hero["max_hp"] = 95
+	enemy_hero["alive"] = true
+	var enemy_battle = BattleManager.new(7)
+	var enemy_party: Array[Dictionary] = [enemy_hero]
+	enemy_battle.setup(enemy_party, 1, enemy_rules, _catalogs)
+	var enemy_events: Array = []
+	enemy_battle.battle_event.connect(func(event: Dictionary) -> void:
+		enemy_events.append(event.duplicate(true))
+	)
+	enemy_battle.start()
+	enemy_battle.advance(0.85)
+	enemy_battle.advance(0.85)
+	var enemy_attacks := _events_of_type(enemy_events, "enemy_attack")
+	_check(enemy_attacks.size() >= 1, "critical enemy: enemy attacks present")
+	for enemy_attack in enemy_attacks:
+		var enemy_dict: Dictionary = enemy_attack
+		_check(not enemy_dict.has("critical") and not enemy_dict.has("critical_roll") and int(enemy_dict.get("damage", 0)) == 2, "critical enemy: enemy attack has no crit fields and normal damage")
+
+	# Formatter marks critical hits without changing normal lines.
+	var crit_line: String = _formatter.format_battle_event({"type": "hero_attack", "actor": "Рейн", "target": "Враг", "damage": 44, "critical": true})
+	_check(crit_line.contains("44 урона") and crit_line.contains("Крит!"), "formatter critical: crit marker shown")
+	var normal_line: String = _formatter.format_battle_event({"type": "hero_attack", "actor": "Рейн", "target": "Враг", "damage": 22})
+	_check(not normal_line.contains("Крит!"), "formatter critical: normal attack has no crit marker")
 
 func _test_forged_rpg_abilities_rejected() -> void:
 	# Rule disabled: forged state must be cleared and never used.

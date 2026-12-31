@@ -9,9 +9,10 @@ extends RefCounted
 ## Поддерживает пассивные способности в бою (passive_state):
 ## - ability_colossus_slayer (добивающий удар: +1d8 по уже раненой цели раз за раунд);
 ## - ability_hearth_ward (тепло очага: +2 к лечению своих способностей);
-## - ability_extra_attack (дополнительная атака: +1 обычная атака за ход).
+## - ability_extra_attack (дополнительная атака: +1 обычная атака за ход);
+## - ability_improved_critical (точный расчёт: критический удар d20 на 19–20
+##   при включённом правиле `rpg_critical_enabled`).
 ## Не подключены: ability_favored_enemy (навыковые проверки вне боя),
-## ability_improved_critical (критический удар d20 не введён),
 ## ability_arcane_recovery (отдых/ячейки вне боя) — TD-43.
 ## Расходники в бою (consumable_state): предметы из `hero.rpg.inventory`
 ## (в срезе — только `potion` с `heal_dice`) дают лечение по кубику предмета;
@@ -31,7 +32,8 @@ const SUPPORTED_ABILITY_IDS := [
 const PASSIVE_ABILITY_IDS := [
 	"ability_colossus_slayer",
 	"ability_hearth_ward",
-	"ability_extra_attack"
+	"ability_extra_attack",
+	"ability_improved_critical"
 ]
 
 var _profile_model = RpgProfileModel.new()

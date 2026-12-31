@@ -35,6 +35,8 @@ func format_battle_event(event: Dictionary) -> String:
 			return "Испытание этажа %d началось." % int(event.get("floor", 1))
 		"hero_attack":
 			var attack_line := "[color=#9ed8ff]%s[/color] наносит %d урона: %s." % [String(event.get("actor", "")), int(event.get("damage", 0)), String(event.get("target", ""))]
+			if bool(event.get("critical", false)):
+				attack_line += " Крит!"
 			var reason_label := decision_reason_label(String(event.get("decision_reason", "")))
 			if reason_label.is_empty():
 				return attack_line
