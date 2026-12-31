@@ -48,6 +48,7 @@ var focus_button: Button
 var pause_button: Button
 var speed_button: Button
 var guild_day_button: Button
+var buy_button: Button
 var praise_button: Button
 var reprimand_button: Button
 var rest_button: Button
@@ -163,6 +164,8 @@ func _build_ui() -> void:
 	controls.add_child(focus_button)
 	guild_day_button = _make_button("День в гильдии", InputAdapter.CMD_GUILD_DAY)
 	controls.add_child(guild_day_button)
+	buy_button = _make_button("Купить настой", InputAdapter.CMD_BUY_ITEM)
+	controls.add_child(buy_button)
 	var commander_heading := Label.new()
 	commander_heading.text = "Влияние командира"
 	commander_heading.add_theme_color_override("font_color", Color("7ed8e8"))
@@ -208,6 +211,8 @@ func _on_command_requested(command: String, _payload: Dictionary = {}) -> void:
 			_on_focus_order()
 		InputAdapter.CMD_GUILD_DAY:
 			_on_guild_day()
+		InputAdapter.CMD_BUY_ITEM:
+			_on_buy_item()
 		InputAdapter.CMD_PRAISE:
 			_on_commander_action("praise")
 		InputAdapter.CMD_REPRIMAND:
@@ -240,10 +245,11 @@ func _refresh_controls() -> void:
 	speed_button.disabled = not battle_running
 	focus_button.disabled = not battle_running or (battle != null and battle.focus_order)
 	guild_day_button.disabled = battle_running
-	var commander_disabled := battle_running or _selected_hero().is_empty()
-	praise_button.disabled = commander_disabled
-	reprimand_button.disabled = commander_disabled
-	rest_button.disabled = commander_disabled
+	var hero_action_disabled := battle_running or _selected_hero().is_empty()
+	buy_button.disabled = hero_action_disabled
+	praise_button.disabled = hero_action_disabled
+	reprimand_button.disabled = hero_action_disabled
+	rest_button.disabled = hero_action_disabled
 
 func _refresh_hero_cards(display_heroes: Array[Dictionary]) -> void:
 	_clear_children(hero_container)
@@ -481,6 +487,20 @@ func _on_guild_day() -> void:
 	var completed := int(report.get("goals_completed", 0))
 	if progressed > 0 or completed > 0:
 		_append_log("Личные цели отряда: прогресс %d, завершено %d." % [progressed, completed])
+	_on_save()
+
+func _on_buy_item() -> void:
+	if battle_running:
+		return
+	var selected := _selected_hero()
+	if selected.is_empty():
+		return
+	var result: Dictionary = session.buy_item(String(selected.get("id", "")), GameSession.CONSUMABLE_RESTOCK_ITEM_ID, 1)
+	if not bool(result.get("ok", false)):
+		_append_log("[color=#ff9d9d]Не удалось купить предмет: %s[/color]" % event_log_formatter.purchase_failure_label(String(result.get("reason", ""))))
+		_refresh_ui()
+		return
+	_append_log(event_log_formatter.format_item_purchased(result))
 	_on_save()
 
 func _on_commander_action(action: String) -> void:

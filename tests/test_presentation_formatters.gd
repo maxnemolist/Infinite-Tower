@@ -20,6 +20,7 @@ func _run_tests() -> void:
 	_test_event_log_battle()
 	_test_event_log_guild()
 	_test_event_log_commander()
+	_test_event_log_purchase()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -274,3 +275,23 @@ func _test_event_log_commander() -> void:
 	_check(formatter.commander_failure_label("hero_not_found") == "герой не найден", "commander: failure label")
 	_check(formatter.commander_failure_label("no_effect") == "состояние героя не изменилось", "commander: no-effect failure label")
 	_check(formatter.commander_failure_label("custom") == "custom", "commander: unknown failure passthrough")
+
+func _test_event_log_purchase() -> void:
+	var formatter = EventLogFormatter.new()
+	var line: String = formatter.format_item_purchased({
+		"hero_name": "Рейн",
+		"item_name": "Настой восстановления",
+		"quantity": 2,
+		"total_cost": 100,
+		"gold": 50
+	})
+	_check(line == "Рейн: куплено «Настой восстановления» ×2 за 100 золота (осталось 50).", "purchase: formatted line")
+	var fallback: String = formatter.format_item_purchased({"quantity": 1})
+	_check(fallback == "Герой: куплено «Предмет» ×1 за 0 золота (осталось 0).", "purchase: empty names and numbers fallback")
+	_check(formatter.format_item_purchased({"quantity": 0, "total_cost": 50}) == "", "purchase: zero quantity returns empty")
+	_check(formatter.format_item_purchased({}) == "", "purchase: empty entry returns empty")
+	_check(formatter.purchase_failure_label("not_enough_gold") == "недостаточно золота", "purchase: not enough gold label")
+	_check(formatter.purchase_failure_label("inventory_full") == "инвентарь заполнен", "purchase: inventory full label")
+	_check(formatter.purchase_failure_label("invalid_quantity") == "некорректное количество", "purchase: invalid quantity label")
+	_check(formatter.purchase_failure_label("total_cost_limit") == "сумма покупки слишком велика", "purchase: total cost limit label")
+	_check(formatter.purchase_failure_label("custom") == "custom", "purchase: unknown failure passthrough")

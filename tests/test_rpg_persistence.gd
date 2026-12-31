@@ -40,6 +40,7 @@ func _run_tests() -> void:
 	_test_v2_save_without_inventory()
 	_test_game_session_consumes_inventory()
 	_test_restock_inventory()
+	_test_purchase_inventory()
 	_test_broken_rpg_catalogs()
 	_test_level_cap()
 	_test_null_rpg_on_disk()
@@ -611,6 +612,154 @@ func _test_restock_inventory() -> void:
 	_check(not skip_ids.has("") and skip_ids.has("h002") and skip_ids.has("h004") and skip_ids.has("h005"), "restock skip: only valid heroes granted")
 	_check((roundtrip_reloaded.heroes[2]["rpg"] as Dictionary).is_empty(), "restock skip: empty rpg untouched")
 	_check((roundtrip_reloaded.heroes[0]["rpg"]["inventory"] as Array).is_empty(), "restock skip: blank id hero inventory untouched")
+	_cleanup()
+
+func _test_purchase_inventory() -> void:
+	_cleanup()
+	var session = GameSession.new(TEST_PATH_SESSION)
+	session.load_or_create()
+	# 1) Базовая покупка: h001 (1 настой) → 2, золото 100 → 50.
+	var buy1: Dictionary = session.buy_item("h001")
+	_check(bool(buy1.get("ok", false)) and String(buy1.get("reason", "")) == "", "purchase: basic buy ok")
+	_check(String(buy1.get("hero_id", "")) == "h001" and String(buy1.get("hero_name", "")) == "Рейн", "purchase: hero fields")
+	_check(String(buy1.get("item_id", "")) == "item_restoration_draught" and String(buy1.get("item_name", "")) == "Настой восстановления", "purchase: item fields")
+	_check(int(buy1.get("quantity", 0)) == 1 and int(buy1.get("unit_price", 0)) == 50 and int(buy1.get("total_cost", 0)) == 50, "purchase: price fields")
+	_check(int(buy1.get("gold", -1)) == 50 and session.gold == 50, "purchase: gold deducted")
+	_check(int(buy1.get("quantity_after", -1)) == 2, "purchase: quantity_after")
+	var inventory: Array = session.heroes[0]["rpg"]["inventory"]
+	_check(inventory.size() == 1 and int((inventory[0] as Dictionary).get("quantity", 0)) == 2, "purchase: existing stack incremented")
+	# 2) Покупка 2 шт. с пустым инвентарём и trim id: новый стек, 100 золота.
+	(session.heroes[1]["rpg"] as Dictionary)["inventory"] = []
+	session.gold = 200
+	var buy2: Dictionary = session.buy_item(" h002 ", " item_restoration_draught ", 2)
+	_check(bool(buy2.get("ok", false)) and int(buy2.get("quantity", 0)) == 2 and int(buy2.get("total_cost", 0)) == 100 and session.gold == 100, "purchase: quantity 2 costs 100")
+	_check(int(buy2.get("quantity_after", -1)) == 2 and String(buy2.get("hero_id", "")) == "h002", "purchase: trimmed ids and quantity_after")
+	var inventory_two: Array = session.heroes[1]["rpg"]["inventory"]
+	_check(inventory_two.size() == 1 and String((inventory_two[0] as Dictionary).get("item_id", "")) == "item_restoration_draught" and int((inventory_two[0] as Dictionary).get("quantity", 0)) == 2, "purchase: new stack appended")
+	# 3) Отсутствующий inventory создаётся.
+	(session.heroes[2]["rpg"] as Dictionary).erase("inventory")
+	session.gold = 50
+	var buy3: Dictionary = session.buy_item("h003")
+	_check(bool(buy3.get("ok", false)) and session.gold == 0 and int(buy3.get("quantity_after", -1)) == 1, "purchase: missing inventory created")
+	var created_inventory: Variant = (session.heroes[2]["rpg"] as Dictionary).get("inventory", null)
+	_check(typeof(created_inventory) == TYPE_ARRAY and (created_inventory as Array).size() == 1 and int(((created_inventory as Array)[0] as Dictionary).get("quantity", 0)) == 1, "purchase: created inventory has one draught")
+	# 4) Недостаточно золота: отказ без изменений.
+	session.gold = 49
+	var no_gold: Dictionary = session.buy_item("h002")
+	_check(not bool(no_gold.get("ok", true)) and String(no_gold.get("reason", "")) == "not_enough_gold" and int(no_gold.get("total_cost", 0)) == 50 and int(no_gold.get("gold", -1)) == 49, "purchase: insufficient gold rejected")
+	_check(session.gold == 49 and int((((session.heroes[1]["rpg"]["inventory"] as Array)[0]) as Dictionary).get("quantity", 0)) == 2, "purchase: failed purchase does not mutate gold or inventory")
+	# 5) Невалидное количество.
+	session.gold = 1000
+	for bad_quantity in [0, -1, 1.5, "1", true, null, 100]:
+		var bad_result: Dictionary = session.buy_item("h001", "item_restoration_draught", bad_quantity)
+		_check(not bool(bad_result.get("ok", true)) and String(bad_result.get("reason", "")) == "invalid_quantity", "purchase: invalid quantity rejected (%s)" % str(bad_quantity))
+	_check(session.gold == 1000 and int((((session.heroes[0]["rpg"]["inventory"] as Array)[0]) as Dictionary).get("quantity", 0)) == 2, "purchase: invalid quantity does not mutate")
+	# 6) Неизвестный герой / пустой id.
+	_check(String(session.buy_item("h999").get("reason", "")) == "hero_not_found", "purchase: unknown hero rejected")
+	_check(String(session.buy_item("  ").get("reason", "")) == "hero_not_found", "purchase: blank hero id rejected")
+	# 7) Герой без rpg.
+	session.heroes[3].erase("rpg")
+	var no_rpg: Dictionary = session.buy_item("h004")
+	_check(not bool(no_rpg.get("ok", true)) and String(no_rpg.get("reason", "")) == "hero_without_rpg" and session.gold == 1000, "purchase: hero without rpg rejected")
+	session.heroes[3]["rpg"] = {}
+	_check(String(session.buy_item("h004").get("reason", "")) == "hero_without_rpg", "purchase: empty rpg rejected")
+	# 8) Повреждённый инвентарь: не-массив, не-словарные записи, лишние поля,
+	# пустой/неизвестный/нелечебный item_id, дубли, невалидное количество.
+	(session.heroes[4]["rpg"] as Dictionary)["inventory"] = "bad"
+	_check(String(session.buy_item("h005").get("reason", "")) == "invalid_inventory", "purchase: non-array inventory rejected")
+	var bad_inventories: Array = [
+		["bad", {"item_id": "item_restoration_draught", "quantity": 1}],
+		[{"item_id": "item_restoration_draught", "quantity": 1}, {"item_id": "item_restoration_draught", "quantity": 2}],
+		[{"item_id": "item_restoration_draught", "quantity": "x"}],
+		[{"item_id": "item_restoration_draught", "quantity": 0}],
+		[{"item_id": "item_restoration_draught", "quantity": 150}],
+		[{"item_id": "item_restoration_draught", "quantity": 1, "extra": true}],
+		[{"item_id": "item_scout_lantern", "quantity": 1}],
+		[{"item_id": "item_missing", "quantity": 1}],
+		[{"item_id": "", "quantity": 1}],
+		[{"item_id": 7, "quantity": 1}],
+		[{"item_id": "item_restoration_draught"}]
+	]
+	for bad_inventory in bad_inventories:
+		(session.heroes[4]["rpg"] as Dictionary)["inventory"] = (bad_inventory as Array).duplicate(true)
+		_check(String(session.buy_item("h005", "item_restoration_draught", 1).get("reason", "")) == "invalid_inventory", "purchase: malformed inventory rejected (%s)" % str(bad_inventory))
+	_check(session.gold == 1000, "purchase: inventory errors do not mutate gold")
+	# 9) Предел количества в стеке: 98 + 2 → quantity_limit, 98 + 1 → 99.
+	(session.heroes[0]["rpg"]["inventory"] as Array)[0]["quantity"] = 98
+	var limit_result: Dictionary = session.buy_item("h001", "item_restoration_draught", 2)
+	_check(String(limit_result.get("reason", "")) == "quantity_limit" and session.gold == 1000 and int(((session.heroes[0]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 98, "purchase: stack limit rejected")
+	var limit_ok: Dictionary = session.buy_item("h001", "item_restoration_draught", 1)
+	_check(bool(limit_ok.get("ok", false)) and int(limit_ok.get("quantity_after", 0)) == 99 and session.gold == 950, "purchase: stack reaches 99")
+	# 10) Неизвестный предмет и непродаваемый предмет.
+	_check(String(session.buy_item("h001", "item_missing").get("reason", "")) == "item_not_found", "purchase: unknown item rejected")
+	_check(String(session.buy_item("h001", "item_guard_blade").get("reason", "")) == "item_not_purchasable", "purchase: weapon not purchasable")
+	_check(String(session.buy_item("h001", "item_scout_lantern").get("reason", "")) == "item_not_purchasable", "purchase: gear not purchasable")
+	_check(session.gold == 950, "purchase: unknown/non-purchasable does not mutate gold")
+	# 11) Пустой инвентарь + покупка 99 шт.; integral float 1.0 принимается.
+	(session.heroes[2]["rpg"] as Dictionary)["inventory"] = []
+	session.gold = 5000
+	var bulk_buy: Dictionary = session.buy_item("h003", "item_restoration_draught", 99)
+	_check(bool(bulk_buy.get("ok", false)) and int(bulk_buy.get("quantity", 0)) == 99 and int(bulk_buy.get("total_cost", 0)) == 4950 and session.gold == 50 and int(bulk_buy.get("quantity_after", 0)) == 99, "purchase: bulk buy 99 succeeds")
+	session.gold = 5000
+	var float_qty: Dictionary = session.buy_item("h002", "item_restoration_draught", 1.0)
+	_check(bool(float_qty.get("ok", false)) and int(float_qty.get("quantity", 0)) == 1 and int(float_qty.get("quantity_after", 0)) == 3 and session.gold == 4950, "purchase: integral float quantity accepted")
+	# 12) Кастомные каталоги: некорректная цена, переполнение суммы, полный
+	# инвентарь из 8 лечебных расходников, дубль и битое количество чужого стека.
+	session.gold = 1000
+	var base_catalogs: Dictionary = (session.get_rpg_catalogs() as Dictionary).duplicate(true)
+	for bad_price in [0, -5, 1.5, "50", true, null, 3000000000, NAN, INF]:
+		var price_catalogs: Dictionary = base_catalogs.duplicate(true)
+		for entry in (price_catalogs["items"] as Array):
+			if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "item_restoration_draught":
+				(entry as Dictionary)["value_gp"] = bad_price
+		session._rpg_catalogs = price_catalogs
+		var price_result: Dictionary = session.buy_item("h001", "item_restoration_draught", 1)
+		_check(not bool(price_result.get("ok", true)) and String(price_result.get("reason", "")) == "item_not_purchasable", "purchase: invalid price rejected (%s)" % str(bad_price))
+	_check(session.gold == 1000, "purchase: invalid price does not mutate gold")
+	var overflow_catalogs: Dictionary = base_catalogs.duplicate(true)
+	for entry in (overflow_catalogs["items"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "item_restoration_draught":
+			(entry as Dictionary)["value_gp"] = 50000000
+	session._rpg_catalogs = overflow_catalogs
+	var overflow_result: Dictionary = session.buy_item("h003", "item_restoration_draught", 99)
+	_check(String(overflow_result.get("reason", "")) == "total_cost_limit" and session.gold == 1000, "purchase: total cost overflow rejected")
+	var full_catalogs: Dictionary = base_catalogs.duplicate(true)
+	for index in range(8):
+		(full_catalogs["items"] as Array).append({"id": "item_test_potion_%d" % index, "name": "Тестовый настой %d" % index, "item_type": "potion", "tags": ["consumable"], "heal_dice": "1d4", "stackable": true, "value_gp": 10})
+	session._rpg_catalogs = full_catalogs
+	var potion_inventory: Array = []
+	for index in range(8):
+		potion_inventory.append({"item_id": "item_test_potion_%d" % index, "quantity": 1})
+	(session.heroes[4]["rpg"] as Dictionary)["inventory"] = potion_inventory
+	var full_ok_result: Dictionary = session.buy_item("h005", "item_restoration_draught", 1)
+	_check(String(full_ok_result.get("reason", "")) == "inventory_full" and session.gold == 1000 and (session.heroes[4]["rpg"]["inventory"] as Array).size() == 8, "purchase: full valid inventory rejected")
+	(session.heroes[4]["rpg"] as Dictionary)["inventory"] = [
+		{"item_id": "item_test_potion_0", "quantity": 1},
+		{"item_id": "item_test_potion_0", "quantity": 1}
+	]
+	_check(String(session.buy_item("h005").get("reason", "")) == "invalid_inventory", "purchase: duplicate other stack rejected")
+	(session.heroes[4]["rpg"] as Dictionary)["inventory"] = [{"item_id": "item_test_potion_0", "quantity": 0}]
+	_check(String(session.buy_item("h005").get("reason", "")) == "invalid_inventory", "purchase: malformed other stack quantity rejected")
+	(session.heroes[4]["rpg"] as Dictionary)["inventory"] = [{"item_id": "item_test_potion_0", "quantity": 1}]
+	var other_stack_ok: Dictionary = session.buy_item("h005", "item_restoration_draught", 1)
+	_check(bool(other_stack_ok.get("ok", false)) and int(other_stack_ok.get("quantity_after", 0)) == 1 and session.gold == 950, "purchase: second valid healing item can be bought")
+	# 13) Недоступные каталоги: отказ без изменений.
+	session._rpg_catalogs = {}
+	session._rpg_loader = BrokenRpgLoader.new()
+	var broken_result: Dictionary = session.buy_item("h001")
+	_check(not bool(broken_result.get("ok", true)) and String(broken_result.get("reason", "")) == "catalogs_unavailable" and session.gold == 950, "purchase: unavailable catalogs rejected")
+	_check(int(((session.heroes[0]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 99, "purchase: unavailable catalogs keep inventory")
+	# 14) Roundtrip покупки через сохранение/загрузку.
+	_cleanup()
+	var roundtrip = GameSession.new(TEST_PATH_SESSION)
+	roundtrip.load_or_create()
+	var roundtrip_buy: Dictionary = roundtrip.buy_item("h002")
+	_check(bool(roundtrip_buy.get("ok", false)) and roundtrip.gold == 50 and roundtrip.save_progress(), "purchase roundtrip: buy and save ok")
+	var reloaded = GameSession.new(TEST_PATH_SESSION)
+	reloaded.load_or_create()
+	_check(reloaded.gold == 50, "purchase roundtrip: gold persists")
+	var reloaded_inventory: Array = (reloaded.heroes[1]["rpg"] as Dictionary).get("inventory", [])
+	_check(reloaded_inventory.size() == 1 and String((reloaded_inventory[0] as Dictionary).get("item_id", "")) == "item_restoration_draught" and int((reloaded_inventory[0] as Dictionary).get("quantity", 0)) == 2, "purchase roundtrip: bought draught persists")
 	_cleanup()
 
 func _test_broken_rpg_catalogs() -> void:

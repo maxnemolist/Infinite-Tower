@@ -242,6 +242,169 @@ func _restock_rpg_consumables() -> Array:
 func _is_healing_consumable_item(item: Dictionary) -> bool:
 	return _rpg_model.is_healing_consumable(item)
 
+# Покупка лечебного расходника за золото (TD-44, срез 9): цена — `value_gp`
+# предмета каталога `items` (положительное целое), предмет добавляется в
+# `hero.rpg.inventory` (стек до `MAX_ITEM_QUANTITY`, не более
+# `MAX_INVENTORY_ITEMS` уникальных позиций). Возвращает результат
+# `{ok, reason, hero_id, hero_name, item_id, item_name, quantity, unit_price,
+# total_cost, gold, quantity_after}`; при отказе золото и инвентарь не меняются.
+# Причины отказа: invalid_quantity (не целое 1..MAX_ITEM_QUANTITY),
+# hero_not_found, hero_without_rpg, invalid_inventory (инвентарь не проходит
+# валидацию RpgProfileModel: не-массив, > MAX_INVENTORY_ITEMS, не-объект, лишние
+# поля, пустой/нестроковый/неизвестный/нелечебный item_id, дубли, количество не
+# целое 1..MAX_ITEM_QUANTITY), catalogs_unavailable, item_not_found,
+# item_not_purchasable (не лечебный расходник или цена не целое 1..int32),
+# total_cost_limit (стоимость unit_price * quantity > int32), not_enough_gold,
+# quantity_limit (стек превысит MAX_ITEM_QUANTITY), inventory_full (8 позиций).
+# Отсутствующий inventory создаётся; hero_id и item_id нормализуются trim.
+# Инвентарь проверяется целиком до мутации, чтобы после покупки профиль
+# оставался валидным для SaveManager/RpgProfileModel.
+func buy_item(hero_id: String, item_id: String = CONSUMABLE_RESTOCK_ITEM_ID, quantity: Variant = 1) -> Dictionary:
+	var normalized_hero_id := hero_id.strip_edges()
+	var normalized_item_id := item_id.strip_edges()
+	var result := {
+		"ok": false,
+		"reason": "",
+		"hero_id": normalized_hero_id,
+		"hero_name": "",
+		"item_id": normalized_item_id,
+		"item_name": "",
+		"quantity": 0,
+		"unit_price": 0,
+		"total_cost": 0,
+		"gold": gold,
+		"quantity_after": 0
+	}
+	if not _is_positive_int(quantity) or int(quantity) > RpgProfileModel.MAX_ITEM_QUANTITY:
+		result["reason"] = "invalid_quantity"
+		return result
+	var buy_quantity := int(quantity)
+	result["quantity"] = buy_quantity
+	var hero: Dictionary = _find_hero(normalized_hero_id)
+	if hero.is_empty():
+		result["reason"] = "hero_not_found"
+		return result
+	result["hero_name"] = String(hero.get("name", "Герой"))
+	var raw_rpg: Variant = hero.get("rpg", null)
+	if typeof(raw_rpg) != TYPE_DICTIONARY or (raw_rpg as Dictionary).is_empty():
+		result["reason"] = "hero_without_rpg"
+		return result
+	var rpg: Dictionary = raw_rpg
+	var raw_inventory: Variant = rpg.get("inventory", null)
+	var inventory: Array = []
+	if raw_inventory != null:
+		if typeof(raw_inventory) != TYPE_ARRAY:
+			result["reason"] = "invalid_inventory"
+			return result
+		inventory = raw_inventory
+	if inventory.size() > RpgProfileModel.MAX_INVENTORY_ITEMS:
+		result["reason"] = "invalid_inventory"
+		return result
+	var catalogs := _get_rpg_catalogs()
+	if catalogs.is_empty():
+		result["reason"] = "catalogs_unavailable"
+		return result
+	var items_index := {}
+	var raw_items: Variant = catalogs.get("items", [])
+	if typeof(raw_items) == TYPE_ARRAY:
+		for raw_item in (raw_items as Array):
+			if typeof(raw_item) != TYPE_DICTIONARY:
+				continue
+			var raw_id: Variant = raw_item.get("id", null)
+			if typeof(raw_id) != TYPE_STRING:
+				continue
+			var id_key := String(raw_id).strip_edges()
+			if not id_key.is_empty() and not items_index.has(id_key):
+				items_index[id_key] = raw_item
+	if not items_index.has(normalized_item_id):
+		result["reason"] = "item_not_found"
+		return result
+	var item_entry: Dictionary = items_index[normalized_item_id]
+	var item_name := String(item_entry.get("name", normalized_item_id)).strip_edges()
+	if item_name.is_empty():
+		item_name = normalized_item_id
+	result["item_name"] = item_name
+	if not _is_healing_consumable_item(item_entry):
+		result["reason"] = "item_not_purchasable"
+		return result
+	var raw_price: Variant = item_entry.get("value_gp", null)
+	if not _is_positive_int(raw_price):
+		result["reason"] = "item_not_purchasable"
+		return result
+	var unit_price := int(raw_price)
+	if unit_price > 2147483647:
+		result["reason"] = "item_not_purchasable"
+		return result
+	var total_cost := unit_price * buy_quantity
+	if total_cost > 2147483647:
+		result["reason"] = "total_cost_limit"
+		return result
+	result["unit_price"] = unit_price
+	result["total_cost"] = total_cost
+	# Полная валидация инвентаря (те же правила, что RpgProfileModel.validate):
+	# все записи — объекты строго с item_id/quantity, уникальные, известные
+	# лечебные расходники, количество целое 1..MAX_ITEM_QUANTITY.
+	var stack_index := -1
+	var stack_quantity := 0
+	var seen_inventory_ids := {}
+	for index in range(inventory.size()):
+		var entry_value: Variant = inventory[index]
+		if typeof(entry_value) != TYPE_DICTIONARY:
+			result["reason"] = "invalid_inventory"
+			return result
+		var entry: Dictionary = entry_value
+		for key in entry.keys():
+			var key_text := str(key)
+			if key_text != "item_id" and key_text != "quantity":
+				result["reason"] = "invalid_inventory"
+				return result
+		if not entry.has("item_id") or not entry.has("quantity"):
+			result["reason"] = "invalid_inventory"
+			return result
+		var raw_entry_item_id: Variant = entry["item_id"]
+		if typeof(raw_entry_item_id) != TYPE_STRING:
+			result["reason"] = "invalid_inventory"
+			return result
+		var entry_item_id := String(raw_entry_item_id).strip_edges()
+		if entry_item_id.is_empty() or seen_inventory_ids.has(entry_item_id):
+			result["reason"] = "invalid_inventory"
+			return result
+		if not items_index.has(entry_item_id) or not _is_healing_consumable_item(items_index[entry_item_id]):
+			result["reason"] = "invalid_inventory"
+			return result
+		var entry_quantity_raw: Variant = entry["quantity"]
+		if not _is_positive_int(entry_quantity_raw) or int(entry_quantity_raw) > RpgProfileModel.MAX_ITEM_QUANTITY:
+			result["reason"] = "invalid_inventory"
+			return result
+		seen_inventory_ids[entry_item_id] = true
+		if entry_item_id == normalized_item_id:
+			stack_index = index
+			stack_quantity = int(entry_quantity_raw)
+	if gold < total_cost:
+		result["reason"] = "not_enough_gold"
+		return result
+	if stack_index >= 0:
+		if stack_quantity + buy_quantity > RpgProfileModel.MAX_ITEM_QUANTITY:
+			result["reason"] = "quantity_limit"
+			return result
+	elif inventory.size() >= RpgProfileModel.MAX_INVENTORY_ITEMS:
+		result["reason"] = "inventory_full"
+		return result
+	# Изменения применяются только после успешной проверки всех условий.
+	gold -= total_cost
+	if stack_index >= 0:
+		var stack_entry: Dictionary = inventory[stack_index]
+		stack_entry["quantity"] = stack_quantity + buy_quantity
+		inventory[stack_index] = stack_entry
+		result["quantity_after"] = stack_quantity + buy_quantity
+	else:
+		inventory.append({"item_id": normalized_item_id, "quantity": buy_quantity})
+		result["quantity_after"] = buy_quantity
+	rpg["inventory"] = inventory
+	result["ok"] = true
+	result["gold"] = gold
+	return result
+
 # Decrements hero.rpg.inventory quantities according to battle usage:
 # usage = {hero_id: {item_id: used_count}}. Unknown heroes, items missing from
 # the hero's inventory and invalid counts are ignored; zero quantities remove
