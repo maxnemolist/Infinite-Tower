@@ -128,5 +128,9 @@ func _test_full_flow() -> void:
 	_check(int(reloaded.floor_number) == 2 and int(reloaded.gold) == 135, "flow: reload restores floor and gold")
 	_check(reloaded.heroes.size() == 5 and _all_heroes_full(reloaded.heroes), "flow: reload restores heroes")
 	_check(not reloaded.battle_running, "flow: reloaded game is idle")
+	reloaded.floor_number = 3
+	reloaded.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	var lifecycle_save := _load_saved()
+	_check(int(lifecycle_save.get("floor", 0)) == 3 and int(lifecycle_save.get("gold", 0)) == 135, "flow: autosave on application pause")
 	reloaded.queue_free()
 	await process_frame

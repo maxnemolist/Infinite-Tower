@@ -74,6 +74,16 @@
 
 ---
 
+## 2026-12-31 — Этап 4.2: автосохранение жизненного цикла
+
+- **Ветка/PR:** `feature/project-bootstrap`, PR #1 (продолжение).
+- **Сделано:** `game.gd` обрабатывает `NOTIFICATION_WM_CLOSE_REQUEST`, `NOTIFICATION_APPLICATION_PAUSED`, `NOTIFICATION_WM_GO_BACK_REQUEST` и сохраняет постоянный профиль (без UI-логов/отрисовки до готовности и при пустом отряде — guard). В `test_game_flow.gd` добавлена проверка автосохранения по `NOTIFICATION_APPLICATION_PAUSED` (39 проверок).
+- **Проверено:** `GameFlow tests: 39 passed, 0 failed`; синтаксис `game.gd` и теста — exit 0.
+- **Осталось:** TD-20 (реальная проверка на Android-устройстве), TD-21–TD-28.
+- **Следующий этап:** экспортные пресеты Windows/Android (BUG-22) или дальнейшая разгрузка `game.gd` / UI-адаптивность.
+
+---
+
 ## Шаблон записи
 
 ```markdown

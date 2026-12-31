@@ -36,6 +36,13 @@ func _ready() -> void:
 	if not load_notice.is_empty():
 		_append_log(load_notice)
 
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_WM_CLOSE_REQUEST and what != NOTIFICATION_APPLICATION_PAUSED and what != NOTIFICATION_WM_GO_BACK_REQUEST:
+		return
+	if status_label == null or not is_inside_tree() or heroes.is_empty():
+		return
+	_on_save()
+
 func _load_or_create_game() -> void:
 	load_notice = ""
 	var saved: Dictionary = save_manager.load_game()
