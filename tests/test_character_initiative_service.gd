@@ -25,7 +25,7 @@ func _run_tests() -> void:
 	_test_invalid_options_rejected()
 	_test_inactive_goals_ignored()
 	_test_goal_id_prefers_highest_progress()
-	_test_training_matches_shared_training_goal()
+	_test_training_goal_matches_training_option()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -208,15 +208,20 @@ func _test_goal_id_prefers_highest_progress() -> void:
 	_check(String(result["goal_id"]) == "g_high", "goal id: most progressed matching goal reported")
 	_check(is_equal_approx(float(result["components"]["goal_bonus"]), 100.0), "goal id: two matching goals capped at 100")
 
-func _test_training_matches_shared_training_goal() -> void:
+func _test_training_goal_matches_training_option() -> void:
 	var hero := _make_hero({}, {}, {}, [
-		{"id": "g_shared", "title": "Общие занятия", "trigger": "shared_training", "progress_per_trigger": 25}
+		{"id": "g_training", "title": "Тренировки", "trigger": "training", "progress_per_trigger": 25}
 	])
 	var options: Array[Dictionary] = [
 		{"id": "opt_train", "type": "training", "label": "Тренироваться"},
 		{"id": "opt_study", "type": "study", "label": "Учиться"}
 	]
 	var result: Dictionary = _service.choose_initiative(hero, options)
-	_check(String(result["action_id"]) == "opt_train", "shared training: training option satisfies shared_training goal")
-	_check(String(result["reason"]) == "advances_goal", "shared training: reason advances_goal")
-	_check(String(result["goal_id"]) == "g_shared", "shared training: goal id reported")
+	_check(String(result["action_id"]) == "opt_train", "training goal: training option selected")
+	_check(String(result["reason"]) == "advances_goal", "training goal: reason advances_goal")
+	_check(String(result["goal_id"]) == "g_training", "training goal: goal id reported")
+	var shared_goal_hero := _make_hero({}, {}, {}, [
+		{"id": "g_shared", "title": "Групповые занятия", "trigger": "shared_training", "progress_per_trigger": 25}
+	])
+	var plain: Dictionary = _service.choose_initiative(shared_goal_hero, options)
+	_check(String(plain["reason"]) == "trains" and String(plain["goal_id"]) == "", "training goal: shared_training trigger is not matched by solo training option")

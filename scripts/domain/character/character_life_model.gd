@@ -6,9 +6,10 @@ const STATE_KEYS := ["mood", "stress", "fatigue", "confidence", "satisfaction", 
 const RELATIONSHIP_KEYS := ["trust", "respect", "affection", "rivalry", "tension", "gratitude"]
 const MEMORY_TYPES := ["aid", "betrayal", "victory", "defeat", "injustice", "recognition", "humiliation", "conflict", "reconciliation", "achievement", "revelation"]
 const GOAL_STATUSES := ["active", "completed", "failed"]
-# Event triggers are applied by CharacterLifeService.apply_event; activity triggers
-# (training/study/social/explore) drive CharacterInitiativeService and are advanced through
-# progress_goal or future guild simulation events.
+# All triggers are applied by CharacterLifeService.apply_event; activity triggers
+# (training/study/social/explore) are also matched by CharacterInitiativeService when a hero
+# chooses a guild activity.
+const ACTIVITY_TYPES := ["rest", "training", "study", "social", "explore"]
 const GOAL_TRIGGERS := ["battle_victory", "battle_defeat", "commander_praise", "commander_unfair", "rest", "shared_training", "training", "study", "social", "explore"]
 const PERSONALITY_KEYS := ["traits", "values", "bio", "strengths", "weaknesses", "preferences"]
 const GOAL_KEYS := ["id", "title", "description", "progress", "status", "trigger", "progress_per_trigger"]

@@ -1,7 +1,7 @@
 extends RefCounted
 
 const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
-const ALLOWED_TYPES := ["rest", "training", "study", "social", "explore"]
+const ALLOWED_TYPES := CharacterLifeModel.ACTIVITY_TYPES
 const GOAL_BONUS_PER_GOAL := 50.0
 const MAX_GOAL_BONUS := 100.0
 const REASON_EXPLANATIONS := {
@@ -128,12 +128,8 @@ func _matching_goal(life: Dictionary, option_type: String) -> Dictionary:
 			first_goal_id = String(goal.get("id", ""))
 	return {"count": count, "goal_id": first_goal_id}
 
-# "shared_training" goals are advanced by group training events; a training initiative
-# counts as a candidate way to pursue them until guild simulation models group activities.
 func _trigger_matches(option_type: String, trigger: String) -> bool:
-	if option_type == "training":
-		return trigger == "training" or trigger == "shared_training"
-	return trigger == option_type
+	return not option_type.is_empty() and trigger == option_type
 
 func _reason_for_type(option_type: String) -> String:
 	match option_type:

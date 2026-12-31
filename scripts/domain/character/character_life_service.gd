@@ -26,6 +26,18 @@ const EVENT_EFFECTS := {
 		"state": {"fatigue": 4, "confidence": 2},
 		"relationship_delta": {"trust": 3, "respect": 2, "affection": 1},
 		"memory": {"type": "achievement", "valence": 20, "importance": 20, "context": "shared_training"}
+	},
+	"training": {
+		"state": {"fatigue": 4, "confidence": 2, "satisfaction": 1}
+	},
+	"study": {
+		"state": {"stress": -2, "confidence": 1, "satisfaction": 2}
+	},
+	"social": {
+		"state": {"mood": 3, "stress": -3, "trust_in_commander": 1}
+	},
+	"explore": {
+		"state": {"mood": 2, "fatigue": 3, "confidence": 1}
 	}
 }
 
@@ -33,7 +45,8 @@ var model := CharacterLifeModel.new()
 
 # Applies a named life event once. The contract is at-most-once at the application layer:
 # repeating the same event applies its effects again (event_id deduplication is future work).
-# Activity goals (training/study/social/explore) are not events here; advance them with progress_goal.
+# Activity events (training/study/social/explore) are routine guild activities; significant
+# group events (shared_training with participant_id) additionally shift relationships and memory.
 func apply_event(hero: Dictionary, event: Dictionary) -> Dictionary:
 	var event_type := String(event.get("type", ""))
 	if not EVENT_EFFECTS.has(event_type):
@@ -92,6 +105,8 @@ func apply_event(hero: Dictionary, event: Dictionary) -> Dictionary:
 	var goal_state_changes: Dictionary = goal_result["state_changes"]
 	for key in goal_state_changes.keys():
 		state_changes[key] = int(state_changes.get(key, 0)) + int(goal_state_changes[key])
+	if bool(goal_result.get("memory_added", false)):
+		memory_added = true
 	var validation := model.validate(life, hero_id)
 	if not bool(validation["ok"]):
 		return {"applied": false, "type": event_type, "reason": String(validation["error"]), "state_changes": {}, "memory_added": false, "relationship_applied": false, "goals_progressed": [], "goals_completed": []}
@@ -278,6 +293,7 @@ func _advance_triggered_goals(life: Dictionary, hero_id: String, event_type: Str
 	var progressed: Array = []
 	var completed: Array = []
 	var state_changes := {}
+	var memory_added := false
 	for goal in life["goals"]:
 		if typeof(goal) != TYPE_DICTIONARY:
 			continue
@@ -298,11 +314,13 @@ func _advance_triggered_goals(life: Dictionary, hero_id: String, event_type: Str
 			var completion := _complete_goal(life, goal, hero_id, game_time)
 			entry["completed"] = true
 			completed.append(String(goal.get("id", "")))
+			if bool(completion["memory_added"]):
+				memory_added = true
 			var completion_changes: Dictionary = completion["state_changes"]
 			for key in completion_changes.keys():
 				state_changes[key] = int(state_changes.get(key, 0)) + int(completion_changes[key])
 		progressed.append(entry)
-	return {"progressed": progressed, "completed": completed, "state_changes": state_changes}
+	return {"progressed": progressed, "completed": completed, "state_changes": state_changes, "memory_added": memory_added}
 
 func _complete_goal(life: Dictionary, goal: Dictionary, hero_id: String, game_time: int) -> Dictionary:
 	goal["progress"] = 100

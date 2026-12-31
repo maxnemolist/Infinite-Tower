@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "activities": [
+    {
+      "id": "guild_rest",
+      "type": "rest",
+      "label": "Отдых",
+      "description": "Восстановить силы и снять напряжение после испытаний Башни."
+    },
+    {
+      "id": "guild_training",
+      "type": "training",
+      "label": "Тренировка",
+      "description": "Отточить навыки и поддержать боевую форму."
+    },
+    {
+      "id": "guild_study",
+      "type": "study",
+      "label": "Учёба",
+      "description": "Изучать руны, карты и древние записи в библиотеке гильдии."
+    },
+    {
+      "id": "guild_social",
+      "type": "social",
+      "label": "Общение",
+      "description": "Провести время с товарищами и укрепить связи в отряде."
+    },
+    {
+      "id": "guild_explore",
+      "type": "explore",
+      "label": "Разведка",
+      "description": "Исследовать окрестности Башни и неизвестные тропы."
+    }
+  ]
+}

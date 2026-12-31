@@ -127,7 +127,7 @@
 
 ### Текущее покрытие (на 2026-12-31)
 
-Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон: **1041 passed, 0 failed** в 15 наборах.
+Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон: **1243 passed, 0 failed** в 17 наборах.
 
 | Набор | Что проверяет | Проверок |
 |---|---|---|
@@ -136,15 +136,17 @@
 | `tests/test_battle_manager.gd` | изоляция профиля, RNG, фокус-приказ, лимит delta, события, правила, решения в событиях | 119 |
 | `tests/test_battle_rules_loader.gd` | загрузка и валидация `data/battle_rules.json` | 44 |
 | `tests/test_battle_result_service.gd` | награды, восстановление героев, кастомные правила | 18 |
-| `tests/test_game_session.gd` | сессия: старт из данных, победа/поражение, события личности, прогресс целей, инициативы, save/load, повреждённый сейв | 47 |
+| `tests/test_game_session.gd` | сессия: старт из данных, победа/поражение, события личности, прогресс целей, инициативы, цикл гильдии/fallback/миграция, save/load, повреждённый сейв | 76 |
 | `tests/test_game_flow.gd` | UI/поток: старт по команде, бой, сохранение в бою, победа, перезагрузка, autosave, причина решения в логе | 40 |
 | `tests/test_hero_content_loader.gd` | загрузка и валидация `data/heroes.json`, блока `life` и целей | 63 |
 | `tests/test_input_adapter.gd` | команды кнопок и payload | 9 |
 | `tests/test_project_settings.gd` | landscape, stretch/aspect, main scene | 5 |
 | `tests/test_character_life_model.gd` | схема личности, значения по умолчанию, валидация и нормализация (включая цели и триггеры) | 150 |
-| `tests/test_character_life_service.gd` | детерминированные события, память, отношения, `adjust_trait`, жизненный цикл целей, слоты и отказы | 186 |
+| `tests/test_character_life_service.gd` | детерминированные события (включая активности гильдии), память, отношения, `adjust_trait`, жизненный цикл целей, слоты и отказы | 202 |
 | `tests/test_character_persistence.gd` | сохранение/загрузка `life` и целей, legacy-миграция (включая старый формат целей), отклонение невалидных данных | 49 |
-| `tests/test_character_initiative_service.gd` | детерминированный выбор инициативы по состоянию, целям и чертам, валидация options, объяснимость | 46 |
+| `tests/test_character_initiative_service.gd` | детерминированный выбор инициативы по состоянию, целям и чертам, валидация options, объяснимость | 47 |
+| `tests/test_guild_activities_loader.gd` | загрузка и валидация `data/guild_activities.json` | 56 |
+| `tests/test_guild_simulation_service.gd` | детерминированные циклы жизни гильдии, занятия, пары, цели, границы, валидация героев/активностей | 100 |
 | `tests/test_character_decision_service.gd` | детерминированный выбор цели по личности/состоянию/союзникам/приказу/памяти/отношениям, чистота | 42 |
 
 Ручные проверки в графическом режиме и проверка на Android-устройстве остаются ручными; Android-сборка не настроена.
@@ -265,7 +267,7 @@ gh repo view maxnemolist/Infinite-Tower --json nameWithOwner,visibility,defaultB
 ### Godot и тесты
 
 - Godot 4.8 доступен только как `./Godot_v4.8-stable_win64.exe` в корне; в `PATH` отсутствует.
-- Headless-импорт и загрузка сцены выполняются успешно; суммарный прогон автотестов: `1041 passed, 0 failed` (ожидаемые ERROR/WARNING от негативных сценариев).
+- Headless-импорт и загрузка сцены выполняются успешно; суммарный прогон автотестов: `1243 passed, 0 failed` (ожидаемые ERROR/WARNING от негативных сценариев).
 - Автотесты ядра, контента, сессии и smoke-потока добавлены в `tests/`; Android SDK/JDK и export templates не проверялись, Android-сборка не выполнялась.
 
 ### Продуктовые ограничения (из аудита, вне рамок настройки)
