@@ -26,12 +26,21 @@ const ENEMY_PORTRAIT_SIZE := 96
 const TOWER_BACKGROUND_SIZE := Vector2i(1024, 72)
 const ICON_SIZE := 32
 const SUPERSAMPLE := 2
+# Боевая арена (этап 33): полноростовые оригинальные спрайты бойцов и фон
+# арены в духе 2D anime RPG. Спрайты рисуются на прозрачном фоне (RGBA),
+# фон арены — полностью непрозрачный.
+const BATTLE_SPRITE_SIZE := Vector2i(96, 128)
+const ARENA_BACKGROUND_SIZE := Vector2i(720, 240)
 
 const GENERATED_DIR := "res://assets/generated"
 const HERO_PORTRAIT_DIR := GENERATED_DIR + "/portraits/heroes"
 const ENEMY_PORTRAIT_DIR := GENERATED_DIR + "/portraits/enemies"
 const BACKGROUND_DIR := GENERATED_DIR + "/backgrounds"
 const ICON_DIR := GENERATED_DIR + "/icons"
+const ARENA_DIR := GENERATED_DIR + "/arena"
+const ARENA_HERO_DIR := ARENA_DIR + "/heroes"
+const ARENA_ENEMY_DIR := ARENA_DIR + "/enemies"
+const ARENA_BACKGROUND_FILE := ARENA_DIR + "/arena_background.png"
 const MANIFEST_PATH := GENERATED_DIR + "/manifest.json"
 const TOWER_BACKGROUND_FILE := BACKGROUND_DIR + "/tower_banner.png"
 
@@ -135,6 +144,23 @@ static func icon_asset_path(icon_name: String) -> String:
 		return ""
 	return "%s/%s.png" % [ICON_DIR, slug]
 
+## Путь боевого спрайта героя (пустая строка для небезопасного id).
+static func battle_hero_path(hero_id: String) -> String:
+	var slug := safe_slug(hero_id)
+	if slug.is_empty():
+		return ""
+	return "%s/%s.png" % [ARENA_HERO_DIR, slug]
+
+## Путь боевого спрайта известного врага (пустая строка для неизвестного).
+static func battle_enemy_path(enemy_name: String) -> String:
+	var key := enemy_file_key(enemy_name)
+	if key.is_empty():
+		return ""
+	return "%s/%s.png" % [ARENA_ENEMY_DIR, key]
+
+static func arena_background_path() -> String:
+	return ARENA_BACKGROUND_FILE
+
 ## Описание всех ассетов для офлайн-генератора и тестов паритета.
 static func asset_specs() -> Array[Dictionary]:
 	var specs: Array[Dictionary] = []
@@ -175,6 +201,35 @@ static func asset_specs() -> Array[Dictionary]:
 			"width": ICON_SIZE,
 			"height": ICON_SIZE,
 		})
+	for hero in HERO_SPECS:
+		var battle_hero_id := String(hero["id"])
+		specs.append({
+			"kind": "battle_hero",
+			"path": battle_hero_path(battle_hero_id),
+			"params": {
+				"hero_id": battle_hero_id,
+				"hero_class": String(hero["class"]),
+				"rarity": String(hero["rarity"]),
+			},
+			"width": BATTLE_SPRITE_SIZE.x,
+			"height": BATTLE_SPRITE_SIZE.y,
+		})
+	for enemy in ENEMY_SPECS:
+		var battle_enemy_name := String(enemy["name"])
+		specs.append({
+			"kind": "battle_enemy",
+			"path": battle_enemy_path(battle_enemy_name),
+			"params": {"enemy_name": battle_enemy_name},
+			"width": BATTLE_SPRITE_SIZE.x,
+			"height": BATTLE_SPRITE_SIZE.y,
+		})
+	specs.append({
+		"kind": "arena_background",
+		"path": arena_background_path(),
+		"params": {},
+		"width": ARENA_BACKGROUND_SIZE.x,
+		"height": ARENA_BACKGROUND_SIZE.y,
+	})
 	return specs
 
 static func render_spec(spec: Dictionary) -> Image:
@@ -193,6 +248,16 @@ static func render_spec(spec: Dictionary) -> Image:
 			return tower_background()
 		"icon":
 			return icon(String(params.get("icon_name", "")))
+		"battle_hero":
+			return battle_hero_sprite(
+				String(params.get("hero_id", "")),
+				String(params.get("hero_class", "")),
+				String(params.get("rarity", ""))
+			)
+		"battle_enemy":
+			return battle_enemy_sprite(String(params.get("enemy_name", "")))
+		"arena_background":
+			return arena_background()
 	return Image.create(1, 1, false, Image.FORMAT_RGBA8)
 
 # --- Детерминированный хэш --------------------------------------------------
@@ -1248,3 +1313,648 @@ static func _draw_star(c: Canvas, cx: float, cy: float, outer_r: float, inner_r:
 		var radius := outer_r if i % 2 == 0 else inner_r
 		verts.append(Vector2(cx + cos(angle) * radius, cy + sin(angle) * radius))
 	c.polygon(verts, color)
+
+# --- Боевая арена: полноростовые спрайты (этап 33) ---------------------------
+# Оригинальные чиби-силуэты в духе 2D anime RPG: большая голова, крупные
+# выразительные глаза, причёска/головной убор и оружие по классу. Прозрачный
+# фон (RGBA), детерминированная вариативность от id/класса/редкости/имени.
+# Стиль общий с портретами (палитра «ночная башня»), без сторонних ассетов.
+
+static func _draw_battle_shadow(c: Canvas, rarity_color: Color) -> void:
+	c.ellipse(48, 121, 25, 6.0, Color(0.02, 0.03, 0.06, 0.45))
+	c.ring(48, 121, 26, 6.2, 1.4, _with_alpha(rarity_color, 0.55))
+
+static func _draw_battle_cape(c: Canvas, style: Dictionary, kind: String, h: int) -> void:
+	var primary_dark: Color = style["primary_dark"]
+	var accent: Color = style["accent"]
+	var cape_len := 114.0
+	if kind == "mage" or kind == "support":
+		cape_len = 118.0
+	var spread := 18.0 if _unit(h, 5) > 0.5 else 14.0
+	c.polygon([
+		Vector2(34, 70), Vector2(64, 70),
+		Vector2(66 + spread * 0.4, cape_len), Vector2(30 - spread * 0.4, cape_len)
+	], _with_alpha(primary_dark, 0.92))
+	c.line(Vector2(34, 74), Vector2(30 - spread * 0.3, cape_len - 3), 1.2, _with_alpha(accent, 0.45))
+
+static func _draw_battle_legs(c: Canvas, style: Dictionary, kind: String) -> void:
+	var primary: Color = style["primary"]
+	var primary_dark: Color = style["primary_dark"]
+	var metal_dark: Color = style["metal_dark"]
+	if kind == "mage" or kind == "support":
+		var robe: Color = primary if kind == "support" else primary_dark
+		c.polygon([Vector2(34, 90), Vector2(62, 90), Vector2(70, 116), Vector2(26, 116)], robe)
+		if kind == "support":
+			c.polygon([Vector2(42, 90), Vector2(54, 90), Vector2(58, 114), Vector2(38, 114)], style["metal"] as Color)
+		c.rect(27, 111, 42, 3.4, _with_alpha(style["accent"] as Color, 0.8))
+		c.ellipse(38, 118, 7, 4.2, metal_dark)
+		c.ellipse(58, 118, 7, 4.2, metal_dark)
+		return
+	var boot: Color = metal_dark if kind == "warrior" or kind == "guardian" else primary_dark
+	c.rect(37, 95, 9, 17, primary_dark)
+	c.rect(50, 95, 9, 17, primary_dark)
+	if kind == "guardian":
+		c.rect(35, 102, 13, 12, metal_dark)
+		c.rect(48, 102, 13, 12, metal_dark)
+	c.ellipse(41, 116, 8, 5, boot)
+	c.ellipse(55, 116, 8, 5, boot)
+	c.line(Vector2(34, 118), Vector2(47, 118), 1.4, _with_alpha(style["accent"] as Color, 0.55))
+	c.line(Vector2(49, 118), Vector2(62, 118), 1.4, _with_alpha(style["accent"] as Color, 0.55))
+
+static func _draw_battle_torso(c: Canvas, style: Dictionary, kind: String, h: int) -> void:
+	var primary: Color = style["primary"]
+	var primary_dark: Color = style["primary_dark"]
+	var accent: Color = style["accent"]
+	var metal: Color = style["metal"]
+	var metal_dark: Color = style["metal_dark"]
+	var torso_color: Color = primary
+	var torso_dark: Color = primary_dark
+	if kind == "guardian":
+		torso_color = metal
+		torso_dark = metal_dark
+	if kind == "support":
+		torso_color = primary
+		c.ellipse(48, 84, 18, 18, torso_color)
+		c.ellipse(48, 86, 12, 13, metal)
+	elif kind == "mage":
+		c.ellipse(48, 84, 17, 18, torso_color)
+		c.polygon([Vector2(40, 68), Vector2(56, 68), Vector2(60, 98), Vector2(36, 98)], primary_dark)
+		c.rect(46, 72, 4, 20, accent)
+	else:
+		c.ellipse(48, 84, 17.5, 17.5, torso_color)
+	c.ellipse(54, 87, 10, 12, _with_alpha(torso_dark, 0.5))
+	# Пояс с пряжкой и отделка ворота.
+	c.rect(32, 93, 32, 5.2, torso_dark)
+	c.circle(48, 95.6, 2.7, accent)
+	c.line(Vector2(39, 70), Vector2(48, 75), 1.6, _with_alpha(accent, 0.85))
+	c.line(Vector2(57, 70), Vector2(48, 75), 1.6, _with_alpha(accent, 0.85))
+	# Небольшая нагрудная эмблема.
+	if kind == "warrior":
+		c.polygon([Vector2(48, 78), Vector2(52, 84), Vector2(48, 90), Vector2(44, 84)], accent)
+	elif kind == "archer":
+		c.ellipse(48, 84, 2.4, 4.4, accent)
+		c.line(Vector2(45, 88), Vector2(51, 80), 1.2, torso_dark)
+	elif kind == "mage":
+		_draw_star(c, 48, 84, 4.2, 1.7, 5, -90.0, accent)
+	elif kind == "support":
+		c.ellipse(45.4, 84, 2.2, 3.8, accent)
+		c.ellipse(50.6, 84, 2.2, 3.8, accent)
+	elif kind == "guardian":
+		c.polygon([Vector2(48, 79), Vector2(53, 85), Vector2(48, 91), Vector2(43, 85)], accent)
+		c.circle(48, 85, 1.6, torso_dark)
+	else:
+		c.polygon([Vector2(48, 80), Vector2(52, 85), Vector2(48, 90), Vector2(44, 85)], accent)
+	if _unit(h, 7) > 0.5:
+		c.line(Vector2(35, 86), Vector2(35, 92), 1.2, _with_alpha(accent, 0.6))
+		c.line(Vector2(61, 86), Vector2(61, 92), 1.2, _with_alpha(accent, 0.6))
+
+static func _draw_battle_arms(c: Canvas, style: Dictionary, kind: String) -> void:
+	var primary: Color = style["primary"]
+	var primary_dark: Color = style["primary_dark"]
+	var metal: Color = style["metal"]
+	var metal_dark: Color = style["metal_dark"]
+	var skin: Color = style["skin"]
+	var sleeve: Color = primary
+	var hand: Color = skin
+	if kind == "guardian":
+		sleeve = metal_dark
+	elif kind == "mage" or kind == "support":
+		sleeve = primary_dark
+	# Левая рука (дальняя от противника).
+	c.line(Vector2(33, 75), Vector2(25, 92), 6.8, sleeve)
+	c.circle(25, 93, 3.4, hand)
+	# Правая рука (с оружием).
+	c.line(Vector2(63, 75), Vector2(71, 91), 6.8, sleeve)
+	c.circle(71, 92, 3.4, hand)
+	if kind == "warrior" or kind == "guardian":
+		c.ellipse(30, 73, 7.5, 5.6, metal_dark)
+		c.ellipse(30, 72, 6.2, 4.4, metal)
+		c.ellipse(66, 73, 7.5, 5.6, metal_dark)
+		c.ellipse(66, 72, 6.2, 4.4, metal)
+		c.ellipse(67, 70, 3.0, 2.0, _with_alpha(Color.WHITE, 0.18))
+
+static func _draw_battle_eyes(c: Canvas, eye_color: Color, y: float = 44.0) -> void:
+	for side in [-1.0, 1.0]:
+		var ex: float = 48.0 + float(side) * 8.6
+		c.ellipse(ex, y, 4.9, 6.0, Color("172033"))
+		c.ellipse(ex, y + 0.2, 3.9, 4.9, Color("f9fdff"))
+		c.ellipse(ex, y + 0.5, 2.7, 3.7, eye_color)
+		c.ellipse(ex, y + 0.7, 1.25, 2.3, Color("0d1320"))
+		c.circle(ex - 1.1, y - 1.6, 1.15, Color.WHITE)
+		c.circle(ex + 1.1, y + 2.2, 0.55, _with_alpha(Color.WHITE, 0.75))
+
+static func _draw_battle_head(c: Canvas, style: Dictionary, kind: String, h: int) -> void:
+	var primary: Color = style["primary"]
+	var primary_dark: Color = style["primary_dark"]
+	var accent: Color = style["accent"]
+	var skin: Color = style["skin"]
+	var skin_dark: Color = style["skin_dark"]
+	var hair: Color = style["hair"]
+	var metal: Color = style["metal"]
+	var metal_dark: Color = style["metal_dark"]
+	var hair_variant := _unit(h, 5) > 0.5
+	var eye_color: Color = accent.lightened(0.08)
+	if kind == "warrior":
+		eye_color = accent
+	elif kind == "archer":
+		eye_color = Color("6fd69a").lerp(accent, 0.2)
+	elif kind == "support":
+		eye_color = Color("f2c46d")
+	elif kind == "guardian":
+		eye_color = Color("f2c46d")
+	c.rect(43.5, 58, 9, 9, skin_dark)
+	# Задние волосы/капюшон.
+	match kind:
+		"mage":
+			c.ellipse(48, 45, 25, 26, hair)
+			c.ellipse(29, 60, 6, 15, hair)
+			c.ellipse(67, 60, 6, 15, hair)
+		"support":
+			c.ellipse(48, 42, 23, 23, hair)
+			c.ellipse(29, 57, 5.5, 13, hair)
+			c.ellipse(67, 57, 5.5, 13, hair)
+		"archer":
+			c.polygon([Vector2(48, 12), Vector2(22, 46), Vector2(74, 46)], primary)
+			c.ellipse(48, 42, 24, 23, primary)
+		"warden":
+			c.polygon([Vector2(48, 12), Vector2(22, 46), Vector2(74, 46)], primary_dark)
+			c.ellipse(48, 42, 24, 23, primary_dark)
+		"guardian":
+			c.ellipse(48, 36, 23, 20, metal_dark)
+		_:
+			if hair_variant:
+				c.ellipse(69, 48, 8, 15, hair)
+			else:
+				c.ellipse(27, 48, 7, 13, hair)
+	# Уши и лицо.
+	c.ellipse(28.5, 45, 3.2, 4.6, skin)
+	c.ellipse(67.5, 45, 3.2, 4.6, skin)
+	c.ellipse(48, 42, 19.5, 20.5, skin)
+	c.ellipse(53, 46, 11, 14, _with_alpha(skin_dark, 0.35))
+	c.ellipse(48, 46, 15.5, 16, skin)
+	# Румянец.
+	c.ellipse(34.5, 52.5, 3.4, 1.8, Color(0.86, 0.45, 0.45, 0.28))
+	c.ellipse(61.5, 52.5, 3.4, 1.8, Color(0.86, 0.45, 0.45, 0.28))
+	_draw_battle_eyes(c, eye_color, 44.0)
+	# Брови и рот.
+	c.line(Vector2(34.5, 36.6), Vector2(43.5, 37.8), 1.5, _with_alpha(hair.darkened(0.25), 0.8))
+	c.line(Vector2(61.5, 36.6), Vector2(52.5, 37.8), 1.5, _with_alpha(hair.darkened(0.25), 0.8))
+	c.ellipse(48, 55.4, 2.2, 0.9, Color("7a3f45"))
+	c.ellipse(48, 56.0, 1.2, 0.5, Color("e8a0a0"))
+	# Передние волосы/челка и головной убор по классу.
+	match kind:
+		"warrior":
+			c.ellipse(48, 30, 20, 12, hair)
+			c.polygon([Vector2(30, 34), Vector2(38, 22), Vector2(44, 34)], hair)
+			c.polygon([Vector2(44, 34), Vector2(52, 20), Vector2(58, 34)], hair)
+			c.polygon([Vector2(56, 34), Vector2(64, 24), Vector2(67, 36)], hair)
+			c.rect(28, 30.5, 40, 3.8, metal_dark)
+			c.rect(29, 31.2, 38, 2.2, metal)
+			c.circle(48, 32.6, 3.0, accent)
+			c.polygon([Vector2(28, 31), Vector2(18, 24), Vector2(30, 27)], metal)
+			c.polygon([Vector2(68, 31), Vector2(78, 24), Vector2(66, 27)], metal)
+		"archer":
+			c.ellipse(48, 30, 20, 12, hair)
+			c.polygon([Vector2(31, 33), Vector2(39, 23), Vector2(45, 33)], hair)
+			c.polygon([Vector2(52, 33), Vector2(60, 22), Vector2(65, 34)], hair)
+			c.ellipse(48, 38, 22, 8, primary_dark)
+			c.line(Vector2(66, 26), Vector2(80, 12), 2.2, accent)
+			c.ellipse(81, 11, 3.2, 5.0, accent)
+			c.line(Vector2(30, 50), Vector2(66, 50), 2.0, primary_dark)
+		"mage":
+			c.ellipse(48, 31, 20, 11, hair)
+			c.polygon([Vector2(30, 33), Vector2(40, 24), Vector2(47, 33)], hair)
+			c.polygon([Vector2(50, 33), Vector2(59, 24), Vector2(65, 34)], hair)
+			c.polygon([Vector2(48, 1), Vector2(28, 29), Vector2(68, 29)], primary)
+			c.ellipse(48, 30, 28, 6.5, primary_dark)
+			c.ellipse(48, 28, 20, 3.6, primary)
+			c.ellipse(48, 30, 26, 2.2, _with_alpha(accent, 0.65))
+			_draw_star(c, 48, 12, 4.4, 1.9, 4, 0.0, accent)
+			if hair_variant:
+				c.circle(60, 22, 1.8, accent)
+		"support":
+			c.ellipse(48, 30, 20, 11, hair)
+			c.polygon([Vector2(30, 34), Vector2(38, 23), Vector2(45, 34)], hair)
+			c.polygon([Vector2(51, 34), Vector2(58, 23), Vector2(66, 35)], hair)
+			c.ellipse(27, 48, 4.0, 14, _with_alpha(Color("fff1c4"), 0.8))
+			c.ellipse(69, 48, 4.0, 14, _with_alpha(Color("fff1c4"), 0.8))
+			c.ring(48, 12.5, 11.5, 11.5, 2.2, accent)
+			c.circle(48, 12.5, 3.0, accent)
+			c.circle(48, 12.5, 1.4, Color.WHITE)
+			c.circle(36, 56, 1.8, accent)
+			c.circle(60, 56, 1.8, accent)
+		"guardian":
+			c.ellipse(48, 28, 21, 12, metal)
+			c.rect(26, 28.5, 44, 4.2, metal_dark)
+			c.rect(26, 32, 5, 16, metal_dark)
+			c.rect(65, 32, 5, 16, metal_dark)
+			c.rect(45.5, 26, 5, 16, metal_dark)
+			c.polygon([Vector2(44, 22), Vector2(48, 5), Vector2(52, 22)], accent)
+			c.rect(31, 36.5, 34, 2.6, _with_alpha(metal_dark, 0.75))
+			if hair_variant:
+				c.circle(48, 27, 2.6, accent)
+		_:
+			c.ellipse(48, 30, 20, 12, hair)
+			c.polygon([Vector2(30, 34), Vector2(40, 22), Vector2(46, 34)], hair)
+			c.polygon([Vector2(50, 34), Vector2(58, 22), Vector2(66, 34)], hair)
+			c.line(Vector2(30, 36), Vector2(66, 36), 2.0, primary_dark)
+			if hair_variant:
+				c.line(Vector2(64, 24), Vector2(78, 12), 2.0, accent)
+	if _unit(h, 6) > 0.5:
+		c.circle(34, 29, 1.8, accent)
+
+static func _draw_battle_weapon_warrior(c: Canvas, style: Dictionary, _h: int) -> void:
+	var metal: Color = style["metal"]
+	var metal_dark: Color = style["metal_dark"]
+	var accent: Color = style["accent"]
+	c.ellipse(24, 88, 9.5, 11.5, metal_dark)
+	c.ellipse(24, 88, 7.0, 9.0, metal)
+	c.polygon([Vector2(24, 82), Vector2(28, 88), Vector2(24, 94), Vector2(20, 88)], accent)
+	c.line(Vector2(70, 88), Vector2(86, 42), 4.6, metal)
+	c.line(Vector2(69, 87), Vector2(84, 44), 1.4, _with_alpha(Color.WHITE, 0.7))
+	c.line(Vector2(65, 84), Vector2(79, 90), 3.2, accent)
+	c.line(Vector2(69, 89), Vector2(63, 97), 3.2, metal_dark)
+
+static func _draw_battle_weapon_archer(c: Canvas, style: Dictionary, _h: int) -> void:
+	var metal: Color = style["metal"]
+	var accent: Color = style["accent"]
+	c.crescent(64, 82, 26, 52, 82, 22, metal)
+	c.line(Vector2(74, 58), Vector2(74, 106), 1.2, _with_alpha(accent, 0.9))
+	c.line(Vector2(52, 82), Vector2(84, 82), 2.2, accent)
+	c.polygon([Vector2(91, 82), Vector2(83, 78), Vector2(83, 86)], accent)
+	c.line(Vector2(52, 82), Vector2(46, 82), 2.0, style["metal_dark"] as Color)
+
+static func _draw_battle_weapon_mage(c: Canvas, style: Dictionary, _h: int) -> void:
+	var accent: Color = style["accent"]
+	var metal_dark: Color = style["metal_dark"]
+	c.line(Vector2(72, 113), Vector2(77, 47), 3.2, metal_dark)
+	c.radial_glow(77, 42, 13, _with_alpha(accent, 0.38))
+	c.ring(77, 42, 8.0, 8.0, 1.3, _with_alpha(accent, 0.75))
+	c.circle(77, 42, 5.2, accent)
+	c.circle(75.4, 40.4, 1.9, _with_alpha(Color.WHITE, 0.85))
+
+static func _draw_battle_weapon_support(c: Canvas, style: Dictionary, _h: int) -> void:
+	var accent: Color = style["accent"]
+	var metal: Color = style["metal"]
+	c.line(Vector2(70, 113), Vector2(75, 51), 3.0, metal.darkened(0.2))
+	c.radial_glow(75, 42, 12, _with_alpha(accent, 0.35))
+	c.ring(75, 42, 7.5, 7.5, 2.2, accent)
+	_draw_star(c, 75, 42, 4.4, 1.9, 4, 0.0, Color.WHITE)
+	c.circle(75, 42, 1.6, accent)
+
+static func _draw_battle_weapon_guardian(c: Canvas, style: Dictionary, _h: int) -> void:
+	var metal: Color = style["metal"]
+	var metal_dark: Color = style["metal_dark"]
+	var accent: Color = style["accent"]
+	# Крупный щит впереди (справа, к противнику).
+	c.ellipse(72, 88, 13.5, 18, metal_dark)
+	c.ellipse(72, 88, 10.5, 14.5, metal)
+	c.ellipse(72, 88, 7.5, 11, metal_dark)
+	c.polygon([Vector2(72, 80), Vector2(78, 88), Vector2(72, 96), Vector2(66, 88)], accent)
+	c.line(Vector2(72, 72), Vector2(72, 104), 1.6, _with_alpha(metal_dark, 0.8))
+
+static func _draw_battle_weapon_warden(c: Canvas, style: Dictionary, _h: int) -> void:
+	var metal: Color = style["metal"]
+	var accent: Color = style["accent"]
+	c.line(Vector2(69, 88), Vector2(86, 70), 3.4, metal)
+	c.polygon([Vector2(88, 68), Vector2(82, 68), Vector2(86, 74)], accent)
+	c.line(Vector2(27, 88), Vector2(12, 72), 3.0, metal)
+	c.polygon([Vector2(10, 70), Vector2(16, 70), Vector2(12, 76)], accent)
+
+## Полноростовой боевой спрайт героя 96×128 (прозрачный фон).
+static func battle_hero_sprite(hero_id: String, hero_class: String = "", rarity: String = "") -> Image:
+	var style := _hero_style(hero_id, hero_class, rarity)
+	var h := int(style["hero_hash"])
+	var kind := String(style["kind"])
+	var rarity_color: Color = style["rarity_color"]
+	var c := Canvas.new(BATTLE_SPRITE_SIZE.x, BATTLE_SPRITE_SIZE.y, float(SUPERSAMPLE))
+	_draw_battle_shadow(c, rarity_color)
+	_draw_battle_cape(c, style, kind, h)
+	_draw_battle_legs(c, style, kind)
+	_draw_battle_torso(c, style, kind, h)
+	_draw_battle_arms(c, style, kind)
+	_draw_battle_head(c, style, kind, h)
+	match kind:
+		"warrior":
+			_draw_battle_weapon_warrior(c, style, h)
+		"archer":
+			_draw_battle_weapon_archer(c, style, h)
+		"mage":
+			_draw_battle_weapon_mage(c, style, h)
+		"support":
+			_draw_battle_weapon_support(c, style, h)
+		"guardian":
+			_draw_battle_weapon_guardian(c, style, h)
+		_:
+			_draw_battle_weapon_warden(c, style, h)
+	# Искры редкости SR/SSR вокруг силуэта (вариативно от id, детерминированно).
+	var rarity_key := rarity.strip_edges().to_upper()
+	if rarity_key == "SR" or rarity_key == "SSR":
+		var sparkle_alpha := 0.75 if rarity_key == "SR" else 0.95
+		for i in range(3):
+			var sx := 10.0 + _unit(h, 70 + i) * 76.0
+			var sy := 12.0 + _unit(h, 80 + i) * 86.0
+			_draw_star(c, sx, sy, 3.4, 1.2, 4, 0.0, _with_alpha(rarity_color, sparkle_alpha))
+	return c.finish(BATTLE_SPRITE_SIZE.x, BATTLE_SPRITE_SIZE.y)
+
+static func _draw_battle_beast(c: Canvas) -> void:
+	var fur_dark := Color("3b3324")
+	var fur_mid := Color("6b5a3a")
+	var fur_light := Color("9a8352")
+	var accent := Color("ffb454")
+	var claw := Color("f2ead4")
+	var h := stable_hash("beast-arena")
+	# Лапы.
+	for i in range(4):
+		var lx := 30.0 + i * 13.0
+		c.rect(lx, 102, 8, 15, fur_dark)
+		c.ellipse(lx + 4, 117, 6, 4, fur_mid)
+	# Хвост.
+	c.line(Vector2(74, 96), Vector2(86, 86), 5.0, fur_dark)
+	c.line(Vector2(86, 86), Vector2(91, 70), 4.0, fur_mid)
+	c.ellipse(91, 67, 5, 7, fur_light)
+	# Тело и шипы на спине.
+	c.ellipse(50, 92, 30, 20, fur_dark)
+	c.ellipse(48, 99, 23, 11, fur_mid)
+	for i in range(5):
+		var sx := 34.0 + i * 9.5
+		var sh := 9.0 + _unit(h, 40 + i) * 7.0
+		c.polygon([Vector2(sx - 5, 78), Vector2(sx, 78 - sh), Vector2(sx + 5, 78)], fur_dark)
+		c.polygon([Vector2(sx - 2, 78), Vector2(sx, 78 - sh * 0.65), Vector2(sx + 2, 78)], fur_light)
+	# Голова (морда обращена влево, к отряду).
+	c.ellipse(30, 78, 21, 18, fur_mid)
+	c.ellipse(16, 86, 13, 10, fur_light)
+	c.ellipse(9, 86, 7, 6, fur_mid)
+	c.circle(4, 83, 3.2, Color("1c1410"))
+	# Уши-рога.
+	c.polygon([Vector2(28, 62), Vector2(16, 38), Vector2(40, 60)], fur_dark)
+	c.polygon([Vector2(24, 60), Vector2(18, 46), Vector2(34, 59)], fur_light)
+	c.polygon([Vector2(44, 62), Vector2(58, 40), Vector2(52, 68)], fur_dark)
+	# Глаз с свечением и надбровье.
+	c.radial_glow(27, 74, 9, _with_alpha(accent, 0.45))
+	c.ellipse(27, 74, 5.0, 4.0, Color("20140a"))
+	c.ellipse(27, 74, 3.6, 3.0, accent)
+	c.ellipse(27, 74, 1.0, 2.8, Color("1a0f06"))
+	c.circle(25.8, 72.8, 1.0, Color.WHITE)
+	c.polygon([Vector2(18, 68), Vector2(36, 70), Vector2(30, 64)], fur_dark)
+	# Пасть и клыки.
+	c.ellipse(17, 94, 12, 5, Color("1c1410"))
+	c.polygon([Vector2(8, 92), Vector2(14, 93), Vector2(11, 102)], claw)
+	c.polygon([Vector2(18, 94), Vector2(24, 95), Vector2(21, 104)], claw)
+	c.polygon([Vector2(28, 94), Vector2(34, 94), Vector2(31, 101)], claw)
+	# Шрам/полоса от id.
+	c.line(Vector2(40, 82), Vector2(48, 88), 1.6, _with_alpha(fur_light, 0.7))
+
+static func _draw_battle_shadow_hunter(c: Canvas) -> void:
+	var cloak := Color("2c2247")
+	var cloak_dark := Color("171028")
+	var rim := Color("6b57b8")
+	var glow := Color("9ef0ff")
+	# Клубящаяся тень вместо ног.
+	c.ellipse(50, 116, 28, 8, _with_alpha(rim, 0.3))
+	c.polygon([
+		Vector2(46, 26), Vector2(20, 78), Vector2(14, 112), Vector2(30, 104),
+		Vector2(42, 120), Vector2(54, 106), Vector2(66, 120), Vector2(80, 104),
+		Vector2(82, 74), Vector2(60, 34)
+	], cloak_dark)
+	c.polygon([Vector2(46, 32), Vector2(28, 82), Vector2(36, 110), Vector2(50, 96), Vector2(64, 112), Vector2(76, 84), Vector2(60, 36)], cloak)
+	# Капюшон и пустота внутри.
+	c.ellipse(45, 44, 21, 23, cloak)
+	c.ellipse(45, 47, 17, 19, rim)
+	c.ellipse(45, 48, 13.5, 16, Color("060810"))
+	c.ellipse(45, 51, 11.0, 13.0, Color("0b0e1c"))
+	# Горящие глаза (смотрит влево).
+	c.radial_glow(39, 48, 8, _with_alpha(glow, 0.45))
+	c.radial_glow(51, 48, 8, _with_alpha(glow, 0.45))
+	c.ellipse(39, 48, 3.4, 2.0, glow)
+	c.ellipse(51, 48, 3.4, 2.0, glow)
+	c.circle(38.4, 47.4, 1.2, Color.WHITE)
+	c.circle(50.4, 47.4, 1.2, Color.WHITE)
+	# Руна на груди.
+	c.polygon([Vector2(48, 74), Vector2(53, 82), Vector2(48, 90), Vector2(43, 82)], _with_alpha(glow, 0.85))
+	# Парные изогнутые клинки (слева, в сторону отряда).
+	c.crescent(18, 76, 19, 24, 76, 14, _with_alpha(glow, 0.95))
+	c.crescent(18, 76, 15, 24, 76, 12, _with_alpha(rim, 0.85))
+	c.line(Vector2(24, 78), Vector2(34, 84), 2.4, rim)
+	c.crescent(78, 70, 15, 71, 70, 10, _with_alpha(glow, 0.85))
+	c.line(Vector2(72, 70), Vector2(66, 76), 2.2, rim)
+	# Когтистые пальцы у края плаща.
+	c.polygon([Vector2(24, 96), Vector2(26, 82), Vector2(30, 98)], cloak)
+	c.polygon([Vector2(68, 96), Vector2(70, 82), Vector2(74, 98)], cloak)
+
+static func _draw_battle_ruin_guardian(c: Canvas) -> void:
+	var stone := Color("7f8a76")
+	var stone_dark := Color("4a5346")
+	var stone_light := Color("a5ae93")
+	var moss := Color("5f8a58")
+	var accent := Color("ffc46b")
+	# Ноги-глыбы.
+	c.rect(31, 100, 15, 18, stone_dark)
+	c.rect(52, 100, 15, 18, stone_dark)
+	c.rect(33, 100, 11, 14, stone)
+	c.rect(54, 100, 11, 14, stone)
+	c.ellipse(39, 118, 10, 5, stone_dark)
+	c.ellipse(59, 118, 10, 5, stone_dark)
+	# Массивное туловище.
+	c.ellipse(48, 82, 26, 23, stone_dark)
+	c.rect(24, 62, 48, 36, stone_dark)
+	c.rect(28, 65, 40, 30, stone)
+	c.rect(24, 90, 48, 4, stone_dark)
+	# Плечи и кулаки.
+	c.ellipse(18, 66, 12, 11, stone_dark)
+	c.ellipse(78, 66, 12, 11, stone_dark)
+	c.ellipse(18, 64, 9, 8, stone)
+	c.ellipse(78, 64, 9, 8, stone)
+	c.ellipse(12, 94, 10, 10, stone_dark)
+	c.ellipse(12, 93, 7.5, 7.5, stone)
+	c.line(Vector2(8, 93), Vector2(8, 98), 1.4, stone_dark)
+	c.line(Vector2(13, 93), Vector2(13, 99), 1.4, stone_dark)
+	c.ellipse(85, 92, 9, 9, stone_dark)
+	c.ellipse(85, 91, 6.5, 6.5, stone)
+	# Голова-глыба, рога и светящиеся глаза.
+	c.rect(32, 28, 32, 26, stone_dark)
+	c.ellipse(48, 28, 17, 9, stone_dark)
+	c.rect(35, 31, 26, 21, stone)
+	c.polygon([Vector2(34, 30), Vector2(21, 14), Vector2(39, 26)], stone_dark)
+	c.polygon([Vector2(62, 30), Vector2(75, 14), Vector2(57, 26)], stone_dark)
+	c.polygon([Vector2(34, 28), Vector2(25, 18), Vector2(37, 25)], stone_light)
+	c.polygon([Vector2(62, 28), Vector2(71, 18), Vector2(59, 25)], stone_light)
+	c.rect(33, 34, 28, 5, stone_dark)
+	c.rect(37, 42, 22, 5, Color("0b110d"))
+	c.radial_glow(42, 44.5, 7, _with_alpha(accent, 0.45))
+	c.radial_glow(54, 44.5, 7, _with_alpha(accent, 0.45))
+	c.circle(42, 44.5, 2.8, accent)
+	c.circle(54, 44.5, 2.8, accent)
+	c.circle(41.2, 43.6, 1.0, Color.WHITE)
+	c.circle(53.2, 43.6, 1.0, Color.WHITE)
+	c.rect(40, 54, 16, 2.6, Color("0b110d"))
+	# Руны на груди и трещины.
+	c.radial_glow(48, 80, 13, _with_alpha(accent, 0.28))
+	c.polygon([Vector2(48, 73), Vector2(54, 80), Vector2(48, 88), Vector2(42, 80)], accent)
+	c.line(Vector2(31, 70), Vector2(36, 76), 1.3, stone_dark)
+	c.line(Vector2(64, 72), Vector2(59, 79), 1.3, stone_dark)
+	# Мох.
+	c.ellipse(38, 25, 8, 3.6, moss)
+	c.ellipse(60, 27, 6, 3.0, moss)
+	c.ellipse(16, 58, 6, 3.0, moss)
+	c.ellipse(80, 60, 5, 2.8, moss)
+
+static func _draw_battle_enemy_fallback(c: Canvas, enemy_name: String) -> void:
+	var h := stable_hash(enemy_name)
+	var hue := _unit(h, 1) * 0.16 + 0.94
+	var accent := _shift_hue(Color("ffb454"), hue - 0.96)
+	var body := _shift_hue(Color("4a3a52"), hue - 0.96)
+	var body_dark := _shift_hue(Color("241a2c"), hue - 0.96)
+	c.ellipse(48, 117, 25, 6, Color(0.02, 0.03, 0.06, 0.45))
+	# Лапы.
+	c.ellipse(36, 116, 8, 5, body_dark)
+	c.ellipse(60, 116, 8, 5, body_dark)
+	# Тело-слизень и рожки.
+	c.ellipse(48, 92, 27, 30, body_dark)
+	c.ellipse(48, 96, 22, 25, body)
+	c.polygon([Vector2(30, 68), Vector2(21, 42), Vector2(43, 63)], body_dark)
+	c.polygon([Vector2(66, 68), Vector2(75, 42), Vector2(53, 63)], body_dark)
+	c.polygon([Vector2(30, 65), Vector2(24, 48), Vector2(38, 62)], accent)
+	c.polygon([Vector2(66, 65), Vector2(72, 48), Vector2(58, 62)], accent)
+	# Глаза и пасть.
+	c.radial_glow(38, 84, 9, _with_alpha(accent, 0.35))
+	c.radial_glow(58, 84, 9, _with_alpha(accent, 0.35))
+	c.ellipse(38, 84, 6.0, 5.0, Color("120c14"))
+	c.ellipse(58, 84, 6.0, 5.0, Color("120c14"))
+	c.ellipse(38, 84, 4.2, 3.4, accent)
+	c.ellipse(58, 84, 4.2, 3.4, accent)
+	c.ellipse(38, 84, 1.2, 2.8, Color("120c14"))
+	c.ellipse(58, 84, 1.2, 2.8, Color("120c14"))
+	c.circle(36.8, 82.8, 1.0, Color.WHITE)
+	c.circle(56.8, 82.8, 1.0, Color.WHITE)
+	c.ellipse(48, 102, 12, 5.5, Color("120c14"))
+	for i in range(4):
+		var tx := 39.0 + i * 5.4
+		var direction := 1.0 if i % 2 == 0 else -1.0
+		c.polygon([Vector2(tx, 100), Vector2(tx + 3.2, 100), Vector2(tx + 1.6, 100 + 6.5 * direction)], Color("f2ead4"))
+	if _unit(h, 3) > 0.5:
+		c.polygon([Vector2(48, 62), Vector2(54, 72), Vector2(48, 82), Vector2(42, 72)], _with_alpha(accent, 0.8))
+	else:
+		c.line(Vector2(27, 96), Vector2(35, 102), 2.0, accent)
+		c.line(Vector2(69, 96), Vector2(61, 102), 2.0, accent)
+
+## Полноростовой боевой спрайт врага 96×128 (прозрачный фон).
+static func battle_enemy_sprite(enemy_name: String) -> Image:
+	var key := enemy_file_key(enemy_name)
+	var c := Canvas.new(BATTLE_SPRITE_SIZE.x, BATTLE_SPRITE_SIZE.y, float(SUPERSAMPLE))
+	if key != "enemy_cave_beast" and key != "enemy_shadow_hunter" and key != "enemy_ruin_guardian":
+		c.ellipse(48, 117, 25, 6, Color(0.02, 0.03, 0.06, 0.45))
+	match key:
+		"enemy_cave_beast":
+			_draw_battle_beast(c)
+		"enemy_shadow_hunter":
+			_draw_battle_shadow_hunter(c)
+		"enemy_ruin_guardian":
+			_draw_battle_ruin_guardian(c)
+		_:
+			_draw_battle_enemy_fallback(c, enemy_name)
+	return c.finish(BATTLE_SPRITE_SIZE.x, BATTLE_SPRITE_SIZE.y)
+
+# --- Боевая арена: фон -------------------------------------------------------
+
+static func _draw_arena_tower(c: Canvas, cx: float, base_y: float, width: float, height: float, body: Color, edge: Color, h: int, salt: int) -> void:
+	var top_y := base_y - height
+	c.rect(cx - width * 0.5, top_y, width, height, body)
+	c.polygon([Vector2(cx - width * 0.62, top_y), Vector2(cx, top_y - width * 0.9), Vector2(cx + width * 0.62, top_y)], body)
+	c.rect(cx - width * 0.5, top_y, width, height, _with_alpha(body, 0.95))
+	c.line(Vector2(cx - width * 0.5, top_y), Vector2(cx - width * 0.5, base_y), 1.2, edge)
+	c.line(Vector2(cx + width * 0.5, top_y), Vector2(cx + width * 0.5, base_y), 1.2, edge)
+	var rows := int(height / 16.0)
+	for row in range(rows):
+		if row % 2 == 1:
+			continue
+		for col in range(2):
+			var wx := cx - width * 0.28 + col * width * 0.36
+			var wy := top_y + 8.0 + row * 16.0
+			if wy > base_y - 10.0:
+				continue
+			var lit := _unit(h, salt * 97 + row * 7 + col) > 0.35
+			var window_color := Color("f2c46d") if lit else Color("1a2538")
+			c.rect(wx, wy, maxf(1.6, width * 0.14), 4.4, _with_alpha(window_color, 0.85 if lit else 0.7))
+
+static func _draw_arena_brazier(c: Canvas, x: float, y: float, phase: int) -> void:
+	c.radial_glow(x, y - 18, 44, Color(1.0, 0.66, 0.32, 0.16))
+	c.rect(x - 5, y - 8, 10, 12, Color("1b2536"))
+	c.ellipse(x, y - 8, 9, 3.5, Color("2a3a52"))
+	c.ellipse(x, y - 14, 5.5, 8, Color("ffb454"))
+	c.ellipse(x + (0.8 if phase % 2 == 0 else -0.8), y - 18, 3.6, 6, Color("ffd77a"))
+	c.ellipse(x, y - 20, 1.8, 3.2, Color("fff3c4"))
+
+## Фон боевой арены 720×240 (полностью непрозрачный): ночной двор Башни —
+## небо, луна, дальние шпили, руины с арками, чаши с огнём и каменный пол
+## с перспективной сеткой и рунным кругом. Оригинальная процедурная графика.
+static func arena_background() -> Image:
+	var w := ARENA_BACKGROUND_SIZE.x
+	var h := ARENA_BACKGROUND_SIZE.y
+	var c := Canvas.new(w, h, 1.0)
+	var hh := stable_hash("infinite-tower-arena")
+	# Небо и тёплое свечение у горизонта.
+	c.gradient_rect(0, 0, w, 112, Color("060a13"), Color("17294a"))
+	c.gradient_rect(0, 112, w, 38, Color("17294a"), Color("31456f"))
+	c.radial_glow(360, 150, 190, Color(0.55, 0.72, 0.95, 0.10))
+	# Звёзды.
+	for i in range(72):
+		var sx := _unit(hh, 100 + i) * float(w)
+		var sy := _unit(hh, 200 + i) * 108.0
+		var sr := 0.6 + _unit(hh, 300 + i) * 1.3
+		c.circle(sx, sy, sr, _with_alpha(Color("dfe9f5"), 0.35 + _unit(hh, 400 + i) * 0.55))
+	# Луна.
+	c.radial_glow(588, 44, 48, Color(0.75, 0.89, 1.0, 0.16))
+	c.circle(588, 44, 17, Color("dfe9f5"))
+	c.circle(582, 38, 5, Color("f9fdff"))
+	c.circle(595, 51, 3.2, Color(0.72, 0.8, 0.9, 0.6))
+	# Дальние горы.
+	c.polygon([Vector2(0, 150), Vector2(0, 124), Vector2(70, 102), Vector2(150, 128), Vector2(230, 106), Vector2(310, 132), Vector2(410, 100), Vector2(500, 128), Vector2(590, 108), Vector2(670, 130), Vector2(720, 118), Vector2(720, 150)], Color("101b31"))
+	c.polygon([Vector2(0, 150), Vector2(0, 136), Vector2(110, 118), Vector2(210, 140), Vector2(330, 122), Vector2(450, 142), Vector2(570, 124), Vector2(660, 142), Vector2(720, 132), Vector2(720, 150)], Color("15233c"))
+	# Дальние шпили Башни.
+	_draw_arena_tower(c, 360, 150, 34, 104, Color("0d1729"), Color("263c60"), hh, 1)
+	_draw_arena_tower(c, 300, 150, 18, 56, Color("0f1b2f"), Color("223554"), hh, 2)
+	_draw_arena_tower(c, 424, 150, 20, 64, Color("0f1b2f"), Color("223554"), hh, 3)
+	_draw_arena_tower(c, 240, 150, 14, 40, Color("111f35"), Color("1e304c"), hh, 4)
+	_draw_arena_tower(c, 486, 150, 15, 44, Color("111f35"), Color("1e304c"), hh, 5)
+	c.radial_glow(360, 70, 30, Color(0.49, 0.85, 0.91, 0.16))
+	c.ring(360, 68, 14, 14, 2.0, Color(0.49, 0.85, 0.91, 0.5))
+	# Руины по краям: колонны и арки.
+	for side in [0, 1]:
+		var base_x := 18.0 if side == 0 else 702.0
+		var col_x := base_x if side == 0 else base_x - 26.0
+		c.rect(col_x, 86, 26, 64, Color("131f34"))
+		c.rect(col_x - 4, 80, 34, 8, Color("1b2b45"))
+		c.rect(col_x + 4, 96, 18, 44, Color("0c1626"))
+		c.line(Vector2(col_x + 4, 96), Vector2(col_x + 4, 140), 1.2, Color("2c4266"))
+		# Арка к центру.
+		var arch_x := 86.0 if side == 0 else 634.0
+		c.rect(arch_x, 112, 18, 38, Color("101c30"))
+		c.rect(arch_x - 3, 108, 24, 6, Color("1a2a43"))
+		c.polygon([Vector2(arch_x - 4 if side == 0 else arch_x + 22, 112), Vector2(arch_x + 9, 94), Vector2(arch_x + 22 if side == 0 else arch_x - 4, 112)], Color("101c30"))
+	# Чаши с огнём на заднем плане.
+	for i in range(4):
+		var bx := 56.0 + i * 202.6667
+		_draw_arena_brazier(c, bx, 150.0, i)
+	# Каменный пол: градиент, перспективные плиты и рунный круг.
+	c.gradient_rect(0, 150, w, 90, Color("202f4c"), Color("0a101c"))
+	c.rect(0, 149, w, 2, Color(0.49, 0.85, 0.91, 0.28))
+	for row in range(5):
+		var ly := 160.0 + row * 17.0
+		c.line(Vector2(0, ly), Vector2(w, ly), 1.0, Color(0.62, 0.74, 0.92, 0.14 - row * 0.018))
+	var bottom_xs := [-160.0, -40.0, 80.0, 190.0, 290.0, 360.0, 430.0, 530.0, 640.0, 760.0, 880.0]
+	for bx in bottom_xs:
+		c.line(Vector2(360, 150), Vector2(bx, 240), 1.1, Color(0.62, 0.74, 0.92, 0.10))
+	# Рунический круг в центре арены.
+	c.ring(360, 200, 150, 22, 2.0, Color(0.49, 0.85, 0.91, 0.20))
+	c.ring(360, 200, 112, 16, 1.4, Color(0.49, 0.85, 0.91, 0.16))
+	c.ring(360, 200, 54, 8, 1.2, Color(0.95, 0.77, 0.43, 0.18))
+	for i in range(8):
+		var angle := float(i) * PI / 4.0
+		var rx := 360.0 + cos(angle) * 132.0
+		var ry := 200.0 + sin(angle) * 19.0
+		c.circle(rx, ry, 2.0, Color(0.49, 0.85, 0.91, 0.34))
+	# Тёмные передние углы (рамка сцены).
+	c.polygon([Vector2(0, 214), Vector2(0, 240), Vector2(120, 240), Vector2(70, 222)], Color(0.02, 0.03, 0.06, 0.55))
+	c.polygon([Vector2(w, 214), Vector2(w, 240), Vector2(w - 120, 240), Vector2(w - 70, 222)], Color(0.02, 0.03, 0.06, 0.55))
+	return c.finish(w, h)

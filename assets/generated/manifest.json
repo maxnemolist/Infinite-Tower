@@ -2,8 +2,112 @@
   "schema_version": 1,
   "generator": "tools/build_placeholder_assets.gd",
   "note": "Original procedural placeholder art. Regenerate with tools/build_placeholder_assets.gd; runtime falls back to ProceduralArt if a file is missing.",
-  "asset_count": 36,
+  "asset_count": 49,
   "assets": [
+    {
+      "path": "res://assets/generated/arena/arena_background.png",
+      "kind": "arena_background",
+      "width": 720,
+      "height": 240,
+      "sha256": "7528a81483728fde4fc3d6e30fbcb7267b16affce7c746881034ebe49b98063a",
+      "pixel_sha256": "bd28f46b0baecdcaff7cd4b864257de533cf300019d2e9ea3e17cf15af8c7a48"
+    },
+    {
+      "path": "res://assets/generated/arena/enemies/enemy_cave_beast.png",
+      "kind": "battle_enemy",
+      "width": 96,
+      "height": 128,
+      "sha256": "18e9a0cf1e7f3e0f90b1c972c4d067c6a67e00612375444d65939e5e84161f3a",
+      "pixel_sha256": "4013d80522fb2e590de81f124a792c7219f387e9fc50e57f6fae8c06d25b7416"
+    },
+    {
+      "path": "res://assets/generated/arena/enemies/enemy_ruin_guardian.png",
+      "kind": "battle_enemy",
+      "width": 96,
+      "height": 128,
+      "sha256": "462aa1dd2c307a739c03cd130a0b1315423fbf782d1c5a94db27a284687dddf1",
+      "pixel_sha256": "5d82584ed870cb4a8db360b52fe459a778f99b7aacbd14b43c0b1269ef44847c"
+    },
+    {
+      "path": "res://assets/generated/arena/enemies/enemy_shadow_hunter.png",
+      "kind": "battle_enemy",
+      "width": 96,
+      "height": 128,
+      "sha256": "cf50c9e8109cffecf613511a3da45eb36709444d6833760023a6f80869965fff",
+      "pixel_sha256": "21db3df83456643d7c32b1e2ffd6f0085034fc22a6253a7b32daf050fee34816"
+    },
+    {
+      "path": "res://assets/generated/arena/heroes/g101.png",
+      "kind": "battle_hero",
+      "width": 96,
+      "height": 128,
+      "sha256": "f783602e9c28bdb5ee9ed4a4eb5578f5e386e9fd9c64e9614c6ef33d0718d125",
+      "pixel_sha256": "b175eb229c1dea68db104a009259fe4adfa274833a6296ca07d9b176fb0bec34"
+    },
+    {
+      "path": "res://assets/generated/arena/heroes/g102.png",
+      "kind": "battle_hero",
+      "width": 96,
+      "height": 128,
+      "sha256": "33233002f6f3e46f6be265a4e8c233fe6724427bea69d2e4ab97977ad3c76be8",
+      "pixel_sha256": "a69daeccc8b157d5feb30753105f3c9bd45bad3ae31e705dcd20dc3aaf9e2c33"
+    },
+    {
+      "path": "res://assets/generated/arena/heroes/g103.png",
+      "kind": "battle_hero",
+      "width": 96,
+      "height": 128,
+      "sha256": "20382f885141249727973909c0b42ac93854150182ae9a02972978965081f802",
+      "pixel_sha256": "cb72ad1dcd76412fe18fe0f8fcd8eb26f0e74bc6d195644ef25e93021af68702"
+    },
+    {
+      "path": "res://assets/generated/arena/heroes/g104.png",
+      "kind": "battle_hero",
+      "width": 96,
+      "height": 128,
+      "sha256": "b6eedc0bec90dc1811492556caf1bfebd2e67435027ea58035457a01d3a2b15a",
+      "pixel_sha256": "3fd50a68b1615d79d5e1e014a37674869dad6a4aedefc5bd38f70cfed531fa12"
+    },
+    {
+      "path": "res://assets/generated/arena/heroes/h001.png",
+      "kind": "battle_hero",
+      "width": 96,
+      "height": 128,
+      "sha256": "ca4d0db05f749c4aa00c5ebee642bfbee43402dde0ad8f82be0f566f7f1e3bc4",
+      "pixel_sha256": "eda6e7e70f831b8546926198aeec177d7ad95c1f7034ff001937249b095fb858"
+    },
+    {
+      "path": "res://assets/generated/arena/heroes/h002.png",
+      "kind": "battle_hero",
+      "width": 96,
+      "height": 128,
+      "sha256": "12858f5ed6183c8901a8130b97e6ff34137d8aca9d60f33866a78d9987677cb5",
+      "pixel_sha256": "e90b8138a5af419a555898cf8a0e928d3f177f2f89be3d86cfa085471c9e16d4"
+    },
+    {
+      "path": "res://assets/generated/arena/heroes/h003.png",
+      "kind": "battle_hero",
+      "width": 96,
+      "height": 128,
+      "sha256": "a76a46224384cb27dc1f26d7e074a924e1240034c6e1189bbf2f9d5485113aef",
+      "pixel_sha256": "e27dae5b7ad22a55d2f3faa28f66d17ecbbdd80c4fce7b1d5cd850afc7922eaa"
+    },
+    {
+      "path": "res://assets/generated/arena/heroes/h004.png",
+      "kind": "battle_hero",
+      "width": 96,
+      "height": 128,
+      "sha256": "5dce96751e2c05b7b63421fa98cde4270b90904b89e9a0f15d39239f83054128",
+      "pixel_sha256": "8bcc6654ecd893ffad3d824252a5540a2131515b22fcb33634a271eb030024e2"
+    },
+    {
+      "path": "res://assets/generated/arena/heroes/h005.png",
+      "kind": "battle_hero",
+      "width": 96,
+      "height": 128,
+      "sha256": "faa20dbf573c1af5206eb729da67813302005e08d7665f1f5045a8e55742734f",
+      "pixel_sha256": "8afdec867a18dea1eadfc803b7e0343bed6fbf1c2703cc11c22f208986526534"
+    },
     {
       "path": "res://assets/generated/backgrounds/tower_banner.png",
       "kind": "background",

@@ -55,7 +55,7 @@ func _cleanup() -> void:
 
 func _test_generator_contract() -> void:
 	var specs: Array[Dictionary] = ProceduralArt.asset_specs()
-	_check(specs.size() == 36, "specs: 9 heroes + 3 enemies + 1 background + 23 icons (got %d)" % specs.size())
+	_check(specs.size() == 49, "specs: 9 heroes + 3 enemies + 1 background + 23 icons + 9 battle heroes + 3 battle enemies + 1 arena background (got %d)" % specs.size())
 	var paths: Dictionary = {}
 	var kind_counts: Dictionary = {}
 	for spec in specs:
@@ -77,7 +77,12 @@ func _test_generator_contract() -> void:
 	_check(int(kind_counts.get("enemy", 0)) == 3, "specs: 3 enemy portraits")
 	_check(int(kind_counts.get("background", 0)) == 1, "specs: 1 tower background")
 	_check(int(kind_counts.get("icon", 0)) == 23, "specs: 23 icons")
+	_check(int(kind_counts.get("battle_hero", 0)) == 9, "specs: 9 battle hero sprites")
+	_check(int(kind_counts.get("battle_enemy", 0)) == 3, "specs: 3 battle enemy sprites")
+	_check(int(kind_counts.get("arena_background", 0)) == 1, "specs: 1 arena background")
 	_check(ProceduralArt.HERO_PORTRAIT_SIZE == 96 and ProceduralArt.ENEMY_PORTRAIT_SIZE == 96, "specs: portrait size 96")
+	_check(ProceduralArt.BATTLE_SPRITE_SIZE == Vector2i(96, 128), "specs: battle sprite size 96x128")
+	_check(ProceduralArt.ARENA_BACKGROUND_SIZE == Vector2i(720, 240), "specs: arena background size 720x240")
 	_check(ProceduralArt.TOWER_BACKGROUND_SIZE == Vector2i(1024, 72), "specs: background size 1024x72")
 	_check(ProceduralArt.ICON_SIZE == 32, "specs: icon size 32")
 	_check(ProceduralArt.ICON_NAMES.size() == 23 and _all_unique(ProceduralArt.ICON_NAMES), "specs: 23 unique icon names")
@@ -97,6 +102,11 @@ func _test_generator_contract() -> void:
 	_check(ProceduralArt.hero_asset_path("h001") == "res://assets/generated/portraits/heroes/h001.png", "hero path: h001")
 	_check(ProceduralArt.tower_background_path() == "res://assets/generated/backgrounds/tower_banner.png", "background path")
 	_check(ProceduralArt.icon_asset_path("gold") == "res://assets/generated/icons/gold.png", "icon path: gold")
+	_check(ProceduralArt.battle_hero_path("h001") == "res://assets/generated/arena/heroes/h001.png", "battle hero path: h001")
+	_check(ProceduralArt.battle_hero_path("../evil") == "", "battle hero path: unsafe id rejected")
+	_check(ProceduralArt.battle_enemy_path("Пещерный зверь") == "res://assets/generated/arena/enemies/enemy_cave_beast.png", "battle enemy path: cave beast")
+	_check(ProceduralArt.battle_enemy_path("Неизвестный враг") == "", "battle enemy path: unknown rejected")
+	_check(ProceduralArt.arena_background_path() == "res://assets/generated/arena/arena_background.png", "arena background path")
 
 # --- 2. Детерминизм и различимость -----------------------------------------
 
@@ -200,13 +210,13 @@ func _test_manifest_and_files() -> void:
 	var manifest: Dictionary = parsed
 	_check(int(manifest.get("schema_version", 0)) == 1, "manifest: schema_version 1")
 	_check(String(manifest.get("generator", "")) == "tools/build_placeholder_assets.gd", "manifest: generator recorded")
-	_check(int(manifest.get("asset_count", -1)) == 36, "manifest: asset_count 36")
+	_check(int(manifest.get("asset_count", -1)) == 49, "manifest: asset_count 49")
 	var entries_by_path: Dictionary = {}
 	if typeof(manifest.get("assets", null)) == TYPE_ARRAY:
 		for entry in (manifest["assets"] as Array):
 			if typeof(entry) == TYPE_DICTIONARY:
 				entries_by_path[String((entry as Dictionary).get("path", ""))] = entry
-	_check(entries_by_path.size() == 36, "manifest: 36 unique entries")
+	_check(entries_by_path.size() == 49, "manifest: 49 unique entries")
 	for spec in ProceduralArt.asset_specs():
 		var path := String(spec["path"])
 		_check(FileAccess.file_exists(path), "files: exists %s" % path)
@@ -283,8 +293,10 @@ func _test_layer_boundaries() -> void:
 	]:
 		_check(not art_source.contains(forbidden), "boundary: procedural_art.gd is pure (%s)" % forbidden)
 	_check(art_source.contains("static func hero_portrait") and art_source.contains("static func enemy_portrait") and art_source.contains("static func tower_background") and art_source.contains("static func icon"), "boundary: procedural_art.gd exposes generator API")
+	_check(art_source.contains("static func battle_hero_sprite") and art_source.contains("static func battle_enemy_sprite") and art_source.contains("static func arena_background"), "boundary: procedural_art.gd exposes battle arena generator API")
 	var library_source := FileAccess.get_file_as_string("res://scripts/presentation/ui/asset_library.gd")
 	_check(not library_source.is_empty(), "boundary: asset_library.gd readable")
+	_check(library_source.contains("battle_hero_texture") and library_source.contains("battle_enemy_texture") and library_source.contains("arena_background"), "boundary: asset_library.gd exposes battle arena textures")
 	for forbidden in [
 		"GameSession", "save_manager", "battle_manager", "BattleManager", "SaveManager",
 		"scripts/application/", "scripts/combat/", "scripts/infrastructure/", "scripts/core/",
@@ -293,6 +305,7 @@ func _test_layer_boundaries() -> void:
 		_check(not library_source.contains(forbidden), "boundary: asset_library.gd has no game logic (%s)" % forbidden)
 	var view_source := FileAccess.get_file_as_string("res://scripts/presentation/ui/game_view.gd")
 	_check(view_source.contains("AssetLibrary") and view_source.contains("tower_background") and view_source.contains("hero_texture") and view_source.contains("enemy_texture") and view_source.contains("icon_texture"), "boundary: GameView uses AssetLibrary for all asset kinds")
+	_check(view_source.contains("BattleArena") and view_source.contains("sync_arena_roster") and view_source.contains("play_arena_event") and view_source.contains("show_arena_result"), "boundary: GameView wires BattleArena")
 	for forbidden in ["FileAccess", "DirAccess", "Image.load_from_file", "ImageTexture.create_from_image"]:
 		_check(not view_source.contains(forbidden), "boundary: GameView has no direct file/texture IO (%s)" % forbidden)
 	var tool_source := FileAccess.get_file_as_string("res://tools/build_placeholder_assets.gd")

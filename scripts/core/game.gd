@@ -208,9 +208,11 @@ func _refresh_ui() -> void:
 	if battle != null and battle_running:
 		_refresh_hero_cards(battle.party)
 		_update_enemies(battle.enemies)
+		_refresh_arena_roster(battle.party, battle.enemies)
 	else:
 		_refresh_hero_cards(heroes)
 		_update_enemies([])
+		_refresh_arena_roster(heroes, [])
 	_refresh_hero_detail()
 	_refresh_collection()
 	_refresh_missions()
@@ -357,6 +359,56 @@ func _update_enemies(enemies: Array) -> void:
 		return
 	view.render_enemies(enemies)
 
+# --- Графическая боевая арена: подготовка данных для представления ---------
+
+func _refresh_arena_roster(source_heroes: Array, source_enemies: Array) -> void:
+	if view == null:
+		return
+	view.sync_arena_roster(_arena_heroes(source_heroes), _arena_enemies(source_enemies), floor_number)
+
+func _arena_heroes(source: Array) -> Array:
+	var result: Array = []
+	for item in source:
+		if typeof(item) != TYPE_DICTIONARY:
+			continue
+		var hero: Dictionary = item
+		var max_hp := int(hero.get("max_hp", hero.get("hp", 1)))
+		if max_hp < 1:
+			max_hp = 1
+		var hp := clampi(int(hero.get("hp", max_hp)), 0, max_hp)
+		var alive := hp > 0
+		if typeof(hero.get("alive")) == TYPE_BOOL:
+			alive = bool(hero.get("alive")) and hp > 0
+		result.append({
+			"id": String(hero.get("id", "")),
+			"name": String(hero.get("name", "Герой")),
+			"class": String(hero.get("class", "")),
+			"rarity": String(hero.get("rarity", "")),
+			"hp": hp,
+			"max_hp": max_hp,
+			"alive": alive,
+		})
+	return result
+
+func _arena_enemies(source: Array) -> Array:
+	var result: Array = []
+	for item in source:
+		if typeof(item) != TYPE_DICTIONARY:
+			continue
+		var enemy: Dictionary = item
+		var max_hp := int(enemy.get("max_hp", enemy.get("hp", 1)))
+		if max_hp < 1:
+			max_hp = 1
+		var hp := clampi(int(enemy.get("hp", max_hp)), 0, max_hp)
+		result.append({
+			"id": String(enemy.get("id", "")),
+			"name": String(enemy.get("name", "Противник")),
+			"hp": hp,
+			"max_hp": max_hp,
+			"alive": hp > 0,
+		})
+	return result
+
 func _on_start_battle() -> void:
 	if battle_running:
 		return
@@ -369,6 +421,9 @@ func _on_start_battle() -> void:
 	focus_button.text = "Тактический приказ"
 	pause_button.text = "Пауза"
 	view.clear_log()
+	# Состав арены выставляется до старта: событие `battle_started` играет
+	# баннер уже на боевом составе, а `_refresh_ui` его не сбрасывает.
+	_refresh_arena_roster(battle.party, battle.enemies)
 	battle.start()
 	_refresh_ui()
 
@@ -397,6 +452,8 @@ func _on_battle_event(event: Dictionary) -> void:
 	var message := _format_battle_event(event)
 	if not message.is_empty():
 		_append_log(message)
+	if view != null:
+		view.play_arena_event(event)
 
 func _format_battle_event(event: Dictionary) -> String:
 	return event_log_formatter.format_battle_event(event)
@@ -405,6 +462,8 @@ func _on_battle_state_changed() -> void:
 	if battle != null:
 		_update_enemies(battle.enemies)
 		_refresh_hero_cards(battle.party)
+		if view != null:
+			view.sync_arena_state(_arena_heroes(battle.party), _arena_enemies(battle.enemies))
 
 func _on_battle_finished(victory: bool) -> void:
 	battle_running = false
@@ -495,6 +554,8 @@ func _on_battle_finished(victory: bool) -> void:
 		_append_log("Личные цели отряда: прогресс %d, завершено %d." % [progressed, completed])
 	_on_save()
 	_refresh_ui()
+	if view != null:
+		view.show_arena_result(victory)
 
 func _on_guild_day() -> void:
 	if battle_running:

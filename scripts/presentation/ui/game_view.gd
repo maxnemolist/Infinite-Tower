@@ -12,6 +12,7 @@ const InputAdapter = preload("res://scripts/input/input_adapter.gd")
 const UiTheme = preload("res://scripts/presentation/ui/ui_theme.gd")
 const UiLayout = preload("res://scripts/presentation/ui/ui_layout.gd")
 const AssetLibrary = preload("res://scripts/presentation/ui/asset_library.gd")
+const BattleArena = preload("res://scripts/presentation/ui/battle_arena.gd")
 
 const HERO_CARD_SELECTED_COLOR := Color(0.85, 1.0, 0.95)
 const HERO_CARD_DEFAULT_COLOR := Color(1, 1, 1)
@@ -27,6 +28,10 @@ const STATUS_ICON_SIZE := 20
 const BUTTON_ICON_MAX_WIDTH := 20
 const TAB_ICON_MAX_WIDTH := 18
 const TAB_ICONS := {"party": "party", "battle": "battle", "controls": "controls"}
+# Графическая боевая арена (этап 33): высота сцены в широком/компактном режиме.
+const BATTLE_ARENA_HEIGHT_WIDE := 160
+const BATTLE_ARENA_HEIGHT_COMPACT := 132
+const MISSION_SCROLL_HEIGHT_WIDE := 64
 
 signal hero_selected(hero_id: String)
 
@@ -62,6 +67,7 @@ var hero_detail_label: Label
 var collection_summary_label: Label
 var collection_container: VBoxContainer
 var center_scroll: ScrollContainer
+var battle_arena: BattleArena
 var enemy_container: VBoxContainer
 var mission_scroll: ScrollContainer
 var mission_label: Label
@@ -322,19 +328,22 @@ func _build_columns() -> void:
 	center_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	center_scroll.add_child(center_list)
-	var hint := Label.new()
-	hint.text = "Отряд автоматически выбирает цели и атакует. Во время боя можно вмешаться тактическим приказом."
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
-	hint.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
-	center_list.add_child(hint)
+	# Графическая боевая арена: фон ночного двора Башни, спрайты отряда и
+	# врагов, полосы HP, анимации ударов/заклинаний и баннеры (оригинальная
+	# процедурная графика; данные и события передаёт контроллер).
+	battle_arena = BattleArena.new()
+	battle_arena.set_assets(assets)
+	battle_arena.custom_minimum_size.y = BATTLE_ARENA_HEIGHT_WIDE
+	battle_arena.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	battle_arena.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center_list.add_child(battle_arena)
 	enemy_container = VBoxContainer.new()
 	enemy_container.add_theme_constant_override("separation", 8)
 	center_list.add_child(enemy_container)
 	var mission_heading := _make_heading("ЗАДАНИЯ ГИЛЬДИИ")
 	center_list.add_child(mission_heading)
 	mission_scroll = ScrollContainer.new()
-	mission_scroll.custom_minimum_size.y = 76
+	mission_scroll.custom_minimum_size.y = MISSION_SCROLL_HEIGHT_WIDE
 	mission_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mission_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	center_list.add_child(mission_scroll)
@@ -524,6 +533,8 @@ func _apply_layout_mode(viewport_size: Vector2) -> void:
 		# помещалась без выхода за нижний отступ.
 		mission_scroll.custom_minimum_size.y = 60
 		log_box.custom_minimum_size.y = 84
+		if battle_arena != null:
+			battle_arena.custom_minimum_size.y = BATTLE_ARENA_HEIGHT_COMPACT
 		party_panel.custom_minimum_size.x = 0
 		controls_panel.custom_minimum_size.x = 0
 		center_panel.custom_minimum_size.x = 0
@@ -535,8 +546,10 @@ func _apply_layout_mode(viewport_size: Vector2) -> void:
 	title_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_TITLE)
 	status_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_STATUS)
 	subtitle_label.visible = true
-	mission_scroll.custom_minimum_size.y = 76
+	mission_scroll.custom_minimum_size.y = MISSION_SCROLL_HEIGHT_WIDE
 	log_box.custom_minimum_size.y = 96
+	if battle_arena != null:
+		battle_arena.custom_minimum_size.y = BATTLE_ARENA_HEIGHT_WIDE
 	var widths := UiLayout.wide_column_widths(viewport_size.x)
 	party_panel.custom_minimum_size.x = int(widths["party"])
 	controls_panel.custom_minimum_size.x = int(widths["controls"])
@@ -740,6 +753,30 @@ func _hero_card_text(hero: Dictionary) -> String:
 		int(hero.get("defense", 0)),
 		alive_text,
 	]
+
+# --- Графическая боевая арена (делегирование в BattleArena) -----------------
+
+## Устанавливает состав арены (отряд/враги) и этаж; при смене состава
+## эффекты сбрасываются, при том же составе обновляются HP/живость.
+func sync_arena_roster(heroes: Array, enemies: Array, floor_number: int = 1) -> void:
+	if battle_arena != null:
+		battle_arena.set_roster(heroes, enemies, floor_number)
+
+## Мягкая синхронизация состояния (HP/живость) без сброса анимаций.
+func sync_arena_state(heroes: Array, enemies: Array) -> void:
+	if battle_arena != null:
+		battle_arena.sync_state(heroes, enemies)
+
+## Проигрывает событие боя на арене; возвращает сводку визуального действия.
+func play_arena_event(event: Dictionary) -> Dictionary:
+	if battle_arena == null:
+		return {}
+	return battle_arena.play_event(event)
+
+## Баннер результата боя (победа/поражение).
+func show_arena_result(victory: bool) -> void:
+	if battle_arena != null:
+		battle_arena.show_result(victory)
 
 func render_enemies(enemies: Array) -> void:
 	if enemy_container == null:

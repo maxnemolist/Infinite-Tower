@@ -16,11 +16,12 @@
   - `portraits/heroes/` — `h001.png`…`h005.png`, `g101.png`…`g104.png` (9 героев: стартовый отряд + герои призыва);
   - `portraits/enemies/` — `enemy_cave_beast.png`, `enemy_shadow_hunter.png`, `enemy_ruin_guardian.png`;
   - `backgrounds/tower_banner.png`;
-  - `icons/` — 23 PNG (`start`, `pause`, `speed`, `focus`, `guild_day`, `summon`, `summon_multi`, `missions`, `buy`, `sell`, `transfer`, `promote`, `demote`, `praise`, `reprimand`, `rest`, `save`, `floor`, `gold`, `guild`, `party`, `battle`, `controls`).
-  - Манифест: `schema_version` 1, `generator`, `asset_count` 36, записи с `path`, `kind`, `width`, `height`, `sha256` (PNG-файл), `pixel_sha256` (сырые RGBA-пиксели).
+  - `icons/` — 23 PNG (`start`, `pause`, `speed`, `focus`, `guild_day`, `summon`, `summon_multi`, `missions`, `buy`, `sell`, `transfer`, `promote`, `demote`, `praise`, `reprimand`, `rest`, `save`, `floor`, `gold`, `guild`, `party`, `battle`, `controls`);
+  - `arena/heroes/` — 9 полноростовых боевых спрайтов героев 96×128 (`battle_hero_sprite`, прозрачный фон, чиби в духе 2D anime RPG, `docs/BATTLE_ARENA.md`); `arena/enemies/` — 3 спрайта врагов 96×128; `arena/arena_background.png` — фон боевой арены 720×240 (этап 33).
+  - Манифест: `schema_version` 1, `generator`, `asset_count` 49, записи с `path`, `kind`, `width`, `height`, `sha256` (PNG-файл), `pixel_sha256` (сырые RGBA-пиксели).
   - Режим проверки: `-- --check` — ничего не пишет, сверяет наличие/байты файлов, размеры, `sha256`, `pixel_sha256`, метаданные манифеста (`schema_version` 1, `generator`, непустой `note`, `asset_count`, уникальность/полнота путей) и отсутствие лишних/устаревших PNG в `assets/generated/`; exit 1 при любом расхождении.
 - **Runtime-загрузчик** `scripts/presentation/ui/asset_library.gd` (`AssetLibrary`) — Presentation-слой без игровой логики:
-  - `hero_texture(id, class, rarity)`, `enemy_texture(name)`, `icon_texture(name)`, `tower_background()`;
+  - `hero_texture(id, class, rarity)`, `enemy_texture(name)`, `icon_texture(name)`, `tower_background()`, `battle_hero_texture(id, class, rarity)`, `battle_enemy_texture(name)`, `arena_background()` (боевые ассеты — этап 33, `docs/BATTLE_ARENA.md`);
   - порядок: готовый PNG из `assets/generated/` — импортированный ресурс (`*.png.import` + кеш `.godot/imported/*.ctex`; если импортированный файл недоступен — попытка `ResourceLoader.exists`/`load` в экспортированной сборке), а если импортированного кеша ещё нет (свежий клон до `--import`) — исходный PNG декодируется из байтов (`FileAccess.get_file_as_bytes` + проверка сигнатуры PNG + `Image.load_png_from_buffer`, без предупреждений `Image.load_from_file` про экспорт); если файла нет, он пуст или повреждён (сигнатура/декодирование) — изображение строится в памяти теми же функциями `ProceduralArt` (fallback);
   - кеш по каноническому ключу (повторный вызов возвращает тот же `Texture2D`; `H001`→`h001`, `GOLD`→`gold`), счётчики `disk_load_count()`/`fallback_count()`, `clear_cache()`;
   - `safe_slug` пропускает только `[a-z0-9_]`: небезопасные id (`../evil`, `a/b`, `герой`, `h001.png`) никогда не превращаются в путь и безопасно уходят в fallback; нормализация едина для пути, кеша и fallback-генерации.
@@ -32,6 +33,7 @@
   - **иконки кнопок** — у всех 17 кнопок управления (`icon_max_width = 20`, включая `promote`/`demote` состава отряда) и 3 вкладок компактного режима (`icon_max_width = 18`), touch-высота 48 px и `FOCUS_NONE` сохранены;
   - **карточки коллекции** (этап 32) — портреты героев 96×96 источника (`icon_max_width = 40`) в карточках отряда и резерва;
   - **иконки ресурсов** — `floor`, `gold`, `guild` (20×20) в шапке рядом с `status_label`; текст статуса не менялся;
+  - **графическая боевая арена** (этап 33) — `BattleArena` (`scripts/presentation/ui/battle_arena.gd`) в центральной панели «ПОЛЕ СРАЖЕНИЯ»: фон `arena_background` 720×240 (cover), боевые спрайты героев/врагов 96×128 (`battle_hero_texture`/`battle_enemy_texture`), полосы HP/имена/эффекты (`docs/BATTLE_ARENA.md`);
   - контроллер `game.gd` только передаёт id/класс/редкость выбранного героя в `view.set_hero_detail(...)` — границы TD-09 сохранены (`game.gd` не создаёт узлы/стили, `game_view.gd` не выполняет файловый ввод-вывод).
 
 ## 2. Файлы
@@ -46,6 +48,11 @@
 | `assets/generated/portraits/enemies/*.png` | 3 портрета врагов (96×96) |
 | `assets/generated/backgrounds/tower_banner.png` | Фон Башни для баннера (1024×72) |
 | `assets/generated/icons/*.png` | 23 иконки (32×32, прозрачный фон) |
+| `assets/generated/arena/heroes/*.png` | 9 боевых спрайтов героев 96×128 (прозрачный фон, этап 33) |
+| `assets/generated/arena/enemies/*.png` | 3 боевых спрайта врагов 96×128 (прозрачный фон, этап 33) |
+| `assets/generated/arena/arena_background.png` | Фон боевой арены 720×240 (этап 33) |
+| `scripts/presentation/ui/battle_arena.gd` | `BattleArena`: отрисовка арены и эффектов событий боя (Presentation) |
+| `tests/test_battle_arena.gd` | 381 проверка: боевые спрайты/фон, `AssetLibrary`, раскладка, события/эффекты/детерминизм, UI wide/compact и бой |
 | `scripts/presentation/ui/game_view.gd` | Баннер с фоном, портреты в карточках/панели героя, строки врагов с портретами, иконки кнопок/вкладок/статуса |
 | `scripts/core/game.gd` | Передача id/класса/редкости выбранного героя в `view.set_hero_detail` |
 | `tests/test_procedural_assets.gd` | 1045 проверок: контракт генератора, детерминизм/различимость, манифест и файлы, синхронизация с данными, границы слоёв, `AssetLibrary`/fallback, подключение в UI (wide/compact/бой) |
@@ -85,8 +92,8 @@ Runtime на `tools/` не ссылается; `tools/*` и `tests/*` исклю
 
 ## 6. Проверки (фактически)
 
-- `tests/test_procedural_assets.gd`: **1045 проверок, 0 failed** (без WARNING/ERROR в выводе):
-  - контракт генератора: 36 спецификаций (9 героев + 3 врага + 1 фон + 23 иконки), уникальные пути под `res://assets/generated/`, размеры/формат RGBA8, `safe_slug` и защита путей;
+- `tests/test_procedural_assets.gd`: **1253 проверки, 0 failed** (без WARNING/ERROR в выводе; после этапа 33 добавлены 13 боевых ассетов — 49 спецификаций):
+  - контракт генератора: 49 спецификаций (9 героев + 3 врага + 1 фон + 23 иконки + 9 боевых героев + 3 боевых врага + 1 фон арены), уникальные пути под `res://assets/generated/`, размеры/формат RGBA8, `safe_slug` и защита путей;
   - детерминизм и вариативность: одинаковые входы → идентичные пиксели; 9 портретов героев попарно различны, 6 классов дают разные силуэты, редкость меняет рамку; 3 врага различны, неизвестные враги различаются по имени; фон детерминирован; 23 иконки уникальны, не пустые и с прозрачным фоном; у всех портретов героев ≥16 цветов и полная непрозрачность;
   - манифест/файлы: 36 записей, `sha256`/`pixel_sha256`/размеры/`kind` совпадают, PNG побайтно равен буферу генератора и декодируется в те же пиксели;
   - синхронизация с `data/heroes.json`, `data/gacha_heroes.json`, `data/battle_rules.json`;
@@ -97,7 +104,7 @@ Runtime на `tools/` не ссылается; `tools/*` и `tests/*` исклю
   - UI (800×450 compact): высота баннера 52, фон покрывает ширину, 3 вкладки с иконками (`icon_max_width = 18`, 48 px), панель «Бой» в пределах нижнего отступа, лог ≥60 px, вкладка «Отряд» с портретами и портретом героя, все 17 кнопок с иконками, панель управления в пределах отступа;
   - враги/бой: `render_enemies` рисует `HBox` (портрет 40×40 + прежний текст), живой враг полностью непрозрачен, поверженный приглушён (0.5), неизвестный враг — fallback-портрет; пустой список возвращает одну заглушку; после старта боя кнопкой у каждого врага есть портрет, карточки героев в бою сохраняют портреты.
 - Полный прогон: см. `docs/DEVELOPMENT_LOG.md` (этап 7.30) и итоговый отчёт ветки.
-- `tools/build_placeholder_assets.gd`: exit 0, повторный запуск побайтно идентичен (`manifest.json` SHA-256 совпадает), `-- --check` — exit 0 («Placeholder assets up to date (36 files)»); после добавления иконок `promote`/`demote` (этап 32) ассеты перегенерированы и импортированы (`--import` exit 0).
+- `tools/build_placeholder_assets.gd`: exit 0, повторный запуск побайтно идентичен (`manifest.json` SHA-256 совпадает), `-- --check` — exit 0 («Placeholder assets up to date (49 files)»); после добавления боевых спрайтов и фона арены (этап 33) ассеты перегенерированы и импортированы (`--import` exit 0).
 - `--import` — exit 0 (`.uid` новых скриптов/теста добавлены; для PNG созданы `*.png.import`, импорт lossless); headless-сцена (`--quit-after 20`, обычная, `--resolution 800x450`, `--resolution 2340x1080`) — exit 0 без WARNING/ERROR.
 - Свежий клон без `.godot/imported` (проверено копией проекта без `.godot` на этапе 31): `test_procedural_assets.gd` — 999 passed / 0 failed (до добавления иконок `promote`/`demote`), headless-сцена — exit 0, `-- --check` — exit 0, WARNING/ERROR нет (исходные PNG декодируются из байтов).
 - Негативные проверки `-- --check` (на временной копии): испорченный PNG → exit 1 («file bytes differ»), лишний PNG в `assets/generated/` → exit 1 («unexpected stale PNG»), изменённый `schema_version` манифеста → exit 1.
