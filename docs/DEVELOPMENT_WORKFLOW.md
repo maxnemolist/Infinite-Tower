@@ -127,9 +127,22 @@
 
 ### Текущее покрытие (на 2026-12-31)
 
-- `tests/test_save_manager.gd` — 17 групп проверок, включает инъекцию отказов через `tests/faulty_save_manager.gd`. Фактический прогон на Godot 4.8: **154 passed, 0 failed**.
-- Автотестов боя, загрузчика контента и smoke-теста сцены в репозитории пока нет; сценарий боя/победы/перезагрузки проверялся временным harness вне репозитория (см. `docs/RUNTIME_VALIDATION.md`).
-- Ручные проверки в графическом режиме и проверка на Android-устройстве остаются ручными; Android-сборка не настроена.
+Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон: **529 passed, 0 failed** в 10 наборах.
+
+| Набор | Что проверяет | Проверок |
+|---|---|---|
+| `tests/test_save_manager.gd` (+ `faulty_save_manager.gd`) | атомарное сохранение, backup/rollback, инъекция сбоев, валидация | 154 |
+| `tests/test_save_metadata.gd` | метаданные, ревизии, legacy v1, невалидные метаданные | 69 |
+| `tests/test_battle_manager.gd` | изоляция профиля, RNG, фокус-приказ, лимит delta, события, правила | 122 |
+| `tests/test_battle_rules_loader.gd` | загрузка и валидация `data/battle_rules.json` | 44 |
+| `tests/test_battle_result_service.gd` | награды, восстановление героев, кастомные правила | 18 |
+| `tests/test_game_session.gd` | сессия: старт из данных, победа/поражение, save/load, повреждённый сейв | 23 |
+| `tests/test_game_flow.gd` | UI/поток: старт по команде, бой, сохранение в бою, победа, перезагрузка, autosave | 39 |
+| `tests/test_hero_content_loader.gd` | загрузка и валидация `data/heroes.json` | 46 |
+| `tests/test_input_adapter.gd` | команды кнопок и payload | 9 |
+| `tests/test_project_settings.gd` | landscape, stretch/aspect, main scene | 5 |
+
+Ручные проверки в графическом режиме и проверка на Android-устройстве остаются ручными; Android-сборка не настроена.
 
 ---
 
@@ -247,13 +260,13 @@ gh repo view maxnemolist/Infinite-Tower --json nameWithOwner,visibility,defaultB
 ### Godot и тесты
 
 - Godot 4.8 доступен только как `./Godot_v4.8-stable_win64.exe` в корне; в `PATH` отсутствует.
-- Headless-импорт и загрузка сцены ранее выполнялись успешно; `SaveManager`-тесты на момент настройки: `154 passed, 0 failed` (ожидаемые ERROR/WARNING от негативных сценариев).
-- Автотесты боя/контента/smoke-сцены отсутствуют; Android SDK/JDK и export templates не проверялись, Android-сборка не выполнялась.
+- Headless-импорт и загрузка сцены выполняются успешно; суммарный прогон автотестов: `529 passed, 0 failed` (ожидаемые ERROR/WARNING от негативных сценариев).
+- Автотесты ядра, контента, сессии и smoke-потока добавлены в `tests/`; Android SDK/JDK и export templates не проверялись, Android-сборка не выполнялась.
 
 ### Продуктовые ограничения (из аудита, вне рамок настройки)
 
-- `project.godot`: `window/handheld/orientation=1` (Portrait) вместо landscape (BUG-01); `stretch/aspect` не задан.
-- `export_presets.cfg` отсутствует; игнорирование из `.gitignore` убрано, файл нужно создать отдельной задачей (BUG-22).
+- `project.godot`: исправлено на `window/handheld/orientation=0` (Landscape) и `stretch/aspect="expand"`; safe area и адаптивные колонки для узких экранов ещё не реализованы.
+- `export_presets.cfg` отсутствует; игнорирование из `.gitignore` убрано, файл нужно создать отдельной задачей (BUG-22), проверить Windows/Android сборку.
 - `scripts/core/game.gd` — god object; `scripts/combat/battle_manager.gd` мутирует словари профиля и содержит BBCode; `data/heroes.json` не используется (BUG-05–08, BUG-27).
 - Облачный провайдер не выбран; сетевые функции не реализованы — это соответствует текущему ТЗ.
 - Gacha, экипировка, база, сюжет, постоянная смерть и Android-экспорт вне первого спринта.

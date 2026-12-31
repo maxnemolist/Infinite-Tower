@@ -94,6 +94,16 @@
 
 ---
 
+## 2026-12-31 — Этап 6: слой команд ввода (`InputAdapter`)
+
+- **Ветка/PR:** `feature/project-bootstrap`, PR #1 (продолжение).
+- **Сделано:** добавлен `scripts/input/input_adapter.gd` с командами `start_battle`, `toggle_pause`, `toggle_speed`, `focus_target`, `save`; кнопки `game.gd` подключаются через `bind_button`, UI-контроллер маршрутизирует команды `_on_command_requested` (BUG-26 частично). `test_game_flow.gd` теперь запускает бой и приказ через `pressed.emit()` кнопок. Добавлен `tests/test_input_adapter.gd` (9 проверок). Актуализированы покрытие и состояние в `docs/DEVELOPMENT_WORKFLOW.md`.
+- **Проверено:** `InputAdapter tests: 9 passed, 0 failed`; `GameFlow tests: 39 passed, 0 failed`; headless-сцена exit 0; синтаксис — exit 0.
+- **Осталось:** TD-14 (safe area/адаптивные колонки), TD-19 (`SaveRepository`, presentation, клавиатура/жесты), TD-21–TD-28.
+- **Следующий этап:** платформенные export presets (если доступны шаблоны) либо UI-адаптивность/разгрузка оставшегося UI-контроллера.
+
+---
+
 ## Шаблон записи
 
 ```markdown
