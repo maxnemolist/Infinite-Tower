@@ -61,6 +61,8 @@ func setup(source_party: Array[Dictionary], source_floor: int, source_rules: Dic
 		# Runtime combat state from a previous battle must never be trusted from input.
 		hero_copy.erase("rpg_abilities")
 		hero_copy.erase("rpg_equipment")
+		hero_copy.erase("rpg_passives")
+		hero_copy.erase("rpg_passive_round")
 		party.append(hero_copy)
 	enemies.clear()
 	var count_base := _rule_int("enemy_count_base", 3)
@@ -110,12 +112,17 @@ func _init_rpg_equipment_state() -> void:
 func _init_rpg_ability_state() -> void:
 	for hero in party:
 		hero.erase("rpg_abilities")
+		hero.erase("rpg_passives")
+		hero.erase("rpg_passive_round")
 	if not rpg_abilities_enabled or rpg_catalogs.is_empty():
 		return
 	for hero in party:
 		var state: Dictionary = rpg_service.ability_state(hero, rpg_catalogs)
 		if not state.is_empty():
 			hero["rpg_abilities"] = state
+		var passives: Dictionary = rpg_service.passive_state(hero, rpg_catalogs)
+		if not passives.is_empty():
+			hero["rpg_passives"] = passives
 
 func _apply_rules(source_rules: Dictionary) -> void:
 	rules = source_rules.duplicate(true) if not source_rules.is_empty() else {}
@@ -193,6 +200,10 @@ func _process_round() -> void:
 		living_enemies = _living(enemies)
 		if living_enemies.is_empty():
 			break
+		if rpg_abilities_enabled and hero.has("rpg_passives"):
+			hero["rpg_passive_round"] = {"slayer_used": false}
+		else:
+			hero.erase("rpg_passive_round")
 		var attack_consumed: bool = _process_rpg_ability(hero)
 		living_enemies = _living(enemies)
 		if living_enemies.is_empty():
@@ -204,6 +215,15 @@ func _process_round() -> void:
 		if target.is_empty():
 			target = living_enemies[0]
 		_perform_hero_attack(hero, target, decision)
+		var extra_attacks := _passive_extra_attacks(hero)
+		for _index in range(extra_attacks):
+			if not bool(hero.get("alive", true)) or _living(enemies).is_empty():
+				break
+			var follow_decision: Dictionary = decision_service.choose_attack_target(hero, party, enemies, {"focus_order": focus_order})
+			var follow_target: Dictionary = _find_living_enemy_by_id(enemies, String(follow_decision.get("target_id", "")))
+			if follow_target.is_empty():
+				follow_target = _living(enemies)[0]
+			_perform_hero_attack(hero, follow_target, follow_decision)
 	for enemy in enemies:
 		if int(enemy.hp) <= 0:
 			continue
@@ -279,6 +299,7 @@ func _process_rpg_ability(hero: Dictionary) -> bool:
 	var heal_amount: int = rpg_service.heal_roll(ability, rng)
 	if heal_amount <= 0:
 		return false
+	heal_amount += _passive_heal_bonus(hero)
 	var hp_before := int(hero.get("hp", 0))
 	var max_hp := maxi(1, int(hero.get("max_hp", hp_before)))
 	var hp_after := mini(max_hp, hp_before + heal_amount)
@@ -305,8 +326,10 @@ func _perform_hero_attack(hero: Dictionary, target: Dictionary, decision: Dictio
 	if int(target.get("hp", 0)) <= 0 or not bool(target.get("alive", true)):
 		return
 	var damage := maxi(1, int(hero.attack) - int(target.defense) + rng.randi_range(-hero_damage_spread, hero_damage_spread))
+	var passive_bonus := _consume_passive_damage_bonus(hero, target)
+	damage += passive_bonus
 	target.hp = maxi(0, int(target.hp) - damage)
-	battle_event.emit({
+	var attack_event := {
 		"type": "hero_attack",
 		"actor": String(hero.name),
 		"target": String(target.name),
@@ -315,9 +338,46 @@ func _perform_hero_attack(hero: Dictionary, target: Dictionary, decision: Dictio
 		"target_hp": int(target.hp),
 		"decision_reason": String(decision.get("reason", "")),
 		"decision_score": float(decision.get("score", 0.0))
-	})
+	}
+	if passive_bonus > 0:
+		attack_event["passive_bonus"] = passive_bonus
+		attack_event["passive_id"] = "ability_colossus_slayer"
+	battle_event.emit(attack_event)
 	if int(target.hp) == 0:
 		battle_event.emit({"type": "enemy_defeated", "target": String(target.name)})
+
+func _passive_state_of(hero: Dictionary) -> Variant:
+	if not rpg_abilities_enabled:
+		return {}
+	return hero.get("rpg_passives", {})
+
+func _passive_extra_attacks(hero: Dictionary) -> int:
+	return maxi(0, rpg_service.passive_amount(_passive_state_of(hero), "extra_attack"))
+
+func _passive_heal_bonus(hero: Dictionary) -> int:
+	return maxi(0, rpg_service.passive_amount(_passive_state_of(hero), "heal_bonus"))
+
+# Добивающий удар: +1d8 урона по уже раненой цели, не чаще одного раза за ход героя.
+func _consume_passive_damage_bonus(hero: Dictionary, target: Dictionary) -> int:
+	var dice := rpg_service.passive_dice(_passive_state_of(hero), "damage_bonus")
+	if dice.is_empty():
+		return 0
+	var target_hp := int(target.get("hp", 0))
+	var target_max_hp := int(target.get("max_hp", target_hp))
+	if target_hp <= 0 or target_hp >= target_max_hp:
+		return 0
+	var round_state: Variant = hero.get("rpg_passive_round", {})
+	if typeof(round_state) != TYPE_DICTIONARY:
+		return 0
+	var state: Dictionary = round_state
+	if bool(state.get("slayer_used", false)):
+		return 0
+	var bonus := maxi(0, rpg_service.roll_dice(dice, rng))
+	if bonus <= 0:
+		return 0
+	state["slayer_used"] = true
+	hero["rpg_passive_round"] = state
+	return bonus
 
 func issue_focus_order() -> void:
 	focus_order = true

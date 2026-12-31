@@ -45,6 +45,7 @@ func _run_tests() -> void:
 	_test_action_surge_focus_order()
 	_test_action_surge_kills_last_enemy()
 	_test_battle_healing_abilities()
+	_test_passive_abilities()
 	_test_forged_rpg_abilities_rejected()
 
 func _check(condition: bool, message: String) -> void:
@@ -69,6 +70,43 @@ func _warrior(level: int = 1) -> Dictionary:
 			_failed += 1
 			printerr("FAIL: test setup unable to level warrior: %s" % String(report.get("error", "")))
 	return hero
+
+func _hero_at_level(hero_id: String, xp_amount: int) -> Dictionary:
+	var hero := _clone_hero(hero_id)
+	var progression = RpgProgressionService.new()
+	var report: Dictionary = progression.apply_xp(hero, xp_amount, _catalogs)
+	if not bool(report.get("ok", false)):
+		_failed += 1
+		printerr("FAIL: test setup unable to level %s: %s" % [hero_id, String(report.get("error", ""))])
+	return hero
+
+func _forged_passives() -> Dictionary:
+	return {
+		"ability_colossus_slayer": {
+			"id": "ability_colossus_slayer",
+			"name": "Подделка",
+			"activation": "passive",
+			"uses_per_rest": 99,
+			"uses_remaining": 99,
+			"effects": [{"type": "damage_bonus", "value": "99d99"}]
+		},
+		"ability_extra_attack": {
+			"id": "ability_extra_attack",
+			"name": "Подделка",
+			"activation": "passive",
+			"uses_per_rest": 99,
+			"uses_remaining": 99,
+			"effects": [{"type": "extra_attack", "amount": 99}]
+		},
+		"ability_hearth_ward": {
+			"id": "ability_hearth_ward",
+			"name": "Подделка",
+			"activation": "passive",
+			"uses_per_rest": 99,
+			"uses_remaining": 99,
+			"effects": [{"type": "heal_bonus", "amount": 99}]
+		}
+	}
 
 func _combat_rules(overrides: Dictionary = {}) -> Dictionary:
 	var rules := {
@@ -711,6 +749,349 @@ func _test_battle_healing_abilities() -> void:
 	(g_run_a["battle"] as Object).advance(0.85)
 	(g_run_b["battle"] as Object).advance(0.85)
 	_check(JSON.stringify(g_run_a["events"]) == JSON.stringify(g_run_b["events"]), "battle healing: deterministic events for guardian")
+
+func _test_passive_abilities() -> void:
+	# --- passive_state: level gating and supported list ---
+	_check(_combat.passive_state(_clone_hero("h002"), _catalogs).is_empty(), "passives: level 1 archer has no supported passives")
+	_check(_combat.passive_state(_hero_at_level("h004", 300), _catalogs).is_empty(), "passives: level 2 support has no passive yet")
+	var archer3 := _hero_at_level("h002", 900)
+	var archer_passives: Dictionary = _combat.passive_state(archer3, _catalogs)
+	_check(archer_passives.size() == 1 and archer_passives.has("ability_colossus_slayer"), "passives: level 3 archer has colossus slayer")
+	if archer_passives.has("ability_colossus_slayer"):
+		var slayer: Dictionary = archer_passives["ability_colossus_slayer"]
+		_check(String(slayer.get("name", "")) == "Добивающий удар", "passives: colossus slayer name")
+		_check(String(slayer.get("activation", "")) == "passive", "passives: colossus slayer activation")
+		_check(int(slayer.get("uses_per_rest", -1)) == 0 and int(slayer.get("uses_remaining", -1)) == 0, "passives: colossus slayer has zero uses")
+		_check((slayer.get("effects", []) as Array).size() == 1, "passives: colossus slayer effects copied")
+		_check(_combat.passive_dice(archer_passives, "damage_bonus") == "1d8", "passives: colossus slayer dice 1d8")
+		_check(int(_combat.passive_amount(archer_passives, "extra_attack")) == 0, "passives: colossus slayer has no extra attack")
+	var support3 := _hero_at_level("h004", 900)
+	var support_passives: Dictionary = _combat.passive_state(support3, _catalogs)
+	_check(support_passives.size() == 1 and support_passives.has("ability_hearth_ward"), "passives: level 3 support has hearth ward")
+	if support_passives.has("ability_hearth_ward"):
+		_check(String(support_passives["ability_hearth_ward"].get("name", "")) == "Тепло очага", "passives: hearth ward name")
+		_check(int(_combat.passive_amount(support_passives, "heal_bonus")) == 2, "passives: hearth ward heal bonus 2")
+	var warrior3 := _hero_at_level("h001", 900)
+	_check(_combat.passive_state(warrior3, _catalogs).is_empty(), "passives: improved critical not supported yet")
+	var guardian5 := _hero_at_level("h005", 6500)
+	var guardian_passives: Dictionary = _combat.passive_state(guardian5, _catalogs)
+	_check(guardian_passives.size() == 1 and guardian_passives.has("ability_extra_attack"), "passives: level 5 guardian has extra attack")
+	if guardian_passives.has("ability_extra_attack"):
+		_check(String(guardian_passives["ability_extra_attack"].get("name", "")) == "Дополнительная атака", "passives: extra attack name")
+		_check(int(_combat.passive_amount(guardian_passives, "extra_attack")) == 1, "passives: extra attack amount 1")
+		_check(_combat.passive_dice(guardian_passives, "damage_bonus") == "", "passives: guardian has no damage dice")
+	var archer5 := _hero_at_level("h002", 6500)
+	var archer5_passives: Dictionary = _combat.passive_state(archer5, _catalogs)
+	_check(archer5_passives.has("ability_colossus_slayer") and archer5_passives.has("ability_extra_attack"), "passives: level 5 archer has slayer and extra attack")
+	_check(_combat.passive_state(_clone_hero("h003"), _catalogs).is_empty(), "passives: mage has no supported passives")
+	_check(_combat.ability_state(archer3, _catalogs).is_empty() and _combat.ability_state(archer5, _catalogs).is_empty(), "passives: ability_state excludes passive-only heroes")
+	var guardian5_state: Dictionary = _combat.ability_state(guardian5, _catalogs)
+	_check(guardian5_state.size() == 1 and guardian5_state.has("ability_lay_on_hands") and not guardian5_state.has("ability_extra_attack"), "passives: guardian active state stays separate from passives")
+	_check(int(_combat.passive_amount(null, "extra_attack")) == 0 and _combat.passive_dice([], "damage_bonus") == "", "passives: invalid input safe")
+	_check(int(_combat.passive_amount(archer_passives, "unknown_type")) == 0 and _combat.passive_dice(archer_passives, "unknown_type") == "", "passives: unknown effect type safe")
+	var mixed_amounts := {
+		"a": {"effects": [{"type": "heal_bonus", "amount": -5}]},
+		"b": {"effects": [{"type": "heal_bonus", "amount": 2.0}, {"type": "heal_bonus", "amount": "3"}]},
+		"c": {"effects": "bad"},
+		"d": 5
+	}
+	_check(int(_combat.passive_amount(mixed_amounts, "heal_bonus")) == 2, "passives: negative/non-numeric amounts ignored, integral float accepted")
+	_check(int(_combat.passive_amount({"a": {"effects": [{"type": "heal_bonus", "amount": -5}]}}, "heal_bonus")) == 0, "passives: negative total clamps to zero")
+	var bad_dice_catalogs: Dictionary = _catalogs.duplicate(true)
+	for entry in (bad_dice_catalogs["class_abilities"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "ability_colossus_slayer":
+			for effect in ((entry as Dictionary).get("effects", []) as Array):
+				if typeof(effect) == TYPE_DICTIONARY:
+					(effect as Dictionary)["value"] = 123
+	var bad_dice_state: Dictionary = _combat.passive_state(archer3, bad_dice_catalogs)
+	_check(_combat.passive_dice(bad_dice_state, "damage_bonus") == "", "passives: non-string dice value rejected")
+	for entry in (bad_dice_catalogs["class_abilities"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "ability_colossus_slayer":
+			for effect in ((entry as Dictionary).get("effects", []) as Array):
+				if typeof(effect) == TYPE_DICTIONARY:
+					(effect as Dictionary)["value"] = "not-dice"
+	_check(_combat.passive_dice(_combat.passive_state(archer3, bad_dice_catalogs), "damage_bonus") == "", "passives: invalid dice expression rejected")
+	for entry in (bad_dice_catalogs["class_abilities"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "ability_colossus_slayer":
+			for effect in ((entry as Dictionary).get("effects", []) as Array):
+				if typeof(effect) == TYPE_DICTIONARY:
+					(effect as Dictionary)["value"] = ""
+	_check(_combat.passive_dice(_combat.passive_state(archer3, bad_dice_catalogs), "damage_bonus") == "", "passives: empty dice value rejected")
+	var invalid_archer := archer3.duplicate(true)
+	(invalid_archer["rpg"] as Dictionary).erase("race_id")
+	_check(_combat.passive_state(invalid_archer, _catalogs).is_empty(), "passives: invalid rpg empty")
+	_check(_combat.passive_state(archer3, {}).is_empty(), "passives: empty catalogs empty")
+	var bad_effects_catalogs: Dictionary = _catalogs.duplicate(true)
+	for entry in (bad_effects_catalogs["class_abilities"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "ability_colossus_slayer":
+			(entry as Dictionary)["effects"] = "bad"
+	_check(_combat.passive_state(archer3, bad_effects_catalogs).is_empty(), "passives: non-array effects skipped safely")
+	var passive_snapshot := JSON.stringify(archer_passives)
+	_check(JSON.stringify(_combat.passive_state(archer3, _catalogs)) == passive_snapshot and JSON.stringify(archer_passives) == passive_snapshot, "passives: state independent per call and not mutated")
+
+	# --- Battle: colossus slayer (+1d8 vs already wounded target once per hero turn) ---
+	var archer3_hero := _hero_at_level("h002", 900)
+	var baseline_data := _setup_battle([_clone_hero("h002")], _combat_rules(), 37, true)
+	baseline_data["battle"].start()
+	baseline_data["battle"].advance(0.85)
+	var baseline_attack := _events_of_type(baseline_data["events"], "hero_attack")
+	_check(baseline_attack.size() == 1 and int((baseline_attack[0] as Dictionary).get("damage", 0)) == 27, "passives slayer: level 1 archer deals plain 27 damage")
+	var slayer_data := _setup_battle([archer3_hero], _combat_rules(), 37, true)
+	var slayer_battle = slayer_data["battle"]
+	slayer_battle.start()
+	slayer_battle.advance(0.85)
+	var slayer_round_one := _events_of_type(slayer_data["events"], "hero_attack")
+	_check(slayer_round_one.size() == 1 and int((slayer_round_one[0] as Dictionary).get("damage", 0)) == 27, "passives slayer: no bonus against full-hp target")
+	_check(not (slayer_battle.party[0] as Dictionary).has("rpg_abilities") and (slayer_battle.party[0] as Dictionary).has("rpg_passives"), "passives: archer has passives state only")
+	slayer_battle.advance(0.85)
+	var slayer_round_two := _events_of_type(slayer_data["events"], "hero_attack")
+	_check(slayer_round_two.size() == 2, "passives slayer: one attack per round")
+	if slayer_round_two.size() == 2:
+		var second_damage := int((slayer_round_two[1] as Dictionary).get("damage", 0))
+		_check(second_damage >= 28 and second_damage <= 35, "passives slayer: +1d8 against already wounded target")
+	_check(not archer3_hero.has("rpg_passives") and not archer3_hero.has("rpg_passive_round"), "passives: source hero unaffected")
+
+	# --- Battle: extra attack (+1 normal attack; slayer applies once per turn) ---
+	var archer5_hero := _hero_at_level("h002", 6500)
+	var archer5_data := _setup_battle([archer5_hero], _combat_rules(), 41, true)
+	var archer5_battle = archer5_data["battle"]
+	archer5_battle.start()
+	archer5_battle.advance(0.85)
+	var archer5_attacks := _events_of_type(archer5_data["events"], "hero_attack")
+	_check(archer5_attacks.size() == 2, "passives extra attack: level 5 archer makes two attacks per round")
+	if archer5_attacks.size() == 2:
+		_check(int((archer5_attacks[0] as Dictionary).get("damage", 0)) == 27, "passives extra attack: first attack on full-hp target without slayer bonus")
+		var second_hit := int((archer5_attacks[1] as Dictionary).get("damage", 0))
+		_check(second_hit >= 28 and second_hit <= 35, "passives extra attack: second attack triggers slayer once per turn")
+	archer5_battle.advance(0.85)
+	var archer5_round_two := _events_of_type(archer5_data["events"], "hero_attack")
+	_check(archer5_round_two.size() == 4, "passives extra attack: two attacks in second round")
+	if archer5_round_two.size() == 4:
+		var first_r2 := int((archer5_round_two[2] as Dictionary).get("damage", 0))
+		var second_r2 := int((archer5_round_two[3] as Dictionary).get("damage", 0))
+		_check(first_r2 >= 28 and first_r2 <= 35 and second_r2 == 27, "passives slayer: once per turn even with extra attack")
+
+	var guardian5_hero := _hero_at_level("h005", 6500)
+	var guardian5_data := _setup_battle([guardian5_hero], _combat_rules(), 43, true)
+	var guardian5_battle = guardian5_data["battle"]
+	guardian5_battle.start()
+	guardian5_battle.advance(0.85)
+	var guardian5_attacks := _events_of_type(guardian5_data["events"], "hero_attack")
+	_check(guardian5_attacks.size() == 2, "passives extra attack: level 5 guardian makes two attacks")
+	if guardian5_attacks.size() == 2:
+		_check(int((guardian5_attacks[0] as Dictionary).get("damage", 0)) == 15 and int((guardian5_attacks[1] as Dictionary).get("damage", 0)) == 15, "passives extra attack: guardian has no slayer bonus")
+
+	# Extra attack stops when the last enemy dies on the first attack.
+	var lethal_rules := _combat_rules({"enemy_hp_base": 10, "enemy_count_base": 1, "enemy_count_max": 1})
+	var lethal_data := _setup_battle([_hero_at_level("h005", 6500)], lethal_rules, 47, true)
+	var lethal_battle = lethal_data["battle"]
+	var lethal_finishes: Array = []
+	lethal_battle.battle_finished.connect(func(victory: bool) -> void:
+		lethal_finishes.append(victory)
+	)
+	lethal_battle.start()
+	lethal_battle.advance(0.85)
+	_check(_events_of_type(lethal_data["events"], "hero_attack").size() == 1, "passives extra attack: no follow-up attack after enemy dies")
+	_check(_events_of_type(lethal_data["events"], "enemy_defeated").size() == 1, "passives extra attack: enemy defeated once")
+	_check(bool(lethal_battle.finished) and lethal_finishes == [true], "passives extra attack: battle finished once with victory")
+
+	# --- Battle: hearth ward (+2 to healing abilities of Support at level 3) ---
+	var support3_hero := _hero_at_level("h004", 900)
+	support3_hero["hp"] = 40
+	support3_hero["max_hp"] = 105
+	support3_hero["alive"] = true
+	var ward_data := _setup_battle([support3_hero], _combat_rules(), 51, true)
+	var ward_battle = ward_data["battle"]
+	ward_battle.start()
+	ward_battle.advance(0.85)
+	var ward_events := _events_of_type(ward_data["events"], "ability_used")
+	_check(ward_events.size() == 1, "passives hearth ward: mending prayer used once")
+	if ward_events.size() == 1:
+		var ward_event: Dictionary = ward_events[0]
+		var ward_heal := int(ward_event.get("heal", 0))
+		_check(ward_heal >= 3 and ward_heal <= 6, "passives hearth ward: heal boosted to 1d4+2")
+		_check(int(ward_event.get("hp", -1)) == 40 + ward_heal, "passives hearth ward: hp includes bonus")
+	_check(ward_battle.party[0].has("rpg_passives") and ward_battle.party[0]["rpg_passives"].has("ability_hearth_ward"), "passives hearth ward: passive state attached")
+	_check(_events_of_type(ward_data["events"], "hero_attack").is_empty(), "passives hearth ward: action heal still consumes attack")
+
+	# --- Rollback rules and missing catalogs disable passives ---
+	var disabled_guardian := _hero_at_level("h005", 6500)
+	var disabled_data := _setup_battle([disabled_guardian], _combat_rules({"rpg_abilities_enabled": false}), 43, true)
+	disabled_data["battle"].start()
+	disabled_data["battle"].advance(0.85)
+	_check(_events_of_type(disabled_data["events"], "hero_attack").size() == 1, "passives rollback: no extra attack when rule false")
+	_check(not (disabled_data["battle"].party[0] as Dictionary).has("rpg_passives"), "passives rollback: no passives state")
+	_check(not (disabled_data["battle"].party[0] as Dictionary).has("rpg_passive_round"), "passives rollback: no round state created")
+	var no_catalogs_guardian := _hero_at_level("h005", 6500)
+	var no_catalogs_data := _setup_battle([no_catalogs_guardian], _combat_rules(), 43, false)
+	no_catalogs_data["battle"].start()
+	no_catalogs_data["battle"].advance(0.85)
+	_check(_events_of_type(no_catalogs_data["events"], "hero_attack").size() == 1, "passives no catalogs: no extra attack")
+	_check(not (no_catalogs_data["battle"].party[0] as Dictionary).has("rpg_passives"), "passives no catalogs: no passives state")
+	_check(not (no_catalogs_data["battle"].party[0] as Dictionary).has("rpg_passive_round"), "passives no catalogs: no round state created")
+
+	# --- Forged passive state is cleared / replaced by catalog ---
+	var forged_low := _clone_hero("h005")
+	forged_low["alive"] = true
+	forged_low["rpg_passives"] = _forged_passives()
+	var forged_low_data := _setup_battle([forged_low], _combat_rules(), 53, true)
+	var forged_low_battle = forged_low_data["battle"]
+	_check(not (forged_low_battle.party[0] as Dictionary).has("rpg_passives"), "passives forged: level 1 guardian forged passives cleared")
+	forged_low_battle.start()
+	forged_low_battle.advance(0.85)
+	_check(not (forged_low_battle.party[0] as Dictionary).has("rpg_passive_round"), "passives forged: level 1 guardian has no round state")
+	var forged_low_attacks := _events_of_type(forged_low_data["events"], "hero_attack")
+	_check(forged_low_attacks.size() == 1 and int((forged_low_attacks[0] as Dictionary).get("damage", 0)) == 15, "passives forged: forged extra attack and slayer ignored")
+	var forged_high := _hero_at_level("h005", 6500)
+	forged_high["rpg_passives"] = _forged_passives()
+	var forged_high_data := _setup_battle([forged_high], _combat_rules(), 53, true)
+	var forged_high_battle = forged_high_data["battle"]
+	var derived_passives: Dictionary = (forged_high_battle.party[0] as Dictionary).get("rpg_passives", {})
+	_check(derived_passives.size() == 1 and derived_passives.has("ability_extra_attack"), "passives forged: derived passives limited to catalog abilities")
+	_check(int(_combat.passive_amount(derived_passives, "extra_attack")) == 1, "passives forged: forged amount 99 replaced by catalog amount 1")
+	forged_high_battle.start()
+	forged_high_battle.advance(0.85)
+	var forged_high_attacks := _events_of_type(forged_high_data["events"], "hero_attack")
+	_check(forged_high_attacks.size() == 2, "passives forged: exactly one extra attack from catalog")
+	if forged_high_attacks.size() == 2:
+		_check(int((forged_high_attacks[0] as Dictionary).get("damage", 0)) == 15, "passives forged: forged slayer dropped")
+
+	# --- Determinism: same seed gives identical passive rolls ---
+	var det_a := _hero_at_level("h002", 6500)
+	var det_b := _hero_at_level("h002", 6500)
+	var det_run_a := _setup_battle([det_a], _combat_rules(), 59, true)
+	var det_run_b := _setup_battle([det_b], _combat_rules(), 59, true)
+	(det_run_a["battle"] as Object).start()
+	(det_run_b["battle"] as Object).start()
+	(det_run_a["battle"] as Object).advance(0.85)
+	(det_run_b["battle"] as Object).advance(0.85)
+	(det_run_a["battle"] as Object).advance(0.85)
+	(det_run_b["battle"] as Object).advance(0.85)
+	_check(JSON.stringify(det_run_a["events"]) == JSON.stringify(det_run_b["events"]), "passives: deterministic events with slayer and extra attack")
+
+	# --- Slayer + action surge (custom catalog allows the combo): bonus once per turn ---
+	var surge_catalogs: Dictionary = _catalogs.duplicate(true)
+	for entry in (surge_catalogs["subclasses"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "subclass_vanguard":
+			var allowed_ids: Array = (entry as Dictionary).get("ability_ids", [])
+			allowed_ids.append("ability_colossus_slayer")
+			(entry as Dictionary)["ability_ids"] = allowed_ids
+	var surge_hero := _hero_at_level("h001", 900)
+	(surge_hero["rpg"]["abilities"] as Array).append("ability_colossus_slayer")
+	surge_hero["hp"] = 145
+	surge_hero["max_hp"] = 145
+	surge_hero["alive"] = true
+	var surge_battle = BattleManager.new(61)
+	surge_battle.setup([surge_hero], 1, _combat_rules(), surge_catalogs)
+	var surge_events: Array = []
+	surge_battle.battle_event.connect(func(event: Dictionary) -> void:
+		surge_events.append(event.duplicate(true))
+	)
+	surge_battle.start()
+	surge_battle.advance(0.85)
+	var surge_attacks := _events_of_type(surge_events, "hero_attack")
+	_check(surge_attacks.size() == 2, "passives slayer+surge: extra and normal attack")
+	if surge_attacks.size() == 2:
+		_check(int((surge_attacks[0] as Dictionary).get("damage", 0)) == 22 and not (surge_attacks[0] as Dictionary).has("passive_bonus"), "passives slayer+surge: first hit on full-hp enemy has no bonus")
+		var surge_second := int((surge_attacks[1] as Dictionary).get("damage", 0))
+		_check(surge_second >= 23 and surge_second <= 30, "passives slayer+surge: second hit adds 1d8")
+		_check(String((surge_attacks[1] as Dictionary).get("passive_id", "")) == "ability_colossus_slayer" and int((surge_attacks[1] as Dictionary).get("passive_bonus", 0)) >= 1, "passives slayer+surge: event exposes passive bonus")
+	surge_battle.advance(0.85)
+	var surge_round_two := _events_of_type(surge_events, "hero_attack")
+	_check(surge_round_two.size() == 3, "passives slayer+surge: one attack in next round after surge spent")
+	if surge_round_two.size() == 3:
+		var surge_r2 := int((surge_round_two[2] as Dictionary).get("damage", 0))
+		_check(surge_r2 >= 23 and surge_r2 <= 30 and int((surge_round_two[2] as Dictionary).get("passive_bonus", 0)) >= 1, "passives slayer+surge: bonus applied again in next round")
+
+	# --- Hearth ward cap at max_hp ---
+	var ward_cap := _hero_at_level("h004", 900)
+	ward_cap["hp"] = 2
+	ward_cap["max_hp"] = 5
+	ward_cap["alive"] = true
+	var ward_cap_data := _setup_battle([ward_cap], _combat_rules(), 67, true)
+	ward_cap_data["battle"].start()
+	ward_cap_data["battle"].advance(0.85)
+	var ward_cap_events := _events_of_type(ward_cap_data["events"], "ability_used")
+	_check(ward_cap_events.size() == 1, "passives hearth ward cap: ability used once")
+	if ward_cap_events.size() == 1:
+		var cap_event: Dictionary = ward_cap_events[0]
+		_check(int(cap_event.get("hp", -1)) == 5 and int(cap_event.get("heal", -1)) == 3, "passives hearth ward cap: boosted heal capped at max_hp")
+		_check(int(cap_event.get("uses_remaining", -1)) == 1, "passives hearth ward cap: use consumed")
+
+	# --- Extra attack switches to another living enemy when first target dies ---
+	var two_rules := _combat_rules({
+		"enemy_count_base": 2,
+		"enemy_count_max": 2,
+		"enemy_hp_base": 10,
+		"enemy_hp_per_index": 0,
+		"enemy_names": ["Цель A", "Цель B"]
+	})
+	var two_data := _setup_battle([_hero_at_level("h005", 6500)], two_rules, 71, true)
+	var two_battle = two_data["battle"]
+	var two_finishes: Array = []
+	two_battle.battle_finished.connect(func(victory: bool) -> void:
+		two_finishes.append(victory)
+	)
+	two_battle.start()
+	two_battle.advance(0.85)
+	var two_attacks := _events_of_type(two_data["events"], "hero_attack")
+	_check(two_attacks.size() == 2, "passives extra attack: two attacks with two enemies")
+	if two_attacks.size() == 2:
+		var first_target := String((two_attacks[0] as Dictionary).get("target_id", ""))
+		var second_target := String((two_attacks[1] as Dictionary).get("target_id", ""))
+		_check(first_target != second_target, "passives extra attack: follow-up switches to remaining living enemy")
+		_check(_events_of_type(two_data["events"], "enemy_defeated").size() == 2, "passives extra attack: both enemies defeated")
+	_check(bool(two_battle.finished) and two_finishes == [true], "passives extra attack: battle finished once after both enemies")
+
+	# --- Malformed/negative damage bonus is not consumed and never adds damage ---
+	var zero_dice_catalogs: Dictionary = _catalogs.duplicate(true)
+	for entry in (zero_dice_catalogs["class_abilities"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "ability_colossus_slayer":
+			for effect in ((entry as Dictionary).get("effects", []) as Array):
+				if typeof(effect) == TYPE_DICTIONARY:
+					(effect as Dictionary)["value"] = "1d8-9"
+	var zero_archer := _hero_at_level("h002", 900)
+	var zero_battle = BattleManager.new(79)
+	zero_battle.setup([zero_archer], 1, _combat_rules(), zero_dice_catalogs)
+	var zero_events: Array = []
+	zero_battle.battle_event.connect(func(event: Dictionary) -> void:
+		zero_events.append(event.duplicate(true))
+	)
+	zero_battle.start()
+	zero_battle.advance(0.85)
+	zero_battle.advance(0.85)
+	var zero_attacks := _events_of_type(zero_events, "hero_attack")
+	_check(zero_attacks.size() == 2, "passives zero dice: two rounds attacked")
+	if zero_attacks.size() == 2:
+		_check(int((zero_attacks[1] as Dictionary).get("damage", 0)) == 27 and not (zero_attacks[1] as Dictionary).has("passive_bonus"), "passives zero dice: non-positive bonus adds nothing and is not consumed")
+
+	# --- Forged passive state with rule disabled / no catalogs and forged round state ---
+	var forged_disabled := _hero_at_level("h005", 6500)
+	forged_disabled["rpg_passives"] = _forged_passives()
+	forged_disabled["rpg_passive_round"] = {"slayer_used": true}
+	var forged_disabled_data := _setup_battle([forged_disabled], _combat_rules({"rpg_abilities_enabled": false}), 53, true)
+	var forged_disabled_battle = forged_disabled_data["battle"]
+	_check(not (forged_disabled_battle.party[0] as Dictionary).has("rpg_passives") and not (forged_disabled_battle.party[0] as Dictionary).has("rpg_passive_round"), "passives forged disabled: passives and round state cleared")
+	forged_disabled_battle.start()
+	forged_disabled_battle.advance(0.85)
+	_check(_events_of_type(forged_disabled_data["events"], "hero_attack").size() == 1, "passives forged disabled: no extra attack from forged state")
+	_check(not (forged_disabled_battle.party[0] as Dictionary).has("rpg_passive_round"), "passives forged disabled: no round state created during battle")
+	var forged_no_catalog := _hero_at_level("h005", 6500)
+	forged_no_catalog["rpg_passives"] = _forged_passives()
+	forged_no_catalog["rpg_passive_round"] = {"slayer_used": true}
+	var forged_no_catalog_data := _setup_battle([forged_no_catalog], _combat_rules(), 53, false)
+	_check(not (forged_no_catalog_data["battle"].party[0] as Dictionary).has("rpg_passives") and not (forged_no_catalog_data["battle"].party[0] as Dictionary).has("rpg_passive_round"), "passives forged no catalogs: forged state cleared")
+	forged_no_catalog_data["battle"].start()
+	forged_no_catalog_data["battle"].advance(0.85)
+	_check(_events_of_type(forged_no_catalog_data["events"], "hero_attack").size() == 1, "passives forged no catalogs: no extra attack from forged state")
+	var forged_round_hero := _hero_at_level("h002", 900)
+	forged_round_hero["rpg_passive_round"] = {"slayer_used": true}
+	var forged_round_data := _setup_battle([forged_round_hero], _combat_rules(), 73, true)
+	_check(not (forged_round_data["battle"].party[0] as Dictionary).has("rpg_passive_round"), "passives forged round: input round state cleared in setup")
+	forged_round_data["battle"].start()
+	forged_round_data["battle"].advance(0.85)
+	var live_round: Variant = (forged_round_data["battle"].party[0] as Dictionary).get("rpg_passive_round", null)
+	_check(typeof(live_round) == TYPE_DICTIONARY and not bool((live_round as Dictionary).get("slayer_used", true)), "passives forged round: round state initialized fresh")
 
 func _test_forged_rpg_abilities_rejected() -> void:
 	# Rule disabled: forged state must be cleared and never used.
