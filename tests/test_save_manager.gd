@@ -1,0 +1,423 @@
+extends SceneTree
+
+const SaveManagerScript = preload("res://scripts/core/save_manager.gd")
+const FailingSaveManagerScript = preload("res://tests/faulty_save_manager.gd")
+
+var _passed := 0
+var _failed := 0
+var _test_dir := "user://save_manager_tests"
+var _base_path := "user://save_manager_tests/save_v1.json"
+
+func _init() -> void:
+	var dir_error := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(_test_dir))
+	if dir_error != OK and DirAccess.open(_test_dir) == null:
+		printerr("FAIL: unable to create test directory %s (error %d)" % [_test_dir, dir_error])
+		quit(1)
+		return
+	_cleanup()
+	_run_tests()
+	_cleanup()
+	print("\nSaveManager tests: %d passed, %d failed" % [_passed, _failed])
+	quit(1 if _failed > 0 else 0)
+
+func _run_tests() -> void:
+	_test_missing_file()
+	_test_save_and_load_roundtrip()
+	_test_existing_v1_float_numbers_are_normalized()
+	_test_second_save_creates_backup()
+	_test_backup_rotation_replaces_existing_backup()
+	_test_backup_copy_failure_preserves_previous_files()
+	_test_backup_rename_failure_removes_destination_restores_backup()
+	_test_backup_rename_failure_keeps_existing_backup()
+	_test_main_rename_failure_restores_main_from_backup()
+	_test_restore_from_backup_when_primary_missing()
+	_test_corrupt_file_is_preserved_and_reported()
+	_test_corrupt_primary_recovers_from_backup()
+	_test_invalid_structure_cases()
+	_test_unsupported_version_is_preserved()
+	_test_invalid_state_does_not_overwrite_save()
+	_test_write_error_returns_false()
+	_test_damaged_primary_does_not_destroy_valid_backup()
+
+func _new_manager() -> SaveManagerScript:
+	return SaveManagerScript.new(_base_path)
+
+func _new_failing_manager() -> FailingSaveManagerScript:
+	var manager = FailingSaveManagerScript.new()
+	manager.save_path = _base_path
+	return manager
+
+func _check(condition: bool, message: String) -> void:
+	if condition:
+		_passed += 1
+	else:
+		_failed += 1
+		printerr("FAIL: " + message)
+
+func _cleanup() -> void:
+	var dir := DirAccess.open(_test_dir)
+	if dir == null:
+		return
+	for file_name in dir.get_files():
+		if file_name.begins_with("save_v1.json"):
+			var path := _test_dir + "/" + file_name
+			var remove_error := DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+			if remove_error != OK:
+				_failed += 1
+				printerr("FAIL: unable to remove test file %s (error %d)" % [path, remove_error])
+
+func _write_raw(text: String) -> bool:
+	var file := FileAccess.open(_base_path, FileAccess.WRITE)
+	if file == null:
+		_failed += 1
+		printerr("FAIL: unable to write test file %s (error %d)" % [_base_path, FileAccess.get_open_error()])
+		return false
+	file.store_string(text)
+	file.close()
+	return true
+
+func _make_hero(id: String, hero_name: String, hero_class: String, hp: int, attack: int, defense: int) -> Dictionary:
+	return {
+		"id": id,
+		"name": hero_name,
+		"class": hero_class,
+		"level": 1,
+		"hp": hp,
+		"max_hp": hp,
+		"attack": attack,
+		"defense": defense,
+		"alive": true,
+		"xp": 0
+	}
+
+func _make_state(floor_value: int, gold_value: int) -> Dictionary:
+	return {
+		"heroes": [
+			_make_hero("h001", "Рейн", "Воин", 145, 22, 8),
+			_make_hero("h002", "Лира", "Лучник", 95, 27, 3),
+			_make_hero("h003", "Элвин", "Маг", 82, 31, 2),
+			_make_hero("h004", "Мира", "Поддержка", 105, 12, 4),
+			_make_hero("h005", "Бран", "Страж", 190, 15, 13)
+		],
+		"floor": floor_value,
+		"gold": gold_value
+	}
+
+func _test_missing_file() -> void:
+	_cleanup()
+	var manager = _new_manager()
+	var loaded: Dictionary = manager.load_game()
+	_check(loaded.is_empty(), "missing: load result is empty")
+	_check(manager.last_load_status == SaveManagerScript.LOAD_NOT_FOUND, "missing: NOT_FOUND status")
+
+func _test_save_and_load_roundtrip() -> void:
+	_cleanup()
+	var manager = _new_manager()
+	_check(manager.save_game(_make_state(3, 245)), "roundtrip: save_game returns true")
+	_check(FileAccess.file_exists(_base_path), "roundtrip: save file exists")
+	_check(not FileAccess.file_exists(_base_path + ".bak"), "roundtrip: no backup after first save")
+	var loaded: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManagerScript.LOAD_OK, "roundtrip: OK status")
+	_check(int(loaded.get("floor", 0)) == 3, "roundtrip: floor restored")
+	_check(int(loaded.get("gold", 0)) == 245, "roundtrip: gold restored")
+	var loaded_heroes: Variant = loaded.get("heroes", null)
+	_check(typeof(loaded_heroes) == TYPE_ARRAY, "roundtrip: heroes is Array")
+	if typeof(loaded_heroes) == TYPE_ARRAY:
+		var heroes_array: Array = loaded_heroes
+		_check(heroes_array.size() == 5, "roundtrip: five heroes restored")
+		if heroes_array.size() == 5:
+			_check(typeof(heroes_array[0]) == TYPE_DICTIONARY, "roundtrip: hero is Dictionary")
+			var first_hero: Dictionary = heroes_array[0]
+			_check(String(first_hero.get("name", "")) == "Рейн", "roundtrip: hero name restored")
+			_check(int(first_hero.get("hp", 0)) == 145, "roundtrip: hero hp restored")
+			_check(typeof(first_hero.get("hp", null)) == TYPE_INT, "roundtrip: loaded hp is int")
+
+func _test_existing_v1_float_numbers_are_normalized() -> void:
+	_cleanup()
+	var raw := '{"version": 1.0, "heroes": [{"id": "h001", "name": "Рейн", "class": "Воин", "level": 1.0, "hp": 145.0, "max_hp": 145.0, "attack": 22.0, "defense": 8.0, "alive": true, "xp": 0.0}], "floor": 2.0, "gold": 130.0}'
+	_write_raw(raw)
+	var manager = _new_manager()
+	var loaded: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManagerScript.LOAD_OK, "v1 floats: OK status")
+	_check(typeof(loaded.get("floor", null)) == TYPE_INT and int(loaded.get("floor", 0)) == 2, "v1 floats: floor normalized to int")
+	_check(typeof(loaded.get("gold", null)) == TYPE_INT and int(loaded.get("gold", 0)) == 130, "v1 floats: gold normalized to int")
+	var loaded_heroes: Array = loaded.get("heroes", [])
+	_check(loaded_heroes.size() == 1, "v1 floats: one hero restored")
+	if loaded_heroes.size() == 1:
+		var hero: Dictionary = loaded_heroes[0]
+		_check(typeof(hero["hp"]) == TYPE_INT and int(hero["hp"]) == 145, "v1 floats: hp normalized to int")
+		_check(typeof(hero["level"]) == TYPE_INT and int(hero["level"]) == 1, "v1 floats: level normalized to int")
+		_check(typeof(hero["alive"]) == TYPE_BOOL and bool(hero["alive"]), "v1 floats: alive stays bool")
+
+func _test_second_save_creates_backup() -> void:
+	_cleanup()
+	var manager = _new_manager()
+	manager.save_game(_make_state(2, 110))
+	_check(manager.save_game(_make_state(3, 140)), "backup: second save returns true")
+	_check(FileAccess.file_exists(_base_path + ".bak"), "backup: .bak created on second save")
+	var backup_manager = SaveManagerScript.new(_base_path + ".bak")
+	var backup: Dictionary = backup_manager.load_game()
+	_check(backup_manager.last_load_status == SaveManagerScript.LOAD_OK, "backup: backup is a valid save")
+	_check(int(backup.get("floor", 0)) == 2 and int(backup.get("gold", 0)) == 110, "backup: backup contains previous state")
+	var loaded: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManagerScript.LOAD_OK, "backup: primary still loads")
+	_check(int(loaded.get("floor", 0)) == 3 and int(loaded.get("gold", 0)) == 140, "backup: primary contains latest state")
+
+func _test_backup_rotation_replaces_existing_backup() -> void:
+	_cleanup()
+	var manager = _new_manager()
+	_check(manager.save_game(_make_state(1, 100)), "rotation: first save succeeds")
+	_check(manager.save_game(_make_state(2, 200)), "rotation: second save succeeds")
+	_check(manager.save_game(_make_state(3, 300)), "rotation: third save succeeds")
+	_check(not FileAccess.file_exists(_base_path + ".bak.tmp"), "rotation: no .bak.tmp left")
+	_check(not FileAccess.file_exists(_base_path + ".bak.old"), "rotation: no .bak.old left")
+	var loaded: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManagerScript.LOAD_OK and int(loaded.get("floor", 0)) == 3 and int(loaded.get("gold", 0)) == 300, "rotation: main has latest state")
+	var backup_manager = SaveManagerScript.new(_base_path + ".bak")
+	var backup: Dictionary = backup_manager.load_game()
+	_check(backup_manager.last_load_status == SaveManagerScript.LOAD_OK and int(backup.get("floor", 0)) == 2 and int(backup.get("gold", 0)) == 200, "rotation: .bak has previous state")
+
+func _test_backup_copy_failure_preserves_previous_files() -> void:
+	_cleanup()
+	var manager = _new_failing_manager()
+	_check(manager.save_game(_make_state(1, 100)), "copy fail: first save succeeds")
+	_check(manager.save_game(_make_state(2, 200)), "copy fail: second save succeeds")
+	manager.fail_copy_to_suffix = ".bak.tmp"
+	_check(not manager.save_game(_make_state(3, 300)), "copy fail: save_game returns false")
+	manager.fail_copy_to_suffix = ""
+	_check(not FileAccess.file_exists(_base_path + ".bak.tmp"), "copy fail: no .bak.tmp left")
+	_check(not FileAccess.file_exists(_base_path + ".bak.old"), "copy fail: no .bak.old created")
+	_check(not FileAccess.file_exists(_base_path + ".tmp"), "copy fail: no main .tmp left")
+	var loaded: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManagerScript.LOAD_OK and int(loaded.get("floor", 0)) == 2 and int(loaded.get("gold", 0)) == 200, "copy fail: previous main preserved")
+	var backup_manager = SaveManagerScript.new(_base_path + ".bak")
+	var backup: Dictionary = backup_manager.load_game()
+	_check(backup_manager.last_load_status == SaveManagerScript.LOAD_OK and int(backup.get("floor", 0)) == 1 and int(backup.get("gold", 0)) == 100, "copy fail: previous backup preserved")
+
+func _test_backup_rename_failure_removes_destination_restores_backup() -> void:
+	_cleanup()
+	var manager = _new_failing_manager()
+	_check(manager.save_game(_make_state(1, 100)), "rename rm: first save succeeds")
+	_check(manager.save_game(_make_state(2, 200)), "rename rm: second save succeeds")
+	manager.fail_rename_to_suffix = ".bak"
+	manager.rename_failures_remaining = 1
+	manager.rename_failure_removes_destination = true
+	_check(not manager.save_game(_make_state(3, 300)), "rename rm: save_game returns false")
+	manager.rename_failure_removes_destination = false
+	_check(not FileAccess.file_exists(_base_path + ".bak.tmp"), "rename rm: .bak.tmp cleaned")
+	_check(not FileAccess.file_exists(_base_path + ".bak.old"), "rename rm: .bak.old consumed by restore")
+	_check(not FileAccess.file_exists(_base_path + ".tmp"), "rename rm: main .tmp cleaned")
+	var loaded: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManagerScript.LOAD_OK and int(loaded.get("floor", 0)) == 2 and int(loaded.get("gold", 0)) == 200, "rename rm: previous main intact")
+	var backup_manager = SaveManagerScript.new(_base_path + ".bak")
+	var backup: Dictionary = backup_manager.load_game()
+	_check(backup_manager.last_load_status == SaveManagerScript.LOAD_OK and int(backup.get("floor", 0)) == 1 and int(backup.get("gold", 0)) == 100, "rename rm: previous backup restored")
+
+func _test_backup_rename_failure_keeps_existing_backup() -> void:
+	_cleanup()
+	var manager = _new_failing_manager()
+	_check(manager.save_game(_make_state(1, 100)), "rename keep: first save succeeds")
+	_check(manager.save_game(_make_state(2, 200)), "rename keep: second save succeeds")
+	manager.fail_rename_to_suffix = ".bak"
+	manager.rename_failures_remaining = 1
+	manager.rename_failure_removes_destination = false
+	_check(not manager.save_game(_make_state(3, 300)), "rename keep: save_game returns false")
+	_check(not FileAccess.file_exists(_base_path + ".bak.tmp"), "rename keep: .bak.tmp cleaned")
+	_check(not FileAccess.file_exists(_base_path + ".bak.old"), "rename keep: .bak.old cleaned")
+	_check(not FileAccess.file_exists(_base_path + ".tmp"), "rename keep: main .tmp cleaned")
+	var loaded: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManagerScript.LOAD_OK and int(loaded.get("floor", 0)) == 2 and int(loaded.get("gold", 0)) == 200, "rename keep: previous main intact")
+	var backup_manager = SaveManagerScript.new(_base_path + ".bak")
+	var backup: Dictionary = backup_manager.load_game()
+	_check(backup_manager.last_load_status == SaveManagerScript.LOAD_OK and int(backup.get("floor", 0)) == 1 and int(backup.get("gold", 0)) == 100, "rename keep: existing backup kept")
+
+func _test_main_rename_failure_restores_main_from_backup() -> void:
+	_cleanup()
+	var manager = _new_failing_manager()
+	_check(manager.save_game(_make_state(1, 100)), "main rename: first save succeeds")
+	_check(manager.save_game(_make_state(2, 200)), "main rename: second save succeeds")
+	manager.fail_rename_to_suffix = "save_v1.json"
+	manager.rename_failures_remaining = 1
+	manager.rename_failure_removes_destination = false
+	_check(not manager.save_game(_make_state(3, 300)), "main rename: save_game returns false")
+	_check(not FileAccess.file_exists(_base_path + ".tmp"), "main rename: .tmp cleaned")
+	_check(not FileAccess.file_exists(_base_path + ".bak.tmp"), "main rename: .bak.tmp cleaned")
+	_check(not FileAccess.file_exists(_base_path + ".bak.old"), "main rename: .bak.old cleaned")
+	_check(FileAccess.file_exists(_base_path), "main rename: main restored")
+	var loaded: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManagerScript.LOAD_OK and int(loaded.get("floor", 0)) == 2 and int(loaded.get("gold", 0)) == 200, "main rename: previous main state restored")
+	var backup_manager = SaveManagerScript.new(_base_path + ".bak")
+	var backup: Dictionary = backup_manager.load_game()
+	_check(backup_manager.last_load_status == SaveManagerScript.LOAD_OK, "main rename: backup remains valid")
+
+func _test_restore_from_backup_when_primary_missing() -> void:
+	_cleanup()
+	var manager = _new_manager()
+	manager.save_game(_make_state(2, 110))
+	manager.save_game(_make_state(3, 140))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(_base_path))
+	var restored: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManagerScript.LOAD_RECOVERED_FROM_BACKUP, "missing primary: RECOVERED_FROM_BACKUP status")
+	_check(int(restored.get("floor", 0)) == 2 and int(restored.get("gold", 0)) == 110, "missing primary: backup restored")
+
+func _test_corrupt_file_is_preserved_and_reported() -> void:
+	_cleanup()
+	_write_raw('{"version": 1, "heroes": [')
+	var manager = _new_manager()
+	var loaded: Dictionary = manager.load_game()
+	_check(loaded.is_empty(), "corrupt: load result is empty")
+	_check(manager.last_load_status == SaveManagerScript.LOAD_CORRUPT, "corrupt: CORRUPT status")
+	_check(not manager.last_archived_path.is_empty(), "corrupt: archived path reported")
+	_check(FileAccess.file_exists(manager.last_archived_path), "corrupt: archived copy exists")
+	_check(not FileAccess.file_exists(_base_path), "corrupt: damaged primary moved aside")
+	var archived_path: String = manager.last_archived_path
+	_check(manager.save_game(_make_state(1, 100)), "corrupt: new save succeeds after quarantine")
+	_check(FileAccess.file_exists(archived_path), "corrupt: archived copy survives new save")
+	var loaded_after: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManagerScript.LOAD_OK and int(loaded_after.get("floor", 0)) == 1, "corrupt: new save loads normally")
+
+func _test_corrupt_primary_recovers_from_backup() -> void:
+	_cleanup()
+	var manager = _new_manager()
+	manager.save_game(_make_state(2, 110))
+	manager.save_game(_make_state(3, 140))
+	_write_raw("{ broken")
+	var recovered: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManagerScript.LOAD_RECOVERED_FROM_BACKUP, "corrupt+backup: RECOVERED_FROM_BACKUP status")
+	_check(int(recovered.get("floor", 0)) == 2 and int(recovered.get("gold", 0)) == 110, "corrupt+backup: backup restored")
+	_check(not manager.last_archived_path.is_empty() and FileAccess.file_exists(manager.last_archived_path), "corrupt+backup: damaged file archived")
+
+func _test_invalid_structure_cases() -> void:
+	var base_hero := _make_hero("h001", "Рейн", "Воин", 145, 22, 8)
+	var base_payload := {"version": 1, "heroes": [base_hero], "floor": 1, "gold": 100}
+	var cases: Array[Dictionary] = []
+	cases.append({"name": "root is array", "payload": [base_payload]})
+	var no_version: Dictionary = base_payload.duplicate(true)
+	no_version.erase("version")
+	cases.append({"name": "missing version", "payload": no_version})
+	var string_version: Dictionary = base_payload.duplicate(true)
+	string_version["version"] = "1"
+	cases.append({"name": "version is string", "payload": string_version})
+	var fractional_version: Dictionary = base_payload.duplicate(true)
+	fractional_version["version"] = 1.5
+	cases.append({"name": "fractional version", "payload": fractional_version})
+	var no_heroes: Dictionary = base_payload.duplicate(true)
+	no_heroes.erase("heroes")
+	cases.append({"name": "missing heroes", "payload": no_heroes})
+	var empty_heroes: Dictionary = base_payload.duplicate(true)
+	empty_heroes["heroes"] = []
+	cases.append({"name": "empty heroes", "payload": empty_heroes})
+	var wrong_heroes_type: Dictionary = base_payload.duplicate(true)
+	wrong_heroes_type["heroes"] = "oops"
+	cases.append({"name": "heroes not array", "payload": wrong_heroes_type})
+	var hero_not_object: Dictionary = base_payload.duplicate(true)
+	hero_not_object["heroes"] = ["h001"]
+	cases.append({"name": "hero not object", "payload": hero_not_object})
+	var missing_hero_field: Dictionary = base_payload.duplicate(true)
+	missing_hero_field["heroes"] = [_make_hero("h001", "Рейн", "Воин", 145, 22, 8)]
+	missing_hero_field["heroes"][0].erase("defense")
+	cases.append({"name": "missing hero field", "payload": missing_hero_field})
+	var string_hp: Dictionary = base_payload.duplicate(true)
+	string_hp["heroes"] = [_make_hero("h001", "Рейн", "Воин", 145, 22, 8)]
+	string_hp["heroes"][0]["hp"] = "145"
+	cases.append({"name": "hp is string", "payload": string_hp})
+	var hp_above_max: Dictionary = base_payload.duplicate(true)
+	hp_above_max["heroes"] = [_make_hero("h001", "Рейн", "Воин", 145, 22, 8)]
+	hp_above_max["heroes"][0]["hp"] = 999
+	cases.append({"name": "hp above max_hp", "payload": hp_above_max})
+	var bad_alive: Dictionary = base_payload.duplicate(true)
+	bad_alive["heroes"] = [_make_hero("h001", "Рейн", "Воин", 145, 22, 8)]
+	bad_alive["heroes"][0]["alive"] = "true"
+	cases.append({"name": "alive is string", "payload": bad_alive})
+	var zero_level: Dictionary = base_payload.duplicate(true)
+	zero_level["heroes"] = [_make_hero("h001", "Рейн", "Воин", 145, 22, 8)]
+	zero_level["heroes"][0]["level"] = 0
+	cases.append({"name": "zero level", "payload": zero_level})
+	var zero_floor: Dictionary = base_payload.duplicate(true)
+	zero_floor["floor"] = 0
+	cases.append({"name": "zero floor", "payload": zero_floor})
+	var fractional_floor: Dictionary = base_payload.duplicate(true)
+	fractional_floor["floor"] = 1.5
+	cases.append({"name": "fractional floor", "payload": fractional_floor})
+	var negative_gold: Dictionary = base_payload.duplicate(true)
+	negative_gold["gold"] = -1
+	cases.append({"name": "negative gold", "payload": negative_gold})
+	var six_heroes: Dictionary = base_payload.duplicate(true)
+	six_heroes["heroes"] = []
+	for i in range(6):
+		six_heroes["heroes"].append(_make_hero("h%03d" % (i + 1), "Герой", "Воин", 100, 10, 5))
+	cases.append({"name": "six heroes", "payload": six_heroes})
+	for test_case in cases:
+		_cleanup()
+		_write_raw(JSON.stringify(test_case["payload"]))
+		var manager = _new_manager()
+		var loaded: Dictionary = manager.load_game()
+		var case_name := String(test_case["name"])
+		_check(loaded.is_empty(), "invalid (%s): load result is empty" % case_name)
+		_check(manager.last_load_status == SaveManagerScript.LOAD_INVALID_STRUCTURE, "invalid (%s): INVALID_STRUCTURE status" % case_name)
+		_check(not manager.last_archived_path.is_empty() and FileAccess.file_exists(manager.last_archived_path), "invalid (%s): damaged file archived" % case_name)
+
+func _test_unsupported_version_is_preserved() -> void:
+	_cleanup()
+	var payload := {
+		"version": 2,
+		"heroes": [_make_hero("h001", "Рейн", "Воин", 145, 22, 8)],
+		"floor": 5,
+		"gold": 500
+	}
+	_write_raw(JSON.stringify(payload))
+	var manager = _new_manager()
+	var loaded: Dictionary = manager.load_game()
+	_check(loaded.is_empty(), "unsupported: load result is empty")
+	_check(manager.last_load_status == SaveManagerScript.LOAD_UNSUPPORTED_VERSION, "unsupported: UNSUPPORTED_VERSION status")
+	_check(manager.last_found_version == 2, "unsupported: found version reported")
+	_check(not manager.last_archived_path.is_empty(), "unsupported: archived path reported")
+	_check(FileAccess.file_exists(manager.last_archived_path), "unsupported: archived copy exists")
+	var archived_text := FileAccess.get_file_as_string(manager.last_archived_path)
+	var archived_data: Variant = JSON.parse_string(archived_text)
+	var archived_version := -1
+	if typeof(archived_data) == TYPE_DICTIONARY:
+		var archived_dict: Dictionary = archived_data
+		archived_version = int(archived_dict.get("version", -1))
+	_check(archived_version == 2, "unsupported: archived copy keeps original content")
+	_check(not FileAccess.file_exists(_base_path), "unsupported: incompatible primary moved aside")
+	var archived_path: String = manager.last_archived_path
+	_check(manager.save_game(_make_state(1, 100)), "unsupported: new save succeeds")
+	_check(FileAccess.file_exists(archived_path), "unsupported: archived copy survives new save")
+	manager.load_game()
+	_check(manager.last_load_status == SaveManagerScript.LOAD_OK, "unsupported: new save loads normally")
+
+func _test_invalid_state_does_not_overwrite_save() -> void:
+	_cleanup()
+	var manager = _new_manager()
+	_check(manager.save_game(_make_state(4, 200)), "invalid state: initial save succeeds")
+	var bad_state := _make_state(9, 999)
+	bad_state["heroes"] = []
+	_check(not manager.save_game(bad_state), "invalid state: save_game returns false")
+	_check(not manager.last_save_error.is_empty(), "invalid state: error message is set")
+	var loaded: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManagerScript.LOAD_OK, "invalid state: previous save still valid")
+	_check(int(loaded.get("floor", 0)) == 4 and int(loaded.get("gold", 0)) == 200, "invalid state: previous save is untouched")
+
+func _test_write_error_returns_false() -> void:
+	_cleanup()
+	var bad_path := "%s/missing_dir_%d/save_v1.json" % [_test_dir, Time.get_ticks_usec()]
+	var manager = SaveManagerScript.new(bad_path)
+	_check(not manager.save_game(_make_state(1, 100)), "write error: save_game returns false")
+	_check(not manager.last_save_error.is_empty(), "write error: error message is set")
+	_check(not FileAccess.file_exists(bad_path), "write error: no save file created")
+
+func _test_damaged_primary_does_not_destroy_valid_backup() -> void:
+	_cleanup()
+	var manager = _new_manager()
+	manager.save_game(_make_state(2, 110))
+	manager.save_game(_make_state(3, 140))
+	_write_raw("{ broken")
+	_check(manager.save_game(_make_state(4, 200)), "damaged primary: save succeeds")
+	_check(not manager.last_archived_path.is_empty() and FileAccess.file_exists(manager.last_archived_path), "damaged primary: archived before overwrite")
+	var backup_manager = SaveManagerScript.new(_base_path + ".bak")
+	var backup: Dictionary = backup_manager.load_game()
+	_check(backup_manager.last_load_status == SaveManagerScript.LOAD_OK, "damaged primary: backup stays valid")
+	_check(int(backup.get("floor", 0)) == 2 and int(backup.get("gold", 0)) == 110, "damaged primary: backup keeps previous state")
+	var loaded: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManagerScript.LOAD_OK and int(loaded.get("floor", 0)) == 4, "damaged primary: new save loads")
