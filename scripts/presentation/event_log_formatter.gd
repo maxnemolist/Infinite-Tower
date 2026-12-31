@@ -1,0 +1,196 @@
+extends RefCounted
+
+const HeroLifeFormatter = preload("res://scripts/presentation/hero_life_formatter.gd")
+
+const DECISION_REASON_LABELS := {
+	"finish_target": "добивает цель",
+	"protect_allies": "защищает раненого союзника",
+	"counter_threat": "устраняет главную угрозу",
+	"exploit_weakness": "использует слабость цели",
+	"commander_focus_order": "выполняет приказ"
+}
+const GUILD_FAILURE_LABELS := {
+	"invalid_cycles": "недопустимое число дней",
+	"no_heroes": "в отряде нет героев",
+	"no_activities": "нет доступных занятий",
+	"no_valid_activities": "нет допустимых занятий",
+	"invalid_game_time": "некорректное игровое время",
+	"invalid_heroes": "некорректные данные героев"
+}
+const COMMANDER_ACTION_LABELS := {
+	"praise": "похвала",
+	"reprimand": "порицание",
+	"rest": "отдых"
+}
+const COMMANDER_FAILURE_LABELS := {
+	"unknown_action": "неизвестное действие",
+	"hero_not_found": "герой не найден",
+	"not_applied": "событие не применено",
+	"no_effect": "состояние героя не изменилось"
+}
+
+func format_battle_event(event: Dictionary) -> String:
+	match String(event.get("type", "")):
+		"battle_started":
+			return "Испытание этажа %d началось." % int(event.get("floor", 1))
+		"hero_attack":
+			var attack_line := "[color=#9ed8ff]%s[/color] наносит %d урона: %s." % [String(event.get("actor", "")), int(event.get("damage", 0)), String(event.get("target", ""))]
+			var reason_label := decision_reason_label(String(event.get("decision_reason", "")))
+			if reason_label.is_empty():
+				return attack_line
+			return "%s (%s)" % [attack_line, reason_label]
+		"enemy_defeated":
+			return "[color=#f6cf83]%s повержен.[/color]" % String(event.get("target", ""))
+		"enemy_attack":
+			return "%s атакует %s: %d урона." % [String(event.get("actor", "")), String(event.get("target", "")), int(event.get("damage", 0))]
+		"hero_defeated":
+			return "[color=#ff9d9d]%s выведен из строя![/color]" % String(event.get("target", ""))
+		"focus_order":
+			return "[color=#7ed8e8]Приказ: сосредоточить атаки на первой доступной цели![/color]"
+	return ""
+
+func decision_reason_label(reason: String) -> String:
+	return String(DECISION_REASON_LABELS.get(reason, ""))
+
+func format_guild_event(event: Dictionary, heroes: Array = []) -> String:
+	var hero_name := _string_or_empty(event.get("hero_name", "")).strip_edges()
+	if hero_name.is_empty():
+		hero_name = "Герой"
+	var activity_label := _string_or_empty(event.get("label", "")).strip_edges()
+	if activity_label.is_empty():
+		activity_label = _string_or_empty(event.get("type", "")).strip_edges()
+	if activity_label.is_empty():
+		activity_label = "занятие"
+	var line := "%s: %s" % [hero_name, activity_label]
+	var partner_id := _string_or_empty(event.get("partner_id", "")).strip_edges()
+	if not partner_id.is_empty():
+		var partner_name := _hero_name_by_id(heroes, partner_id)
+		if partner_name.is_empty():
+			partner_name = partner_id
+		line += " (в паре: %s)" % partner_name
+	var explanation := _string_or_empty(event.get("explanation", ""))
+	if not explanation.is_empty():
+		line += " — %s" % explanation
+	var goal_parts := _format_goal_parts(_string_or_empty(event.get("hero_id", "")), event.get("goals_progressed", []), event.get("goals_completed", []), heroes)
+	if not goal_parts.is_empty():
+		line += " (%s)" % "; ".join(goal_parts)
+	return line
+
+func format_commander_action(result: Dictionary, heroes: Array = []) -> String:
+	var action_key := _string_or_empty(result.get("action", ""))
+	var action_label := String(COMMANDER_ACTION_LABELS.get(action_key, action_key))
+	if action_label.is_empty():
+		action_label = "действие"
+	var hero_name := _string_or_empty(result.get("hero_name", "")).strip_edges()
+	if hero_name.is_empty():
+		hero_name = "Герой"
+	var line := "Командир: %s — %s." % [action_label, hero_name]
+	var extras: Array[String] = []
+	var state_text := _format_state_changes(result.get("state_changes", {}))
+	if not state_text.is_empty():
+		extras.append("Состояние: %s." % state_text)
+	var goal_parts := _format_goal_parts(_string_or_empty(result.get("hero_id", "")), result.get("goals_progressed", []), result.get("goals_completed", []), heroes)
+	if not goal_parts.is_empty():
+		extras.append("Цели: %s." % "; ".join(goal_parts))
+	if bool(result.get("memory_added", false)):
+		extras.append("Запись добавлена в память.")
+	if extras.is_empty():
+		return line
+	return "%s %s" % [line, " ".join(extras)]
+
+func commander_failure_label(reason: String) -> String:
+	if COMMANDER_FAILURE_LABELS.has(reason):
+		return String(COMMANDER_FAILURE_LABELS[reason])
+	return reason
+
+func guild_failure_label(reason: String) -> String:
+	return String(GUILD_FAILURE_LABELS.get(reason, reason))
+
+func _format_state_changes(raw: Variant) -> String:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return ""
+	var changes: Dictionary = raw
+	var parts: Array[String] = []
+	var state_labels: Dictionary = HeroLifeFormatter.STATE_LABELS
+	for key in state_labels.keys():
+		if not changes.has(key) or not _is_number(changes[key]):
+			continue
+		var delta := int(changes[key])
+		if delta == 0:
+			continue
+		parts.append("%s %s" % [String(state_labels[key]), ("+%d" % delta) if delta > 0 else str(delta)])
+	for key in changes.keys():
+		if state_labels.has(key) or not _is_number(changes[key]):
+			continue
+		var delta := int(changes[key])
+		if delta != 0:
+			parts.append("%s %s" % [String(key), ("+%d" % delta) if delta > 0 else str(delta)])
+	return ", ".join(parts)
+
+func _format_goal_parts(hero_id: String, raw_progressed: Variant, raw_completed: Variant, heroes: Array) -> Array[String]:
+	var goal_parts: Array[String] = []
+	var handled_completed := {}
+	if typeof(raw_progressed) == TYPE_ARRAY:
+		for entry in (raw_progressed as Array):
+			if typeof(entry) != TYPE_DICTIONARY:
+				continue
+			var goal_entry: Dictionary = entry
+			var goal_id := _string_or_empty(goal_entry.get("id", ""))
+			var goal_title := _goal_title_for_event(hero_id, goal_id, heroes)
+			if bool(goal_entry.get("completed", false)):
+				handled_completed[goal_id] = true
+				goal_parts.append("цель «%s» выполнена" % goal_title)
+			else:
+				goal_parts.append("цель «%s»: %d%%" % [goal_title, int(goal_entry.get("progress", 0))])
+	if typeof(raw_completed) == TYPE_ARRAY:
+		for entry in (raw_completed as Array):
+			if typeof(entry) != TYPE_STRING:
+				continue
+			var completed_id := String(entry)
+			if handled_completed.has(completed_id):
+				continue
+			handled_completed[completed_id] = true
+			goal_parts.append("цель «%s» выполнена" % _goal_title_for_event(hero_id, completed_id, heroes))
+	return goal_parts
+
+func _goal_title_for_event(hero_id: String, goal_id: String, heroes: Array) -> String:
+	var goal_title := _goal_title_by_id(hero_id, goal_id, heroes)
+	if goal_title.is_empty():
+		goal_title = goal_id
+	if goal_title.is_empty():
+		goal_title = "Без названия"
+	return goal_title
+
+func _hero_name_by_id(heroes: Array, hero_id: String) -> String:
+	for hero in heroes:
+		if typeof(hero) != TYPE_DICTIONARY:
+			continue
+		if String((hero as Dictionary).get("id", "")) == hero_id:
+			return String((hero as Dictionary).get("name", ""))
+	return ""
+
+func _goal_title_by_id(hero_id: String, goal_id: String, heroes: Array) -> String:
+	for hero in heroes:
+		if typeof(hero) != TYPE_DICTIONARY:
+			continue
+		if String((hero as Dictionary).get("id", "")) != hero_id:
+			continue
+		var raw_life: Variant = (hero as Dictionary).get("life", null)
+		if typeof(raw_life) != TYPE_DICTIONARY:
+			return ""
+		var raw_goals: Variant = (raw_life as Dictionary).get("goals", [])
+		if typeof(raw_goals) != TYPE_ARRAY:
+			return ""
+		for goal in (raw_goals as Array):
+			if typeof(goal) == TYPE_DICTIONARY and String((goal as Dictionary).get("id", "")) == goal_id:
+				return String((goal as Dictionary).get("title", ""))
+		return ""
+	return ""
+
+func _string_or_empty(value: Variant) -> String:
+	if typeof(value) == TYPE_STRING:
+		return String(value)
+	return ""
+
+func _is_number(value: Variant) -> bool:
+	return typeof(value) == TYPE_INT or typeof(value) == TYPE_FLOAT

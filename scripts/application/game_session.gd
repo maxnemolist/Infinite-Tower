@@ -9,6 +9,12 @@ const GuildSimulationService = preload("res://scripts/domain/guild/guild_simulat
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 const SaveManager = preload("res://scripts/core/save_manager.gd")
 const SaveRepository = preload("res://scripts/infrastructure/save_repository.gd")
+# Commander influence actions map to CharacterLifeService events.
+const COMMANDER_ACTION_EVENTS := {
+	"praise": "commander_praise",
+	"reprimand": "commander_unfair",
+	"rest": "rest"
+}
 
 var save_manager: SaveManager
 var save_repository: SaveRepository:
@@ -120,6 +126,66 @@ func simulate_guild_cycle(cycles: int = 1) -> Dictionary:
 	if bool(report.get("ok", false)):
 		guild_time = int(report.get("game_time", guild_time))
 	return report
+
+func get_guild_activities() -> Array[Dictionary]:
+	_ensure_guild_activities()
+	return guild_activities
+
+# Applies one commander influence action (praise/reprimand/rest) to a selected hero through
+# CharacterLifeService. The hero profile is mutated only when the event was validated and
+# applied; guild_time is recorded as the event's game_time for memories/goals.
+func apply_commander_action(hero_id: String, action: String) -> Dictionary:
+	var event_type := String(COMMANDER_ACTION_EVENTS.get(action, ""))
+	var target_id := hero_id.strip_edges()
+	var base := {
+		"ok": false,
+		"reason": "",
+		"action": action,
+		"event_type": event_type,
+		"hero_id": target_id,
+		"hero_name": "",
+		"state_changes": {},
+		"memory_added": false,
+		"goals_progressed": [],
+		"goals_completed": []
+	}
+	if event_type.is_empty():
+		base["reason"] = "unknown_action"
+		return base
+	var hero: Dictionary = _find_hero(target_id)
+	if hero.is_empty():
+		base["reason"] = "hero_not_found"
+		return base
+	base["hero_name"] = String(hero.get("name", ""))
+	var result: Dictionary = character_life_service.apply_event(hero, {"type": event_type, "game_time": guild_time})
+	if not bool(result.get("applied", false)):
+		base["reason"] = String(result.get("reason", "not_applied"))
+		return base
+	var state_changes: Variant = result.get("state_changes", {})
+	var goals_progressed: Variant = result.get("goals_progressed", [])
+	var goals_completed: Variant = result.get("goals_completed", [])
+	var memory_added := bool(result.get("memory_added", false))
+	var changed_state := typeof(state_changes) == TYPE_DICTIONARY and not (state_changes as Dictionary).is_empty()
+	var progressed_goal := typeof(goals_progressed) == TYPE_ARRAY and not (goals_progressed as Array).is_empty()
+	var completed_goal := typeof(goals_completed) == TYPE_ARRAY and not (goals_completed as Array).is_empty()
+	if not changed_state and not progressed_goal and not completed_goal and not memory_added:
+		base["reason"] = "no_effect"
+		return base
+	base["ok"] = true
+	base["reason"] = ""
+	base["state_changes"] = state_changes
+	base["memory_added"] = memory_added
+	base["goals_progressed"] = goals_progressed
+	base["goals_completed"] = goals_completed
+	return base
+
+func _find_hero(hero_id: String) -> Dictionary:
+	if hero_id.is_empty():
+		return {}
+	for hero in heroes:
+		if String(hero.get("id", "")) == hero_id:
+			return hero
+	return {}
 
 # Saves created before the Character Life foundation get a neutral default life from SaveManager.
 # Match such heroes to data/heroes.json by id and restore the authored personality, goals and

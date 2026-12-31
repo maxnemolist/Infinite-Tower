@@ -34,6 +34,8 @@ func _run_tests() -> void:
 	_test_guild_time_backup_recovery()
 	_test_legacy_neutral_life_migrated()
 	_test_legacy_migration_content_failure()
+	_test_guild_activities_accessor()
+	_test_commander_actions()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -374,4 +376,86 @@ func _test_legacy_migration_content_failure() -> void:
 	session.load_or_create()
 	_check(int((session.heroes[0]["life"]["personality"]["traits"] as Dictionary).get("courage", -1)) == 82, "legacy failure: retry migrates after loader recovers")
 	_check((session.heroes[0]["life"]["goals"] as Array).size() == 1, "legacy failure: retry migrates goals after loader recovers")
+	_cleanup()
+
+func _test_guild_activities_accessor() -> void:
+	_cleanup()
+	var session = GameSession.new(TEST_PATH)
+	session.load_or_create()
+	_check(session.guild_activities.is_empty(), "guild accessor: activities lazy before first use")
+	var activities: Array[Dictionary] = session.get_guild_activities()
+	_check(activities.size() == 5, "guild accessor: five activities loaded")
+	_check(session.guild_activities.size() == 5, "guild accessor: cached on session")
+	_check(activities[0].has("type") and activities[0].has("label") and activities[0].has("id"), "guild accessor: entries usable as initiative options")
+	var suggestions: Array[Dictionary] = session.suggest_party_initiatives(activities)
+	_check(suggestions.size() == 5, "guild accessor: suggestions built from activities")
+	var first: Dictionary = suggestions[0].get("initiative", {})
+	_check(not String(first.get("action_id", "")).is_empty() and not String(first.get("explanation", "")).is_empty(), "guild accessor: initiative has action and explanation")
+	_cleanup()
+
+func _test_commander_actions() -> void:
+	_cleanup()
+	var session = GameSession.new(TEST_PATH)
+	session.load_or_create()
+	session.guild_time = 3
+	var rein: Dictionary = session.heroes[0]
+	var mood_before := int(rein["life"]["state"]["mood"])
+	var trust_before := int(rein["life"]["state"]["trust_in_commander"])
+	var praise: Dictionary = session.apply_commander_action(" h001 ", "praise")
+	_check(bool(praise.get("ok", false)), "commander: praise ok")
+	_check(String(praise.get("action", "")) == "praise" and String(praise.get("event_type", "")) == "commander_praise", "commander: praise action and event type")
+	_check(String(praise.get("hero_id", "")) == "h001" and String(praise.get("hero_name", "")) == "Рейн", "commander: hero id trimmed and name reported")
+	_check(String(praise.get("reason", "x")) == "", "commander: ok result has empty reason")
+	_check(int((praise.get("state_changes", {}) as Dictionary).get("mood", 0)) == 5, "commander: praise mood delta")
+	_check(int(rein["life"]["state"]["mood"]) == mini(100, mood_before + 5), "commander: praise applied to mood")
+	_check(int(rein["life"]["state"]["trust_in_commander"]) == mini(100, trust_before + 4), "commander: praise applied to trust")
+	_check((praise.get("goals_progressed", []) as Array).is_empty(), "commander: praise does not progress battle goals")
+	_check(bool(praise.get("memory_added", false)), "commander: praise adds memory")
+	var rein_memories: Array = rein["life"]["memories"]
+	_check(rein_memories.size() == 1, "commander: one memory recorded")
+	var memory: Dictionary = rein_memories[0]
+	_check(String(memory.get("type", "")) == "recognition" and String(memory.get("context", "")) == "commander_praise", "commander: memory recognition and praise context")
+	_check(int(memory.get("game_time", -1)) == 3, "commander: memory records guild time")
+	var reprimand: Dictionary = session.apply_commander_action("h001", "reprimand")
+	_check(bool(reprimand.get("ok", false)), "commander: reprimand ok")
+	_check(int((reprimand.get("state_changes", {}) as Dictionary).get("trust_in_commander", 0)) == -6, "commander: reprimand trust delta")
+	_check(int(rein["life"]["state"]["stress"]) == 22, "commander: reprimand increases stress")
+	_check((rein["life"]["memories"] as Array).size() == 2, "commander: reprimand adds memory")
+	_check(String((rein["life"]["memories"] as Array)[1].get("type", "")) == "injustice", "commander: reprimand memory type")
+	var bran: Dictionary = session.heroes[4]
+	bran["life"]["state"]["fatigue"] = 50
+	bran["life"]["state"]["stress"] = 40
+	var rest: Dictionary = session.apply_commander_action("h005", "rest")
+	_check(bool(rest.get("ok", false)), "commander: rest ok")
+	_check(int(bran["life"]["state"]["fatigue"]) == 35 and int(bran["life"]["state"]["stress"]) == 32, "commander: rest restores fatigue and stress")
+	_check(not bool(rest.get("memory_added", true)), "commander: rest adds no memory")
+	var rest_goals: Array = rest.get("goals_progressed", [])
+	_check(rest_goals.size() == 1 and String((rest_goals[0] as Dictionary).get("id", "")) == "goal_bran_order", "commander: rest progresses rest-triggered goal")
+	_check(int((rest_goals[0] as Dictionary).get("progress", 0)) == 25, "commander: rest goal progress 25")
+	_check(not (rest.get("goals_completed", []) as Array).size() > 0, "commander: no goal completed after one rest")
+	var elvin: Dictionary = session.heroes[2]
+	elvin["life"]["state"]["mood"] = 100
+	elvin["life"]["state"]["stress"] = 0
+	elvin["life"]["state"]["fatigue"] = 0
+	var elvin_snapshot := JSON.stringify(elvin)
+	var noop: Dictionary = session.apply_commander_action("h003", "rest")
+	_check(not bool(noop.get("ok", true)) and String(noop.get("reason", "")) == "no_effect", "commander: no-effect rest rejected")
+	_check(String(noop.get("hero_name", "")) == "Элвин" and String(noop.get("action", "")) == "rest", "commander: no-effect result reports hero and action")
+	_check(JSON.stringify(elvin) == elvin_snapshot, "commander: no-effect action leaves hero unchanged")
+	var before_snapshot := JSON.stringify(session.heroes)
+	var unknown_action: Dictionary = session.apply_commander_action("h001", "dance")
+	_check(not bool(unknown_action.get("ok", true)) and String(unknown_action.get("reason", "")) == "unknown_action", "commander: unknown action rejected")
+	_check(String(unknown_action.get("action", "")) == "dance" and String(unknown_action.get("event_type", "")) == "", "commander: unknown action echoes action")
+	var unknown_hero: Dictionary = session.apply_commander_action("h999", "praise")
+	_check(not bool(unknown_hero.get("ok", true)) and String(unknown_hero.get("reason", "")) == "hero_not_found", "commander: unknown hero rejected")
+	_check(String(unknown_hero.get("hero_name", "")) == "" and (unknown_hero.get("goals_progressed", []) as Array).is_empty(), "commander: unknown hero empty result")
+	var empty_hero: Dictionary = session.apply_commander_action("   ", "praise")
+	_check(not bool(empty_hero.get("ok", true)) and String(empty_hero.get("reason", "")) == "hero_not_found", "commander: blank hero id rejected")
+	_check(JSON.stringify(session.heroes) == before_snapshot, "commander: failed actions do not mutate heroes")
+	_check(session.save_progress(), "commander: save after actions")
+	var reloaded = GameSession.new(TEST_PATH)
+	reloaded.load_or_create()
+	_check(int(reloaded.heroes[0]["life"]["state"]["stress"]) == 22, "commander: state persisted")
+	_check((reloaded.heroes[0]["life"]["memories"] as Array).size() == 2, "commander: memories persisted")
+	_check(int((reloaded.heroes[4]["life"]["goals"] as Array)[0]["progress"]) == 25, "commander: goal progress persisted")
 	_cleanup()

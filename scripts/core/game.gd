@@ -2,57 +2,18 @@ extends Control
 
 const Battle = preload("res://scripts/combat/battle_manager.gd")
 const BattleRulesLoader = preload("res://scripts/infrastructure/battle_rules_loader.gd")
+const EventLogFormatter = preload("res://scripts/presentation/event_log_formatter.gd")
 const GameSession = preload("res://scripts/application/game_session.gd")
+const HeroLifeFormatter = preload("res://scripts/presentation/hero_life_formatter.gd")
 const InputAdapter = preload("res://scripts/input/input_adapter.gd")
 const SaveManager = preload("res://scripts/core/save_manager.gd")
-
-const STATE_LABELS := {
-	"mood": "Настроение",
-	"stress": "Стресс",
-	"fatigue": "Усталость",
-	"confidence": "Уверенность",
-	"satisfaction": "Удовлетворённость",
-	"trust_in_commander": "Доверие командиру",
-	"motivation": "Мотивация"
-}
-const TRAIT_LABELS := {
-	"courage": "Смелость",
-	"caution": "Осторожность",
-	"pride": "Гордость",
-	"patience": "Терпение",
-	"curiosity": "Любознательность",
-	"empathy": "Эмпатия",
-	"discipline": "Дисциплина",
-	"ambition": "Честолюбие",
-	"independence": "Самостоятельность"
-}
-const VALUE_LABELS := {
-	"loyalty": "Верность",
-	"justice": "Справедливость",
-	"duty": "Долг",
-	"freedom": "Свобода",
-	"glory": "Слава",
-	"security": "Безопасность",
-	"mutual_aid": "Взаимопомощь"
-}
-const GOAL_STATUS_LABELS := {
-	"active": "активна",
-	"completed": "выполнена",
-	"failed": "провалена"
-}
-const GUILD_FAILURE_LABELS := {
-	"invalid_cycles": "недопустимое число дней",
-	"no_heroes": "в отряде нет героев",
-	"no_activities": "нет доступных занятий",
-	"no_valid_activities": "нет допустимых занятий",
-	"invalid_game_time": "некорректное игровое время",
-	"invalid_heroes": "некорректные данные героев"
-}
 
 var battle: Battle
 var session := GameSession.new()
 var input_adapter := InputAdapter.new()
 var battle_rules_loader := BattleRulesLoader.new()
+var event_log_formatter := EventLogFormatter.new()
+var hero_life_formatter := HeroLifeFormatter.new()
 var battle_rules: Dictionary = {}
 var battle_running := false
 var battle_speed := 1.0
@@ -85,6 +46,9 @@ var focus_button: Button
 var pause_button: Button
 var speed_button: Button
 var guild_day_button: Button
+var praise_button: Button
+var reprimand_button: Button
+var rest_button: Button
 
 func _ready() -> void:
 	battle_rules = battle_rules_loader.load_rules()
@@ -101,6 +65,10 @@ func _notification(what: int) -> void:
 	if status_label == null or not is_inside_tree() or heroes.is_empty():
 		return
 	_on_save()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if input_adapter.handle_key_event(event) and is_inside_tree():
+		get_viewport().set_input_as_handled()
 
 func _build_ui() -> void:
 	var margin := MarginContainer.new()
@@ -193,6 +161,16 @@ func _build_ui() -> void:
 	controls.add_child(focus_button)
 	guild_day_button = _make_button("День в гильдии", InputAdapter.CMD_GUILD_DAY)
 	controls.add_child(guild_day_button)
+	var commander_heading := Label.new()
+	commander_heading.text = "Влияние командира"
+	commander_heading.add_theme_color_override("font_color", Color("7ed8e8"))
+	controls.add_child(commander_heading)
+	praise_button = _make_button("Похвалить", InputAdapter.CMD_PRAISE)
+	controls.add_child(praise_button)
+	reprimand_button = _make_button("Порицание", InputAdapter.CMD_REPRIMAND)
+	controls.add_child(reprimand_button)
+	rest_button = _make_button("Дать отдых", InputAdapter.CMD_REST)
+	controls.add_child(rest_button)
 	var save_button := _make_button("Сохранить", InputAdapter.CMD_SAVE)
 	controls.add_child(save_button)
 
@@ -210,6 +188,9 @@ func _make_button(caption: String, command: String) -> Button:
 	var button := Button.new()
 	button.text = caption
 	button.custom_minimum_size.y = 48
+	# Action buttons must not keep keyboard focus after a click: otherwise Space/Enter
+	# would re-trigger the last clicked button instead of the mapped shortcuts.
+	button.focus_mode = Control.FOCUS_NONE
 	input_adapter.bind_button(button, command)
 	return button
 
@@ -225,6 +206,12 @@ func _on_command_requested(command: String, _payload: Dictionary = {}) -> void:
 			_on_focus_order()
 		InputAdapter.CMD_GUILD_DAY:
 			_on_guild_day()
+		InputAdapter.CMD_PRAISE:
+			_on_commander_action("praise")
+		InputAdapter.CMD_REPRIMAND:
+			_on_commander_action("reprimand")
+		InputAdapter.CMD_REST:
+			_on_commander_action("rest")
 		InputAdapter.CMD_SAVE:
 			_on_save()
 
@@ -251,6 +238,10 @@ func _refresh_controls() -> void:
 	speed_button.disabled = not battle_running
 	focus_button.disabled = not battle_running or (battle != null and battle.focus_order)
 	guild_day_button.disabled = battle_running
+	var commander_disabled := battle_running or _selected_hero().is_empty()
+	praise_button.disabled = commander_disabled
+	reprimand_button.disabled = commander_disabled
+	rest_button.disabled = commander_disabled
 
 func _refresh_hero_cards(display_heroes: Array[Dictionary]) -> void:
 	_clear_children(hero_container)
@@ -258,6 +249,7 @@ func _refresh_hero_cards(display_heroes: Array[Dictionary]) -> void:
 		var card := Button.new()
 		card.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		card.custom_minimum_size.y = 48
+		card.focus_mode = Control.FOCUS_NONE
 		card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		var alive_text := "В строю" if bool(hero.get("alive", true)) else "Выведен из строя"
 		card.text = "%s · %s\nУР. %d   HP %d/%d   ATK %d   DEF %d\n%s" % [hero.name, hero.get("class", "Герой"), hero.level, hero.hp, hero.max_hp, hero.attack, hero.defense, alive_text]
@@ -273,6 +265,7 @@ func _select_hero(hero_id: String) -> void:
 	selected_hero_id = hero_id
 	_refresh_hero_detail()
 	_apply_hero_selection_highlight()
+	_refresh_controls()
 
 func _apply_hero_selection_highlight() -> void:
 	var display_heroes: Array = heroes
@@ -301,94 +294,29 @@ func _refresh_hero_detail() -> void:
 	if hero.is_empty():
 		hero_detail_label.text = "Нет героев."
 		return
-	hero_detail_label.text = _format_hero_life(hero)
+	var context := {"heroes": heroes}
+	var initiative := _selected_hero_initiative()
+	if not initiative.is_empty():
+		context["initiative"] = initiative
+	hero_detail_label.text = _format_hero_life(hero, context)
+
+func _selected_hero_initiative() -> Dictionary:
+	if selected_hero_id.is_empty():
+		return {}
+	var suggestions: Array[Dictionary] = session.suggest_party_initiatives(session.get_guild_activities())
+	for suggestion in suggestions:
+		if String(suggestion.get("hero_id", "")) == selected_hero_id:
+			var initiative: Variant = suggestion.get("initiative", {})
+			if typeof(initiative) == TYPE_DICTIONARY:
+				return initiative
+			return {}
+	return {}
 
 func _selected_hero() -> Dictionary:
 	for hero in heroes:
 		if String(hero.get("id", "")) == selected_hero_id:
 			return hero
 	return {}
-
-# Legacy saves get a neutral default life from SaveManager, so the placeholder below is only
-# reached for in-memory heroes without life (for example the built-in fallback party).
-func _format_hero_life(hero: Dictionary) -> String:
-	var lines: Array[String] = []
-	lines.append("%s — %s" % [String(hero.get("name", "Герой")), String(hero.get("class", ""))])
-	var raw_life: Variant = hero.get("life", null)
-	if typeof(raw_life) != TYPE_DICTIONARY:
-		lines.append("Личность ещё не раскрыта.")
-		return "\n".join(lines)
-	var life: Dictionary = raw_life
-	var raw_personality: Variant = life.get("personality", {})
-	if typeof(raw_personality) == TYPE_DICTIONARY:
-		var personality: Dictionary = raw_personality
-		var bio := String(personality.get("bio", "")).strip_edges()
-		if not bio.is_empty():
-			lines.append(bio)
-		var strengths := _join_string_list(personality.get("strengths", []))
-		if not strengths.is_empty():
-			lines.append("Сильные стороны: %s" % strengths)
-		var weaknesses := _join_string_list(personality.get("weaknesses", []))
-		if not weaknesses.is_empty():
-			lines.append("Слабые стороны: %s" % weaknesses)
-		var preferences := _join_string_list(personality.get("preferences", []))
-		if not preferences.is_empty():
-			lines.append("Предпочтения: %s" % preferences)
-		var traits := _format_score_map(personality.get("traits", {}), TRAIT_LABELS)
-		if not traits.is_empty():
-			lines.append("Черты: %s" % traits)
-		var values := _format_score_map(personality.get("values", {}), VALUE_LABELS)
-		if not values.is_empty():
-			lines.append("Ценности: %s" % values)
-	var state := _format_score_map(life.get("state", {}), STATE_LABELS)
-	if not state.is_empty():
-		lines.append("Состояние: %s" % state)
-	var raw_goals: Variant = life.get("goals", [])
-	var goal_lines: Array[String] = []
-	if typeof(raw_goals) == TYPE_ARRAY:
-		for goal in (raw_goals as Array):
-			if typeof(goal) != TYPE_DICTIONARY:
-				continue
-			var goal_data: Dictionary = goal
-			var status_key := String(goal_data.get("status", "active"))
-			var status_label := String(GOAL_STATUS_LABELS.get(status_key, status_key))
-			var goal_title := String(goal_data.get("title", "")).strip_edges()
-			if goal_title.is_empty():
-				goal_title = String(goal_data.get("id", "")).strip_edges()
-			if goal_title.is_empty():
-				goal_title = "Без названия"
-			goal_lines.append("• %s — %d%% (%s)" % [goal_title, int(goal_data.get("progress", 0)), status_label])
-	if goal_lines.is_empty():
-		lines.append("Личные цели: пока нет.")
-	else:
-		lines.append("Личные цели:")
-		lines.append_array(goal_lines)
-	return "\n".join(lines)
-
-func _format_score_map(raw: Variant, labels: Dictionary) -> String:
-	if typeof(raw) != TYPE_DICTIONARY:
-		return ""
-	var source: Dictionary = raw
-	var parts: Array[String] = []
-	for key in labels.keys():
-		if source.has(key):
-			parts.append("%s %d" % [String(labels[key]), int(source[key])])
-	for key in source.keys():
-		if labels.has(key):
-			continue
-		var value: Variant = source[key]
-		if typeof(value) == TYPE_INT or typeof(value) == TYPE_FLOAT:
-			parts.append("%s %s" % [String(key), str(value)])
-	return " · ".join(parts)
-
-func _join_string_list(raw: Variant, separator: String = ", ") -> String:
-	if typeof(raw) != TYPE_ARRAY:
-		return ""
-	var parts: Array[String] = []
-	for item in (raw as Array):
-		if typeof(item) == TYPE_STRING and not String(item).strip_edges().is_empty():
-			parts.append(String(item).strip_edges())
-	return separator.join(parts)
 
 func _update_enemies(enemies: Array) -> void:
 	_clear_children(enemy_container)
@@ -445,38 +373,7 @@ func _on_battle_event(event: Dictionary) -> void:
 		_append_log(message)
 
 func _format_battle_event(event: Dictionary) -> String:
-	match String(event.get("type", "")):
-		"battle_started":
-			return "Испытание этажа %d началось." % int(event.get("floor", 1))
-		"hero_attack":
-			var attack_line := "[color=#9ed8ff]%s[/color] наносит %d урона: %s." % [String(event.get("actor", "")), int(event.get("damage", 0)), String(event.get("target", ""))]
-			var reason_label := _decision_reason_label(String(event.get("decision_reason", "")))
-			if reason_label.is_empty():
-				return attack_line
-			return "%s (%s)" % [attack_line, reason_label]
-		"enemy_defeated":
-			return "[color=#f6cf83]%s повержен.[/color]" % String(event.get("target", ""))
-		"enemy_attack":
-			return "%s атакует %s: %d урона." % [String(event.get("actor", "")), String(event.get("target", "")), int(event.get("damage", 0))]
-		"hero_defeated":
-			return "[color=#ff9d9d]%s выведен из строя![/color]" % String(event.get("target", ""))
-		"focus_order":
-			return "[color=#7ed8e8]Приказ: сосредоточить атаки на первой доступной цели![/color]"
-	return ""
-
-func _decision_reason_label(reason: String) -> String:
-	match reason:
-		"finish_target":
-			return "добивает цель"
-		"protect_allies":
-			return "защищает раненого союзника"
-		"counter_threat":
-			return "устраняет главную угрозу"
-		"exploit_weakness":
-			return "использует слабость цели"
-		"commander_focus_order":
-			return "выполняет приказ"
-	return ""
+	return event_log_formatter.format_battle_event(event)
 
 func _on_battle_state_changed() -> void:
 	if battle != null:
@@ -519,90 +416,27 @@ func _on_guild_day() -> void:
 		_append_log("Личные цели отряда: прогресс %d, завершено %d." % [progressed, completed])
 	_on_save()
 
-func _string_or_empty(value: Variant) -> String:
-	if typeof(value) == TYPE_STRING:
-		return String(value)
-	return ""
+func _on_commander_action(action: String) -> void:
+	if battle_running:
+		return
+	var selected := _selected_hero()
+	if selected.is_empty():
+		return
+	var result: Dictionary = session.apply_commander_action(String(selected.get("id", "")), action)
+	if not bool(result.get("ok", false)):
+		_append_log("[color=#ff9d9d]Не удалось повлиять на героя: %s[/color]" % event_log_formatter.commander_failure_label(String(result.get("reason", ""))))
+		return
+	_append_log(event_log_formatter.format_commander_action(result, heroes))
+	_on_save()
+
+func _format_hero_life(hero: Dictionary, context: Dictionary = {}) -> String:
+	return hero_life_formatter.format(hero, context)
 
 func _format_guild_event(event: Dictionary) -> String:
-	var hero_name := _string_or_empty(event.get("hero_name", "")).strip_edges()
-	if hero_name.is_empty():
-		hero_name = "Герой"
-	var activity_label := _string_or_empty(event.get("label", "")).strip_edges()
-	if activity_label.is_empty():
-		activity_label = _string_or_empty(event.get("type", "")).strip_edges()
-	if activity_label.is_empty():
-		activity_label = "занятие"
-	var line := "%s: %s" % [hero_name, activity_label]
-	var partner_id := _string_or_empty(event.get("partner_id", ""))
-	if not partner_id.is_empty():
-		var partner_name := _hero_name_by_id(partner_id)
-		if not partner_name.is_empty():
-			line += " (в паре: %s)" % partner_name
-	var explanation := _string_or_empty(event.get("explanation", ""))
-	if not explanation.is_empty():
-		line += " — %s" % explanation
-	var goal_parts: Array[String] = []
-	var handled_completed := {}
-	var raw_goals: Variant = event.get("goals_progressed", [])
-	if typeof(raw_goals) == TYPE_ARRAY:
-		for entry in (raw_goals as Array):
-			if typeof(entry) != TYPE_DICTIONARY:
-				continue
-			var goal_entry: Dictionary = entry
-			var goal_id := _string_or_empty(goal_entry.get("id", ""))
-			var goal_title := _goal_title_for_event(_string_or_empty(event.get("hero_id", "")), goal_id)
-			if bool(goal_entry.get("completed", false)):
-				handled_completed[goal_id] = true
-				goal_parts.append("цель «%s» выполнена" % goal_title)
-			else:
-				goal_parts.append("цель «%s»: %d%%" % [goal_title, int(goal_entry.get("progress", 0))])
-	var raw_completed: Variant = event.get("goals_completed", [])
-	if typeof(raw_completed) == TYPE_ARRAY:
-		for entry in (raw_completed as Array):
-			if typeof(entry) != TYPE_STRING:
-				continue
-			var completed_id := String(entry)
-			if handled_completed.has(completed_id):
-				continue
-			handled_completed[completed_id] = true
-			goal_parts.append("цель «%s» выполнена" % _goal_title_for_event(_string_or_empty(event.get("hero_id", "")), completed_id))
-	if not goal_parts.is_empty():
-		line += " (%s)" % "; ".join(goal_parts)
-	return line
-
-func _goal_title_for_event(hero_id: String, goal_id: String) -> String:
-	var goal_title := _goal_title_by_id(hero_id, goal_id)
-	if goal_title.is_empty():
-		goal_title = goal_id
-	if goal_title.is_empty():
-		goal_title = "Без названия"
-	return goal_title
-
-func _hero_name_by_id(hero_id: String) -> String:
-	for hero in heroes:
-		if String(hero.get("id", "")) == hero_id:
-			return String(hero.get("name", ""))
-	return ""
-
-func _goal_title_by_id(hero_id: String, goal_id: String) -> String:
-	for hero in heroes:
-		if String(hero.get("id", "")) != hero_id:
-			continue
-		var raw_life: Variant = hero.get("life", null)
-		if typeof(raw_life) != TYPE_DICTIONARY:
-			return ""
-		var raw_goals: Variant = (raw_life as Dictionary).get("goals", [])
-		if typeof(raw_goals) != TYPE_ARRAY:
-			return ""
-		for goal in (raw_goals as Array):
-			if typeof(goal) == TYPE_DICTIONARY and String((goal as Dictionary).get("id", "")) == goal_id:
-				return String((goal as Dictionary).get("title", ""))
-		return ""
-	return ""
+	return event_log_formatter.format_guild_event(event, heroes)
 
 func _guild_failure_label(reason: String) -> String:
-	return String(GUILD_FAILURE_LABELS.get(reason, reason))
+	return event_log_formatter.guild_failure_label(reason)
 
 func _append_log(message: String) -> void:
 	log_box.append_text(message + "\n")
