@@ -30,7 +30,8 @@ func _run_tests() -> void:
 	_test_add_goal_limits()
 	_test_inactive_goal_slot_reuse()
 	_test_active_goal_at_100_completes_on_event()
-	_test_activity_triggers_are_not_events()
+	_test_activity_events()
+	_test_unknown_activity_event_never_mutates()
 	_test_failed_operations_do_not_create_life()
 
 func _check(condition: bool, message: String) -> void:
@@ -337,12 +338,44 @@ func _test_active_goal_at_100_completes_on_event() -> void:
 	var entries: Array = result["goals_progressed"]
 	_check(entries.size() == 1 and bool((entries[0] as Dictionary)["completed"]), "at100: progressed entry marked completed")
 
-func _test_activity_triggers_are_not_events() -> void:
+func _test_activity_events() -> void:
+	var train_hero := _make_hero("h_train")
+	_check(_service.add_goal(train_hero, {"id": "g_training", "title": "Тренировки", "trigger": "training", "progress_per_trigger": 25}), "activity: add training goal")
+	var train_result: Dictionary = _service.apply_event(train_hero, {"type": "training", "game_time": 1})
+	_check(bool(train_result["applied"]) and not bool(train_result["memory_added"]), "activity: training applied without memory")
+	_check(int(train_hero["life"]["state"]["fatigue"]) == 4, "activity: training fatigue +4")
+	_check(int(train_hero["life"]["state"]["confidence"]) == 52 and int(train_hero["life"]["state"]["satisfaction"]) == 51, "activity: training confidence/satisfaction")
+	_check(int((train_hero["life"]["goals"] as Array)[0]["progress"]) == 25, "activity: training goal progressed")
+	_check((train_hero["life"]["memories"] as Array).is_empty(), "activity: training adds no memory")
+	var study_hero := _make_hero("h_study")
+	var study_result: Dictionary = _service.apply_event(study_hero, {"type": "study", "game_time": 2})
+	_check(bool(study_result["applied"]), "activity: study applied")
+	_check(int(study_hero["life"]["state"]["stress"]) == 0 and int(study_hero["life"]["state"]["confidence"]) == 51 and int(study_hero["life"]["state"]["satisfaction"]) == 52, "activity: study state effects with clamping")
+	var social_hero := _make_hero("h_social")
+	social_hero["life"]["state"]["stress"] = 10
+	var social_result: Dictionary = _service.apply_event(social_hero, {"type": "social", "game_time": 3})
+	_check(bool(social_result["applied"]), "activity: social applied")
+	_check(int(social_hero["life"]["state"]["mood"]) == 53 and int(social_hero["life"]["state"]["stress"]) == 7, "activity: social state effects")
+	_check(int(social_hero["life"]["state"]["trust_in_commander"]) == 51, "activity: social trust +1")
+	var explore_hero := _make_hero("h_explore")
+	var explore_result: Dictionary = _service.apply_event(explore_hero, {"type": "explore", "game_time": 4})
+	_check(bool(explore_result["applied"]), "activity: explore applied")
+	_check(int(explore_hero["life"]["state"]["mood"]) == 52 and int(explore_hero["life"]["state"]["fatigue"]) == 3 and int(explore_hero["life"]["state"]["confidence"]) == 51, "activity: explore state effects")
+	var finish_hero := _make_hero("h_finish")
+	finish_hero["life"]["goals"] = [{"id": "g_finish", "title": "Доучиться", "progress": 80, "status": "active", "trigger": "study", "progress_per_trigger": 30}]
+	var finish_result: Dictionary = _service.apply_event(finish_hero, {"type": "study", "game_time": 5})
+	_check(bool(finish_result["applied"]) and bool(finish_result["memory_added"]), "activity: goal completion memory reported in memory_added")
+	_check((finish_result["goals_completed"] as Array) == ["g_finish"], "activity: goal completion reported")
+	_check((finish_hero["life"]["memories"] as Array).size() == 1 and String((finish_hero["life"]["memories"] as Array)[0]["type"]) == "achievement", "activity: goal completion memory stored")
+	_check(String(finish_hero["life"]["goals"][0]["status"]) == "completed", "activity: goal completed")
+
+func _test_unknown_activity_event_never_mutates() -> void:
 	var hero := _make_hero("h001")
-	_check(_service.add_goal(hero, {"id": "g_study", "title": "Учиться", "trigger": "study", "progress_per_trigger": 30}), "activity: add study goal")
-	var event_result: Dictionary = _service.apply_event(hero, {"type": "study"})
-	_check(not bool(event_result["applied"]) and String(event_result["reason"]) == "unknown_event", "activity: study is not an apply_event event")
-	_check(int((hero["life"]["goals"] as Array)[0]["progress"]) == 0, "activity: progress unchanged after unknown event")
+	hero["life"]["goals"] = [{"id": "g_study", "title": "Учиться", "trigger": "study", "progress_per_trigger": 30}]
+	var before := JSON.stringify(hero)
+	var event_result: Dictionary = _service.apply_event(hero, {"type": "unknown_activity"})
+	_check(not bool(event_result["applied"]) and String(event_result["reason"]) == "unknown_event", "activity: unknown event rejected")
+	_check(before == JSON.stringify(hero), "activity: unknown event does not mutate hero")
 	var manual: Dictionary = _service.progress_goal(hero, "g_study", 30, 2)
 	_check(bool(manual["ok"]) and int(manual["progress"]) == 30, "activity: manual progress works for study goal")
 

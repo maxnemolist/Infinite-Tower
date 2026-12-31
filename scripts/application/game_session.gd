@@ -3,6 +3,8 @@ extends RefCounted
 const BattleResultService = preload("res://scripts/application/battle_result_service.gd")
 const CharacterInitiativeService = preload("res://scripts/domain/character/character_initiative_service.gd")
 const CharacterLifeService = preload("res://scripts/domain/character/character_life_service.gd")
+const GuildActivitiesLoader = preload("res://scripts/infrastructure/guild_activities_loader.gd")
+const GuildSimulationService = preload("res://scripts/domain/guild/guild_simulation_service.gd")
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 const SaveManager = preload("res://scripts/core/save_manager.gd")
 
@@ -10,7 +12,11 @@ var save_manager: SaveManager
 var battle_result_service := BattleResultService.new()
 var character_life_service := CharacterLifeService.new()
 var character_initiative_service := CharacterInitiativeService.new()
+var guild_activities_loader = GuildActivitiesLoader.new()
+var guild_simulation_service := GuildSimulationService.new()
 var hero_content_loader := HeroContentLoader.new()
+var guild_activities: Array[Dictionary] = []
+var guild_time := 0
 var heroes: Array[Dictionary] = []
 var floor_number := 1
 var gold := 100
@@ -24,6 +30,7 @@ func _init(save_path: String = "") -> void:
 
 func load_or_create() -> void:
 	load_notice = ""
+	guild_time = 0
 	var saved: Dictionary = save_manager.load_game()
 	if saved.is_empty():
 		_create_starting_party()
@@ -35,6 +42,7 @@ func load_or_create() -> void:
 		for hero_data in loaded_heroes:
 			if typeof(hero_data) == TYPE_DICTIONARY:
 				var hero: Dictionary = hero_data
+				_migrate_legacy_life(hero)
 				heroes.append(hero)
 	if heroes.is_empty():
 		_create_starting_party()
@@ -79,6 +87,46 @@ func suggest_party_initiatives(options: Array[Dictionary]) -> Array[Dictionary]:
 			"initiative": initiative
 		})
 	return suggestions
+
+func simulate_guild_cycle(cycles: int = 1) -> Dictionary:
+	_ensure_guild_activities()
+	var report: Dictionary = guild_simulation_service.simulate(heroes, guild_activities, cycles, guild_time)
+	if bool(report.get("ok", false)):
+		guild_time = int(report.get("game_time", guild_time))
+	return report
+
+# Saves created on the TD-31 branch may contain Mira's goal with the old "shared_training"
+# trigger. Her goal now follows the solo/guild "training" activity event.
+func _migrate_legacy_life(hero: Dictionary) -> void:
+	var raw_life: Variant = hero.get("life", null)
+	if typeof(raw_life) != TYPE_DICTIONARY:
+		return
+	var raw_goals: Variant = (raw_life as Dictionary).get("goals", null)
+	if typeof(raw_goals) != TYPE_ARRAY:
+		return
+	for goal in (raw_goals as Array):
+		if typeof(goal) != TYPE_DICTIONARY:
+			continue
+		if String(goal.get("id", "")) != "goal_mira_care":
+			continue
+		if String(goal.get("trigger", "")) == "shared_training":
+			goal["trigger"] = "training"
+
+func _ensure_guild_activities() -> void:
+	if not guild_activities.is_empty():
+		return
+	var loaded: Array[Dictionary] = guild_activities_loader.load_activities()
+	if not loaded.is_empty():
+		guild_activities = loaded
+		return
+	push_warning("Guild activities failed (%s); using built-in fallback." % guild_activities_loader.last_error)
+	guild_activities = [
+		{"id": "guild_rest", "type": "rest", "label": "Отдых", "description": "Восстановить силы."},
+		{"id": "guild_training", "type": "training", "label": "Тренировка", "description": "Поддержать боевую форму."},
+		{"id": "guild_study", "type": "study", "label": "Учёба", "description": "Изучать записи и руны."},
+		{"id": "guild_social", "type": "social", "label": "Общение", "description": "Провести время с товарищами."},
+		{"id": "guild_explore", "type": "explore", "label": "Разведка", "description": "Исследовать окрестности."}
+	]
 
 func _create_starting_party() -> void:
 	var loaded_heroes: Array[Dictionary] = hero_content_loader.load_starting_party()

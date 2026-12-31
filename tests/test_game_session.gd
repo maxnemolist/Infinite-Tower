@@ -26,6 +26,9 @@ func _run_tests() -> void:
 	_test_reload_from_disk()
 	_test_corrupt_save_falls_back_to_new_game()
 	_test_party_initiatives()
+	_test_guild_simulation()
+	_test_guild_mira_training_and_fallback()
+	_test_legacy_mira_goal_migration()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -154,3 +157,107 @@ func _test_party_initiatives() -> void:
 	var again: Array[Dictionary] = session.suggest_party_initiatives(options)
 	_check(JSON.stringify(suggestions) == JSON.stringify(again), "initiatives: deterministic")
 	_check(before == JSON.stringify(session.heroes), "initiatives: suggestions do not mutate heroes")
+
+func _test_guild_simulation() -> void:
+	_cleanup()
+	var session = GameSession.new(TEST_PATH)
+	session.load_or_create()
+	session.heroes[0]["life"]["state"]["fatigue"] = 90
+	session.heroes[0]["life"]["state"]["stress"] = 90
+	var lira: Dictionary = session.heroes[1]
+	lira["life"]["state"]["fatigue"] = 0
+	lira["life"]["state"]["stress"] = 0
+	lira["life"]["state"]["mood"] = 50
+	lira["life"]["personality"]["traits"]["curiosity"] = 100
+	lira["life"]["personality"]["traits"]["courage"] = 100
+	lira["life"]["personality"]["traits"]["independence"] = 100
+	lira["life"]["personality"]["traits"]["empathy"] = 0
+	lira["life"]["personality"]["traits"]["ambition"] = 0
+	lira["life"]["personality"]["traits"]["discipline"] = 0
+	lira["life"]["personality"]["traits"]["patience"] = 0
+	var before_rein := JSON.stringify(session.heroes[0]["life"])
+	var report: Dictionary = session.simulate_guild_cycle(1)
+	_check(bool(report.get("ok", false)), "guild: cycle report ok")
+	_check((report.get("events", []) as Array).size() == 5, "guild: event per hero")
+	_check(session.guild_time == 1, "guild: session guild time advanced")
+	_check(JSON.stringify(session.heroes[0]["life"]) != before_rein, "guild: hero life changed by activity")
+	_check(String(lira["life"]["goals"][0]["id"]) == "goal_lira_horizons" and int(lira["life"]["goals"][0]["progress"]) == 20, "guild: explore activity progressed Lira goal")
+	_check(int(report.get("goals_progressed", 0)) >= 1, "guild: report counts progressed goals")
+	var invalid_report: Dictionary = session.simulate_guild_cycle(0)
+	_check(not bool(invalid_report.get("ok", true)), "guild: zero cycles rejected")
+	_check(session.guild_time == 1, "guild: rejected cycle does not change guild time")
+	_check(session.save_progress(), "guild: save after simulation")
+	var reloaded = GameSession.new(TEST_PATH)
+	reloaded.load_or_create()
+	_check(int((reloaded.heroes[0]["life"]["state"] as Dictionary)["fatigue"]) < 90, "guild: activity state persisted")
+	_check(int((reloaded.heroes[1]["life"]["goals"] as Array)[0]["progress"]) == 20, "guild: goal progress persisted")
+	_check(reloaded.guild_time == 0, "guild: guild time is not persisted yet")
+	session.load_or_create()
+	_check(session.guild_time == 0, "guild: reload resets in-memory guild time")
+
+class BrokenActivitiesLoader:
+	extends RefCounted
+	var last_error := "forced failure"
+
+	func load_activities(_path: String = "") -> Array[Dictionary]:
+		return []
+
+func _force_training_hero(hero: Dictionary) -> void:
+	hero["life"]["state"]["fatigue"] = 0
+	hero["life"]["state"]["stress"] = 0
+	hero["life"]["state"]["mood"] = 50
+	hero["life"]["state"]["confidence"] = 0
+	hero["life"]["state"]["trust_in_commander"] = 0
+	for key in ["ambition", "discipline", "courage"]:
+		hero["life"]["personality"]["traits"][key] = 100
+	for key in ["curiosity", "empathy"]:
+		hero["life"]["personality"]["traits"][key] = 0
+	hero["life"]["personality"]["traits"]["patience"] = 0
+	hero["life"]["personality"]["traits"]["caution"] = 0
+	hero["life"]["personality"]["traits"]["independence"] = 0
+	for key in ["mutual_aid", "loyalty"]:
+		hero["life"]["personality"]["values"][key] = 0
+
+func _test_guild_mira_training_and_fallback() -> void:
+	_cleanup()
+	var session = GameSession.new(TEST_PATH)
+	session.load_or_create()
+	var mira: Dictionary = session.heroes[3]
+	_check(String(mira["id"]) == "h004", "mira: fourth hero is Mira")
+	_check(String((mira["life"]["goals"] as Array)[0]["trigger"]) == "training", "mira: content goal trigger is training")
+	_force_training_hero(mira)
+	var report: Dictionary = session.simulate_guild_cycle(1)
+	_check(bool(report.get("ok", false)), "mira: guild cycle ok")
+	var mira_event := {}
+	for event in report.get("events", []):
+		if String(event.get("hero_id", "")) == "h004":
+			mira_event = event
+	_check(String(mira_event.get("type", "")) == "training", "mira: chooses training")
+	_check(String(mira_event.get("reason", "")) == "advances_goal", "mira: training driven by goal")
+	_check(String(mira_event.get("goal_id", "")) == "goal_mira_care", "mira: goal id reported")
+	_check(int((mira["life"]["goals"] as Array)[0]["progress"]) == 25, "mira: training progressed her goal by 25")
+	var fallback_session = GameSession.new(TEST_PATH)
+	fallback_session.load_or_create()
+	fallback_session.guild_activities_loader = BrokenActivitiesLoader.new()
+	_check(fallback_session.guild_activities.is_empty(), "fallback: activities not loaded yet")
+	var fallback_report: Dictionary = fallback_session.simulate_guild_cycle(1)
+	_check(bool(fallback_report.get("ok", false)), "fallback: cycle works with built-in activities")
+	_check(fallback_session.guild_activities.size() == 5, "fallback: five built-in activities used")
+	_check((fallback_report.get("events", []) as Array).size() == 5, "fallback: event per hero")
+
+func _test_legacy_mira_goal_migration() -> void:
+	_cleanup()
+	var session = GameSession.new(TEST_PATH)
+	session.load_or_create()
+	var mira: Dictionary = session.heroes[3]
+	mira["life"]["goals"][0]["trigger"] = "shared_training"
+	_check(session.save_progress(), "legacy mira: old save written")
+	var loaded = GameSession.new(TEST_PATH)
+	loaded.load_or_create()
+	var loaded_mira: Dictionary = loaded.heroes[3]
+	_check(String(loaded_mira["life"]["goals"][0]["id"]) == "goal_mira_care", "legacy mira: goal preserved")
+	_check(String(loaded_mira["life"]["goals"][0]["trigger"]) == "training", "legacy mira: old shared_training trigger migrated to training")
+	_force_training_hero(loaded_mira)
+	var report: Dictionary = loaded.simulate_guild_cycle(1)
+	_check(bool(report.get("ok", false)), "legacy mira: cycle ok after migration")
+	_check(int((loaded_mira["life"]["goals"] as Array)[0]["progress"]) == 25, "legacy mira: migrated goal progresses")

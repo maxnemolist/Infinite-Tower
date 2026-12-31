@@ -89,7 +89,7 @@
         },
         "state": {"mood": 64, "stress": 20, "fatigue": 12, "confidence": 56, "satisfaction": 62, "trust_in_commander": 66, "motivation": 64},
         "goals": [
-          {"id": "goal_mira_care", "title": "Научить отряд беречь силы", "description": "Проводить общие занятия, чтобы товарищи возвращались из боя целыми.", "progress": 0, "status": "active", "trigger": "shared_training", "progress_per_trigger": 25}
+          {"id": "goal_mira_care", "title": "Научить отряд беречь силы", "description": "Проводить общие занятия, чтобы товарищи возвращались из боя целыми.", "progress": 0, "status": "active", "trigger": "training", "progress_per_trigger": 25}
         ]
       }
     },
