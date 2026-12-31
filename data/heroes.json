@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "heroes": [
+    {"id":"h001","name":"Рейн","class":"Воин","rarity":"R","hp":145,"attack":22,"defense":8},
+    {"id":"h002","name":"Лира","class":"Лучник","rarity":"R","hp":95,"attack":27,"defense":3},
+    {"id":"h003","name":"Элвин","class":"Маг","rarity":"SR","hp":82,"attack":31,"defense":2},
+    {"id":"h004","name":"Мира","class":"Поддержка","rarity":"SR","hp":105,"attack":12,"defense":4},
+    {"id":"h005","name":"Бран","class":"Страж","rarity":"R","hp":190,"attack":15,"defense":13}
+  ]
+}
