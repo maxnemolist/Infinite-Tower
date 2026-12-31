@@ -118,6 +118,18 @@ func format_consumable_spent(entry: Dictionary) -> String:
 		return ""
 	return "%s: израсходовано «%s» ×%d." % [hero_name, item_name, quantity]
 
+func format_consumable_granted(entry: Dictionary) -> String:
+	var hero_name := String(entry.get("hero_name", "")).strip_edges()
+	if hero_name.is_empty():
+		hero_name = "Герой"
+	var item_name := String(entry.get("item_name", "")).strip_edges()
+	if item_name.is_empty():
+		item_name = "Предмет"
+	var quantity := maxi(0, int(entry.get("quantity", 0)))
+	if quantity <= 0:
+		return ""
+	return "%s: получено «%s» ×%d." % [hero_name, item_name, quantity]
+
 func format_guild_event(event: Dictionary, heroes: Array = []) -> String:
 	var hero_name := _string_or_empty(event.get("hero_name", "")).strip_edges()
 	if hero_name.is_empty():

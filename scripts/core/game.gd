@@ -440,6 +440,14 @@ func _on_battle_finished(victory: bool) -> void:
 			var spent_line := event_log_formatter.format_consumable_spent(spent_entry)
 			if not spent_line.is_empty():
 				_append_log(spent_line)
+	var consumables_granted: Variant = result.get("consumables_granted", [])
+	if typeof(consumables_granted) == TYPE_ARRAY:
+		for granted_entry in (consumables_granted as Array):
+			if typeof(granted_entry) != TYPE_DICTIONARY:
+				continue
+			var granted_line := event_log_formatter.format_consumable_granted(granted_entry)
+			if not granted_line.is_empty():
+				_append_log(granted_line)
 	var progressed := int(result.get("goals_progressed", 0))
 	var completed := int(result.get("goals_completed", 0))
 	if progressed > 0 or completed > 0:

@@ -2,6 +2,7 @@ extends SceneTree
 
 const SaveManager = preload("res://scripts/core/save_manager.gd")
 const GameSession = preload("res://scripts/application/game_session.gd")
+const EventLogFormatter = preload("res://scripts/presentation/event_log_formatter.gd")
 
 const TEST_DIR := "user://rpg_persistence_tests"
 const TEST_PATH := "user://rpg_persistence_tests/save_rpg.json"
@@ -38,6 +39,7 @@ func _run_tests() -> void:
 	_test_new_session_has_rpg_and_roundtrip()
 	_test_v2_save_without_inventory()
 	_test_game_session_consumes_inventory()
+	_test_restock_inventory()
 	_test_broken_rpg_catalogs()
 	_test_level_cap()
 	_test_null_rpg_on_disk()
@@ -454,6 +456,161 @@ func _test_game_session_consumes_inventory() -> void:
 	repeat_session.heroes[2].erase("rpg")
 	var no_rpg_result: Dictionary = repeat_session.apply_battle_result(true, rules, {"h003": {"item_restoration_draught": 1}})
 	_check((no_rpg_result.get("consumables_spent", []) as Array).is_empty(), "consume: hero without rpg yields no spend")
+	_cleanup()
+
+func _test_restock_inventory() -> void:
+	_cleanup()
+	var rules := {"reward_base_gold": 0, "reward_gold_per_floor": 0, "reward_base_xp": 0, "reward_xp_per_floor": 0}
+	var session = GameSession.new(TEST_PATH_SESSION)
+	session.load_or_create()
+	for hero in session.heroes:
+		if hero.has("rpg") and typeof(hero["rpg"]) == TYPE_DICTIONARY:
+			(hero["rpg"] as Dictionary)["inventory"] = []
+	# 1) Этаж 2 (не кратен 3): пополнения нет.
+	session.floor_number = 2
+	var not_multiple: Dictionary = session.apply_battle_result(true, rules)
+	_check(int(not_multiple.get("consumables_granted_total", -1)) == 0 and (not_multiple.get("consumables_granted", []) as Array).is_empty(), "restock: floor 2 grants nothing")
+	_check(session.floor_number == 3, "restock: victory advances floor to 3")
+	# 2) Поражение на этаже 3: пополнения нет.
+	var defeat_result: Dictionary = session.apply_battle_result(false, rules)
+	_check(int(defeat_result.get("consumables_granted_total", -1)) == 0 and (defeat_result.get("consumables_granted", []) as Array).is_empty(), "restock: defeat on floor 3 grants nothing")
+	_check(session.floor_number == 3, "restock: defeat keeps floor 3")
+	# 3) Победа на этаже 3: все герои с пустым инвентарём получают по 1 настою.
+	var granted_result: Dictionary = session.apply_battle_result(true, rules)
+	var granted: Array = granted_result.get("consumables_granted", [])
+	_check(granted.size() == 5 and int(granted_result.get("consumables_granted_total", 0)) == 5, "restock: floor 3 victory grants 5 draughts")
+	var granted_by_hero := {}
+	for entry in granted:
+		var grant: Dictionary = entry
+		granted_by_hero[String(grant.get("hero_id", ""))] = grant
+		_check(String(grant.get("item_id", "")) == "item_restoration_draught" and String(grant.get("item_name", "")) == "Настой восстановления" and int(grant.get("quantity", 0)) == 1, "restock: grant record fields")
+	_check(granted_by_hero.has("h001") and granted_by_hero.has("h002") and granted_by_hero.has("h003") and granted_by_hero.has("h004") and granted_by_hero.has("h005"), "restock: grants for all five heroes")
+	for hero in session.heroes:
+		var inventory: Array = (hero["rpg"] as Dictionary).get("inventory", [])
+		_check(inventory.size() == 1 and String((inventory[0] as Dictionary).get("item_id", "")) == "item_restoration_draught" and int((inventory[0] as Dictionary).get("quantity", 0)) == 1, "restock: hero %s got one draught" % String(hero.get("id", "")))
+	_check(session.floor_number == 4, "restock: floor advances to 4")
+	# 4) Повторная победа на этаже 3 с уже имеющимися настоями: ничего не выдаётся.
+	session.floor_number = 3
+	var idempotent: Dictionary = session.apply_battle_result(true, rules)
+	_check(int(idempotent.get("consumables_granted_total", -1)) == 0 and (idempotent.get("consumables_granted", []) as Array).is_empty(), "restock: hero with draught gets nothing")
+	# 5) Часть героев с настоями, часть без; не-массив inventory пропускается; отсутствующий inventory создаётся; полный инвентарь пропускается.
+	session.floor_number = 3
+	(session.heroes[0]["rpg"] as Dictionary)["inventory"] = [{"item_id": "item_restoration_draught", "quantity": 2}]
+	(session.heroes[1]["rpg"] as Dictionary)["inventory"] = []
+	(session.heroes[2]["rpg"] as Dictionary)["inventory"] = "bad"
+	(session.heroes[3]["rpg"] as Dictionary).erase("inventory")
+	var full_inventory: Array = []
+	for _index in range(8):
+		full_inventory.append({"item_id": "item_scout_lantern", "quantity": 1})
+	(session.heroes[4]["rpg"] as Dictionary)["inventory"] = full_inventory
+	var partial_result: Dictionary = session.apply_battle_result(true, rules)
+	var partial_granted: Array = partial_result.get("consumables_granted", [])
+	var partial_ids := {}
+	for entry in partial_granted:
+		partial_ids[String((entry as Dictionary).get("hero_id", ""))] = true
+	_check(int(partial_result.get("consumables_granted_total", -1)) == 2 and partial_ids.has("h002") and partial_ids.has("h004"), "restock: only heroes without healing consumables get a draught")
+	_check((partial_ids.has("h001") or partial_ids.has("h003") or partial_ids.has("h005")) == false, "restock: stocked/invalid/full heroes skipped")
+	_check(((session.heroes[0]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0) == 2, "restock: hero with draught untouched")
+	_check((session.heroes[1]["rpg"]["inventory"] as Array).size() == 1 and int(((session.heroes[1]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 1, "restock: empty inventory gets one draught")
+	_check(typeof(session.heroes[2]["rpg"]["inventory"]) == TYPE_STRING and String(session.heroes[2]["rpg"]["inventory"]) == "bad", "restock: non-array inventory untouched")
+	var created_inventory: Variant = (session.heroes[3]["rpg"] as Dictionary).get("inventory", null)
+	_check(typeof(created_inventory) == TYPE_ARRAY and (created_inventory as Array).size() == 1 and String(((created_inventory as Array)[0] as Dictionary).get("item_id", "")) == "item_restoration_draught", "restock: missing inventory created with one draught")
+	_check((session.heroes[4]["rpg"]["inventory"] as Array).size() == 8, "restock: full inventory untouched")
+	# 6) Герой без rpg пропускается; остальные без лечебных расходников получают настой.
+	session.floor_number = 3
+	var saved_rpg: Variant = session.heroes[0]["rpg"]
+	session.heroes[0].erase("rpg")
+	(session.heroes[1]["rpg"] as Dictionary)["inventory"] = []
+	(session.heroes[2]["rpg"] as Dictionary)["inventory"] = []
+	var no_rpg_result: Dictionary = session.apply_battle_result(true, rules)
+	var no_rpg_granted: Array = no_rpg_result.get("consumables_granted", [])
+	var no_rpg_ids := {}
+	for entry in no_rpg_granted:
+		no_rpg_ids[String((entry as Dictionary).get("hero_id", ""))] = true
+	_check(int(no_rpg_result.get("consumables_granted_total", -1)) == 2 and no_rpg_ids.has("h002") and no_rpg_ids.has("h003") and not no_rpg_ids.has("h001"), "restock: hero without rpg skipped, others granted")
+	# 7) Другой лечебный расходник в каталоге тоже считается запасом (не выдаётся настой).
+	session.heroes[0]["rpg"] = saved_rpg
+	session.floor_number = 3
+	var custom_catalogs: Dictionary = session._get_rpg_catalogs().duplicate(true)
+	var custom_items: Array = custom_catalogs.get("items", [])
+	custom_items.append({"id": "item_test_salve", "name": "Тестовая мазь", "item_type": "potion", "tags": ["consumable"], "heal_dice": "1d4"})
+	custom_catalogs["items"] = custom_items
+	session._rpg_catalogs = custom_catalogs
+	(session.heroes[0]["rpg"] as Dictionary)["inventory"] = [{"item_id": "item_test_salve", "quantity": 1}]
+	(session.heroes[1]["rpg"] as Dictionary)["inventory"] = [{"item_id": "item_restoration_draught", "quantity": 1}]
+	(session.heroes[2]["rpg"] as Dictionary)["inventory"] = [{"item_id": "item_restoration_draught", "quantity": 1}]
+	(session.heroes[3]["rpg"] as Dictionary)["inventory"] = [{"item_id": "item_restoration_draught", "quantity": 1}]
+	(session.heroes[4]["rpg"] as Dictionary)["inventory"] = [{"item_id": "item_restoration_draught", "quantity": 1}]
+	var other_heal_result: Dictionary = session.apply_battle_result(true, rules)
+	_check(int(other_heal_result.get("consumables_granted_total", -1)) == 0, "restock: another healing consumable counts as stocked")
+	# 8) Недоступные каталоги: пополнение безопасно пропускается.
+	session.floor_number = 3
+	session._rpg_catalogs = {}
+	session._rpg_loader = BrokenRpgLoader.new()
+	(session.heroes[1]["rpg"] as Dictionary)["inventory"] = []
+	var no_catalogs_result: Dictionary = session.apply_battle_result(true, rules)
+	_check(int(no_catalogs_result.get("consumables_granted_total", -1)) == 0 and (no_catalogs_result.get("consumables_granted", []) as Array).is_empty(), "restock: unavailable catalogs skip restock")
+	_check((session.heroes[1]["rpg"]["inventory"] as Array).is_empty(), "restock: unavailable catalogs leave inventory empty")
+	# 9) Форматтер строки журнала.
+	var formatter := EventLogFormatter.new()
+	var grant_line: String = formatter.format_consumable_granted({"hero_name": "Рейн", "item_name": "Настой восстановления", "quantity": 1})
+	_check(grant_line == "Рейн: получено «Настой восстановления» ×1.", "formatter granted: full line")
+	var grant_fallback: String = formatter.format_consumable_granted({})
+	_check(grant_fallback.is_empty(), "formatter granted: zero quantity hidden")
+	var grant_names: String = formatter.format_consumable_granted({"quantity": 2})
+	_check(grant_names == "Герой: получено «Предмет» ×2.", "formatter granted: fallback names")
+	# 10) Порядок «списание → пополнение» в одном вызове (этаж 3): герой, потративший
+	# последний настой, получает новый; герой, у которого остался настой, — нет.
+	_cleanup()
+	var order_session = GameSession.new(TEST_PATH_SESSION)
+	order_session.load_or_create()
+	order_session.floor_number = 3
+	var order_result: Dictionary = order_session.apply_battle_result(true, rules, {
+		"h001": {"item_restoration_draught": 1},
+		"h004": {"item_restoration_draught": 1}
+	})
+	_check(int(order_result.get("consumables_spent_total", 0)) == 2, "restock order: two draughts spent")
+	var order_granted: Array = order_result.get("consumables_granted", [])
+	var order_granted_ids := {}
+	for entry in order_granted:
+		order_granted_ids[String((entry as Dictionary).get("hero_id", ""))] = entry
+	_check(order_granted_ids.has("h001") and not order_granted_ids.has("h004") and order_granted.size() == 1, "restock order: hero who spent last draught gets new one, hero with remaining draught does not")
+	_check((order_session.heroes[0]["rpg"]["inventory"] as Array).size() == 1 and int(((order_session.heroes[0]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 1, "restock order: h001 has one draught after spend and restock")
+	_check((order_session.heroes[3]["rpg"]["inventory"] as Array).size() == 1 and int(((order_session.heroes[3]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 1, "restock order: h004 keeps remaining draught")
+	# 11) Roundtrip выданного настоя через сохранение/загрузку.
+	_cleanup()
+	var roundtrip_session = GameSession.new(TEST_PATH_SESSION)
+	roundtrip_session.load_or_create()
+	roundtrip_session.floor_number = 3
+	for hero in roundtrip_session.heroes:
+		(hero["rpg"] as Dictionary)["inventory"] = []
+	var roundtrip_result: Dictionary = roundtrip_session.apply_battle_result(true, rules)
+	_check(int(roundtrip_result.get("consumables_granted_total", 0)) == 5, "restock roundtrip: five draughts granted")
+	_check(roundtrip_session.save_progress(), "restock roundtrip: save with granted draughts succeeds")
+	var roundtrip_reloaded = GameSession.new(TEST_PATH_SESSION)
+	roundtrip_reloaded.load_or_create()
+	var roundtrip_ok: bool = roundtrip_reloaded.heroes.size() == 5
+	if roundtrip_ok:
+		for hero in roundtrip_reloaded.heroes:
+			var inventory: Array = (hero["rpg"] as Dictionary).get("inventory", [])
+			if inventory.size() != 1 or String((inventory[0] as Dictionary).get("item_id", "")) != "item_restoration_draught" or int((inventory[0] as Dictionary).get("quantity", 0)) != 1:
+				roundtrip_ok = false
+	_check(roundtrip_ok, "restock roundtrip: granted draughts survive save/load for all heroes")
+	# 12) Герой с пустым id или пустым rpg пропускается.
+	roundtrip_reloaded.floor_number = 3
+	for hero in roundtrip_reloaded.heroes:
+		(hero["rpg"] as Dictionary)["inventory"] = []
+	roundtrip_reloaded.heroes[0]["id"] = "  "
+	roundtrip_reloaded.heroes[2]["rpg"] = {}
+	var skip_result: Dictionary = roundtrip_reloaded.apply_battle_result(true, rules)
+	var skip_granted: Array = skip_result.get("consumables_granted", [])
+	var skip_ids := {}
+	for entry in skip_granted:
+		skip_ids[String((entry as Dictionary).get("hero_id", ""))] = true
+	_check(skip_granted.size() == 3 and int(skip_result.get("consumables_granted_total", 0)) == 3, "restock skip: blank id and empty rpg heroes skipped")
+	_check(not skip_ids.has("") and skip_ids.has("h002") and skip_ids.has("h004") and skip_ids.has("h005"), "restock skip: only valid heroes granted")
+	_check((roundtrip_reloaded.heroes[2]["rpg"] as Dictionary).is_empty(), "restock skip: empty rpg untouched")
+	_check((roundtrip_reloaded.heroes[0]["rpg"]["inventory"] as Array).is_empty(), "restock skip: blank id hero inventory untouched")
 	_cleanup()
 
 func _test_broken_rpg_catalogs() -> void:
