@@ -1,23 +1,33 @@
 extends Control
 
 const Battle = preload("res://scripts/combat/battle_manager.gd")
-const BattleResultService = preload("res://scripts/application/battle_result_service.gd")
 const BattleRulesLoader = preload("res://scripts/infrastructure/battle_rules_loader.gd")
-const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
+const GameSession = preload("res://scripts/application/game_session.gd")
 const SaveManager = preload("res://scripts/core/save_manager.gd")
 
 var battle: Battle
-var save_manager := SaveManager.new()
-var battle_result_service := BattleResultService.new()
+var session := GameSession.new()
 var battle_rules_loader := BattleRulesLoader.new()
-var hero_content_loader := HeroContentLoader.new()
 var battle_rules: Dictionary = {}
-var heroes: Array[Dictionary] = []
-var floor_number := 1
-var gold := 100
 var battle_running := false
 var battle_speed := 1.0
-var load_notice := ""
+
+var save_manager: SaveManager:
+	get:
+		return session.save_manager
+var heroes: Array[Dictionary]:
+	get:
+		return session.heroes
+var floor_number: int:
+	get:
+		return session.floor_number
+	set(value):
+		session.floor_number = value
+var gold: int:
+	get:
+		return session.gold
+	set(value):
+		session.gold = value
 
 var status_label: Label
 var log_box: RichTextLabel
@@ -30,11 +40,11 @@ var speed_button: Button
 
 func _ready() -> void:
 	battle_rules = battle_rules_loader.load_rules()
-	_load_or_create_game()
+	session.load_or_create()
 	_build_ui()
 	_refresh_ui()
-	if not load_notice.is_empty():
-		_append_log(load_notice)
+	if not session.load_notice.is_empty():
+		_append_log(session.load_notice)
 
 func _notification(what: int) -> void:
 	if what != NOTIFICATION_WM_CLOSE_REQUEST and what != NOTIFICATION_APPLICATION_PAUSED and what != NOTIFICATION_WM_GO_BACK_REQUEST:
@@ -42,62 +52,6 @@ func _notification(what: int) -> void:
 	if status_label == null or not is_inside_tree() or heroes.is_empty():
 		return
 	_on_save()
-
-func _load_or_create_game() -> void:
-	load_notice = ""
-	var saved: Dictionary = save_manager.load_game()
-	if saved.is_empty():
-		_create_starting_party()
-		load_notice = _build_load_notice()
-		return
-	heroes.clear()
-	var loaded_heroes: Variant = saved.get("heroes", [])
-	if typeof(loaded_heroes) == TYPE_ARRAY:
-		for hero_data in loaded_heroes:
-			if typeof(hero_data) == TYPE_DICTIONARY:
-				var hero: Dictionary = hero_data
-				heroes.append(hero)
-	if heroes.is_empty():
-		_create_starting_party()
-		load_notice = _build_load_notice()
-		return
-	floor_number = maxi(1, int(saved.get("floor", 1)))
-	gold = maxi(0, int(saved.get("gold", 100)))
-	if save_manager.last_load_status == SaveManager.LOAD_RECOVERED_FROM_BACKUP:
-		load_notice = _build_load_notice()
-
-func _create_starting_party() -> void:
-	var loaded_heroes: Array[Dictionary] = hero_content_loader.load_starting_party()
-	if not loaded_heroes.is_empty():
-		heroes = loaded_heroes
-		return
-	push_warning("Hero content failed (%s); using built-in fallback party." % hero_content_loader.last_error)
-	heroes = [
-		_make_hero("h001", "Рейн", "Воин", 145, 22, 8),
-		_make_hero("h002", "Лира", "Лучник", 95, 27, 3),
-		_make_hero("h003", "Элвин", "Маг", 82, 31, 2),
-		_make_hero("h004", "Мира", "Поддержка", 105, 12, 4),
-		_make_hero("h005", "Бран", "Страж", 190, 15, 13)
-	]
-
-func _build_load_notice() -> String:
-	match save_manager.last_load_status:
-		SaveManager.LOAD_RECOVERED_FROM_BACKUP:
-			return "[color=#f6cf83]Основное сохранение отсутствует или повреждено — загружена резервная копия.[/color]"
-		SaveManager.LOAD_CORRUPT, SaveManager.LOAD_INVALID_STRUCTURE:
-			if save_manager.last_archived_path != "":
-				return "[color=#ff9d9d]Сохранение повреждено и не может быть загружено. Копия файла сохранена: %s. Начата новая игра.[/color]" % save_manager.last_archived_path
-			return "[color=#ff9d9d]Сохранение повреждено и не может быть загружено. Начата новая игра.[/color]"
-		SaveManager.LOAD_UNSUPPORTED_VERSION:
-			if save_manager.last_archived_path != "":
-				return "[color=#f6cf83]Версия сохранения %d не поддерживается. Копия файла сохранена: %s. Начата новая игра.[/color]" % [save_manager.last_found_version, save_manager.last_archived_path]
-			return "[color=#f6cf83]Версия сохранения %d не поддерживается. Начата новая игра.[/color]" % save_manager.last_found_version
-		SaveManager.LOAD_READ_ERROR:
-			return "[color=#ff9d9d]Не удалось прочитать сохранение. Начата новая игра.[/color]"
-	return ""
-
-func _make_hero(id: String, hero_name: String, hero_class: String, hp: int, attack: int, defense: int) -> Dictionary:
-	return {"id": id, "name": hero_name, "class": hero_class, "level": 1, "hp": hp, "max_hp": hp, "attack": attack, "defense": defense, "alive": true, "xp": 0}
 
 func _build_ui() -> void:
 	var margin := MarginContainer.new()
@@ -303,9 +257,7 @@ func _on_battle_state_changed() -> void:
 
 func _on_battle_finished(victory: bool) -> void:
 	battle_running = false
-	var result: Dictionary = battle_result_service.apply_battle_result(heroes, floor_number, gold, victory, battle_rules)
-	floor_number = int(result.get("floor", floor_number))
-	gold = int(result.get("gold", gold))
+	var result: Dictionary = session.apply_battle_result(victory, battle_rules)
 	pause_button.text = "Пауза"
 	focus_button.text = "Тактический приказ"
 	if victory:
@@ -320,7 +272,7 @@ func _append_log(message: String) -> void:
 	log_box.append_text(message + "\n")
 
 func _on_save() -> void:
-	var saved_ok: bool = save_manager.save_game({"heroes": heroes, "floor": floor_number, "gold": gold})
+	var saved_ok: bool = session.save_progress()
 	if saved_ok:
 		_append_log("Прогресс сохранён.")
 	else:

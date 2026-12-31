@@ -23,11 +23,22 @@
 - Сохранить — записать локальный прогресс.
 
 ## Структура
-- `scripts/core` — запуск игры и состояние.
+- `scripts/application` — сценарии применения: игровая сессия и результаты боя.
 - `scripts/combat` — независимая симуляция боя.
-- `data` — исходные данные контента.
-- `docs` — ТЗ, архитектура и спринты.
-- `tests` — автоматические тесты.
+- `scripts/core` — запуск игры и локальное сохранение.
+- `scripts/infrastructure` — загрузчики данных героев и правил боя.
+- `data` — исходные данные контента (`heroes.json`, `battle_rules.json`).
+- `scenes` — основная сцена.
+- `docs` — ТЗ, архитектура, спринты, аудит, roadmap, техдолг и журнал разработки.
+- `tests` — автоматические тесты Godot headless.
+
+## Проверки
+```powershell
+& .\Godot_v4.8-stable_win64.exe --headless --path . --script res://tests/test_save_manager.gd
+& .\Godot_v4.8-stable_win64.exe --headless --path . --script res://tests/test_battle_manager.gd
+& .\Godot_v4.8-stable_win64.exe --headless --path . --script res://tests/test_game_flow.gd
+```
+Полный список тестов и регламент — в `docs/DEVELOPMENT_WORKFLOW.md` и `docs/DEVELOPMENT_LOG.md`.
 
 ## Текущие ограничения
 Это стартовый вертикальный срез, а не готовая игра. Визуал пока использует программный UI без финальных спрайтов. Gacha, экипировка, полноценные навыки, база, сюжет, облачная авторизация и реальная синхронизация ещё не реализованы. Android export и проверка на устройстве ещё не выполнены.

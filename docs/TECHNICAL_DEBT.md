@@ -23,7 +23,7 @@
 | TD-06 | Тестируемость | P1 | Глобальный RNG без seed и внедрения | BUG-15 | Fixed: `RandomNumberGenerator` с seed в конструкторе |
 | TD-07 | Логика боя | P1 | Тактический приказ сбрасывается после первого убийства | BUG-12 | Fixed: приказ действует до конца боя; сбрасывается в `setup`/`start` |
 | TD-08 | Архитектура | P1 | BBCode-разметка в событиях боевой логики | BUG-08 | Fixed: структурированные события, форматирование в `game.gd` |
-| TD-09 | Архитектура | P1 | `game.gd` — god object: UI, профиль, награды, бой, сохранение | BUG-27 | Partial: награды/восстановление вынесены в `battle_result_service.gd`; UI, профиль и сохранение остаются в `game.gd` |
+| TD-09 | Архитектура | P1 | `game.gd` — god object: UI, профиль, награды, бой, сохранение | BUG-27 | Partial: профиль/сохранение/результаты вынесены в `game_session.gd` и `battle_result_service.gd`; в `game.gd` остались UI, боевой цикл-контроллер и форматирование событий |
 | TD-10 | Тестирование | P1 | Нет smoke-теста сценария игры (старт → бой → победа → сохранение → загрузка) | BUG-21, RUNTIME_VALIDATION | Fixed: `tests/test_game_flow.gd` (38 проверок), включая сохранение посреди боя |
 | TD-11 | UI/UX | P1 | Отступы `margin_*` заданы у `VBoxContainer` и не работают | BUG-09 | Fixed: корневой `MarginContainer` |
 | TD-12 | Производительность | P1 | UI врагов пересоздаётся каждый кадр боя | BUG-10 | Fixed: обновление только по `state_changed`/UI-событиям |
@@ -33,12 +33,12 @@
 | TD-16 | Данные | P1 | `data/heroes.json` не используется, герои/враги/награды захардкожены | BUG-07 | Partial: герои (`data/heroes.json`), параметры врагов, имена, награды и разбросы (`data/battle_rules.json`) загружаются с валидацией; формулы урона/награды остаются кодом с data-коэффициентами, fallback в коде |
 | TD-17 | Данные | P1 | Нет DTO/модели героя и единой нормализации | BUG-16 | Partial: загрузчик контента нормализует поля героя; доменной DTO-модели и единого кодека с `SaveManager` нет |
 | TD-18 | Сохранения | P1 | Нет метаданных профиля и миграций версий | BUG-24 | Partial: добавлены `schema_version` и метаданные (`profile_id`, `revision`, `base_revision`, `client_id`, `operation_id`, `updated_at`) с валидацией; legacy v1 без метаданных загружается и при следующем сохранении получает метаданные. Отдельного `SaveRepository` и миграций будущих версий пока нет |
-| TD-19 | Архитектура | P1 | Нет целевых слоёв и `SaveRepository`/`InputAdapter` | BUG-23, BUG-26 | Open |
+| TD-19 | Архитектура | P1 | Нет целевых слоёв и `SaveRepository`/`InputAdapter` | BUG-23, BUG-26 | Partial: выделены `scripts/application` (`game_session`, `battle_result_service`) и `scripts/infrastructure` (загрузчики); нет `SaveRepository`, `InputAdapter`, `presentation`/`input` |
 | TD-20 | Жизненный цикл | P2 | Нет сохранения при закрытии/сворачивании и обработки Android Back | BUG-18 | Partial: `_notification` сохраняет игру при `WM_CLOSE_REQUEST`, `APPLICATION_PAUSED`, `WM_GO_BACK_REQUEST`; проверено симуляцией уведомления, на Android-устройстве не проверялось |
 | TD-21 | Сборка | P2 | Нет `export_presets.cfg`, иконки, версии, package id | BUG-22 | Partial: игнор убран, presets не созданы |
 | TD-22 | Баланс | P2 | Нет прогрессии героев, враги растут линейно, возможен стенд | BUG-17 | Open |
 | TD-23 | Локализация | P2 | Строки захардкожены по-русски, классы в данных — отображаемые имена | BUG-19 | Open |
-| TD-24 | Документация | P2 | Расхождения README/SPRINT/AGENTS с фактическим состоянием | BUG-23 | Partial |
+| TD-24 | Документация | P2 | Расхождения README/SPRINT/AGENTS с фактическим состоянием | BUG-23 | Partial: README обновлён; SPRINT_01/AGENTS требуют сверки статусов |
 | TD-25 | Сохранения | P1 | `SaveManager`: `get_error()` после `flush()` ненадёжен в Godot 4.3 | P01-03 | Partial (комментарий, защита чтением) |
 | TD-26 | Тестирование | P1 | Нет автотестов загрузчика контента и UI-компонентов | AUDIT | Partial: добавлены тесты загрузчика героев; UI-компоненты покрыты smoke-тестом потока |
 | TD-27 | Сохранения | P2 | Остаточные риски атомарности без `fsync`/power-loss | P01_REVIEW §9 | Open (принятый риск) |
