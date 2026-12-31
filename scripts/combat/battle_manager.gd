@@ -40,6 +40,7 @@ var rules: Dictionary = {}
 var rpg_abilities_enabled := true
 var rpg_equipment_enabled := true
 var rpg_consumables_enabled := true
+var rpg_critical_enabled := false
 var rpg_consumable_usage: Dictionary = {}
 var rpg_catalogs: Dictionary = {}
 var decision_service := CharacterDecisionService.new()
@@ -149,6 +150,7 @@ func _apply_rules(source_rules: Dictionary) -> void:
 	rpg_abilities_enabled = _rule_bool("rpg_abilities_enabled", true)
 	rpg_equipment_enabled = _rule_bool("rpg_equipment_enabled", true)
 	rpg_consumables_enabled = _rule_bool("rpg_consumables_enabled", true)
+	rpg_critical_enabled = _rule_bool("rpg_critical_enabled", false)
 
 func _rule_bool(key: String, default_value: bool) -> bool:
 	if rules.has(key) and typeof(rules[key]) == TYPE_BOOL:
@@ -427,9 +429,18 @@ func _process_rpg_ability(hero: Dictionary, decision: Dictionary) -> bool:
 func _perform_hero_attack(hero: Dictionary, target: Dictionary, decision: Dictionary) -> void:
 	if int(target.get("hp", 0)) <= 0 or not bool(target.get("alive", true)):
 		return
-	var damage := maxi(1, int(hero.attack) - int(target.defense) + rng.randi_range(-hero_damage_spread, hero_damage_spread))
+	var base_damage := maxi(1, int(hero.attack) - int(target.defense) + rng.randi_range(-hero_damage_spread, hero_damage_spread))
+	var critical := false
+	var critical_roll := 0
+	var critical_threshold := 20
+	if rpg_critical_enabled:
+		critical_roll = rng.randi_range(1, 20)
+		critical_threshold = _critical_threshold(hero)
+		critical = critical_roll >= critical_threshold
 	var passive_bonus := _consume_passive_damage_bonus(hero, target)
-	damage += passive_bonus
+	var damage := base_damage + passive_bonus
+	if critical:
+		damage *= 2
 	target.hp = maxi(0, int(target.hp) - damage)
 	var attack_event := {
 		"type": "hero_attack",
@@ -441,12 +452,46 @@ func _perform_hero_attack(hero: Dictionary, target: Dictionary, decision: Dictio
 		"decision_reason": String(decision.get("reason", "")),
 		"decision_score": float(decision.get("score", 0.0))
 	}
+	if rpg_critical_enabled:
+		attack_event["critical_roll"] = critical_roll
+		attack_event["critical_threshold"] = critical_threshold
+		if critical:
+			attack_event["critical"] = true
 	if passive_bonus > 0:
 		attack_event["passive_bonus"] = passive_bonus
 		attack_event["passive_id"] = "ability_colossus_slayer"
 	battle_event.emit(attack_event)
 	if int(target.hp) == 0:
 		battle_event.emit({"type": "enemy_defeated", "target": String(target.name)})
+
+# Порог критического удара d20: 20 по умолчанию, ниже при пассивке
+# ability_improved_critical (эффект critical_range из каталога). Принимаются
+# только значения из whitelist каталога (15..20); берётся минимальный порог.
+func _critical_threshold(hero: Dictionary) -> int:
+	var threshold := 20
+	var passives: Variant = _passive_state_of(hero)
+	if typeof(passives) != TYPE_DICTIONARY:
+		return threshold
+	for entry in (passives as Dictionary).values():
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue
+		var effects: Variant = (entry as Dictionary).get("effects", [])
+		if typeof(effects) != TYPE_ARRAY:
+			continue
+		for effect in (effects as Array):
+			if typeof(effect) != TYPE_DICTIONARY:
+				continue
+			var effect_dict: Dictionary = effect
+			if String(effect_dict.get("type", "")) != "critical_range":
+				continue
+			var amount: Variant = effect_dict.get("amount", 0)
+			var is_integral: bool = typeof(amount) == TYPE_INT or (typeof(amount) == TYPE_FLOAT and is_finite(float(amount)) and float(amount) == floor(float(amount)))
+			if not is_integral:
+				continue
+			var value := int(amount)
+			if value >= 15 and value <= 20 and value < threshold:
+				threshold = value
+	return threshold
 
 func _passive_state_of(hero: Dictionary) -> Variant:
 	if not rpg_abilities_enabled:

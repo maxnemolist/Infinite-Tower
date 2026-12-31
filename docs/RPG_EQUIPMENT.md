@@ -39,5 +39,5 @@
 
 - Предметы задаются в `data/heroes.json` (`rpg.equipment`, `rpg.inventory`), UI выбора/смены экипировки отсутствует.
 - `trinket` не даёт боевых эффектов; свойства оружия (`properties`), типы урона и сопротивления монстров не учитываются; `defense` — плоское значение, AC/d20-модель не вводилась (TD-43). Инвентарь и применение расходников (`item_restoration_draught`) вынесены в отдельный срез — `docs/RPG_INVENTORY_CONSUMABLES.md`.
-- `improved_critical`/`favored_enemy`/`arcane_recovery`, AC/состояния/заклинания и остальные классы в бою не подключены (TD-43; активные и пассивные способности — `docs/RPG_COMBAT_ADAPTATION.md`); UI-блок «RPG-профиль» выполнен в TD-41 (`docs/RPG_UI_PROFILE.md`); ASI/рост характеристик — TD-42; враги линейны — TD-22.
+- `favored_enemy`/`arcane_recovery`, AC/состояния/заклинания и остальные классы в бою не подключены (TD-43; активные и пассивные способности, критические удары d20 — `docs/RPG_COMBAT_ADAPTATION.md`); UI-блок «RPG-профиль» выполнен в TD-41 (`docs/RPG_UI_PROFILE.md`); ASI/рост характеристик — TD-42; враги линейны — TD-22.
 - Остаток этапа 5 (выбор/смена экипировки, расход вне боя, свойства/типы урона) — TD-44; инвентарь `hero.rpg.inventory` и расходники в бою — `docs/RPG_INVENTORY_CONSUMABLES.md`.
