@@ -1,0 +1,18 @@
+# Godot generated files
+.godot/
+.import/
+.export/
+export.cfg
+export_presets.cfg
+
+# IDE/editor
+.vscode/
+.idea/
+*.tmp
+*.bak
+
+# Local saves and secrets
+*.local
+.env
+.env.*
+!.env.example
