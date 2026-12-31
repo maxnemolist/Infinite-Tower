@@ -24,6 +24,7 @@ func _run_tests() -> void:
 	_test_defeat_result()
 	_test_custom_rules_applied()
 	_test_hero_events_include_decision()
+	_test_solo_and_group_scaling()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -41,6 +42,95 @@ func _record_event(event: Dictionary) -> void:
 
 func _record_finished(victory: bool) -> void:
 	_finished_results.append(victory)
+
+# Одиночный старт: сольные этажи 1..solo_floor_limit масштабируют врагов
+# только для отряда из одного героя; старые правила без solo-полей и отряды
+# больше одного героя используют групповые формулы; после рубежа неполный
+# отряд (меньше 5) получает меньше врагов.
+func _test_solo_and_group_scaling() -> void:
+	var solo_rules := {
+		"solo_floor_limit": 2,
+		"solo_enemy_count": 1,
+		"solo_enemy_hp_base": 40,
+		"solo_enemy_hp_per_floor": 10,
+		"solo_enemy_attack_base": 5,
+		"solo_enemy_attack_per_floor": 1,
+		"solo_enemy_defense_base": 1,
+		"solo_enemy_defense_per_floor": 1
+	}
+	var one: Array[Dictionary] = [_make_hero("hero_a", "Одиночка", 100, 20, 5)]
+	var battle_floor_1 = BattleScript.new(1)
+	battle_floor_1.setup(one, 1, solo_rules)
+	_check(battle_floor_1.enemies.size() == 1, "solo scaling: one enemy on solo floor 1 (got %d)" % battle_floor_1.enemies.size())
+	if battle_floor_1.enemies.size() == 1:
+		_check(int(battle_floor_1.enemies[0]["hp"]) == 50 and int(battle_floor_1.enemies[0]["attack"]) == 6 and int(battle_floor_1.enemies[0]["defense"]) == 2, "solo scaling: floor 1 solo enemy stats")
+	var battle_floor_2 = BattleScript.new(2)
+	battle_floor_2.setup(one, 2, solo_rules)
+	_check(battle_floor_2.enemies.size() == 1, "solo scaling: one enemy on solo floor 2")
+	if battle_floor_2.enemies.size() == 1:
+		_check(int(battle_floor_2.enemies[0]["hp"]) == 60 and int(battle_floor_2.enemies[0]["attack"]) == 7 and int(battle_floor_2.enemies[0]["defense"]) == 3, "solo scaling: floor 2 solo enemy stats")
+	# Этаж после рубежа: групповые характеристики, число врагов уменьшено по размеру отряда.
+	var battle_floor_3_solo_party = BattleScript.new(3)
+	battle_floor_3_solo_party.setup(one, 3, solo_rules)
+	_check(battle_floor_3_solo_party.enemies.size() == 1, "group scaling: one-hero party on floor 3 gets a single enemy (got %d)" % battle_floor_3_solo_party.enemies.size())
+	if battle_floor_3_solo_party.enemies.size() == 1:
+		_check(int(battle_floor_3_solo_party.enemies[0]["hp"]) == 55 + 11 * 3, "group scaling: floor 3 uses group hp formula (%d)" % int(battle_floor_3_solo_party.enemies[0]["hp"]))
+		_check(int(battle_floor_3_solo_party.enemies[0]["attack"]) == 8 + 3, "group scaling: floor 3 uses group attack formula")
+	# Отряд из 5 героев на сольном этаже (старый сейв): сольное масштабирование не применяется.
+	var five: Array[Dictionary] = []
+	for index in range(5):
+		five.append(_make_hero("h00%d" % (index + 1), "Герой %d" % (index + 1), 100, 20, 5))
+	var legacy_floor_1 = BattleScript.new(4)
+	legacy_floor_1.setup(five, 1, solo_rules)
+	_check(legacy_floor_1.enemies.size() == 3, "legacy: five-hero party keeps group enemy count on floor 1 (got %d)" % legacy_floor_1.enemies.size())
+	if legacy_floor_1.enemies.size() == 3:
+		_check(int(legacy_floor_1.enemies[0]["hp"]) == 55 + 11, "legacy: five-hero party keeps group hp formula")
+	var group_floor_3_five = BattleScript.new(5)
+	group_floor_3_five.setup(five, 3, solo_rules)
+	_check(group_floor_3_five.enemies.size() == 4, "group: full party floor 3 keeps four enemies")
+	var four: Array[Dictionary] = []
+	for index in range(4):
+		four.append(five[index])
+	var group_floor_3_four = BattleScript.new(6)
+	group_floor_3_four.setup(four, 3, solo_rules)
+	_check(group_floor_3_four.enemies.size() == 3, "group: party of four floor 3 gets three enemies (got %d)" % group_floor_3_four.enemies.size())
+	var group_floor_6_five = BattleScript.new(7)
+	group_floor_6_five.setup(five, 6, solo_rules)
+	_check(group_floor_6_five.enemies.size() == 5, "group: full party floor 6 has five enemies (got %d)" % group_floor_6_five.enemies.size())
+	if group_floor_6_five.enemies.size() == 5:
+		_check(int(group_floor_6_five.enemies[0]["hp"]) == 55 + 11 * 6, "group: full party floor 6 uses group hp formula")
+	# Правила без solo-полей: поведение как раньше даже для одного героя.
+	var default_floor_1 = BattleScript.new(8)
+	default_floor_1.setup(one, 1)
+	_check(default_floor_1.enemies.size() == 3, "default rules: no solo scaling without solo_floor_limit")
+	if default_floor_1.enemies.size() == 3:
+		_check(int(default_floor_1.enemies[0]["hp"]) == 55 + 11, "default rules: group hp formula for one hero")
+	# Частично заданные solo-правила: отсутствующие solo-поля берут безопасные встроенные значения.
+	var partial_solo_rules := {"solo_floor_limit": 2}
+	var partial_floor_1 = BattleScript.new(9)
+	partial_floor_1.setup(one, 1, partial_solo_rules)
+	_check(partial_floor_1.enemies.size() == 1, "partial solo rules: one enemy on solo floor")
+	if partial_floor_1.enemies.size() == 1:
+		_check(int(partial_floor_1.enemies[0]["hp"]) == 55 + 11 and int(partial_floor_1.enemies[0]["attack"]) == 8 + 1 and int(partial_floor_1.enemies[0]["defense"]) == 2 + 1, "partial solo rules: built-in solo fallbacks applied")
+	var partial_floor_3 = BattleScript.new(10)
+	partial_floor_3.setup(one, 3, partial_solo_rules)
+	_check(partial_floor_3.enemies.size() == 1, "partial solo rules: after limit single hero gets scaled group count")
+	if partial_floor_3.enemies.size() == 1:
+		_check(int(partial_floor_3.enemies[0]["hp"]) == 55 + 11 * 3, "partial solo rules: after limit uses group hp formula")
+	# Отряд из 2 и 3 героев после рубежа: число врагов уменьшается на (5 - размер отряда).
+	var two: Array[Dictionary] = [five[0], five[1]]
+	var group_floor_3_two = BattleScript.new(11)
+	group_floor_3_two.setup(two, 3, solo_rules)
+	_check(group_floor_3_two.enemies.size() == 1, "group: party of two floor 3 gets one enemy (got %d)" % group_floor_3_two.enemies.size())
+	var three: Array[Dictionary] = [five[0], five[1], five[2]]
+	var group_floor_3_three = BattleScript.new(12)
+	group_floor_3_three.setup(three, 3, solo_rules)
+	_check(group_floor_3_three.enemies.size() == 2, "group: party of three floor 3 gets two enemies (got %d)" % group_floor_3_three.enemies.size())
+	# Пустой отряд не падает при сольном масштабировании.
+	var empty_party: Array[Dictionary] = []
+	var empty_battle = BattleScript.new(13)
+	empty_battle.setup(empty_party, 1, solo_rules)
+	_check(empty_battle.enemies.size() == 1, "solo scaling: empty party does not crash setup")
 
 func _make_hero(id: String, hero_name: String, hp: int, attack: int, defense: int) -> Dictionary:
 	return {
@@ -303,5 +393,6 @@ func _test_custom_rules_applied() -> void:
 	_check(battle.hero_damage_spread == 3 and battle.enemy_damage_spread == 2, "custom rules: default spreads restored")
 	if battle.enemies.size() == 3:
 		var fallback_enemy: Dictionary = battle.enemies[0]
-		# Fallback-константы синхронизированы с `data/battle_rules.json` (этап 17; hp_per_floor 10→12 — этап 21; 12→11 — этап 27).
-		_check(int(fallback_enemy.get("hp", 0)) == 66 and int(fallback_enemy.get("attack", 0)) == 9 and int(fallback_enemy.get("defense", 0)) == 3, "custom rules: fallback enemy stats match battle_rules")
+		# Встроенные fallback-константы `BattleManager` для правил без полей (55/11/8/1):
+		# актуальные данные `data/battle_rules.json` передают свои значения (hp_per_floor 13 и др.).
+		_check(int(fallback_enemy.get("hp", 0)) == 66 and int(fallback_enemy.get("attack", 0)) == 9 and int(fallback_enemy.get("defense", 0)) == 3, "custom rules: fallback enemy stats use built-in constants")

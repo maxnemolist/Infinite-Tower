@@ -8,12 +8,24 @@ const VICTORY_XP_PER_FLOOR := 30
 func victory_gold_reward(floor_number: int, rules: Dictionary = {}) -> int:
 	var base_gold := _rule_int(rules, "reward_base_gold", BASE_VICTORY_GOLD)
 	var per_floor := _rule_int(rules, "reward_gold_per_floor", VICTORY_GOLD_PER_FLOOR)
-	return base_gold + maxi(1, floor_number) * per_floor
+	var reward := base_gold + maxi(1, floor_number) * per_floor
+	if _is_solo_floor(floor_number, rules):
+		reward += maxi(0, _rule_int(rules, "solo_reward_gold_bonus", 0))
+	return reward
 
 func victory_xp_reward(floor_number: int, rules: Dictionary = {}) -> int:
 	var base_xp := _rule_int(rules, "reward_base_xp", BASE_VICTORY_XP)
 	var per_floor := _rule_int(rules, "reward_xp_per_floor", VICTORY_XP_PER_FLOOR)
-	return maxi(0, base_xp + maxi(1, floor_number) * per_floor)
+	var reward := maxi(0, base_xp + maxi(1, floor_number) * per_floor)
+	if _is_solo_floor(floor_number, rules):
+		reward += maxi(0, _rule_int(rules, "solo_reward_xp_bonus", 0))
+	return reward
+
+# Сольные этажи 1..solo_floor_limit: награда получает data-driven бонус
+# (нужен, чтобы одиночный старт копил на первый призыв и оставался в балансе).
+func _is_solo_floor(floor_number: int, rules: Dictionary) -> bool:
+	var solo_limit := _rule_int(rules, "solo_floor_limit", 0)
+	return solo_limit > 0 and floor_number >= 1 and floor_number <= solo_limit
 
 func apply_battle_result(heroes: Array[Dictionary], floor_number: int, gold: int, victory: bool, rules: Dictionary = {}) -> Dictionary:
 	for hero in heroes:

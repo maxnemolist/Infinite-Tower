@@ -52,7 +52,9 @@ func _apply_step(from_version: int, _root: Dictionary) -> Dictionary:
 			# Legacy saves without schema_version are normalized to v1 defaults by SaveManager.
 			return {"ok": true, "error": "", "step": "0->1"}
 		1:
-			# Schema v2 adds an optional hero.rpg block (RPG Identity). Legacy v1 heroes
-			# without rpg stay valid; SaveManager validates rpg only when it is present.
+			# Schema v2 adds an optional hero.rpg block (RPG Identity); later stages added
+			# optional root fields (gacha/missions/hub/guild_time, and solo-start starter_seed/solo_start)
+			# and optional hero fields (generation_seed/appearance). Legacy v1 saves without them
+			# stay valid (defaults); SaveManager validates each field only when present.
 			return {"ok": true, "error": "", "step": "1->2"}
 	return {"ok": false, "error": "нет миграции для schema_version: %d" % from_version, "step": ""}

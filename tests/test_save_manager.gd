@@ -39,6 +39,8 @@ func _run_tests() -> void:
 	_test_write_error_returns_false()
 	_test_damaged_primary_does_not_destroy_valid_backup()
 	_test_guild_time_roundtrip_and_defaults()
+	_test_starter_seed_and_solo_start()
+	_test_generated_hero_optional_fields()
 
 func _new_manager() -> SaveManagerScript:
 	return SaveManagerScript.new(_base_path)
@@ -132,6 +134,103 @@ func _test_save_and_load_roundtrip() -> void:
 			_check(String(first_hero.get("name", "")) == "Рейн", "roundtrip: hero name restored")
 			_check(int(first_hero.get("hp", 0)) == 145, "roundtrip: hero hp restored")
 			_check(typeof(first_hero.get("hp", null)) == TYPE_INT, "roundtrip: loaded hp is int")
+
+func _test_starter_seed_and_solo_start() -> void:
+	_cleanup()
+	# Аддитивные поля одиночного старта сохраняются и загружаются.
+	var manager = _new_manager()
+	var state := _make_state(1, 100)
+	state["starter_seed"] = 12345
+	state["solo_start"] = true
+	_check(manager.save_game(state), "solo start: save succeeds")
+	var loaded: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManagerScript.LOAD_OK, "solo start: load OK")
+	_check(int(loaded.get("starter_seed", -1)) == 12345 and typeof(loaded.get("starter_seed", null)) == TYPE_INT, "solo start: starter_seed restored as int")
+	_check(typeof(loaded.get("solo_start", null)) == TYPE_BOOL and bool(loaded.get("solo_start", false)), "solo start: solo_start restored")
+	# Старый сейв без полей получает 0/false.
+	_cleanup()
+	var legacy_raw := '{"version": 1, "schema_version": 2, "heroes": [{"id": "h001", "name": "Рейн", "class": "Воин", "level": 1, "hp": 145, "max_hp": 145, "attack": 22, "defense": 8, "alive": true, "xp": 0}], "floor": 2, "gold": 130}'
+	_write_raw(legacy_raw)
+	var legacy_loaded: Dictionary = manager.load_game()
+	_check(not legacy_loaded.is_empty(), "solo start legacy: payload without fields loads")
+	_check(int(legacy_loaded.get("starter_seed", -1)) == 0, "solo start legacy: starter_seed defaults to 0")
+	_check(typeof(legacy_loaded.get("solo_start", null)) == TYPE_BOOL and not bool(legacy_loaded.get("solo_start", true)), "solo start legacy: solo_start defaults to false")
+	# Некорректные типы/значения отклоняются без ослабления проверок.
+	var invalid_raw_payloads: Array[Dictionary] = []
+	var negative_seed := '{"version": 1, "schema_version": 2, "heroes": [{"id": "h001", "name": "Рейн", "class": "Воин", "level": 1, "hp": 145, "max_hp": 145, "attack": 22, "defense": 8, "alive": true, "xp": 0}], "floor": 1, "gold": 100, "starter_seed": -5}'
+	invalid_raw_payloads.append({"name": "negative starter_seed", "raw": negative_seed})
+	var fractional_seed := '{"version": 1, "schema_version": 2, "heroes": [{"id": "h001", "name": "Рейн", "class": "Воин", "level": 1, "hp": 145, "max_hp": 145, "attack": 22, "defense": 8, "alive": true, "xp": 0}], "floor": 1, "gold": 100, "starter_seed": 1.5}'
+	invalid_raw_payloads.append({"name": "fractional starter_seed", "raw": fractional_seed})
+	var string_seed := '{"version": 1, "schema_version": 2, "heroes": [{"id": "h001", "name": "Рейн", "class": "Воин", "level": 1, "hp": 145, "max_hp": 145, "attack": 22, "defense": 8, "alive": true, "xp": 0}], "floor": 1, "gold": 100, "starter_seed": "123"}'
+	invalid_raw_payloads.append({"name": "string starter_seed", "raw": string_seed})
+	var string_solo_flag := '{"version": 1, "schema_version": 2, "heroes": [{"id": "h001", "name": "Рейн", "class": "Воин", "level": 1, "hp": 145, "max_hp": 145, "attack": 22, "defense": 8, "alive": true, "xp": 0}], "floor": 1, "gold": 100, "solo_start": "true"}'
+	invalid_raw_payloads.append({"name": "string solo_start", "raw": string_solo_flag})
+	var numeric_solo_flag := '{"version": 1, "schema_version": 2, "heroes": [{"id": "h001", "name": "Рейн", "class": "Воин", "level": 1, "hp": 145, "max_hp": 145, "attack": 22, "defense": 8, "alive": true, "xp": 0}], "floor": 1, "gold": 100, "solo_start": 1}'
+	invalid_raw_payloads.append({"name": "numeric solo_start", "raw": numeric_solo_flag})
+	for case in invalid_raw_payloads:
+		_cleanup()
+		_write_raw(String(case["raw"]))
+		var invalid_manager = _new_manager()
+		var result: Dictionary = invalid_manager.load_game()
+		_check(result.is_empty(), "solo start invalid (%s): rejected on load" % String(case["name"]))
+		_check(invalid_manager.last_load_status != SaveManagerScript.LOAD_OK, "solo start invalid (%s): non-OK status" % String(case["name"]))
+	_cleanup()
+	var invalid_state_manager = _new_manager()
+	var invalid_state := _make_state(1, 100)
+	invalid_state["solo_start"] = "yes"
+	_check(not invalid_state_manager.save_game(invalid_state), "solo start invalid: non-bool solo_start rejected on save")
+	var invalid_seed_state := _make_state(1, 100)
+	invalid_seed_state["starter_seed"] = -1
+	_check(not invalid_state_manager.save_game(invalid_seed_state), "solo start invalid: negative starter_seed rejected on save")
+
+func _test_generated_hero_optional_fields() -> void:
+	_cleanup()
+	# Валидные необязательные поля сгенерированного героя сохраняются и нормализуются.
+	var manager = _new_manager()
+	var state := _make_state(1, 100)
+	var hero: Dictionary = (state["heroes"] as Array)[0]
+	hero["rarity"] = "R"
+	hero["generation_seed"] = 12345
+	hero["appearance"] = {"hair": "каштановые", "eyes": "зелёные", "build": "крепкая", "feature": "шрам на брови", "height_cm": 180}
+	_check(manager.save_game(state), "hero fields: valid generated hero fields accepted (%s)" % manager.last_save_error)
+	var loaded: Dictionary = manager.load_game()
+	var loaded_hero: Dictionary = ((loaded.get("heroes", []) as Array)[0] as Dictionary)
+	_check(String(loaded_hero.get("rarity", "")) == "R", "hero fields: rarity preserved")
+	_check(int(loaded_hero.get("generation_seed", 0)) == 12345 and typeof(loaded_hero.get("generation_seed", null)) == TYPE_INT, "hero fields: generation_seed normalized to int")
+	var loaded_appearance: Dictionary = loaded_hero.get("appearance", {})
+	_check(String(loaded_appearance.get("hair", "")) == "каштановые" and int(loaded_appearance.get("height_cm", 0)) == 180, "hero fields: appearance preserved")
+	_check(typeof(loaded_appearance.get("height_cm", null)) == TYPE_INT, "hero fields: appearance height normalized to int")
+	# Старые герои без этих полей остаются валидными.
+	_check(manager.save_game(_make_state(2, 120)), "hero fields: legacy hero without optional fields accepted")
+	# Некорректные значения отклоняются без ослабления проверок.
+	var invalid_cases: Array[Dictionary] = []
+	var bad_rarity := _make_state(1, 100)
+	((bad_rarity["heroes"] as Array)[0] as Dictionary)["rarity"] = "mythic"
+	invalid_cases.append({"name": "unknown rarity", "state": bad_rarity})
+	var bad_rarity_type := _make_state(1, 100)
+	((bad_rarity_type["heroes"] as Array)[0] as Dictionary)["rarity"] = 7
+	invalid_cases.append({"name": "non-string rarity", "state": bad_rarity_type})
+	var bad_seed := _make_state(1, 100)
+	((bad_seed["heroes"] as Array)[0] as Dictionary)["generation_seed"] = -1
+	invalid_cases.append({"name": "negative generation_seed", "state": bad_seed})
+	var fractional_seed := _make_state(1, 100)
+	((fractional_seed["heroes"] as Array)[0] as Dictionary)["generation_seed"] = 1.5
+	invalid_cases.append({"name": "fractional generation_seed", "state": fractional_seed})
+	var bad_appearance := _make_state(1, 100)
+	((bad_appearance["heroes"] as Array)[0] as Dictionary)["appearance"] = {"hair": "", "eyes": "серые", "build": "крепкая", "feature": "шрам", "height_cm": 175}
+	invalid_cases.append({"name": "empty appearance field", "state": bad_appearance})
+	var bad_height := _make_state(1, 100)
+	((bad_height["heroes"] as Array)[0] as Dictionary)["appearance"] = {"hair": "русые", "eyes": "серые", "build": "крепкая", "feature": "шрам", "height_cm": 10}
+	invalid_cases.append({"name": "appearance height out of range", "state": bad_height})
+	var unknown_appearance_field := _make_state(1, 100)
+	((unknown_appearance_field["heroes"] as Array)[0] as Dictionary)["appearance"] = {"hair": "русые", "eyes": "серые", "build": "крепкая", "feature": "шрам", "height_cm": 175, "extra": "x"}
+	invalid_cases.append({"name": "appearance unknown field", "state": unknown_appearance_field})
+	var non_dict_appearance := _make_state(1, 100)
+	((non_dict_appearance["heroes"] as Array)[0] as Dictionary)["appearance"] = "строка"
+	invalid_cases.append({"name": "appearance not object", "state": non_dict_appearance})
+	for case in invalid_cases:
+		var invalid_manager = _new_manager()
+		_check(not invalid_manager.save_game(case["state"]), "hero fields invalid (%s): rejected" % String(case["name"]))
 
 func _test_existing_v1_float_numbers_are_normalized() -> void:
 	_cleanup()

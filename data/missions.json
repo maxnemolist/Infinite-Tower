@@ -11,9 +11,30 @@
     {
       "id": "mission_floor_3",
       "title": "Третий рубеж",
-      "description": "Дойдите до третьего этажа Башни.",
+      "description": "Дойдите до третьего этажа Башни в одиночку.",
       "objective": {"type": "reach_floor", "required": 3},
       "rewards": {"gold": 60}
+    },
+    {
+      "id": "mission_solo_milestone",
+      "title": "Сольный рубеж",
+      "description": "Пройдите сольные этажи 1–5 и откройте гильдию: Круг Призыва, Шатёр отряда и Доску заказов.",
+      "objective": {"type": "reach_floor", "required": 6},
+      "rewards": {"gold": 80}
+    },
+    {
+      "id": "mission_first_summon",
+      "title": "Зов Башни",
+      "description": "После открытия гильдии призовите первого героя в Круге Призыва.",
+      "objective": {"type": "summon_heroes", "required": 1},
+      "rewards": {"gold": 60}
+    },
+    {
+      "id": "mission_party_of_three",
+      "title": "Собранный отряд",
+      "description": "Соберите отряд из трёх героев в Шатре отряда.",
+      "objective": {"type": "party_size", "required": 3},
+      "rewards": {"gold": 80}
     },
     {
       "id": "mission_guild_life",

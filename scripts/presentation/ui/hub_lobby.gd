@@ -25,6 +25,7 @@ const COLOR_ACCENT := Color("7ed8e8")
 const COLOR_GOLD := Color("f2c46d")
 const COLOR_TEXT := Color("e6eefc")
 const COLOR_MUTED := Color("8ea2c8")
+const COLOR_LOCKED := Color("6b7794")
 const COLOR_DARK := Color("0b1220")
 const LABEL_HEIGHT := 16.0
 
@@ -101,6 +102,8 @@ func set_hub_view(view: Dictionary) -> void:
 				"anchor_y": clampf(_safe_float(location.get("anchor_y", 0.5), 0.5), 0.0, 1.0),
 				"heroes_reside": bool(location.get("heroes_reside", false)),
 				"visited": bool(location.get("visited", false)),
+				"locked": bool(location.get("locked", false)),
+				"locked_hint": String(location.get("locked_hint", "")).strip_edges(),
 				"residents": residents
 			})
 	_locations = normalized
@@ -341,7 +344,10 @@ func _draw_markers(markers: Dictionary) -> void:
 		var radius := float(marker["radius"])
 		var selected := location_id == _selected_id
 		var visited := bool(location.get("visited", false))
+		var locked := bool(location.get("locked", false))
 		var border_color := COLOR_GOLD if selected else (COLOR_ACCENT if visited else COLOR_MUTED)
+		if locked and not selected:
+			border_color = COLOR_LOCKED
 		if selected:
 			draw_circle(center, radius + 7.0, Color(0.95, 0.77, 0.43, 0.22))
 		draw_circle(center, radius, Color(0.04, 0.07, 0.12, 0.88))
@@ -349,8 +355,11 @@ func _draw_markers(markers: Dictionary) -> void:
 		var icon := assets.icon_texture(String(location.get("icon", ""))) if assets != null else null
 		if icon != null:
 			var icon_size := radius * 1.15
-			draw_texture_rect(icon, Rect2(center - Vector2(icon_size, icon_size) * 0.5, Vector2(icon_size, icon_size)), false)
-		if visited and not selected:
+			var icon_alpha := 0.45 if locked and not selected else 1.0
+			draw_texture_rect(icon, Rect2(center - Vector2(icon_size, icon_size) * 0.5, Vector2(icon_size, icon_size)), false, Color(1, 1, 1, icon_alpha))
+		if locked:
+			_draw_lock_badge(center + Vector2(radius * 0.72, -radius * 0.72), 5.0)
+		elif visited and not selected:
 			draw_circle(center + Vector2(radius * 0.72, -radius * 0.72), 3.2, COLOR_GOLD)
 		if font != null:
 			var label_rect: Rect2 = marker["label_rect"]
@@ -359,9 +368,17 @@ func _draw_markers(markers: Dictionary) -> void:
 				label = location_id
 			var text := _fit_label(font, label, label_rect.size.x, label_font_size)
 			var label_color := COLOR_GOLD if selected else (COLOR_TEXT if visited else COLOR_MUTED)
+			if locked and not selected:
+				label_color = COLOR_LOCKED
 			var baseline := Vector2(label_rect.position.x, label_rect.position.y + 12.0)
 			draw_string(font, baseline + Vector2(1, 1), text, HORIZONTAL_ALIGNMENT_CENTER, label_rect.size.x, label_font_size, Color(0.02, 0.03, 0.06, 0.9))
 			draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_CENTER, label_rect.size.x, label_font_size, label_color)
+
+# Значок закрытой точки (замок): дужка и корпус.
+func _draw_lock_badge(center: Vector2, badge_radius: float) -> void:
+	draw_circle(center, badge_radius + 2.0, Color(0.02, 0.03, 0.06, 0.92))
+	draw_arc(center + Vector2(0.0, -badge_radius * 0.35), badge_radius * 0.55, PI, TAU, 12, COLOR_LOCKED, 1.6, true)
+	draw_rect(Rect2(center + Vector2(-badge_radius * 0.75, -badge_radius * 0.15), Vector2(badge_radius * 1.5, badge_radius * 1.15)), COLOR_LOCKED, true)
 
 # --- Ввод ---------------------------------------------------------------------
 

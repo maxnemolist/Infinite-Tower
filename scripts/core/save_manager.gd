@@ -15,6 +15,8 @@ const BACKUP_SUFFIX := ".bak"
 const TEMP_SUFFIX := ".tmp"
 
 const REQUIRED_HERO_FIELDS := ["id", "name", "class", "level", "hp", "max_hp", "attack", "defense", "alive", "xp"]
+const HERO_RARITIES := ["N", "R", "SR", "SSR"]
+const HERO_APPEARANCE_FIELDS := ["hair", "eyes", "build", "feature", "height_cm"]
 const MAX_PARTY_SIZE := 5
 const MAX_RESERVE_SIZE := 20
 const MAX_GACHA_BANNERS := 64
@@ -184,7 +186,9 @@ func _prepare_payload(state: Dictionary) -> Dictionary:
 		"hub": state.get("hub", _default_hub_state()),
 		"floor": state.get("floor", 1),
 		"gold": state.get("gold", 0),
-		"guild_time": state.get("guild_time", 0)
+		"guild_time": state.get("guild_time", 0),
+		"starter_seed": state.get("starter_seed", 0),
+		"solo_start": state.get("solo_start", false)
 	}
 	var result := _validate_payload(candidate)
 	if int(result["status"]) != LOAD_OK:
@@ -270,6 +274,20 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 		guild_time_value = int(root["guild_time"])
 		if guild_time_value < 0:
 			return _invalid("guild_time не может быть отрицательным")
+	# Одиночный старт (сольные этажи): необязательные аддитивные поля схемы v2.
+	# Старые сохранения без них получают 0/false и работают как раньше.
+	var starter_seed_value := 0
+	if root.has("starter_seed"):
+		if not _is_integral_number(root["starter_seed"]):
+			return _invalid("поле starter_seed должно быть целым числом")
+		starter_seed_value = int(root["starter_seed"])
+		if starter_seed_value < 0:
+			return _invalid("starter_seed не может быть отрицательным")
+	var solo_start_value := false
+	if root.has("solo_start"):
+		if typeof(root["solo_start"]) != TYPE_BOOL:
+			return _invalid("поле solo_start должно быть bool")
+		solo_start_value = bool(root["solo_start"])
 	var metadata_result := _extract_metadata(root)
 	if not bool(metadata_result["ok"]):
 		return _invalid(String(metadata_result["error"]))
@@ -292,7 +310,9 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 			"hub": normalized_hub,
 			"floor": floor_value,
 			"gold": gold_value,
-			"guild_time": guild_time_value
+			"guild_time": guild_time_value,
+			"starter_seed": starter_seed_value,
+			"solo_start": solo_start_value
 		},
 		"error": ""
 	}
@@ -629,6 +649,30 @@ func _validate_hero(raw: Variant, index: int) -> Dictionary:
 	if not bool(life_result["ok"]):
 		return {"ok": false, "error": "у героя #%d некорректные данные личности: %s" % [index + 1, String(life_result["error"])], "hero": {}}
 	normalized["life"] = life_result["life"]
+	# Необязательные поля сгенерированного героя: редкость, seed генерации и
+	# внешность проверяются строго, чтобы повреждённый сейв не ломал UI.
+	if hero.has("rarity"):
+		if typeof(hero["rarity"]) != TYPE_STRING:
+			return {"ok": false, "error": "у героя #%d поле rarity должно быть строкой" % (index + 1), "hero": {}}
+		var rarity_text := String(hero["rarity"]).strip_edges()
+		if not HERO_RARITIES.has(rarity_text):
+			return {"ok": false, "error": "у героя #%d редкость должна быть одной из N/R/SR/SSR" % (index + 1), "hero": {}}
+		normalized["rarity"] = rarity_text
+	if hero.has("generation_seed"):
+		if not _is_integral_number(hero["generation_seed"]):
+			return {"ok": false, "error": "у героя #%d поле generation_seed должно быть целым числом" % (index + 1), "hero": {}}
+		var generation_seed_value := int(hero["generation_seed"])
+		if generation_seed_value < 0:
+			return {"ok": false, "error": "у героя #%d generation_seed не может быть отрицательным" % (index + 1), "hero": {}}
+		normalized["generation_seed"] = generation_seed_value
+	if hero.has("appearance"):
+		if hero["appearance"] == null:
+			normalized.erase("appearance")
+		else:
+			var appearance_result := _validate_hero_appearance(hero["appearance"], index)
+			if not bool(appearance_result["ok"]):
+				return {"ok": false, "error": String(appearance_result["error"]), "hero": {}}
+			normalized["appearance"] = appearance_result["appearance"]
 	if hero.has("rpg") and hero["rpg"] != null:
 		var catalogs := _get_rpg_catalogs()
 		if catalogs.is_empty():
@@ -640,6 +684,26 @@ func _validate_hero(raw: Variant, index: int) -> Dictionary:
 	else:
 		normalized.erase("rpg")
 	return {"ok": true, "error": "", "hero": normalized}
+
+func _validate_hero_appearance(raw: Variant, index: int) -> Dictionary:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "у героя #%d поле appearance должно быть объектом" % (index + 1), "appearance": {}}
+	var source: Dictionary = raw
+	for key in source.keys():
+		if not HERO_APPEARANCE_FIELDS.has(String(key)):
+			return {"ok": false, "error": "у героя #%d appearance: неизвестное поле %s" % [index + 1, String(key)], "appearance": {}}
+	var appearance := {}
+	for field in ["hair", "eyes", "build", "feature"]:
+		if typeof(source.get(field, null)) != TYPE_STRING or String(source[field]).strip_edges().is_empty():
+			return {"ok": false, "error": "у героя #%d appearance.%s должен быть непустой строкой" % [index + 1, field], "appearance": {}}
+		appearance[field] = String(source[field]).strip_edges()
+	if not _is_integral_number(source.get("height_cm", null)):
+		return {"ok": false, "error": "у героя #%d appearance.height_cm должен быть целым числом" % (index + 1), "appearance": {}}
+	var height := int(source["height_cm"])
+	if height < 50 or height > 250:
+		return {"ok": false, "error": "у героя #%d appearance.height_cm должен быть в диапазоне 50..250" % (index + 1), "appearance": {}}
+	appearance["height_cm"] = height
+	return {"ok": true, "error": "", "appearance": appearance}
 
 func _get_rpg_catalogs() -> Dictionary:
 	# Cache only successful catalog loads; a failed load is retried on the next call.

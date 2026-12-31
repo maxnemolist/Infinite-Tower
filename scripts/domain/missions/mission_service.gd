@@ -6,7 +6,7 @@ extends RefCounted
 ## и RNG; контент заданий и состояние передаются словарями, вход не мутируется.
 ## Состояние: `{"progress": {mission_id: int}, "claimed": {mission_id: true}}`.
 
-const OBJECTIVE_TYPES := ["win_battles", "reach_floor", "guild_days", "explore_successes"]
+const OBJECTIVE_TYPES := ["win_battles", "reach_floor", "guild_days", "explore_successes", "summon_heroes", "party_size"]
 
 func default_state() -> Dictionary:
 	return {"progress": {}, "claimed": {}}
@@ -68,6 +68,11 @@ func normalize_state(raw: Variant) -> Dictionary:
 # - `{"type": "guild_day", "days": int >= 1, "explore_successes": int >= 0}` —
 #   прожитые дни гильдии: `guild_days` +days, `explore_successes` +число
 #   успешных проверок разведки.
+# - `{"type": "summon_result", "count": int >= 1}` — успешный призыв героев:
+#   `summon_heroes` +count (число призывов);
+# - `{"type": "roster_update", "party_size": int >= 1, "reserve_size": int >= 0}` —
+#   изменение состава отряда: `party_size` — максимум из прогресса и размера
+#   отряда (`reserve_size` необязателен, проверяется тип).
 # Прогресс не уменьшается, ограничен `required`, уже полученные награды
 # (`claimed`) не дают прогресса повторно. Возвращает
 # `{ok, reason, event_type, changed, state, progressed[], completed[]}`;
@@ -96,6 +101,8 @@ func apply_event(missions: Array, state: Variant, event: Variant) -> Dictionary:
 	var victory_floor := 0
 	var guild_days := 0
 	var explore_successes := 0
+	var summon_count := 0
+	var party_size := 0
 	match event_type:
 		"battle_victory":
 			var floor_value: Variant = event_source.get("floor", null)
@@ -115,6 +122,23 @@ func apply_event(missions: Array, state: Variant, event: Variant) -> Dictionary:
 					base["reason"] = "invalid_event"
 					return base
 				explore_successes = int(successes_value)
+		"summon_result":
+			var count_value: Variant = event_source.get("count", null)
+			if not _is_positive_int32(count_value):
+				base["reason"] = "invalid_event"
+				return base
+			summon_count = int(count_value)
+		"roster_update":
+			var party_value: Variant = event_source.get("party_size", null)
+			if not _is_positive_int32(party_value):
+				base["reason"] = "invalid_event"
+				return base
+			party_size = int(party_value)
+			if event_source.has("reserve_size"):
+				var reserve_value: Variant = event_source.get("reserve_size", null)
+				if not _is_nonneg_int32(reserve_value):
+					base["reason"] = "invalid_event"
+					return base
 		_:
 			base["reason"] = "invalid_event"
 			return base
@@ -149,6 +173,12 @@ func apply_event(missions: Array, state: Variant, event: Variant) -> Dictionary:
 			"explore_successes":
 				if explore_successes > 0 and old_progress < required:
 					new_progress = mini(required, old_progress + explore_successes)
+			"summon_heroes":
+				if event_type == "summon_result" and summon_count > 0 and old_progress < required:
+					new_progress = mini(required, old_progress + summon_count)
+			"party_size":
+				if event_type == "roster_update" and party_size > old_progress:
+					new_progress = mini(required, party_size)
 		if new_progress <= old_progress:
 			continue
 		progress_map[mission_id] = new_progress

@@ -88,9 +88,32 @@ func _templates() -> Dictionary:
 		result[String(hero.get("id", ""))] = hero
 	return result
 
+# Legacy-состояние (старый сейв): 5 фиксированных героев, гильдия открыта.
+# Новая игра (solo start) создаёт одного сгенерированного героя и блокирует
+# операции состава до этажа 6.
+func _apply_legacy_party(session: GameSession) -> void:
+	var party: Array[Dictionary] = HeroContentLoader.new().load_starting_party()
+	session.heroes.clear()
+	for hero in party:
+		session.heroes.append(hero.duplicate(true))
+	session.reserve.clear()
+	session.solo_start = false
+	session.starter_seed = 0
+	session.floor_number = 1
+	session.gold = 100
+
 func _new_session() -> GameSession:
 	_cleanup()
 	var session = GameSession.new(TEST_PATH)
+	session.new_game_seed = 424242
+	session.load_or_create()
+	_apply_legacy_party(session)
+	return session
+
+func _new_solo_session() -> GameSession:
+	_cleanup()
+	var session = GameSession.new(TEST_PATH)
+	session.new_game_seed = 424242
 	session.load_or_create()
 	return session
 
@@ -126,6 +149,7 @@ func _run_tests() -> void:
 	_test_collection_view_details_and_copy()
 	_test_collection_view_malformed_fields()
 	_test_persistence_roundtrip()
+	_test_solo_start_defaults_and_guild_lock()
 
 # --- Форматтер --------------------------------------------------------------
 
@@ -215,7 +239,8 @@ func _test_formatter_failure_labels() -> void:
 		"hero_already_in_party": "герой уже в отряде",
 		"hero_already_in_reserve": "герой уже в резерве",
 		"duplicate_hero_id": "обнаружены дублирующиеся id героев",
-		"same_hero": "нельзя заменить героя им же"
+		"same_hero": "нельзя заменить героя им же",
+		"guild_locked": "сначала пройдите сольные этажи"
 	}
 	for reason in expected.keys():
 		_check(formatter.failure_label(String(reason)) == String(expected[reason]), "labels: %s" % String(reason))
@@ -563,3 +588,37 @@ func _test_persistence_roundtrip() -> void:
 	_check(manager.last_load_status == SaveManagerScript.LOAD_OK, "persist: save file valid")
 	_check(_ids(loaded.get("heroes", [])) == ["h001", "h003", "h004", "h002"], "persist: final party persisted")
 	_check(_ids(loaded.get("reserve", [])) == ["g103", "h005", "g101"], "persist: final reserve persisted")
+
+# --- Новая игра: один сгенерированный герой, гильдия закрыта ----------------
+
+func _test_solo_start_defaults_and_guild_lock() -> void:
+	var session = _new_solo_session()
+	_check(session.heroes.size() == 1, "solo: new game has one generated hero (got %d)" % session.heroes.size())
+	_check(session.reserve.is_empty(), "solo: reserve empty on new game")
+	_check(session.solo_start and session.starter_seed == 424242, "solo: solo flag and injected seed")
+	_check(session.floor_number == 1 and session.gold == 100, "solo: floor 1 and 100 gold")
+	_check(session.is_guild_locked(), "solo: guild locked at start")
+	if session.heroes.size() != 1:
+		return
+	var starter_id := String(session.heroes[0].get("id", ""))
+	_check(starter_id.begins_with("hero_") and starter_id.length() == 13, "solo: generated starter id format (%s)" % starter_id)
+	_check(not ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"].has(starter_id), "solo: starter not from fixed roster")
+	var view: Array = session.get_collection_view()
+	_check(view.size() == 1 and String((view[0] as Dictionary).get("hero_id", "")) == starter_id and String((view[0] as Dictionary).get("location", "")) == "party", "solo: collection shows single starter in party")
+	# Операции состава закрыты до открытия гильдии и не меняют состояние.
+	var before := _snapshot(session)
+	var demote: Dictionary = session.demote_party_hero(starter_id)
+	_check(not bool(demote.get("ok", true)) and String(demote.get("reason", "")) == "guild_locked", "solo: demote refused with guild_locked")
+	var promote: Dictionary = session.promote_reserve_hero("any")
+	_check(not bool(promote.get("ok", true)) and String(promote.get("reason", "")) == "guild_locked", "solo: promote refused with guild_locked")
+	var swap: Dictionary = session.swap_reserve_and_party("a", "b")
+	_check(not bool(swap.get("ok", true)) and String(swap.get("reason", "")) == "guild_locked", "solo: swap refused with guild_locked")
+	_check(_snapshot(session) == before, "solo: refused roster operations do not mutate")
+	# После пяти побед (этаж 6) гильдия открывается: отказы уже не guild_locked.
+	for _i in range(5):
+		session.apply_battle_result(true, {})
+	_check(session.floor_number == 6 and not session.is_guild_locked(), "solo: guild unlocked at floor 6")
+	var after_unlock_demote: Dictionary = session.demote_party_hero(starter_id)
+	_check(String(after_unlock_demote.get("reason", "")) == "party_too_small", "solo: demote after unlock passes lock check (got %s)" % String(after_unlock_demote.get("reason", "")))
+	var after_unlock_promote: Dictionary = session.promote_reserve_hero("any")
+	_check(String(after_unlock_promote.get("reason", "")) == "reserve_hero_not_found", "solo: promote after unlock passes lock check (got %s)" % String(after_unlock_promote.get("reason", "")))

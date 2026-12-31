@@ -2,6 +2,7 @@ extends SceneTree
 
 const SaveManager = preload("res://scripts/core/save_manager.gd")
 const GameSession = preload("res://scripts/application/game_session.gd")
+const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 const EventLogFormatter = preload("res://scripts/presentation/event_log_formatter.gd")
 
 const TEST_DIR := "user://rpg_persistence_tests"
@@ -37,6 +38,7 @@ func _run_tests() -> void:
 	_test_game_session_keeps_existing_rpg()
 	_test_game_session_unknown_hero_has_no_rpg()
 	_test_new_session_has_rpg_and_roundtrip()
+	_test_legacy_party_has_rpg_and_roundtrip()
 	_test_v2_save_without_inventory()
 	_test_game_session_consumes_inventory()
 	_test_restock_inventory()
@@ -127,6 +129,20 @@ func _legacy_hero(hero_id: String = "h001") -> Dictionary:
 
 func _state(hero: Dictionary) -> Dictionary:
 	return {"heroes": [hero], "floor": 1, "gold": 100, "guild_time": 0}
+
+func _legacy_party() -> Array[Dictionary]:
+	return HeroContentLoader.new().load_starting_party()
+
+# Legacy (pre solo-start) session state: 5 fixed content heroes and unlocked guild.
+func _legacy_session():
+	var session = GameSession.new(TEST_PATH_SESSION)
+	session.load_or_create()
+	session.heroes.clear()
+	for hero in _legacy_party():
+		session.heroes.append(hero.duplicate(true))
+	session.solo_start = false
+	session.starter_seed = 0
+	return session
 
 func _test_save_manager_roundtrip_with_rpg() -> void:
 	_cleanup()
@@ -342,23 +358,59 @@ func _test_game_session_unknown_hero_has_no_rpg() -> void:
 func _test_new_session_has_rpg_and_roundtrip() -> void:
 	_cleanup()
 	var session = GameSession.new(TEST_PATH_SESSION)
+	session.new_game_seed = 424242
 	session.load_or_create()
-	_check(session.heroes.size() == 5, "new session: five content heroes")
+	_check(session.heroes.size() == 1, "new session: one generated starter hero")
+	_check(session.solo_start and session.starter_seed == 424242, "new session: solo start flag and injected seed")
+	var starter_id := ""
+	var starter_rpg: Dictionary = {}
+	if session.heroes.size() == 1:
+		var starter: Dictionary = session.heroes[0]
+		starter_id = String(starter.get("id", ""))
+		_check(starter_id.begins_with("hero_") and starter_id.length() == 13, "new session: generated hero id (%s)" % starter_id)
+		_check(starter_id != "h001", "new session: starter is not a fixed roster hero")
+		var raw_rpg: Variant = starter.get("rpg", null)
+		_check(typeof(raw_rpg) == TYPE_DICTIONARY and not (raw_rpg as Dictionary).is_empty(), "new session: starter has rpg")
+		if typeof(raw_rpg) == TYPE_DICTIONARY:
+			starter_rpg = raw_rpg
+			_check(not String(starter_rpg.get("class_id", "")).is_empty() and not String(starter_rpg.get("race_id", "")).is_empty(), "new session: starter rpg has class and race")
+		_check(starter.has("life") and not (starter.get("life", {}) as Dictionary).is_empty(), "new session: starter has life")
+	_check(session.save_progress(), "new session: save with rpg succeeds")
+	var saved := _read_json(TEST_PATH_SESSION)
+	_check(int(saved.get("schema_version", 0)) == 2, "new session: schema 2 on disk")
+	_check(bool(saved.get("solo_start", false)) and int(saved.get("starter_seed", 0)) == 424242, "new session: solo start flag and seed saved")
+	var reloaded = GameSession.new(TEST_PATH_SESSION)
+	reloaded.load_or_create()
+	_check(reloaded.heroes.size() == 1, "new session: one hero after reload")
+	_check(reloaded.solo_start and reloaded.starter_seed == 424242, "new session: solo start restored")
+	if reloaded.heroes.size() == 1 and not starter_rpg.is_empty():
+		_check(String(reloaded.heroes[0].get("id", "")) == starter_id, "new session: hero id survives save/load")
+		_check(String((reloaded.heroes[0].get("rpg", {}) as Dictionary).get("class_id", "")) == String(starter_rpg.get("class_id", "")), "new session: rpg survives save/load")
+		_check(String((reloaded.heroes[0].get("rpg", {}) as Dictionary).get("race_id", "")) == String(starter_rpg.get("race_id", "")), "new session: rpg race survives save/load")
+	_cleanup()
+
+func _test_legacy_party_has_rpg_and_roundtrip() -> void:
+	_cleanup()
+	var session = _legacy_session()
+	_check(session.heroes.size() == 5, "legacy party: five content heroes")
+	_check(not session.solo_start and session.starter_seed == 0, "legacy party: not a solo start")
 	var all_have_rpg := true
 	for hero in session.heroes:
 		if typeof(hero.get("rpg", null)) != TYPE_DICTIONARY or (hero.get("rpg", {}) as Dictionary).is_empty():
 			all_have_rpg = false
-	_check(all_have_rpg, "new session: every hero has rpg")
-	_check(String((session.heroes[0].get("rpg", {}) as Dictionary).get("class_id", "")) == "class_warrior", "new session: h001 class_warrior")
-	_check(session.save_progress(), "new session: save with rpg succeeds")
+	_check(all_have_rpg, "legacy party: every hero has rpg")
+	_check(String((session.heroes[0].get("rpg", {}) as Dictionary).get("class_id", "")) == "class_warrior", "legacy party: h001 class_warrior")
+	_check(session.save_progress(), "legacy party: save with rpg succeeds")
 	var saved := _read_json(TEST_PATH_SESSION)
-	_check(int(saved.get("schema_version", 0)) == 2, "new session: schema 2 on disk")
+	_check(int(saved.get("schema_version", 0)) == 2, "legacy party: schema 2 on disk")
+	_check(not bool(saved.get("solo_start", true)) and int(saved.get("starter_seed", -1)) == 0, "legacy party: legacy flags saved")
 	var reloaded = GameSession.new(TEST_PATH_SESSION)
 	reloaded.load_or_create()
-	_check(reloaded.heroes.size() == 5, "new session: five heroes after reload")
+	_check(reloaded.heroes.size() == 5, "legacy party: five heroes after reload")
+	_check(not reloaded.solo_start, "legacy party: legacy flag kept after reload")
 	if reloaded.heroes.size() == 5:
-		_check(String((reloaded.heroes[0].get("rpg", {}) as Dictionary).get("race_id", "")) == "race_human", "new session: rpg survives save/load")
-		_check(String((reloaded.heroes[1].get("rpg", {}) as Dictionary).get("race_id", "")) == "race_elf", "new session: h002 rpg survives")
+		_check(String((reloaded.heroes[0].get("rpg", {}) as Dictionary).get("race_id", "")) == "race_human", "legacy party: rpg survives save/load")
+		_check(String((reloaded.heroes[1].get("rpg", {}) as Dictionary).get("race_id", "")) == "race_elf", "legacy party: h002 rpg survives")
 	_cleanup()
 
 func _test_v2_save_without_inventory() -> void:
@@ -394,8 +446,7 @@ func _test_v2_save_without_inventory() -> void:
 
 func _test_game_session_consumes_inventory() -> void:
 	_cleanup()
-	var session = GameSession.new(TEST_PATH_SESSION)
-	session.load_or_create()
+	var session = _legacy_session()
 	var rules := {"reward_base_gold": 0, "reward_gold_per_floor": 0, "reward_base_xp": 0, "reward_xp_per_floor": 0}
 	_check(int(((session.heroes[0]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 1, "consume: h001 starts with 1 draught")
 	_check(int(((session.heroes[3]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 2, "consume: h004 starts with 2 draughts")
@@ -442,8 +493,7 @@ func _test_game_session_consumes_inventory() -> void:
 	_check((default_result.get("consumables_spent", []) as Array).is_empty() and int(((reloaded.heroes[1]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == untouched, "consume: default call without usage keeps inventory")
 	_cleanup()
 	# Fresh session: repeated calls consume again (documented "one call per battle" contract).
-	var repeat_session = GameSession.new(TEST_PATH_SESSION)
-	repeat_session.load_or_create()
+	var repeat_session = _legacy_session()
 	_check(int(((repeat_session.heroes[3]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 2, "consume repeat: fresh h004 has 2")
 	var first_repeat: Dictionary = repeat_session.apply_battle_result(true, rules, {"h004": {"item_restoration_draught": 1}})
 	var second_repeat: Dictionary = repeat_session.apply_battle_result(true, rules, {"h004": {"item_restoration_draught": 1}})
@@ -463,8 +513,7 @@ func _test_game_session_consumes_inventory() -> void:
 func _test_restock_inventory() -> void:
 	_cleanup()
 	var rules := {"reward_base_gold": 0, "reward_gold_per_floor": 0, "reward_base_xp": 0, "reward_xp_per_floor": 0}
-	var session = GameSession.new(TEST_PATH_SESSION)
-	session.load_or_create()
+	var session = _legacy_session()
 	for hero in session.heroes:
 		if hero.has("rpg") and typeof(hero["rpg"]) == TYPE_DICTIONARY:
 			(hero["rpg"] as Dictionary)["inventory"] = []
@@ -564,8 +613,7 @@ func _test_restock_inventory() -> void:
 	# 10) Порядок «списание → пополнение» в одном вызове (этаж 3): герой, потративший
 	# последний настой, получает новый; герой, у которого остался настой, — нет.
 	_cleanup()
-	var order_session = GameSession.new(TEST_PATH_SESSION)
-	order_session.load_or_create()
+	var order_session = _legacy_session()
 	order_session.floor_number = 3
 	var order_result: Dictionary = order_session.apply_battle_result(true, rules, {
 		"h001": {"item_restoration_draught": 1},
@@ -581,8 +629,7 @@ func _test_restock_inventory() -> void:
 	_check((order_session.heroes[3]["rpg"]["inventory"] as Array).size() == 1 and int(((order_session.heroes[3]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 1, "restock order: h004 keeps remaining draught")
 	# 11) Roundtrip выданного настоя через сохранение/загрузку.
 	_cleanup()
-	var roundtrip_session = GameSession.new(TEST_PATH_SESSION)
-	roundtrip_session.load_or_create()
+	var roundtrip_session = _legacy_session()
 	roundtrip_session.floor_number = 3
 	for hero in roundtrip_session.heroes:
 		(hero["rpg"] as Dictionary)["inventory"] = []
@@ -617,8 +664,7 @@ func _test_restock_inventory() -> void:
 
 func _test_purchase_inventory() -> void:
 	_cleanup()
-	var session = GameSession.new(TEST_PATH_SESSION)
-	session.load_or_create()
+	var session = _legacy_session()
 	# 1) Базовая покупка: h001 (1 настой) → 2, золото 100 → 50.
 	var buy1: Dictionary = session.buy_item("h001")
 	_check(bool(buy1.get("ok", false)) and String(buy1.get("reason", "")) == "", "purchase: basic buy ok")
@@ -752,8 +798,7 @@ func _test_purchase_inventory() -> void:
 	_check(int(((session.heroes[0]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 99, "purchase: unavailable catalogs keep inventory")
 	# 14) Roundtrip покупки через сохранение/загрузку.
 	_cleanup()
-	var roundtrip = GameSession.new(TEST_PATH_SESSION)
-	roundtrip.load_or_create()
+	var roundtrip = _legacy_session()
 	var roundtrip_buy: Dictionary = roundtrip.buy_item("h002")
 	_check(bool(roundtrip_buy.get("ok", false)) and roundtrip.gold == 50 and roundtrip.save_progress(), "purchase roundtrip: buy and save ok")
 	var reloaded = GameSession.new(TEST_PATH_SESSION)
@@ -766,8 +811,7 @@ func _test_purchase_inventory() -> void:
 func _test_item_transfer_sell_grant() -> void:
 	# 1) grant: выдача без оплаты.
 	_cleanup()
-	var grant_session = GameSession.new(TEST_PATH_SESSION)
-	grant_session.load_or_create()
+	var grant_session = _legacy_session()
 	var grant1: Dictionary = grant_session.grant_item("h001")
 	_check(bool(grant1.get("ok", false)) and String(grant1.get("reason", "")) == "", "grant: basic grant ok")
 	_check(String(grant1.get("hero_id", "")) == "h001" and String(grant1.get("hero_name", "")) == "Рейн", "grant: hero fields")
@@ -833,8 +877,7 @@ func _test_item_transfer_sell_grant() -> void:
 	_cleanup()
 
 	# 2) sell: продажа лечебного расходника за половину цены.
-	var sell_session = GameSession.new(TEST_PATH_SESSION)
-	sell_session.load_or_create()
+	var sell_session = _legacy_session()
 	var sell1: Dictionary = sell_session.sell_item("h004")
 	_check(bool(sell1.get("ok", false)) and String(sell1.get("reason", "")) == "", "sell: basic sell ok")
 	_check(String(sell1.get("hero_id", "")) == "h004" and String(sell1.get("hero_name", "")) == "Мира", "sell: hero fields")
@@ -910,8 +953,7 @@ func _test_item_transfer_sell_grant() -> void:
 	_cleanup()
 
 	# 3) transfer: передача между героями.
-	var transfer_session = GameSession.new(TEST_PATH_SESSION)
-	transfer_session.load_or_create()
+	var transfer_session = _legacy_session()
 	transfer_session.heroes[0]["id"] = " h001 "
 	var transfer1: Dictionary = transfer_session.transfer_item(" h001 ", " h002 ", " item_restoration_draught ", 1.0)
 	transfer_session.heroes[0]["id"] = "h001"
@@ -994,8 +1036,7 @@ func _test_item_transfer_sell_grant() -> void:
 	_cleanup()
 
 	# 4) Roundtrip: выдача, продажа и передача сохраняются и переживают загрузку.
-	var roundtrip = GameSession.new(TEST_PATH_SESSION)
-	roundtrip.load_or_create()
+	var roundtrip = _legacy_session()
 	var rt_grant: Dictionary = roundtrip.grant_item("h001", "item_restoration_draught", 1)
 	var rt_sell: Dictionary = roundtrip.sell_item("h002", "item_restoration_draught", 1)
 	var rt_transfer: Dictionary = roundtrip.transfer_item("h004", "h005", "item_restoration_draught", 1)

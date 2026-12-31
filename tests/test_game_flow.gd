@@ -1,6 +1,7 @@
 extends SceneTree
 
 const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
+const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 const SaveManagerScript = preload("res://scripts/core/save_manager.gd")
 const BattleManagerScript = preload("res://scripts/combat/battle_manager.gd")
 const RpgSkillCheckService = preload("res://scripts/domain/rpg/rpg_skill_check_service.gd")
@@ -50,6 +51,25 @@ func _load_saved() -> Dictionary:
 	var loaded: Dictionary = manager.load_game()
 	return loaded
 
+## Легаси-сохранение (без solo_start): прежний стартовый отряд из 5 героев
+## data/heroes.json и открытая гильдия — сценарии предметов/боя проверяют
+## прежнее поведение на полном отряде.
+func _write_legacy_save(floor_num: int = 1, gold_amount: int = 100) -> bool:
+	var heroes := HeroContentLoader.new().load_starting_party()
+	var payload := {
+		"version": 1,
+		"schema_version": 2,
+		"heroes": heroes,
+		"floor": floor_num,
+		"gold": gold_amount
+	}
+	var file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(JSON.stringify(payload))
+	file.close()
+	return true
+
 func _all_heroes_full(heroes: Array) -> bool:
 	for hero in heroes:
 		if int(hero.get("hp", -1)) != int(hero.get("max_hp", -2)):
@@ -66,6 +86,7 @@ func _first_damaged_hero(heroes: Array) -> bool:
 
 func _test_restock_ui() -> void:
 	_cleanup()
+	_write_legacy_save()
 	var scene: PackedScene = load("res://scenes/main.tscn")
 	_check(scene != null, "restock UI: main scene loads")
 	if scene == null:
@@ -137,6 +158,7 @@ func _test_restock_ui() -> void:
 
 func _test_purchase_ui() -> void:
 	_cleanup()
+	_write_legacy_save()
 	var scene: PackedScene = load("res://scenes/main.tscn")
 	_check(scene != null, "purchase UI: main scene loads")
 	if scene == null:
@@ -201,6 +223,7 @@ func _test_purchase_ui() -> void:
 
 func _test_item_ui() -> void:
 	_cleanup()
+	_write_legacy_save()
 	var scene: PackedScene = load("res://scenes/main.tscn")
 	_check(scene != null, "item UI: main scene loads")
 	if scene == null:
@@ -328,6 +351,7 @@ func _test_item_ui() -> void:
 
 func _test_consumable_persistence_ui() -> void:
 	_cleanup()
+	_write_legacy_save()
 	var scene: PackedScene = load("res://scenes/main.tscn")
 	_check(scene != null, "consumable UI: main scene loads")
 	if scene == null:
@@ -407,11 +431,51 @@ func _test_full_flow() -> void:
 	if scene == null:
 		return
 
+	# Новая игра (без сохранения): одиночный старт с одним сгенерированным
+	# героем и закрытой до этажа 5 гильдией.
+	_cleanup()
+	var solo_game = scene.instantiate()
+	solo_game.save_manager.save_path = SAVE_PATH
+	solo_game.session.new_game_seed = 424242
+	root.add_child(solo_game)
+	await process_frame
+	_check(solo_game.heroes.size() == 1, "flow: new game starts with exactly one generated hero (%d)" % solo_game.heroes.size())
+	_check(solo_game.session.reserve.is_empty() and solo_game.session.solo_start and solo_game.session.starter_seed == 424242, "flow: solo new game sets flags and injected seed")
+	var solo_hero: Dictionary = solo_game.heroes[0] if solo_game.heroes.size() == 1 else {}
+	var solo_id := String(solo_hero.get("id", ""))
+	var solo_fixed_ids := ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"]
+	_check(solo_id.begins_with("hero_") and solo_id.length() == 13 and not solo_fixed_ids.has(solo_id), "flow: new game starter is generated hero (%s)" % solo_id)
+	_check(["Воин", "Лучник", "Маг", "Поддержка", "Страж"].has(String(solo_hero.get("class", ""))), "flow: starter class is one of base classes (%s)" % String(solo_hero.get("class", "")))
+	_check(String(solo_hero.get("rarity", "")) == "N" or String(solo_hero.get("rarity", "")) == "R", "flow: starter rarity N or R (%s)" % String(solo_hero.get("rarity", "")))
+	_check(solo_hero.has("rpg") and solo_hero.has("life") and solo_hero.has("appearance"), "flow: starter has rpg, life and appearance")
+	_check(int(solo_game.floor_number) == 1 and int(solo_game.gold) == 100, "flow: solo new game starting floor and gold")
+	_check(solo_game.session.is_guild_locked(), "flow: solo new game has guild locked")
+	_check(solo_game.status_label.text == "Сольный этаж 1/5   •   Этаж 1   •   Золото 100   •   Гильдия: день 0", "flow: solo status caption (got '%s')" % solo_game.status_label.text)
+	_check(solo_game.summon_button.disabled and solo_game.summon_button.text == "Призвать героя (100) (после этажа 5)" and solo_game.summon_button.tooltip_text == "Откроется после этажа 5", "flow: solo summon disabled with lock caption (got '%s')" % solo_game.summon_button.text)
+	_check(solo_game.summon_multi_button.disabled and solo_game.summon_multi_button.text == "Призыв ×10 (900) (после этажа 5)" and solo_game.summon_multi_button.tooltip_text == "Откроется после этажа 5", "flow: solo multi summon lock caption (got '%s')" % solo_game.summon_multi_button.text)
+	_check(solo_game.claim_missions_button.disabled and solo_game.claim_missions_button.text == "Забрать награды (после этажа 5)" and solo_game.claim_missions_button.tooltip_text == "Откроется после этажа 5", "flow: solo claim disabled with lock caption (got '%s')" % solo_game.claim_missions_button.text)
+	_check(solo_game.promote_button.disabled and solo_game.promote_button.text == "Взять в отряд (после этажа 5)", "flow: solo promote disabled with lock caption (got '%s')" % solo_game.promote_button.text)
+	_check(solo_game.demote_button.disabled and solo_game.demote_button.text == "В резерв (после этажа 5)", "flow: solo demote disabled with lock caption (got '%s')" % solo_game.demote_button.text)
+	_check(solo_game.hero_container.get_child_count() == 1, "flow: solo new game renders one hero card")
+	_check(String(solo_game.session.summon_heroes().get("reason", "")) == "guild_locked", "flow: solo summon_heroes refused with guild_locked")
+	_check(String(solo_game.session.summon_heroes("", true).get("reason", "")) == "guild_locked", "flow: solo multi summon refused with guild_locked")
+	_check(String(solo_game.session.promote_reserve_hero(solo_id).get("reason", "")) == "guild_locked", "flow: solo promote refused with guild_locked")
+	_check(String(solo_game.session.demote_party_hero(solo_id).get("reason", "")) == "guild_locked", "flow: solo demote refused with guild_locked")
+	_check(String(solo_game.session.swap_reserve_and_party(solo_id, solo_id).get("reason", "")) == "guild_locked", "flow: solo swap refused with guild_locked")
+	_check(String(solo_game.session.claim_mission("mission_first_victory").get("reason", "")) == "guild_locked", "flow: solo claim_mission refused with guild_locked")
+	_check(String(solo_game.session.claim_completed_missions().get("reason", "")) == "guild_locked", "flow: solo claim_completed_missions refused with guild_locked")
+	solo_game.queue_free()
+	await process_frame
+	# Легаси-сохранение (без solo_start): прежний полный отряд из 5 героев,
+	# открытая гильдия и старые подписи.
+	_check(_write_legacy_save(), "flow: legacy save seeded")
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
 	root.add_child(game)
-	_check(game.heroes.size() == 5, "flow: starting party has 5 heroes")
+	_check(game.heroes.size() == 5, "flow: legacy starting party has 5 heroes")
+	_check(not game.session.solo_start and not game.session.is_guild_locked(), "flow: legacy save is not solo and guild unlocked")
 	_check(int(game.floor_number) == 1 and int(game.gold) == 100, "flow: starting floor and gold")
+	_check(game.status_label.text == "Этаж 1   •   Золото 100   •   Гильдия: день 0", "flow: legacy status caption unchanged (got '%s')" % game.status_label.text)
 	_check(not game.battle_running, "flow: battle is not running initially")
 	_check(not game.start_button.disabled, "flow: start enabled initially")
 	_check(game.pause_button.disabled and game.focus_button.disabled and game.speed_button.disabled, "flow: battle controls disabled initially")
@@ -543,7 +607,7 @@ func _test_full_flow() -> void:
 	_check(game.battle.finished, "flow: battle finished")
 	_check(not game.battle_running, "flow: battle_running reset after finish")
 	_check(int(game.floor_number) == 2, "flow: floor advanced after victory")
-	_check(int(game.gold) == 135, "flow: gold rewarded after victory")
+	_check(int(game.gold) == 175, "flow: gold rewarded after victory (35 base + 40 solo floor bonus)")
 	_check(_all_heroes_full(game.heroes), "flow: profile heroes restored after battle")
 	_check(not game.start_button.disabled, "flow: start enabled after battle")
 	_check(not game.guild_day_button.disabled, "flow: guild day enabled after battle")
@@ -553,17 +617,17 @@ func _test_full_flow() -> void:
 	_check(game.enemy_container.get_child_count() == 1, "flow: board cleared after finish")
 	_check(game.focus_button.text == "Тактический приказ", "flow: focus button text reset")
 	_check(game.log_box.get_parsed_text().contains("Победа"), "flow: victory logged")
-	_check(game.log_box.get_parsed_text().contains("Опыт отряда: +110"), "flow: xp reward logged")
+	_check(game.log_box.get_parsed_text().contains("Опыт отряда: +165"), "flow: xp reward logged (100 base + 45 per floor + 20 solo bonus)")
 
 	var saved_after := _load_saved()
-	_check(int(saved_after.get("floor", 0)) == 2 and int(saved_after.get("gold", 0)) == 135, "flow: post-battle save has progress")
+	_check(int(saved_after.get("floor", 0)) == 2 and int(saved_after.get("gold", 0)) == 175, "flow: post-battle save has progress")
 	var saved_heroes: Array = saved_after.get("heroes", [])
 	_check(saved_heroes.size() == 5 and _all_heroes_full(saved_heroes), "flow: post-battle save has restored heroes")
 	var all_xp_saved := true
 	for saved_hero in saved_heroes:
-		if typeof(saved_hero) != TYPE_DICTIONARY or int((saved_hero as Dictionary).get("xp", -1)) != 110:
+		if typeof(saved_hero) != TYPE_DICTIONARY or int((saved_hero as Dictionary).get("xp", -1)) != 165:
 			all_xp_saved = false
-	_check(all_xp_saved, "flow: post-battle save has xp 110 for all heroes")
+	_check(all_xp_saved, "flow: post-battle save has xp 165 for all heroes")
 
 	game.queue_free()
 	await process_frame
@@ -571,9 +635,9 @@ func _test_full_flow() -> void:
 	var reloaded = scene.instantiate()
 	reloaded.save_manager.save_path = SAVE_PATH
 	root.add_child(reloaded)
-	_check(int(reloaded.floor_number) == 2 and int(reloaded.gold) == 135, "flow: reload restores floor and gold")
+	_check(int(reloaded.floor_number) == 2 and int(reloaded.gold) == 175, "flow: reload restores floor and gold")
 	_check(reloaded.heroes.size() == 5 and _all_heroes_full(reloaded.heroes), "flow: reload restores heroes")
-	_check(reloaded.heroes.size() == 5 and int(reloaded.heroes[0].get("xp", -1)) == 110 and int(reloaded.heroes[0].get("level", 0)) == 1, "flow: reload restores xp and level")
+	_check(reloaded.heroes.size() == 5 and int(reloaded.heroes[0].get("xp", -1)) == 165 and int(reloaded.heroes[0].get("level", 0)) == 1, "flow: reload restores xp and level")
 	_check(not reloaded.battle_running, "flow: reloaded game is idle")
 	# Ожидаемая проверка разведки Лиры (день 1) считается тем же сервисом, без
 	# жёстких roll/total в тесте; строка журнала и золото сверяются динамически.
@@ -586,7 +650,7 @@ func _test_full_flow() -> void:
 	var expected_explore_total := int(expected_explore.get("total", 0))
 	var expected_explore_success := bool(expected_explore.get("success", false))
 	var expected_explore_reward := int(expected_explore.get("reward_gold", 0))
-	var expected_gold_after_guild := 135 + expected_explore_reward
+	var expected_gold_after_guild := 175 + expected_explore_reward
 	reloaded.guild_day_button.pressed.emit()
 	_check(reloaded.session.guild_time == 1, "flow: guild day simulated via input command")
 	_check(reloaded.status_label.text.contains("Гильдия: день 1"), "flow: guild day updated in status")

@@ -17,6 +17,9 @@ const ALLOWED_ICONS := ["hub", "hub_summon", "hub_tavern", "hub_merchant", "hub_
 const ROOT_FIELDS := ["schema_version", "hub", "locations"]
 const HUB_FIELDS := ["id", "name", "tagline"]
 const LOCATION_FIELDS := ["id", "name", "icon", "action", "description", "anchor_x", "anchor_y", "heroes_reside"]
+# Необязательное аддитивное поле: точка требует открытия гильдии (после
+# прохождения сольных этажей). Старые файлы без поля дают false.
+const OPTIONAL_LOCATION_FIELDS := ["requires_solo_clear"]
 
 var last_error := ""
 
@@ -105,7 +108,7 @@ func _normalize_location(raw: Variant, index: int) -> Dictionary:
 		return _location_fail("точка #%d не является объектом" % (index + 1))
 	var source: Dictionary = raw
 	for key in source.keys():
-		if not LOCATION_FIELDS.has(String(key)):
+		if not LOCATION_FIELDS.has(String(key)) and not OPTIONAL_LOCATION_FIELDS.has(String(key)):
 			return _location_fail("точка #%d: неизвестное поле %s" % [index + 1, String(key)])
 	for field in LOCATION_FIELDS:
 		if not source.has(field):
@@ -139,6 +142,11 @@ func _normalize_location(raw: Variant, index: int) -> Dictionary:
 		return _location_fail("точка %s: якоря anchor_x/anchor_y должны быть числами в диапазоне 0..1" % location_id)
 	if typeof(source["heroes_reside"]) != TYPE_BOOL:
 		return _location_fail("точка %s: heroes_reside должен быть bool" % location_id)
+	var requires_solo_clear := false
+	if source.has("requires_solo_clear") and source["requires_solo_clear"] != null:
+		if typeof(source["requires_solo_clear"]) != TYPE_BOOL:
+			return _location_fail("точка %s: requires_solo_clear должен быть bool" % location_id)
+		requires_solo_clear = bool(source["requires_solo_clear"])
 	return {
 		"ok": true,
 		"error": "",
@@ -150,7 +158,8 @@ func _normalize_location(raw: Variant, index: int) -> Dictionary:
 			"description": String(description_result["text"]),
 			"anchor_x": anchor_x,
 			"anchor_y": anchor_y,
-			"heroes_reside": bool(source["heroes_reside"])
+			"heroes_reside": bool(source["heroes_reside"]),
+			"requires_solo_clear": requires_solo_clear
 		}
 	}
 

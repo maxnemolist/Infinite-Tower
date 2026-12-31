@@ -24,6 +24,7 @@ func _init() -> void:
 
 func _run_tests() -> void:
 	_test_new_session_from_content()
+	_test_legacy_party_session_from_content()
 	_test_battle_results_and_save()
 	_test_reload_from_disk()
 	_test_corrupt_save_falls_back_to_new_game()
@@ -61,28 +62,72 @@ func _all_heroes_full(heroes: Array) -> bool:
 			return false
 	return true
 
+const FIXED_HERO_IDS := ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"]
+
+func _legacy_party() -> Array[Dictionary]:
+	return HeroContentLoader.new().load_starting_party()
+
+# Legacy (pre solo-start) session state: 5 content heroes and unlocked guild.
+func _legacy_session(path: String = TEST_PATH):
+	var session = GameSession.new(path)
+	session.load_or_create()
+	session.heroes.clear()
+	for hero in _legacy_party():
+		session.heroes.append(hero.duplicate(true))
+	session.solo_start = false
+	session.starter_seed = 0
+	return session
+
 func _test_new_session_from_content() -> void:
 	_cleanup()
 	var session = GameSession.new(TEST_PATH)
+	session.new_game_seed = 424242
 	session.load_or_create()
-	_check(session.heroes.size() == 5, "new session: 5 heroes loaded")
+	_check(session.heroes.size() == 1, "new session: one generated starter hero loaded")
 	_check(session.floor_number == 1 and session.gold == 100, "new session: default floor and gold")
 	_check(session.load_notice.is_empty(), "new session: no notice")
-	if session.heroes.size() == 5:
-		_check(String(session.heroes[0].get("id", "")) == "h001", "new session: first hero from data")
-		_check(String(session.heroes[0].get("rarity", "")) == "R", "new session: rarity from data")
-		_check(int(session.heroes[0].get("max_hp", 0)) == 145, "new session: normalized max_hp")
-		var life: Dictionary = session.heroes[0].get("life", {})
-		_check(int((life.get("personality", {}) as Dictionary).get("traits", {}).get("courage", -1)) == 82, "new session: personality loaded")
-		_check(int((life.get("state", {}) as Dictionary).get("mood", -1)) == 62, "new session: state loaded")
+	_check(session.solo_start and session.starter_seed == 424242, "new session: solo start flag and injected seed")
+	_check(session.reserve.is_empty(), "new session: reserve is empty")
+	if session.heroes.size() == 1:
+		var starter: Dictionary = session.heroes[0]
+		var starter_id := String(starter.get("id", ""))
+		_check(starter_id.begins_with("hero_") and starter_id.length() == 13, "new session: generated hero id (%s)" % starter_id)
+		_check(not FIXED_HERO_IDS.has(starter_id), "new session: starter is not from fixed roster")
+		_check(starter.has("rpg") and starter.has("life"), "new session: starter has rpg and life")
+		var life: Dictionary = starter.get("life", {})
+		_check(not (life.get("personality", {}) as Dictionary).is_empty(), "new session: starter personality generated")
+		_check(not (life.get("state", {}) as Dictionary).is_empty(), "new session: starter state generated")
 		var goals: Array = life.get("goals", [])
-		_check(goals.size() == 1 and String((goals[0] as Dictionary).get("id", "")) == "goal_rein_vanguard", "new session: goal loaded")
-		_check(int((goals[0] as Dictionary).get("progress", -1)) == 0, "new session: goal starts at 0")
+		_check(not goals.is_empty(), "new session: starter goals generated")
+		if not goals.is_empty():
+			_check(int((goals[0] as Dictionary).get("progress", -1)) == 0, "new session: starter goal starts at 0")
+
+func _test_legacy_party_session_from_content() -> void:
+	_cleanup()
+	var session = _legacy_session()
+	_check(session.heroes.size() == 5, "legacy session: 5 content heroes loaded")
+	_check(not session.solo_start and session.starter_seed == 0, "legacy session: not a solo start")
+	_check(not session.is_guild_locked(), "legacy session: guild unlocked")
+	_check(session.floor_number == 1 and session.gold == 100, "legacy session: default floor and gold")
+	if session.heroes.size() == 5:
+		_check(String(session.heroes[0].get("id", "")) == "h001", "legacy session: first hero from data")
+		_check(String(session.heroes[0].get("rarity", "")) == "R", "legacy session: rarity from data")
+		_check(int(session.heroes[0].get("max_hp", 0)) == 145, "legacy session: normalized max_hp")
+		var life: Dictionary = session.heroes[0].get("life", {})
+		_check(int((life.get("personality", {}) as Dictionary).get("traits", {}).get("courage", -1)) == 82, "legacy session: personality loaded")
+		_check(int((life.get("state", {}) as Dictionary).get("mood", -1)) == 62, "legacy session: state loaded")
+		var goals: Array = life.get("goals", [])
+		_check(goals.size() == 1 and String((goals[0] as Dictionary).get("id", "")) == "goal_rein_vanguard", "legacy session: goal loaded")
+		_check(int((goals[0] as Dictionary).get("progress", -1)) == 0, "legacy session: goal starts at 0")
+	_check(session.save_progress(), "legacy session: saves with legacy flag")
+	var reloaded = GameSession.new(TEST_PATH)
+	reloaded.load_or_create()
+	_check(reloaded.heroes.size() == 5 and not reloaded.solo_start, "legacy session: reload keeps five heroes and legacy flag")
+	_cleanup()
 
 func _test_battle_results_and_save() -> void:
 	_cleanup()
-	var session = GameSession.new(TEST_PATH)
-	session.load_or_create()
+	var session = _legacy_session()
 	session.heroes[0]["hp"] = 1
 	session.heroes[0]["alive"] = false
 	var victory: Dictionary = session.apply_battle_result(true)
@@ -114,8 +159,7 @@ func _test_battle_results_and_save() -> void:
 
 func _test_reload_from_disk() -> void:
 	_cleanup()
-	var first = GameSession.new(TEST_PATH)
-	first.load_or_create()
+	var first = _legacy_session()
 	first.apply_battle_result(true)
 	_check(first.save_progress(), "reload: first session saves")
 	var second = GameSession.new(TEST_PATH)
@@ -143,7 +187,10 @@ func _test_corrupt_save_falls_back_to_new_game() -> void:
 	session.floor_number = 5
 	session.gold = 300
 	session.load_or_create()
-	_check(session.heroes.size() == 5, "corrupt: starting party created")
+	_check(session.heroes.size() == 1 and session.solo_start and session.starter_seed > 0, "corrupt: single generated starter created")
+	if session.heroes.size() == 1:
+		var starter_id := String(session.heroes[0].get("id", ""))
+		_check(starter_id.begins_with("hero_") and not FIXED_HERO_IDS.has(starter_id), "corrupt: starter is generated, not fixed roster")
 	_check(session.floor_number == 1 and session.gold == 100, "corrupt: defaults restored")
 	_check(session.guild_time == 0, "corrupt: guild time reset to 0")
 	_check(not session.load_notice.is_empty(), "corrupt: notice prepared for UI")
@@ -151,8 +198,7 @@ func _test_corrupt_save_falls_back_to_new_game() -> void:
 
 func _test_party_initiatives() -> void:
 	_cleanup()
-	var session = GameSession.new(TEST_PATH)
-	session.load_or_create()
+	var session = _legacy_session()
 	session.heroes[0]["life"]["state"]["fatigue"] = 90
 	session.heroes[0]["life"]["state"]["stress"] = 90
 	var options: Array[Dictionary] = [
@@ -172,8 +218,7 @@ func _test_party_initiatives() -> void:
 
 func _test_guild_simulation() -> void:
 	_cleanup()
-	var session = GameSession.new(TEST_PATH)
-	session.load_or_create()
+	var session = _legacy_session()
 	session.heroes[0]["life"]["state"]["fatigue"] = 90
 	session.heroes[0]["life"]["state"]["stress"] = 90
 	var lira: Dictionary = session.heroes[1]
@@ -231,8 +276,7 @@ func _force_lira_explore(session) -> void:
 
 func _test_guild_skill_checks() -> void:
 	_cleanup()
-	var session = GameSession.new(TEST_PATH)
-	session.load_or_create()
+	var session = _legacy_session()
 	_force_lira_explore(session)
 	var gold_before: int = int(session.gold)
 	var report: Dictionary = session.simulate_guild_cycle(1)
@@ -257,8 +301,7 @@ func _test_guild_skill_checks() -> void:
 		_check(int(report.get("exploration_gold", -1)) == reward, "skill: report exploration gold")
 		_check(session.gold == gold_before + reward, "skill: session gold updated by reward")
 	# Детерминизм: новая сессия с теми же условиями даёт тот же бросок и золото.
-	var twin = GameSession.new(TEST_PATH)
-	twin.load_or_create()
+	var twin = _legacy_session()
 	_force_lira_explore(twin)
 	var twin_report: Dictionary = twin.simulate_guild_cycle(1)
 	var twin_checks: Array = twin_report.get("skill_checks", [])
@@ -291,8 +334,7 @@ func _test_guild_skill_checks() -> void:
 	_check(not bool(session.simulate_guild_cycle(0).get("ok", true)), "skill: invalid cycle still rejected")
 	# Два дня подряд: проверка на каждый день (время 1 и 2), золото — сумма наград.
 	_cleanup()
-	var two_session = GameSession.new(TEST_PATH)
-	two_session.load_or_create()
+	var two_session = _legacy_session()
 	_force_lira_explore(two_session)
 	var two_report: Dictionary = two_session.simulate_guild_cycle(2)
 	var two_checks: Array = two_report.get("skill_checks", [])
@@ -308,8 +350,7 @@ func _test_guild_skill_checks() -> void:
 	_check(two_session.gold == 100 + two_gold and int(two_report.get("exploration_gold", -1)) == two_gold, "skill: multi-cycle gold sum")
 	# Clamp золота по int32: отчётный exploration_gold — фактический прирост.
 	_cleanup()
-	var clamp_session = GameSession.new(TEST_PATH)
-	clamp_session.load_or_create()
+	var clamp_session = _legacy_session()
 	_force_lira_explore(clamp_session)
 	clamp_session.gold = 2147483640
 	var clamp_probe: Dictionary = clamp_session.rpg_skill_check_service.explore_check(clamp_session.heroes[1], clamp_session.get_rpg_catalogs(), 1)
@@ -319,8 +360,7 @@ func _test_guild_skill_checks() -> void:
 	_check(clamp_session.gold == 2147483640 + clamp_expected_gain and int(clamp_report.get("exploration_gold", -1)) == clamp_expected_gain, "skill: gold clamped at int32 with actual gain")
 	# Отсутствие game_time в событии: fallback на guild_time (день цикла).
 	_cleanup()
-	var fallback_session = GameSession.new(TEST_PATH)
-	fallback_session.load_or_create()
+	var fallback_session = _legacy_session()
 	fallback_session.guild_time = 3
 	var fake_report: Dictionary = {"events": [{"type": "explore", "hero_id": "h002"}]}
 	fallback_session._resolve_guild_skill_checks(fake_report)
@@ -346,8 +386,7 @@ func _force_training_hero(hero: Dictionary) -> void:
 
 func _test_guild_mira_training_and_fallback() -> void:
 	_cleanup()
-	var session = GameSession.new(TEST_PATH)
-	session.load_or_create()
+	var session = _legacy_session()
 	var mira: Dictionary = session.heroes[3]
 	_check(String(mira["id"]) == "h004", "mira: fourth hero is Mira")
 	_check(String((mira["life"]["goals"] as Array)[0]["trigger"]) == "training", "mira: content goal trigger is training")
@@ -362,8 +401,7 @@ func _test_guild_mira_training_and_fallback() -> void:
 	_check(String(mira_event.get("reason", "")) == "advances_goal", "mira: training driven by goal")
 	_check(String(mira_event.get("goal_id", "")) == "goal_mira_care", "mira: goal id reported")
 	_check(int((mira["life"]["goals"] as Array)[0]["progress"]) == 25, "mira: training progressed her goal by 25")
-	var fallback_session = GameSession.new(TEST_PATH)
-	fallback_session.load_or_create()
+	var fallback_session = _legacy_session()
 	fallback_session.guild_activities_loader = BrokenActivitiesLoader.new()
 	_check(fallback_session.guild_activities.is_empty(), "fallback: activities not loaded yet")
 	var fallback_report: Dictionary = fallback_session.simulate_guild_cycle(1)
@@ -373,8 +411,7 @@ func _test_guild_mira_training_and_fallback() -> void:
 
 func _test_legacy_mira_goal_migration() -> void:
 	_cleanup()
-	var session = GameSession.new(TEST_PATH)
-	session.load_or_create()
+	var session = _legacy_session()
 	var mira: Dictionary = session.heroes[3]
 	mira["life"]["goals"][0]["trigger"] = "shared_training"
 	_check(session.save_progress(), "legacy mira: old save written")
@@ -413,8 +450,7 @@ func _test_guild_time_backup_recovery() -> void:
 func _test_legacy_neutral_life_migrated() -> void:
 	_cleanup()
 	var model = CharacterLifeModel.new()
-	var session = GameSession.new(TEST_PATH)
-	session.load_or_create()
+	var session = _legacy_session()
 	session.heroes[0]["life"] = model.default_life()
 	var unknown_hero: Dictionary = session.heroes[1].duplicate(true)
 	unknown_hero["id"] = "legacy_x"
@@ -457,8 +493,7 @@ func _test_legacy_neutral_life_migrated() -> void:
 	_check(JSON.stringify(reloaded.heroes) == first_snapshot, "legacy neutral: migration idempotent")
 	_check(String((reloaded.heroes[4]["life"] as Dictionary)["goals"][0]["id"]) == "goal_bran_order", "legacy neutral: content goal for modified hero migrated")
 	_cleanup()
-	var edited = GameSession.new(TEST_PATH)
-	edited.load_or_create()
+	var edited = _legacy_session()
 	edited.heroes[0]["life"]["personality"]["traits"]["courage"] = 99
 	_check(edited.save_progress(), "legacy neutral: edited content save written")
 	var edited_loaded = GameSession.new(TEST_PATH)
@@ -476,8 +511,7 @@ class BrokenContentLoader:
 func _test_legacy_migration_content_failure() -> void:
 	_cleanup()
 	var model = CharacterLifeModel.new()
-	var seed_session = GameSession.new(TEST_PATH)
-	seed_session.load_or_create()
+	var seed_session = _legacy_session()
 	seed_session.heroes[0]["life"] = model.default_life()
 	_check(seed_session.save_progress(), "legacy failure: seed save written")
 	var session = GameSession.new(TEST_PATH)
@@ -495,8 +529,7 @@ func _test_legacy_migration_content_failure() -> void:
 
 func _test_guild_activities_accessor() -> void:
 	_cleanup()
-	var session = GameSession.new(TEST_PATH)
-	session.load_or_create()
+	var session = _legacy_session()
 	_check(session.guild_activities.is_empty(), "guild accessor: activities lazy before first use")
 	var activities: Array[Dictionary] = session.get_guild_activities()
 	_check(activities.size() == 5, "guild accessor: five activities loaded")
@@ -510,8 +543,7 @@ func _test_guild_activities_accessor() -> void:
 
 func _test_commander_actions() -> void:
 	_cleanup()
-	var session = GameSession.new(TEST_PATH)
-	session.load_or_create()
+	var session = _legacy_session()
 	session.guild_time = 3
 	var rein: Dictionary = session.heroes[0]
 	var mood_before := int(rein["life"]["state"]["mood"])

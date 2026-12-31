@@ -28,6 +28,7 @@ func _run() -> void:
 	await process_frame
 	_test_keys()
 	await _test_ui()
+	await _test_solo_ui()
 	_cleanup()
 	print("\nHeroCollectionUI tests: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
@@ -50,6 +51,13 @@ func _load_saved() -> Dictionary:
 	var manager = SaveManagerScript.new(SAVE_PATH)
 	var loaded: Dictionary = manager.load_game()
 	return loaded if manager.last_load_status == SaveManagerScript.LOAD_OK else {}
+
+# Legacy-сейв (старый формат без solo_start): 5 фиксированных героев, гильдия
+# открыта, операции состава доступны на любом этаже.
+func _write_legacy_save() -> bool:
+	var manager = SaveManagerScript.new(SAVE_PATH)
+	var party: Array[Dictionary] = HeroContentLoader.new().load_starting_party()
+	return manager.save_game({"heroes": party, "reserve": [], "floor": 1, "gold": 100})
 
 func _hero_ids(list: Array) -> Array:
 	var result := []
@@ -83,10 +91,12 @@ func _test_ui() -> void:
 	_check(scene != null, "ui: main scene loads")
 	if scene == null:
 		return
+	_check(_write_legacy_save(), "ui: legacy save pre-written")
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
 	root.add_child(game)
 	await process_frame
+	_check(not game.session.solo_start and not game.session.is_guild_locked(), "ui: legacy save loads unlocked")
 	# --- Исходное состояние: коллекция = отряд из 5 героев -------------------
 	_check(game.collection_container != null, "ui: collection container exists")
 	_check(game.collection_container.get_child_count() == 5, "ui: collection shows five party heroes")
@@ -286,4 +296,41 @@ func _test_ui() -> void:
 	reloaded._refresh_ui()
 	await process_frame
 	reloaded.queue_free()
+	await process_frame
+
+func _test_solo_ui() -> void:
+	_cleanup()
+	var scene: PackedScene = load("res://scenes/main.tscn")
+	_check(scene != null, "solo ui: main scene loads")
+	if scene == null:
+		return
+	var game = scene.instantiate()
+	game.save_manager.save_path = SAVE_PATH
+	game.session.new_game_seed = 424242
+	root.add_child(game)
+	await process_frame
+	_check(game.session.heroes.size() == 1 and game.session.solo_start, "solo ui: new game has one generated hero")
+	_check(game.session.is_guild_locked(), "solo ui: guild locked on new game")
+	var starter_id := String(game.session.heroes[0].get("id", "")) if not game.session.heroes.is_empty() else ""
+	_check(game.collection_container.get_child_count() == 1, "solo ui: collection shows single hero")
+	_check(game.hero_container.get_child_count() == 1, "solo ui: hero list shows single hero")
+	_check(game.collection_summary_label.text == "В отряде: 1 / 5   •   В резерве: 0 / 20   •   Всего героев: 1", "solo ui: collection summary (got '%s')" % game.collection_summary_label.text)
+	_check(game.selected_hero_id == starter_id, "solo ui: starter selected by default")
+	_check(game.promote_button.disabled and game.promote_button.text == "Взять в отряд (после этажа 5)", "solo ui: promote disabled with lock caption (%s)" % game.promote_button.text)
+	_check(game.promote_button.tooltip_text == "Откроется после этажа 5", "solo ui: promote tooltip explains lock")
+	_check(game.demote_button.disabled and game.demote_button.text == "В резерв (после этажа 5)", "solo ui: demote disabled with lock caption (%s)" % game.demote_button.text)
+	_check(game.demote_button.tooltip_text == "Откроется после этажа 5", "solo ui: demote tooltip explains lock")
+	_check(game.buy_button.disabled == false and game.praise_button.disabled == false, "solo ui: party actions available for starter in party")
+	# Команды состава закрыты гильдией и не меняют состояние.
+	var before := JSON.stringify({"heroes": game.session.heroes, "reserve": game.session.reserve})
+	game.log_box.clear()
+	game.input_adapter.send_command(InputAdapter.CMD_PROMOTE_RESERVE)
+	await process_frame
+	_check(game.log_box.get_parsed_text().contains("Не удалось взять героя в отряд: сначала пройдите сольные этажи"), "solo ui: promote command logs guild_locked reason")
+	game.log_box.clear()
+	game.input_adapter.send_command(InputAdapter.CMD_DEMOTE_PARTY)
+	await process_frame
+	_check(game.log_box.get_parsed_text().contains("Не удалось перевести героя в резерв: сначала пройдите сольные этажи"), "solo ui: demote command logs guild_locked reason")
+	_check(JSON.stringify({"heroes": game.session.heroes, "reserve": game.session.reserve}) == before, "solo ui: locked roster commands change nothing")
+	game.queue_free()
 	await process_frame

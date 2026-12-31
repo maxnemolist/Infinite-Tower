@@ -1,7 +1,10 @@
 extends SceneTree
 
 const EventLogFormatter = preload("res://scripts/presentation/event_log_formatter.gd")
+const HeroCollectionFormatter = preload("res://scripts/presentation/hero_collection_formatter.gd")
 const HeroLifeFormatter = preload("res://scripts/presentation/hero_life_formatter.gd")
+const HubFormatter = preload("res://scripts/presentation/hub_formatter.gd")
+const MissionFormatter = preload("res://scripts/presentation/mission_formatter.gd")
 
 var _passed := 0
 var _failed := 0
@@ -25,6 +28,7 @@ func _run_tests() -> void:
 	_test_event_log_purchase()
 	_test_event_log_item_operations()
 	_test_event_log_skill_check()
+	_test_solo_start_labels()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -439,6 +443,29 @@ func _test_event_log_conditions() -> void:
 	_check(formatter.format_battle_event({
 		"type": "hero_attack", "actor": "Рейн", "target": "Гоблин", "damage": 5, "attack_mode": "unknown"
 	}) == "[color=#9ed8ff]Рейн[/color] наносит 5 урона: Гоблин.", "conditions: unknown attack mode ignored")
+
+# Одиночный старт: подписи отказа `guild_locked` и подсказки закрытых точек хаба.
+func _test_solo_start_labels() -> void:
+	var event_formatter = EventLogFormatter.new()
+	_check(event_formatter.gacha_failure_label("guild_locked") == "сначала пройдите сольные этажи", "solo labels: gacha guild_locked")
+	var collection_formatter = HeroCollectionFormatter.new()
+	_check(collection_formatter.failure_label("guild_locked") == "сначала пройдите сольные этажи", "solo labels: collection guild_locked")
+	var mission_formatter = MissionFormatter.new()
+	_check(mission_formatter.failure_label("guild_locked") == "сначала пройдите сольные этажи", "solo labels: mission guild_locked")
+	var hub_formatter = HubFormatter.new()
+	_check(hub_formatter.locked_hint(5) == "Откроется после этажа 5", "solo labels: hub lock hint")
+	_check(hub_formatter.locked_hint(0) == "Откроется после этажа 1", "solo labels: hub lock hint clamps to 1")
+	var actions: Array[Dictionary] = hub_formatter.locked_actions(5)
+	_check(actions.size() == 1, "solo labels: one locked action")
+	if actions.size() == 1:
+		_check(String(actions[0].get("command", "x")).is_empty() and bool(actions[0].get("disabled", false)), "solo labels: locked action disabled and without command")
+		_check(String(actions[0].get("label", "")) == "Откроется после этажа 5", "solo labels: locked action label")
+	var location := {"description": "Мерцающий круг на площади."}
+	var locked_description: String = hub_formatter.format_locked_description(location, 5)
+	_check(locked_description.begins_with("Мерцающий круг на площади."), "solo labels: locked description keeps base text")
+	_check(locked_description.contains("Откроется после этажа 5."), "solo labels: locked description appends hint")
+	_check(hub_formatter.format_locked_description({}, 5).contains("Описание точки пока недоступно."), "solo labels: locked description fallback base text")
+	_check(hub_formatter.action_buttons("summon").size() == 2, "solo labels: normal summon actions unchanged")
 
 func _test_event_log_saving_throws() -> void:
 	var formatter = EventLogFormatter.new()

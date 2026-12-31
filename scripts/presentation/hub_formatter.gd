@@ -11,6 +11,7 @@ const FAILURE_LABELS := {
 	"location_not_found": "точка хаба не найдена",
 	"visited_limit": "достигнут предел отмеченных точек"
 }
+const LOCKED_ACTION_ICON := "lock"
 
 ## Кнопки действий точки хаба: семантическое действие из контента →
 ## список команд `InputAdapter` с подписями и иконками. Копия таблицы
@@ -123,3 +124,21 @@ func action_buttons(action: String) -> Array[Dictionary]:
 
 func failure_label(reason: String) -> String:
 	return String(FAILURE_LABELS.get(reason, reason))
+
+## Подпись закрытой гильдейской точки/кнопки до прохождения сольных этажей.
+func locked_hint(solo_floor_limit: int) -> String:
+	return "Откроется после этажа %d" % maxi(1, solo_floor_limit)
+
+## Кнопки закрытой точки: одна недоступная кнопка с понятной подписью.
+func locked_actions(solo_floor_limit: int) -> Array[Dictionary]:
+	return [{
+		"command": "",
+		"label": locked_hint(solo_floor_limit),
+		"icon": LOCKED_ACTION_ICON,
+		"disabled": true
+	}]
+
+## Описание закрытой точки: базовое описание и подсказка об открытии.
+func format_locked_description(location: Dictionary, solo_floor_limit: int) -> String:
+	var base := format_description(location)
+	return "%s\n%s." % [base, locked_hint(solo_floor_limit)]
