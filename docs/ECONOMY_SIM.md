@@ -69,7 +69,7 @@
 ## 6. Проверки
 
 - `tools/campaign_sim.gd` — exit 0: 20 seed (по умолчанию), `--seeds=100`, `--no-buy` (20/100), `--no-buy --no-guild`, `--no-guild`, `--seeds=2 --floors=3`, `--seeds=20 --floors=6`; валидация запуска: `--floors=1000` → exit 1 (ограничение формулы seed); `--check-only` скриптов — exit 0; повторный запуск с теми же аргументами даёт идентичный вывод (детерминизм).
-- Полный прогон автотестов игры на момент этапа 22 не менялся: 30 наборов — 4696 passed, 0 failed (`docs/DEVELOPMENT_WORKFLOW.md`); после этапов 23–24 — **4927 passed, 0 failed**; headless-сцена (обычная и 800x450) — exit 0.
+- Полный прогон автотестов игры на момент этапа 22 не менялся: 30 наборов — 4696 passed, 0 failed (`docs/DEVELOPMENT_WORKFLOW.md`); после этапов 23–24 — **4927 passed, 0 failed**; после этапа 25 (таблица прогрессии 1–20) — **5109 passed, 0 failed**; headless-сцена (обычная и 800x450) — exit 0.
 - `.uid` для `tools/campaign_sim.gd` и `tools/memory_save_repository.gd` созданы (`--editor --quit`).
 
 ## 7. Ограничения

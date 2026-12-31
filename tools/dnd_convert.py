@@ -1143,9 +1143,15 @@ def build_catalogs(source: Path) -> dict[str, bytes]:
     catalogs["monsters"] = _entry("monsters", monster_entries)
 
     # --- progression (XP thresholds, proficiency bonus, ASI, slots) ---
-    levels = []
+    # Полная таблица 1–20: XP-пороги и бонус мастерства — из XP_THRESHOLDS /
+    # PROFICIENCY_BONUS_BY_LEVEL источника DND_Master_AI, ячейки полных кастеров —
+    # из get_spell_slots (уровни ячеек 1–9). ASI-уровни 4/8/12/16/19 — правило среза
+    # (в engine/character/progression.py таблицы ASI нет; в источнике лишь
+    # упомянуты дополнительные ASI Fighter 6/14 и Rogue 10), проверяются ассертом.
+    progression_max_level = 20
     asi_levels = {4, 8, 12, 16, 19}
-    for level in range(1, 6):
+    levels = []
+    for level in range(1, progression_max_level + 1):
         slots = {}
         for class_id, source_class in (
             ("class_mage", CharacterClass.WIZARD),
@@ -1162,12 +1168,30 @@ def build_catalogs(source: Path) -> dict[str, bytes]:
                 "spell_slots": slots,
             }
         )
+    _assert(len(XP_THRESHOLDS) == 21 and len(PROFICIENCY_BONUS_BY_LEVEL) == 21, "source progression tables have 20 levels")
+    _assert(progression_max_level == len(XP_THRESHOLDS) - 1 == len(PROFICIENCY_BONUS_BY_LEVEL) - 1 == 20, "progression max level matches source tables")
     _assert(XP_THRESHOLDS[2] == 300 and XP_THRESHOLDS[5] == 6500, "XP thresholds")
-    _assert(PROFICIENCY_BONUS_BY_LEVEL[5] == 3, "proficiency bonus")
+    _assert(XP_THRESHOLDS[20] == 355000, "XP threshold 20")
+    _assert(PROFICIENCY_BONUS_BY_LEVEL[5] == 3 and PROFICIENCY_BONUS_BY_LEVEL[20] == 6, "proficiency bonus")
+    _assert(PROFICIENCY_BONUS_BY_LEVEL == [0, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6], "full proficiency bonus table")
+    _assert(len(levels) == 20 and levels[19]["level"] == 20, "progression table 1-20")
+    _assert(
+        [entry["level"] for entry in levels if entry["ability_score_improvement"]] == [4, 8, 12, 16, 19],
+        "ASI levels 4/8/12/16/19 (slice rule) exactly in table",
+    )
+    _assert(sum(1 for entry in levels if entry["ability_score_improvement"]) == 5, "exactly five ASI levels")
+    full_caster_20 = {"1": 4, "2": 3, "3": 3, "4": 3, "5": 3, "6": 2, "7": 2, "8": 1, "9": 1}
+    _assert(levels[19]["spell_slots"]["class_mage"] == full_caster_20, "mage level-20 slots full vector")
+    _assert(levels[19]["spell_slots"]["class_support"] == full_caster_20, "support level-20 slots full vector")
+    _assert(levels[0]["spell_slots"]["class_mage"] == {"1": 2} and levels[0]["spell_slots"]["class_support"] == {"1": 2}, "level-1 caster slots")
+    _assert(
+        all(levels[index]["spell_slots"]["class_mage"] == levels[index]["spell_slots"]["class_support"] for index in range(20)),
+        "both full casters share the same slot table",
+    )
     catalogs["progression"] = {
         "schema_version": CATALOG_SCHEMA_VERSION,
         "catalog": "progression",
-        "max_level": 5,
+        "max_level": progression_max_level,
         "levels": levels,
     }
 

@@ -184,7 +184,7 @@ func _test_custom_rules_multi_level_jump_and_max() -> void:
 	_check(int(((_find_hero(session, "h003")["rpg"] as Dictionary)["ability_scores"] as Dictionary).get("INT", 0)) == 17, "jump: h003 ASI applied to INT (spellcasting)")
 	_check(int(((_find_hero(session, "h004")["rpg"] as Dictionary)["ability_scores"] as Dictionary).get("WIS", 0)) == 17, "jump: h004 ASI applied to WIS (spellcasting)")
 	_check(int(((_find_hero(session, "h005")["rpg"] as Dictionary)["ability_scores"] as Dictionary).get("STR", 0)) == 17, "jump: h005 ASI applied to STR")
-	_check(int(h001_event.get("next_level_xp", -1)) == 0 and bool(h001_event.get("at_max_level", false)), "jump: h001 at max level")
+	_check(int(h001_event.get("next_level_xp", -1)) == 7500 and not bool(h001_event.get("at_max_level", true)), "jump: h001 level 5 not max, next remaining 7500")
 	_check(session.save_progress(), "jump: save at max level succeeds")
 	var reloaded = GameSession.new(TEST_PATH)
 	reloaded.load_or_create()
@@ -193,16 +193,32 @@ func _test_custom_rules_multi_level_jump_and_max() -> void:
 	_check(_abilities(_find_hero(reloaded, "h001")) == ["ability_second_wind", "ability_action_surge", "ability_improved_critical"], "jump reload: abilities persisted")
 	var mage_summary: Dictionary = reloaded.get_progression_summary("h003")
 	_check((mage_summary.get("spell_slots", {}) as Dictionary) == {"1": 4, "2": 3, "3": 2}, "jump reload: mage level 5 slots")
-	_check(int(mage_summary.get("proficiency_bonus", 0)) == 3 and bool(mage_summary.get("at_max_level", false)), "jump reload: mage PB 3 at max")
+	_check(int(mage_summary.get("proficiency_bonus", 0)) == 3 and not bool(mage_summary.get("at_max_level", true)) and int(mage_summary.get("next_level_xp", -1)) == 7500, "jump reload: mage PB 3, level 5 not max, next 7500")
 	var beyond_rules := {"reward_base_gold": 0, "reward_gold_per_floor": 0, "reward_base_xp": 500, "reward_xp_per_floor": 0}
 	var beyond: Dictionary = reloaded.apply_battle_result(true, beyond_rules)
-	_check(int(beyond.get("xp_reward", 0)) == 500 and int(beyond.get("level_ups", -1)) == 0, "max level: xp beyond cap does not level up")
+	_check(int(beyond.get("xp_reward", 0)) == 500 and int(beyond.get("level_ups", -1)) == 0, "level 5: 500 xp below level 6 threshold does not level up")
 	for hero in reloaded.heroes:
-		_check(int(hero.get("level", 0)) == 5 and int(hero.get("xp", 0)) == 7000, "max level: %s stays level 5 xp 7000" % String(hero.get("id", "")))
-	_check(reloaded.save_progress(), "max level: save with xp 7000 succeeds")
-	var reloaded_max = GameSession.new(TEST_PATH)
-	reloaded_max.load_or_create()
-	_check(int(reloaded_max.heroes[0].get("xp", 0)) == 7000 and int(reloaded_max.heroes[0].get("level", 0)) == 5, "max level reload: xp 7000 persisted")
+		_check(int(hero.get("level", 0)) == 5 and int(hero.get("xp", 0)) == 7000, "below threshold: %s stays level 5 xp 7000" % String(hero.get("id", "")))
+	_check(reloaded.save_progress(), "below threshold: save with xp 7000 succeeds")
+	var reloaded_mid = GameSession.new(TEST_PATH)
+	reloaded_mid.load_or_create()
+	_check(int(reloaded_mid.heroes[0].get("xp", 0)) == 7000 and int(reloaded_mid.heroes[0].get("level", 0)) == 5, "below threshold reload: xp 7000 persisted")
+	# Потолок 20: огромная награда доводит всех до уровня 20, сейв/загрузка сохраняют уровень и ASI.
+	var cap_rules := {"reward_base_gold": 0, "reward_gold_per_floor": 0, "reward_base_xp": 355000, "reward_xp_per_floor": 0}
+	var capped: Dictionary = reloaded_mid.apply_battle_result(true, cap_rules)
+	_check(int(capped.get("xp_reward", 0)) == 355000 and int(capped.get("level_ups", -1)) == 5 * 15, "cap: 355000 xp levels all five heroes to 20 (15 levels each)")
+	for hero in reloaded_mid.heroes:
+		_check(int(hero.get("level", 0)) == 20 and int(hero.get("xp", 0)) == 362000, "cap: %s reaches level 20 xp 362000" % String(hero.get("id", "")))
+	var h003_cap: Dictionary = _event_for(capped, "h003")
+	_check((h003_cap.get("asi_levels", []) as Array) == [8, 12, 16, 19], "cap: h003 gained ASI levels 8/12/16/19")
+	_check((h003_cap.get("ability_score_improvements", []) as Array).size() == 4 and int(h003_cap.get("next_level_xp", -1)) == 0 and bool(h003_cap.get("at_max_level", false)), "cap: four new ASIs applied, at max level 20")
+	_check(reloaded_mid.save_progress(), "cap: save at level 20 succeeds")
+	var reloaded_cap = GameSession.new(TEST_PATH)
+	reloaded_cap.load_or_create()
+	_check(int(reloaded_cap.heroes[0].get("level", 0)) == 20 and int(reloaded_cap.heroes[0].get("xp", 0)) == 362000, "cap reload: level 20 and xp persisted")
+	var cap_mage_summary: Dictionary = reloaded_cap.get_progression_summary("h003")
+	_check(int(cap_mage_summary.get("max_level", 0)) == 20 and bool(cap_mage_summary.get("at_max_level", false)) and int(cap_mage_summary.get("proficiency_bonus", 0)) == 6, "cap reload: mage summary max 20, PB 6")
+	_check(int((cap_mage_summary.get("spell_slots", {}) as Dictionary).get("9", 0)) == 1 and int((cap_mage_summary.get("spell_slots", {}) as Dictionary).get("1", 0)) == 4, "cap reload: mage level 20 spell slots")
 	_cleanup()
 
 func _test_broken_catalogs_skips_progression() -> void:

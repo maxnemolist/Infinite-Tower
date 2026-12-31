@@ -110,8 +110,8 @@
       "catalog": "progression",
       "file": "progression.json",
       "schema_version": 1,
-      "entry_count": 5,
-      "sha256": "64b44e3f1897fd52e4758ff403e29f8e60adeb145223f7feff145ff357d10b93"
+      "entry_count": 20,
+      "sha256": "5445d2237e03f28446680792e07d068ffc3568e3b85823efb86b8f8f6b7f8a7c"
     }
   ]
 }

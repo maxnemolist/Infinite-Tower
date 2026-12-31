@@ -1846,6 +1846,14 @@ func _test_spells() -> void:
 	(invalid_mage["rpg"] as Dictionary).erase("race_id")
 	_check(_combat.spell_state(invalid_mage, _catalogs).is_empty(), "spells state: invalid rpg empty")
 	_check(_combat.spell_state(mage, {}).is_empty(), "spells state: empty catalogs empty")
+	var expected_slots_20 := {"1": 4, "2": 3, "3": 3, "4": 3, "5": 3, "6": 2, "7": 2, "8": 1, "9": 1}
+	var mage20 := _hero_at_level("h003", 355000)
+	var mage20_state: Dictionary = _combat.spell_state(mage20, _catalogs)
+	_check((mage20_state.get("slots_max", {}) as Dictionary) == expected_slots_20 and (mage20_state.get("slots_remaining", {}) as Dictionary) == expected_slots_20, "spells state: level 20 mage slots 1..9 full vector")
+	var support20 := _hero_at_level("h004", 355000)
+	var support20_state: Dictionary = _combat.spell_state(support20, _catalogs)
+	_check((support20_state.get("slots_max", {}) as Dictionary) == expected_slots_20 and (support20_state.get("slots_remaining", {}) as Dictionary) == expected_slots_20, "spells state: level 20 support slots 1..9 full vector")
+	_check(int(mage20.get("level", 0)) == 20 and int(support20.get("level", 0)) == 20, "spells state: level 20 fixtures reached")
 	var bad_dice_catalog: Dictionary = _catalogs.duplicate(true)
 	for entry in (bad_dice_catalog["spells"] as Array):
 		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_ember_bolt":
