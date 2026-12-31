@@ -49,6 +49,8 @@ var pause_button: Button
 var speed_button: Button
 var guild_day_button: Button
 var buy_button: Button
+var sell_button: Button
+var transfer_button: Button
 var praise_button: Button
 var reprimand_button: Button
 var rest_button: Button
@@ -166,6 +168,10 @@ func _build_ui() -> void:
 	controls.add_child(guild_day_button)
 	buy_button = _make_button("Купить настой", InputAdapter.CMD_BUY_ITEM)
 	controls.add_child(buy_button)
+	sell_button = _make_button("Продать настой", InputAdapter.CMD_SELL_ITEM)
+	controls.add_child(sell_button)
+	transfer_button = _make_button("Передать настой", InputAdapter.CMD_TRANSFER_ITEM)
+	controls.add_child(transfer_button)
 	var commander_heading := Label.new()
 	commander_heading.text = "Влияние командира"
 	commander_heading.add_theme_color_override("font_color", Color("7ed8e8"))
@@ -213,6 +219,10 @@ func _on_command_requested(command: String, _payload: Dictionary = {}) -> void:
 			_on_guild_day()
 		InputAdapter.CMD_BUY_ITEM:
 			_on_buy_item()
+		InputAdapter.CMD_SELL_ITEM:
+			_on_sell_item()
+		InputAdapter.CMD_TRANSFER_ITEM:
+			_on_transfer_item()
 		InputAdapter.CMD_PRAISE:
 			_on_commander_action("praise")
 		InputAdapter.CMD_REPRIMAND:
@@ -245,8 +255,12 @@ func _refresh_controls() -> void:
 	speed_button.disabled = not battle_running
 	focus_button.disabled = not battle_running or (battle != null and battle.focus_order)
 	guild_day_button.disabled = battle_running
-	var hero_action_disabled := battle_running or _selected_hero().is_empty()
+	var selected_hero := _selected_hero()
+	var hero_action_disabled := battle_running or selected_hero.is_empty()
+	var selected_hero_id := String(selected_hero.get("id", "")).strip_edges()
 	buy_button.disabled = hero_action_disabled
+	sell_button.disabled = hero_action_disabled
+	transfer_button.disabled = hero_action_disabled or selected_hero_id.is_empty() or session.heroes.size() < 2 or _next_transfer_target_id(selected_hero_id).is_empty()
 	praise_button.disabled = hero_action_disabled
 	reprimand_button.disabled = hero_action_disabled
 	rest_button.disabled = hero_action_disabled
@@ -520,6 +534,66 @@ func _on_buy_item() -> void:
 		return
 	_append_log(event_log_formatter.format_item_purchased(result))
 	_on_save()
+
+func _on_sell_item() -> void:
+	if battle_running:
+		return
+	var selected := _selected_hero()
+	if selected.is_empty():
+		return
+	var result: Dictionary = session.sell_item(String(selected.get("id", "")), GameSession.CONSUMABLE_RESTOCK_ITEM_ID, 1)
+	if not bool(result.get("ok", false)):
+		_append_log("[color=#ff9d9d]Не удалось продать предмет: %s[/color]" % event_log_formatter.item_failure_label(String(result.get("reason", ""))))
+		_refresh_ui()
+		return
+	_append_log(event_log_formatter.format_item_sold(result))
+	_on_save()
+
+func _on_transfer_item() -> void:
+	if battle_running:
+		return
+	var selected := _selected_hero()
+	if selected.is_empty():
+		return
+	var from_id := String(selected.get("id", "")).strip_edges()
+	if from_id.is_empty():
+		_append_log("[color=#ff9d9d]Не удалось передать предмет: %s[/color]" % event_log_formatter.item_failure_label("hero_not_found"))
+		_refresh_ui()
+		return
+	var to_id := _next_transfer_target_id(from_id)
+	if to_id.is_empty():
+		_append_log("[color=#ff9d9d]Не удалось передать предмет: %s[/color]" % event_log_formatter.item_failure_label("target_hero_not_found"))
+		_refresh_ui()
+		return
+	var result: Dictionary = session.transfer_item(from_id, to_id, GameSession.CONSUMABLE_RESTOCK_ITEM_ID, 1)
+	if not bool(result.get("ok", false)):
+		_append_log("[color=#ff9d9d]Не удалось передать предмет: %s[/color]" % event_log_formatter.item_failure_label(String(result.get("reason", ""))))
+		_refresh_ui()
+		return
+	_append_log(event_log_formatter.format_item_transferred(result))
+	_on_save()
+
+# Получатель передачи — следующий герой отряда по порядку (по кругу) с непустым
+# id, отличный от источника; пустая строка, если подходящего героя нет.
+func _next_transfer_target_id(from_id: String) -> String:
+	var normalized_from := from_id.strip_edges()
+	if normalized_from.is_empty():
+		return ""
+	var source_index := -1
+	for index in range(session.heroes.size()):
+		var hero: Dictionary = session.heroes[index]
+		if String(hero.get("id", "")).strip_edges() == normalized_from:
+			source_index = index
+			break
+	if source_index < 0:
+		return ""
+	var count := session.heroes.size()
+	for offset in range(1, count):
+		var candidate: Dictionary = session.heroes[(source_index + offset) % count]
+		var candidate_id := String(candidate.get("id", "")).strip_edges()
+		if not candidate_id.is_empty() and candidate_id != normalized_from:
+			return candidate_id
+	return ""
 
 func _on_commander_action(action: String) -> void:
 	if battle_running:

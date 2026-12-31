@@ -12,6 +12,8 @@ const CMD_PRAISE := "praise"
 const CMD_REPRIMAND := "reprimand"
 const CMD_REST := "rest"
 const CMD_BUY_ITEM := "buy_item"
+const CMD_SELL_ITEM := "sell_item"
+const CMD_TRANSFER_ITEM := "transfer_item"
 
 const DEFAULT_KEY_BINDINGS := {
 	KEY_ENTER: CMD_START_BATTLE,
@@ -23,7 +25,9 @@ const DEFAULT_KEY_BINDINGS := {
 	KEY_1: CMD_PRAISE,
 	KEY_2: CMD_REPRIMAND,
 	KEY_3: CMD_REST,
-	KEY_B: CMD_BUY_ITEM
+	KEY_B: CMD_BUY_ITEM,
+	KEY_V: CMD_SELL_ITEM,
+	KEY_N: CMD_TRANSFER_ITEM
 }
 
 var key_bindings := {}
