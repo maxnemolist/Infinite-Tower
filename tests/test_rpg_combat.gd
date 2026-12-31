@@ -53,6 +53,8 @@ func _run_tests() -> void:
 	_test_warding_veil()
 	_test_arcane_recovery()
 	_test_forged_rpg_abilities_rejected()
+	_test_attack_rolls()
+	_test_attack_rolls_interactions()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -2987,3 +2989,226 @@ func _test_forged_rpg_abilities_rejected() -> void:
 	if forged_guardian_events.size() == 1:
 		var forged_guardian_heal := int((forged_guardian_events[0] as Dictionary).get("heal", 0))
 		_check(forged_guardian_heal >= 1 and forged_guardian_heal <= 8, "forged guardian: heal bounded by catalog dice (1d8)")
+
+func _test_attack_rolls() -> void:
+	var manager = BattleManager.new()
+	_check(not manager._attack_roll_hits(100, 0, 1), "attack rolls: natural 1 always misses")
+	_check(manager._attack_roll_hits(0, 1000, 20), "attack rolls: natural 20 always hits")
+	_check(not manager._attack_roll_hits(22, 3, 1), "attack rolls: natural 1 misses even with huge attack")
+	_check(manager._attack_roll_hits(22, 3, 2), "attack rolls: natural 2 with bonus hits")
+	_check(manager._attack_roll_hits(10, 5, 5), "attack rolls: exact threshold hits")
+	_check(not manager._attack_roll_hits(10, 5, 4), "attack rolls: one below threshold misses")
+	_check(manager._attack_roll_hits(0, 0, 10), "attack rolls: equal stats need 10")
+	_check(not manager._attack_roll_hits(0, 0, 9), "attack rolls: equal stats roll 9 misses")
+	var archer := _clone_hero("h002")
+	var base_event := _run_single_attack(archer, _combat_rules({"rpg_abilities_enabled": false}), 7)
+	_check(not base_event.is_empty() and not base_event.has("miss") and not base_event.has("attack_roll") and int(base_event.get("damage", 0)) > 0, "attack rolls: disabled rule keeps legacy hero attack event")
+	var attack_rules := _combat_rules({"rpg_abilities_enabled": false, "rpg_attack_rolls_enabled": true})
+	var miss_seed := 0
+	var miss_event := {}
+	for candidate in range(1, 300):
+		var candidate_event := _run_single_attack(archer, attack_rules, candidate)
+		if bool(candidate_event.get("miss", false)) and int(candidate_event.get("attack_roll", 0)) == 1:
+			miss_seed = candidate
+			miss_event = candidate_event
+			break
+	_check(miss_seed > 0, "attack rolls: found seed with natural 1")
+	_check(bool(miss_event.get("miss", false)) and int(miss_event.get("damage", -1)) == 0 and int(miss_event.get("attack_roll", 0)) == 1, "attack rolls: natural 1 misses with zero damage")
+	_check(int(miss_event.get("target_hp", 0)) == 1000, "attack rolls: miss keeps enemy hp")
+	var hit_seed := 0
+	var hit_event := {}
+	for candidate in range(1, 300):
+		var candidate_event := _run_single_attack(archer, attack_rules, candidate)
+		if not bool(candidate_event.get("miss", false)) and int(candidate_event.get("attack_roll", 0)) >= 2 and int(candidate_event.get("damage", 0)) > 0:
+			hit_seed = candidate
+			hit_event = candidate_event
+			break
+	_check(hit_seed > 0, "attack rolls: found hitting seed")
+	_check(not bool(hit_event.get("miss", false)) and int(hit_event.get("attack_roll", 0)) >= 2 and int(hit_event.get("damage", 0)) > 0, "attack rolls: hit carries attack_roll and damage")
+	_check(int(hit_event.get("target_hp", 0)) < 1000, "attack rolls: hit reduces enemy hp")
+	var weak_hero := _clone_hero("h002")
+	weak_hero["attack"] = 0
+	weak_hero["defense"] = 1000
+	var hard_rules := _combat_rules({"rpg_abilities_enabled": false, "rpg_attack_rolls_enabled": true, "enemy_defense_base": 1000})
+	var nat20_seed := 0
+	var nat20_event := {}
+	for candidate in range(1, 300):
+		var candidate_event := _run_single_attack(weak_hero, hard_rules, candidate)
+		if int(candidate_event.get("attack_roll", 0)) == 20:
+			nat20_seed = candidate
+			nat20_event = candidate_event
+			break
+	_check(nat20_seed > 0, "attack rolls: found seed with natural 20")
+	_check(not bool(nat20_event.get("miss", false)) and int(nat20_event.get("attack_roll", 0)) == 20, "attack rolls: natural 20 hits against overwhelming defense")
+	_check(int(nat20_event.get("damage", 0)) == 1 and int(nat20_event.get("target_hp", -1)) == 999, "attack rolls: natural 20 hit deals minimum damage 1")
+	var nat2_event := {}
+	for candidate in range(1, 300):
+		var candidate_event := _run_single_attack(weak_hero, hard_rules, candidate)
+		if int(candidate_event.get("attack_roll", 0)) == 2:
+			nat2_event = candidate_event
+			break
+	_check(not nat2_event.is_empty(), "attack rolls: found seed with natural 2")
+	_check(bool(nat2_event.get("miss", false)) and int(nat2_event.get("attack_roll", 0)) == 2 and int(nat2_event.get("damage", -1)) == 0, "attack rolls: roll 2 misses against overwhelming defense")
+	var tank := _clone_hero("h001")
+	tank["attack"] = 0
+	tank["defense"] = 1000
+	tank["hp"] = 500
+	tank["max_hp"] = 500
+	var enemy_rules := _combat_rules({"rpg_abilities_enabled": false, "rpg_attack_rolls_enabled": true, "enemy_attack_base": 0, "enemy_defense_base": 0, "enemy_hp_base": 1000})
+	var enemy_miss_found := false
+	var enemy_hit_found := false
+	var enemy_nat1_found := false
+	var enemy_miss_ok := true
+	var enemy_hit_ok := true
+	for candidate in range(1, 301):
+		var battle_data := _setup_battle([tank.duplicate(true)], enemy_rules, candidate, false)
+		var enemy_battle = battle_data["battle"]
+		enemy_battle.start()
+		enemy_battle.advance(0.85)
+		for enemy_event in _events_of_type(battle_data["events"], "enemy_attack"):
+			var ev: Dictionary = enemy_event
+			if bool(ev.get("miss", false)):
+				enemy_miss_found = true
+				var enemy_miss_roll := int(ev.get("attack_roll", 0))
+				if enemy_miss_roll == 1:
+					enemy_nat1_found = true
+				if int(ev.get("damage", -1)) != 0 or enemy_miss_roll < 1 or enemy_miss_roll > 19 or int(ev.get("target_hp", 0)) != 500:
+					enemy_miss_ok = false
+			else:
+				enemy_hit_found = true
+				if int(ev.get("damage", 0)) != 1 or int(ev.get("attack_roll", 0)) != 20 or int(ev.get("target_hp", 0)) != 499:
+					enemy_hit_ok = false
+		if enemy_miss_found and enemy_hit_found and enemy_nat1_found:
+			break
+	_check(enemy_miss_found and enemy_miss_ok, "attack rolls: enemy misses against overwhelming defense with zero damage")
+	_check(enemy_nat1_found, "attack rolls: enemy natural 1 specifically observed")
+	_check(enemy_hit_found and enemy_hit_ok, "attack rolls: enemy natural 20 hits for minimum damage")
+	var legacy_enemy_data := _setup_battle([tank.duplicate(true)], _combat_rules({"rpg_abilities_enabled": false, "enemy_attack_base": 5}), 11, false)
+	var legacy_battle = legacy_enemy_data["battle"]
+	legacy_battle.start()
+	legacy_battle.advance(0.85)
+	var legacy_enemy_events := _events_of_type(legacy_enemy_data["events"], "enemy_attack")
+	_check(legacy_enemy_events.size() == 1 and not (legacy_enemy_events[0] as Dictionary).has("miss") and not (legacy_enemy_events[0] as Dictionary).has("attack_roll"), "attack rolls: disabled rule keeps legacy enemy event")
+
+func _test_attack_rolls_interactions() -> void:
+	# M-1: завеса + проверка попадания — триггер по попаданию без завесы.
+	var mage := _hero_at_level("h003", 0)
+	var veil_rules := _combat_rules({"rpg_abilities_enabled": false, "rpg_spells_enabled": true, "rpg_attack_rolls_enabled": true, "enemy_attack_base": 2, "enemy_defense_base": 0, "enemy_hp_base": 1000})
+	var deflected_found := false
+	var clean_miss_found := false
+	var veil_hit_found := false
+	var invariant_ok := true
+	for candidate in range(1, 301):
+		var data := _setup_battle([mage.duplicate(true)], veil_rules, candidate, true)
+		var battle = data["battle"]
+		battle.start()
+		battle.advance(0.85)
+		var defense_casts := 0
+		for ev in data["events"]:
+			if typeof(ev) == TYPE_DICTIONARY and String((ev as Dictionary).get("type", "")) == "spell_cast" and String((ev as Dictionary).get("category", "")) == "defense":
+				defense_casts += 1
+		for ev in _events_of_type(data["events"], "enemy_attack"):
+			var attack_event: Dictionary = ev
+			var roll := int(attack_event.get("attack_roll", 0))
+			if bool(attack_event.get("miss", false)):
+				if roll >= 10:
+					if defense_casts < 1 or int(attack_event.get("target_hp", -1)) != 82:
+						invariant_ok = false
+					elif roll <= 14:
+						deflected_found = true
+				else:
+					if defense_casts > 0 or int(attack_event.get("target_hp", -1)) != 82:
+						invariant_ok = false
+					else:
+						clean_miss_found = true
+			else:
+				if roll >= 15 and defense_casts >= 1 and int(attack_event.get("damage", 0)) == 1 and int(attack_event.get("target_hp", -1)) == 81:
+					veil_hit_found = true
+		if not invariant_ok or (deflected_found and clean_miss_found and veil_hit_found):
+			break
+	_check(invariant_ok, "attack rolls + veil: trigger only on hits without veil; deflected hits consume slot")
+	_check(deflected_found, "attack rolls + veil: attack<=defense hit deflected by veil (roll 10..14)")
+	_check(clean_miss_found, "attack rolls + veil: miss without veil spends no slot")
+	_check(veil_hit_found, "attack rolls + veil: hit with veil deals reduced damage")
+	var legacy_veil_rules := _combat_rules({"rpg_abilities_enabled": false, "rpg_spells_enabled": true, "enemy_attack_base": 2, "enemy_defense_base": 0, "enemy_hp_base": 1000})
+	var legacy_data := _setup_battle([mage.duplicate(true)], legacy_veil_rules, 5, true)
+	var legacy_battle = legacy_data["battle"]
+	legacy_battle.start()
+	legacy_battle.advance(0.85)
+	var legacy_casts := 0
+	for ev in legacy_data["events"]:
+		if typeof(ev) == TYPE_DICTIONARY and String((ev as Dictionary).get("type", "")) == "spell_cast" and String((ev as Dictionary).get("category", "")) == "defense":
+			legacy_casts += 1
+	var legacy_enemy_attacks := _events_of_type(legacy_data["events"], "enemy_attack")
+	_check(legacy_casts == 0 and legacy_enemy_attacks.size() == 1 and not bool((legacy_enemy_attacks[0] as Dictionary).get("miss", false)) and int((legacy_enemy_attacks[0] as Dictionary).get("damage", 0)) == 1, "attack rolls + veil: disabled rolls keep legacy trigger (attack<=defense no reaction)")
+	# Промах героя при включённом крите: бросок крита не выполняется, полей крита нет.
+	var crit_attack_rules := _combat_rules({"rpg_abilities_enabled": false, "rpg_attack_rolls_enabled": true, "rpg_critical_enabled": true})
+	var crit_miss_event := {}
+	for candidate in range(1, 300):
+		var candidate_event := _run_single_attack(_clone_hero("h002"), crit_attack_rules, candidate)
+		if bool(candidate_event.get("miss", false)) and int(candidate_event.get("attack_roll", 0)) == 1:
+			crit_miss_event = candidate_event
+			break
+	_check(not crit_miss_event.is_empty() and not crit_miss_event.has("critical_roll") and not crit_miss_event.has("critical"), "attack rolls: hero miss skips critical roll")
+	# Промах не тратит «Добивающий удар» (slayer_used остаётся false).
+	var slayer_hero := _hero_at_level("h002", 900)
+	var slayer_rules := _combat_rules({"rpg_abilities_enabled": true, "rpg_attack_rolls_enabled": true, "enemy_attack_base": 0, "enemy_defense_base": 0, "enemy_hp_base": 100})
+	var slayer_miss_ok := false
+	for candidate in range(1, 400):
+		var data := _setup_battle([slayer_hero.duplicate(true)], slayer_rules, candidate, true)
+		var battle = data["battle"]
+		battle.start()
+		battle.advance(0.85)
+		battle.advance(0.85)
+		var hero_attacks := _events_of_type(data["events"], "hero_attack")
+		if hero_attacks.size() >= 2:
+			var first_attack: Dictionary = hero_attacks[0]
+			var second_attack: Dictionary = hero_attacks[1]
+			if not bool(first_attack.get("miss", false)) and bool(second_attack.get("miss", false)) and int(second_attack.get("attack_roll", 0)) == 1:
+				var passive_state: Variant = (battle.party[0] as Dictionary).get("rpg_passive_round", {})
+				slayer_miss_ok = typeof(passive_state) == TYPE_DICTIONARY and not bool((passive_state as Dictionary).get("slayer_used", true))
+				break
+	_check(slayer_miss_ok, "attack rolls: slayer bonus not consumed on miss")
+	# «Рывок действия» и обычная атака — отдельные броски d20.
+	var surge_hero := _hero_at_level("h001", 300)
+	var surge_rules := _combat_rules({"rpg_abilities_enabled": true, "rpg_attack_rolls_enabled": true, "enemy_attack_base": 0, "enemy_defense_base": 0, "enemy_hp_base": 1000})
+	var surge_data := _setup_battle([surge_hero.duplicate(true)], surge_rules, 3, true)
+	var surge_battle = surge_data["battle"]
+	surge_battle.start()
+	surge_battle.advance(0.85)
+	var surge_attacks := _events_of_type(surge_data["events"], "hero_attack")
+	_check(surge_attacks.size() == 2 and (surge_attacks[0] as Dictionary).has("attack_roll") and (surge_attacks[1] as Dictionary).has("attack_roll"), "attack rolls: action surge and normal attack roll separately")
+	# Экипировка участвует в пороге попадания (лук +3: бросок 2 попадает по защите 20).
+	var equip_rules := _combat_rules({"rpg_abilities_enabled": false, "rpg_attack_rolls_enabled": true, "rpg_equipment_enabled": true, "enemy_defense_base": 20})
+	var no_equip_rules := _combat_rules({"rpg_abilities_enabled": false, "rpg_attack_rolls_enabled": true, "rpg_equipment_enabled": false, "enemy_defense_base": 20})
+	var equip_seed := 0
+	for candidate in range(1, 300):
+		var candidate_event := _run_single_attack(_clone_hero("h002"), equip_rules, candidate)
+		if int(candidate_event.get("attack_roll", 0)) == 2:
+			equip_seed = candidate
+			break
+	_check(equip_seed > 0, "attack rolls + equipment: found seed with roll 2")
+	if equip_seed > 0:
+		var equip_hit := _run_single_attack(_clone_hero("h002"), equip_rules, equip_seed)
+		var plain_miss := _run_single_attack(_clone_hero("h002"), no_equip_rules, equip_seed)
+		_check(not bool(equip_hit.get("miss", false)) and int(equip_hit.get("damage", 0)) > 0, "attack rolls + equipment: bow bonus makes roll 2 hit defense 20")
+		_check(bool(plain_miss.get("miss", false)) and int(plain_miss.get("damage", -1)) == 0, "attack rolls + equipment: without equipment roll 2 misses defense 20")
+	# Летальное попадание врага: hero_defeated содержит attack_roll.
+	var fragile_rules := _combat_rules({"rpg_abilities_enabled": false, "rpg_attack_rolls_enabled": true, "enemy_attack_base": 100, "enemy_defense_base": 0, "enemy_hp_base": 1000})
+	var fragile := _clone_hero("h003")
+	fragile["hp"] = 1
+	fragile["max_hp"] = 1
+	var defeated_found := false
+	var defeated_ok := false
+	for candidate in range(1, 60):
+		var data := _setup_battle([fragile.duplicate(true)], fragile_rules, candidate, false)
+		var battle = data["battle"]
+		battle.start()
+		battle.advance(0.85)
+		var defeated_events := _events_of_type(data["events"], "hero_defeated")
+		if not defeated_events.is_empty():
+			defeated_found = true
+			var defeat_event: Dictionary = defeated_events[0]
+			defeated_ok = defeat_event.has("attack_roll") and int(defeat_event.get("attack_roll", 0)) >= 2
+			break
+	_check(defeated_found and defeated_ok, "attack rolls: hero_defeated event carries attack_roll")

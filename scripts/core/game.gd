@@ -19,6 +19,8 @@ var rpg_profile_formatter := RpgProfileFormatter.new()
 var battle_rules: Dictionary = {}
 var battle_running := false
 var battle_speed := 1.0
+# Seed боя: 0 — случайный (обычная игра), ненулевой — детерминированный (тесты/реплеи).
+var battle_seed := 0
 var selected_hero_id := ""
 
 var save_manager: SaveManager:
@@ -358,7 +360,7 @@ func _update_enemies(enemies: Array) -> void:
 func _on_start_battle() -> void:
 	if battle_running:
 		return
-	battle = Battle.new()
+	battle = Battle.new(battle_seed)
 	battle.setup(heroes, floor_number, battle_rules, session.get_rpg_catalogs())
 	battle.battle_event.connect(_on_battle_event)
 	battle.state_changed.connect(_on_battle_state_changed)

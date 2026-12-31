@@ -44,6 +44,7 @@ var rpg_equipment_enabled := true
 var rpg_consumables_enabled := true
 var rpg_critical_enabled := false
 var rpg_spells_enabled := false
+var rpg_attack_rolls_enabled := false
 var rpg_consumable_usage: Dictionary = {}
 # `spell_warding_veil`: индекс героя в `party` → бонус защиты, активный до
 # начала его следующего хода (в текущей тиковой модели — до конца фазы врагов).
@@ -171,6 +172,7 @@ func _apply_rules(source_rules: Dictionary) -> void:
 	rpg_consumables_enabled = _rule_bool("rpg_consumables_enabled", true)
 	rpg_critical_enabled = _rule_bool("rpg_critical_enabled", false)
 	rpg_spells_enabled = _rule_bool("rpg_spells_enabled", false)
+	rpg_attack_rolls_enabled = _rule_bool("rpg_attack_rolls_enabled", false)
 
 func _rule_bool(key: String, default_value: bool) -> bool:
 	if rules.has(key) and typeof(rules[key]) == TYPE_BOOL:
@@ -299,33 +301,73 @@ func _process_round() -> void:
 		if targets.is_empty():
 			break
 		var target: Dictionary = _pick_random_unit(targets)
-		var warding_bonus := _rpg_warding_veil_bonus(target, enemy)
+		var enemy_attack_roll := 0
+		var warding_bonus := 0
+		if rpg_attack_rolls_enabled:
+			enemy_attack_roll = rng.randi_range(1, 20)
+			if not _attack_roll_hits(int(enemy.attack), int(target.defense), enemy_attack_roll):
+				# Промах без завесы — реакция не срабатывает и ячейка не тратится.
+				battle_event.emit({
+					"type": "enemy_attack",
+					"actor": String(enemy.name),
+					"target": String(target.name),
+					"damage": 0,
+					"target_hp": int(target.hp),
+					"miss": true,
+					"attack_roll": enemy_attack_roll
+				})
+				continue
+			# Атака попала бы без завесы — реакция срабатывает (если есть завеса и
+			# ячейка), затем попадание проверяется уже с бонусом к защите (порог и урон).
+			warding_bonus = _rpg_warding_veil_bonus(target, enemy, true)
+			if not _attack_roll_hits(int(enemy.attack), int(target.defense) + warding_bonus, enemy_attack_roll):
+				battle_event.emit({
+					"type": "enemy_attack",
+					"actor": String(enemy.name),
+					"target": String(target.name),
+					"damage": 0,
+					"target_hp": int(target.hp),
+					"miss": true,
+					"attack_roll": enemy_attack_roll
+				})
+				continue
+		else:
+			warding_bonus = _rpg_warding_veil_bonus(target, enemy)
 		var damage := maxi(1, int(enemy.attack) - (int(target.defense) + warding_bonus) + rng.randi_range(-enemy_damage_spread, enemy_damage_spread))
 		target.hp = maxi(0, int(target.hp) - damage)
 		if int(target.hp) == 0:
 			target.alive = false
-			battle_event.emit({
+			var defeat_event := {
 				"type": "hero_defeated",
 				"actor": String(enemy.name),
 				"target": String(target.name),
 				"damage": damage
-			})
+			}
+			if rpg_attack_rolls_enabled:
+				defeat_event["attack_roll"] = enemy_attack_roll
+			battle_event.emit(defeat_event)
 		else:
-			battle_event.emit({
+			var enemy_attack_event := {
 				"type": "enemy_attack",
 				"actor": String(enemy.name),
 				"target": String(target.name),
 				"damage": damage,
 				"target_hp": int(target.hp)
-			})
+			}
+			if rpg_attack_rolls_enabled:
+				enemy_attack_event["attack_roll"] = enemy_attack_roll
+			battle_event.emit(enemy_attack_event)
 
-# Реакция `spell_warding_veil`: при вражеской атаке, пробивающей защиту героя
-# (`enemy.attack > defense`), герой с известной завесой и ячейкой получает
+# Реакция `spell_warding_veil`: герой с известной завесой и ячейкой получает
 # `defense_bonus` к защите до начала своего следующего хода (до конца фазы
 # врагов текущего раунда). Ячейка тратится один раз; повторные атаки в этом же
 # раунде бонус не списывают. Активные завесы ключуются по индексу героя в `party`
 # (уникален и не зависит от id/имени). Возвращает активный бонус защиты (0 — нет).
-func _rpg_warding_veil_bonus(target: Dictionary, enemy: Dictionary) -> int:
+# Триггер: без проверки попадания d20 (`rpg_attack_rolls_enabled=false`) —
+# вражеская атака пробивает защиту (`enemy.attack > defense`); с проверкой
+# попадания вызывается с `force_trigger=true` только после того, как бросок
+# попал бы без завесы (промах без завесы ячейку не тратит).
+func _rpg_warding_veil_bonus(target: Dictionary, enemy: Dictionary, force_trigger: bool = false) -> int:
 	if not rpg_spells_enabled:
 		return 0
 	var target_index := _party_index_of(target)
@@ -333,7 +375,7 @@ func _rpg_warding_veil_bonus(target: Dictionary, enemy: Dictionary) -> int:
 		return 0
 	if rpg_warding_active.has(target_index):
 		return int(rpg_warding_active[target_index])
-	if int(enemy.get("attack", 0)) <= int(target.get("defense", 0)):
+	if not force_trigger and int(enemy.get("attack", 0)) <= int(target.get("defense", 0)):
 		return 0
 	if not target.has("rpg_spells"):
 		return 0
@@ -802,9 +844,37 @@ func _process_rpg_ability(hero: Dictionary, decision: Dictionary) -> int:
 	})
 	return 2 if String(ability.get("activation", "")) == "action" else 1
 
+# Проверка попадания d20 (правило `rpg_attack_rolls_enabled`, этап 24):
+# натуральная 1 — промах, натуральная 20 — попадание; иначе попадание при
+# `roll + attack >= 10 + defense` (AC = defense + 10). Урон при попадании и
+# крит считаются как раньше; заклинания проверку попадания не используют.
+func _attack_roll_hits(attack_value: int, defense_value: int, roll: int) -> bool:
+	if roll <= 1:
+		return false
+	if roll >= 20:
+		return true
+	return roll + attack_value >= 10 + defense_value
+
 func _perform_hero_attack(hero: Dictionary, target: Dictionary, decision: Dictionary) -> void:
 	if int(target.get("hp", 0)) <= 0 or not bool(target.get("alive", true)):
 		return
+	var attack_roll := 0
+	if rpg_attack_rolls_enabled:
+		attack_roll = rng.randi_range(1, 20)
+		if not _attack_roll_hits(int(hero.attack), int(target.defense), attack_roll):
+			battle_event.emit({
+				"type": "hero_attack",
+				"actor": String(hero.name),
+				"target": String(target.name),
+				"target_id": String(target.get("id", "")),
+				"damage": 0,
+				"target_hp": int(target.hp),
+				"miss": true,
+				"attack_roll": attack_roll,
+				"decision_reason": String(decision.get("reason", "")),
+				"decision_score": float(decision.get("score", 0.0))
+			})
+			return
 	var base_damage := maxi(1, int(hero.attack) - int(target.defense) + rng.randi_range(-hero_damage_spread, hero_damage_spread))
 	var critical := false
 	var critical_roll := 0
@@ -828,6 +898,8 @@ func _perform_hero_attack(hero: Dictionary, target: Dictionary, decision: Dictio
 		"decision_reason": String(decision.get("reason", "")),
 		"decision_score": float(decision.get("score", 0.0))
 	}
+	if rpg_attack_rolls_enabled:
+		attack_event["attack_roll"] = attack_roll
 	if rpg_critical_enabled:
 		attack_event["critical_roll"] = critical_roll
 		attack_event["critical_threshold"] = critical_threshold

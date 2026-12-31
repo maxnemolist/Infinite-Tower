@@ -26,7 +26,7 @@ const INT_FIELDS := {
 	"reward_base_xp": 0,
 	"reward_xp_per_floor": 0
 }
-const BOOL_FIELDS := ["rpg_abilities_enabled", "rpg_equipment_enabled", "rpg_consumables_enabled", "rpg_critical_enabled", "rpg_spells_enabled"]
+const BOOL_FIELDS := ["rpg_abilities_enabled", "rpg_equipment_enabled", "rpg_consumables_enabled", "rpg_critical_enabled", "rpg_spells_enabled", "rpg_attack_rolls_enabled"]
 
 var last_error := ""
 
