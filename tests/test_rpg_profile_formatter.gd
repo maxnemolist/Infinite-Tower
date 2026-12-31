@@ -118,7 +118,10 @@ func _test_progression_display() -> void:
 	_check(warrior_text.contains("Способности: Второе дыхание, Рывок действия"), "level 2: warrior unlocks action surge in UI")
 	progression.apply_xp(hero, 6200, _catalogs)
 	var max_text: String = _formatter.format(hero, _catalogs)
-	_check(max_text.contains("Уровень: 5 • Опыт: 6500 (максимальный уровень) • Бонус мастерства: +3"), "level 5: max level display")
+	_check(max_text.contains("Уровень: 5 • Опыт: 6500 (до следующего уровня: 7500) • Бонус мастерства: +3"), "level 5: next threshold to level 6 shown")
+	progression.apply_xp(hero, 348500, _catalogs)
+	var level20_text: String = _formatter.format(hero, _catalogs)
+	_check(level20_text.contains("Уровень: 20 • Опыт: 355000 (максимальный уровень) • Бонус мастерства: +6"), "level 20: max level display")
 	_check(max_text.contains("Способности: Заклятый враг, Добивающий удар, Дополнительная атака"), "level 3+/5: subclass and class abilities shown")
 	var invalid_level := _clone_hero("h001")
 	invalid_level["level"] = 0

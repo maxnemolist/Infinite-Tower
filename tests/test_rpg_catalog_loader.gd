@@ -194,8 +194,8 @@ func _test_real_catalogs() -> void:
 	_check((data["monsters"] as Array).size() == 3, "real: 3 monsters")
 	_check((data["conditions"] as Array).size() == 3, "real: 3 conditions")
 	var progression: Dictionary = data["progression"]
-	_check(int(progression.get("max_level", 0)) == 5, "real: progression max_level 5")
-	_check((progression.get("levels", []) as Array).size() == 5, "real: 5 progression levels")
+	_check(int(progression.get("max_level", 0)) == 20, "real: progression max_level 20")
+	_check((progression.get("levels", []) as Array).size() == 20, "real: 20 progression levels")
 
 	var ability_ids := []
 	for ability in data["abilities"]:
@@ -338,21 +338,34 @@ func _test_real_catalogs() -> void:
 		_check(condition_ids.has(required_condition), "condition %s present" % required_condition)
 
 	var levels: Array = progression["levels"]
-	if levels.size() == 5:
-		var expected_xp := [0, 300, 900, 2700, 6500]
-		var expected_pb := [2, 2, 2, 2, 3]
-		for index in range(5):
+	if levels.size() == 20:
+		var expected_xp := [0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000, 85000, 100000, 120000, 140000, 165000, 195000, 225000, 265000, 305000, 355000]
+		var expected_pb := [2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6]
+		var asi_indexes := [3, 7, 11, 15, 18]
+		for index in range(20):
 			var level: Dictionary = levels[index]
 			_check(typeof(level["xp_required"]) == TYPE_INT, "progression %d: xp is int" % (index + 1))
 			_check(int(level["level"]) == index + 1, "progression %d: level" % (index + 1))
 			_check(int(level["xp_required"]) == int(expected_xp[index]), "progression %d: xp" % (index + 1))
 			_check(int(level["proficiency_bonus"]) == int(expected_pb[index]), "progression %d: PB" % (index + 1))
-			_check(bool(level["ability_score_improvement"]) == (index == 3), "progression %d: ASI flag" % (index + 1))
+			_check(bool(level["ability_score_improvement"]) == asi_indexes.has(index), "progression %d: ASI flag" % (index + 1))
 			var slots: Dictionary = level["spell_slots"]
 			_check(slots.has("class_mage") and slots.has("class_support"), "progression %d: caster slots" % (index + 1))
 		_check((levels[0]["spell_slots"]["class_mage"] as Dictionary).get("1", 0) == 2, "progression 1: mage slots 2")
 		_check((levels[4]["spell_slots"]["class_mage"] as Dictionary).get("3", 0) == 2, "progression 5: mage level-3 slots 2")
 		_check((levels[4]["spell_slots"]["class_support"] as Dictionary).get("2", 0) == 3, "progression 5: support level-2 slots 3")
+		_check(int(levels[19]["xp_required"]) == 355000 and int(levels[19]["proficiency_bonus"]) == 6 and not bool(levels[19]["ability_score_improvement"]), "progression 20: xp 355000, PB 6, no ASI")
+		_check(bool(levels[18]["ability_score_improvement"]), "progression 19: ASI flag")
+		var mage20: Dictionary = levels[19]["spell_slots"]["class_mage"]
+		_check(int(mage20.get("1", 0)) == 4 and int(mage20.get("9", 0)) == 1 and mage20.size() == 9, "progression 20: mage slots 1..9 (4/…/1)")
+		_check(not bool(levels[5]["ability_score_improvement"]) and not bool(levels[6]["ability_score_improvement"]) and not bool(levels[19]["ability_score_improvement"]), "progression 6/7/20 no ASI")
+		_check(bool(levels[7]["ability_score_improvement"]) and bool(levels[11]["ability_score_improvement"]) and bool(levels[15]["ability_score_improvement"]) and bool(levels[18]["ability_score_improvement"]), "progression ASI at 8/12/16/19")
+		# Полная таблица ячеек 20 уровней для обоих полных кастеров (уровни ячеек 1–9).
+		var full_slots: Array = [{"1": 2}, {"1": 3}, {"1": 4, "2": 2}, {"1": 4, "2": 3}, {"1": 4, "2": 3, "3": 2}, {"1": 4, "2": 3, "3": 3}, {"1": 4, "2": 3, "3": 3, "4": 1}, {"1": 4, "2": 3, "3": 3, "4": 2}, {"1": 4, "2": 3, "3": 3, "4": 3, "5": 1}, {"1": 4, "2": 3, "3": 3, "4": 3, "5": 2}, {"1": 4, "2": 3, "3": 3, "4": 3, "5": 2, "6": 1}, {"1": 4, "2": 3, "3": 3, "4": 3, "5": 2, "6": 1}, {"1": 4, "2": 3, "3": 3, "4": 3, "5": 2, "6": 1, "7": 1}, {"1": 4, "2": 3, "3": 3, "4": 3, "5": 2, "6": 1, "7": 1}, {"1": 4, "2": 3, "3": 3, "4": 3, "5": 2, "6": 1, "7": 1, "8": 1}, {"1": 4, "2": 3, "3": 3, "4": 3, "5": 2, "6": 1, "7": 1, "8": 1}, {"1": 4, "2": 3, "3": 3, "4": 3, "5": 2, "6": 1, "7": 1, "8": 1, "9": 1}, {"1": 4, "2": 3, "3": 3, "4": 3, "5": 3, "6": 1, "7": 1, "8": 1, "9": 1}, {"1": 4, "2": 3, "3": 3, "4": 3, "5": 3, "6": 2, "7": 1, "8": 1, "9": 1}, {"1": 4, "2": 3, "3": 3, "4": 3, "5": 3, "6": 2, "7": 2, "8": 1, "9": 1}]
+		for index in range(20):
+			var level_slots: Dictionary = levels[index]["spell_slots"]
+			_check(level_slots["class_mage"] == full_slots[index], "progression %d: mage full slot vector" % (index + 1))
+			_check(level_slots["class_support"] == full_slots[index], "progression %d: support full slot vector" % (index + 1))
 
 func _test_manifest_content() -> void:
 	var loader = RpgCatalogLoader.new()
@@ -978,9 +991,30 @@ func _test_cross_catalog_negative_cases() -> void:
 	_fixture_catalog("spell effect references missing spell", "spells", func(root: Dictionary) -> void:
 		(root["entries"] as Array)[0]["effects"] = [{"type": "spell_grant", "value": "spell_ghost"}]
 	)
-	_fixture_catalog("ability min_level above progression max_level", "class_abilities", func(root: Dictionary) -> void:
-		(root["entries"] as Array)[0]["min_level"] = 6
+	_fixture_catalog("ability min_level above 20", "class_abilities", func(root: Dictionary) -> void:
+		(root["entries"] as Array)[0]["min_level"] = 21
 	)
+	_fixture_ability_min_level_above_progression_max()
+
+func _fixture_ability_min_level_above_progression_max() -> void:
+	_prepare_real_fixture()
+	var progression := _read_json(TEST_DIR.path_join("progression.json"))
+	(progression["levels"] as Array).pop_back()
+	progression["max_level"] = 19
+	var progression_raw := JSON.stringify(progression)
+	_write_text(TEST_DIR.path_join("progression.json"), progression_raw)
+	var ability_root := _read_json(TEST_DIR.path_join("class_abilities.json"))
+	(ability_root["entries"] as Array)[0]["min_level"] = 20
+	var ability_raw := JSON.stringify(ability_root)
+	_write_text(TEST_DIR.path_join("class_abilities.json"), ability_raw)
+	var manifest := _read_json(TEST_DIR.path_join("manifest.json"))
+	_update_manifest_entry(manifest, "progression", progression_raw, 19)
+	_update_manifest_entry(manifest, "class_abilities", ability_raw)
+	_write_text(TEST_DIR.path_join("manifest.json"), JSON.stringify(manifest))
+	var loader = RpgCatalogLoader.new()
+	var data: Dictionary = loader.load_all(TEST_DIR)
+	_check(data.is_empty(), "invalid class_abilities (ability min_level 20 above progression max_level 19): rejected")
+	_check(not loader.last_error.is_empty() and loader.last_error.contains("progression.max_level"), "invalid class_abilities (ability min_level 20 above progression max_level 19): error reported")
 
 func _test_positive_custom_fixtures() -> void:
 	var condition_data := _fixture_catalog_valid("condition_apply within conditions", "conditions", func(root: Dictionary) -> void:

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "catalog": "progression",
-  "max_level": 5,
+  "max_level": 20,
   "levels": [
     {
       "level": 1,
@@ -78,6 +78,384 @@
           "1": 4,
           "2": 3,
           "3": 2
+        }
+      }
+    },
+    {
+      "level": 6,
+      "xp_required": 14000,
+      "proficiency_bonus": 3,
+      "ability_score_improvement": false,
+      "spell_slots": {
+        "class_mage": {
+          "1": 4,
+          "2": 3,
+          "3": 3
+        },
+        "class_support": {
+          "1": 4,
+          "2": 3,
+          "3": 3
+        }
+      }
+    },
+    {
+      "level": 7,
+      "xp_required": 23000,
+      "proficiency_bonus": 3,
+      "ability_score_improvement": false,
+      "spell_slots": {
+        "class_mage": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 1
+        },
+        "class_support": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 1
+        }
+      }
+    },
+    {
+      "level": 8,
+      "xp_required": 34000,
+      "proficiency_bonus": 3,
+      "ability_score_improvement": true,
+      "spell_slots": {
+        "class_mage": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 2
+        },
+        "class_support": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 2
+        }
+      }
+    },
+    {
+      "level": 9,
+      "xp_required": 48000,
+      "proficiency_bonus": 4,
+      "ability_score_improvement": false,
+      "spell_slots": {
+        "class_mage": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 3,
+          "5": 1
+        },
+        "class_support": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 3,
+          "5": 1
+        }
+      }
+    },
+    {
+      "level": 10,
+      "xp_required": 64000,
+      "proficiency_bonus": 4,
+      "ability_score_improvement": false,
+      "spell_slots": {
+        "class_mage": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 3,
+          "5": 2
+        },
+        "class_support": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 3,
+          "5": 2
+        }
+      }
+    },
+    {
+      "level": 11,
+      "xp_required": 85000,
+      "proficiency_bonus": 4,
+      "ability_score_improvement": false,
+      "spell_slots": {
+        "class_mage": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 3,
+          "5": 2,
+          "6": 1
+        },
+        "class_support": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 3,
+          "5": 2,
+          "6": 1
+        }
+      }
+    },
+    {
+      "level": 12,
+      "xp_required": 100000,
+      "proficiency_bonus": 4,
+      "ability_score_improvement": true,
+      "spell_slots": {
+        "class_mage": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 3,
+          "5": 2,
+          "6": 1
+        },
+        "class_support": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 3,
+          "5": 2,
+          "6": 1
+        }
+      }
+    },
+    {
+      "level": 13,
+      "xp_required": 120000,
+      "proficiency_bonus": 5,
+      "ability_score_improvement": false,
+      "spell_slots": {
+        "class_mage": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 3,
+          "5": 2,
+          "6": 1,
+          "7": 1
+        },
+        "class_support": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 3,
+          "5": 2,
+          "6": 1,
+          "7": 1
+        }
+      }
+    },
+    {
+      "level": 14,
+      "xp_required": 140000,
+      "proficiency_bonus": 5,
+      "ability_score_improvement": false,
+      "spell_slots": {
+        "class_mage": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 3,
+          "5": 2,
+          "6": 1,
+          "7": 1
+        },
+        "class_support": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 3,
+          "5": 2,
+          "6": 1,
+          "7": 1
+        }
+      }
+    },
+    {
+      "level": 15,
+      "xp_required": 165000,
+      "proficiency_bonus": 5,
+      "ability_score_improvement": false,
+      "spell_slots": {
+        "class_mage": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 3,
+          "5": 2,
+          "6": 1,
+          "7": 1,
+          "8": 1
+        },
+        "class_support": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 3,
+          "5": 2,
+          "6": 1,
+          "7": 1,
+          "8": 1
+        }
+      }
+    },
+    {
+      "level": 16,
+      "xp_required": 195000,
+      "proficiency_bonus": 5,
+      "ability_score_improvement": true,
+      "spell_slots": {
+        "class_mage": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 3,
+          "5": 2,
+          "6": 1,
+          "7": 1,
+          "8": 1
+        },
+        "class_support": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 3,
+          "5": 2,
+          "6": 1,
+          "7": 1,
+          "8": 1
+        }
+      }
+    },
+    {
+      "level": 17,
+      "xp_required": 225000,
+      "proficiency_bonus": 6,
+      "ability_score_improvement": false,
+      "spell_slots": {
+        "class_mage": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 3,
+          "5": 2,
+          "6": 1,
+          "7": 1,
+          "8": 1,
+          "9": 1
+        },
+        "class_support": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 3,
+          "5": 2,
+          "6": 1,
+          "7": 1,
+          "8": 1,
+          "9": 1
+        }
+      }
+    },
+    {
+      "level": 18,
+      "xp_required": 265000,
+      "proficiency_bonus": 6,
+      "ability_score_improvement": false,
+      "spell_slots": {
+        "class_mage": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 3,
+          "5": 3,
+          "6": 1,
+          "7": 1,
+          "8": 1,
+          "9": 1
+        },
+        "class_support": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 3,
+          "5": 3,
+          "6": 1,
+          "7": 1,
+          "8": 1,
+          "9": 1
+        }
+      }
+    },
+    {
+      "level": 19,
+      "xp_required": 305000,
+      "proficiency_bonus": 6,
+      "ability_score_improvement": true,
+      "spell_slots": {
+        "class_mage": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 3,
+          "5": 3,
+          "6": 2,
+          "7": 1,
+          "8": 1,
+          "9": 1
+        },
+        "class_support": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 3,
+          "5": 3,
+          "6": 2,
+          "7": 1,
+          "8": 1,
+          "9": 1
+        }
+      }
+    },
+    {
+      "level": 20,
+      "xp_required": 355000,
+      "proficiency_bonus": 6,
+      "ability_score_improvement": false,
+      "spell_slots": {
+        "class_mage": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 3,
+          "5": 3,
+          "6": 2,
+          "7": 2,
+          "8": 1,
+          "9": 1
+        },
+        "class_support": {
+          "1": 4,
+          "2": 3,
+          "3": 3,
+          "4": 3,
+          "5": 3,
+          "6": 2,
+          "7": 2,
+          "8": 1,
+          "9": 1
         }
       }
     }

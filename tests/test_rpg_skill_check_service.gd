@@ -274,11 +274,15 @@ func _test_invalid_inputs() -> void:
 	_service.explore_check(lira, _catalogs, 1)
 	_check(JSON.stringify(lira) == hero_before, "invalid: hero is not mutated")
 	_check(JSON.stringify(_catalogs) == catalogs_before, "invalid: catalogs are not mutated")
-	# Уровень вне таблицы прогрессии (6) валиден, но PB = 0; > 20 отклоняется.
+	# Уровень 6 в полной таблице 1–20 валиден с PB 3; > 20 отклоняется.
 	var level6 := _clone_hero("h002")
 	level6["level"] = 6
 	var level6_result: Dictionary = _service.skill_check_modifier(level6, "skill_survival", _catalogs)
-	_check(bool(level6_result.get("ok", false)) and int(level6_result.get("proficiency_bonus", -1)) == 0 and int(level6_result.get("total_modifier", 0)) == 4, "invalid: level 6 valid with PB 0")
+	_check(bool(level6_result.get("ok", false)) and int(level6_result.get("proficiency_bonus", -1)) == 3 and int(level6_result.get("total_modifier", 0)) == 7, "invalid: level 6 valid with PB 3")
+	var level20 := _clone_hero("h002")
+	level20["level"] = 20
+	var level20_result: Dictionary = _service.skill_check_modifier(level20, "skill_survival", _catalogs)
+	_check(bool(level20_result.get("ok", false)) and int(level20_result.get("proficiency_bonus", -1)) == 6 and int(level20_result.get("total_modifier", 0)) == 10, "invalid: level 20 valid with PB 6")
 	var level21 := _clone_hero("h002")
 	level21["level"] = 21
 	_check(String(_service.skill_check_modifier(level21, "skill_survival", _catalogs).get("reason", "")) == "invalid_rpg", "invalid: level 21 rejected")

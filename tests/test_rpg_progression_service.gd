@@ -101,7 +101,9 @@ func _test_level_tables() -> void:
 	_check(_service.xp_required_for_level(3, _catalogs) == 900, "tables: level 3 threshold 900")
 	_check(_service.xp_required_for_level(4, _catalogs) == 2700, "tables: level 4 threshold 2700")
 	_check(_service.xp_required_for_level(5, _catalogs) == 6500, "tables: level 5 threshold 6500")
-	_check(_service.xp_required_for_level(6, _catalogs) == -1, "tables: level 6 missing -1")
+	_check(_service.xp_required_for_level(6, _catalogs) == 14000, "tables: level 6 threshold 14000")
+	_check(_service.xp_required_for_level(20, _catalogs) == 355000, "tables: level 20 threshold 355000")
+	_check(_service.xp_required_for_level(21, _catalogs) == -1, "tables: level 21 missing -1")
 	_check(_service.xp_required_for_level(0, _catalogs) == -1, "tables: level 0 missing -1")
 	_check(_service.xp_required_for_level("1", _catalogs) == -1, "tables: string level -1")
 	_check(_service.xp_required_for_level(1, {}) == -1, "tables: missing catalogs -1")
@@ -114,7 +116,10 @@ func _test_level_tables() -> void:
 	_check(_service.level_for_xp(2700, _catalogs) == 4, "tables: 2700 xp -> level 4")
 	_check(_service.level_for_xp(6499, _catalogs) == 4, "tables: 6499 xp -> level 4")
 	_check(_service.level_for_xp(6500, _catalogs) == 5, "tables: 6500 xp -> level 5")
-	_check(_service.level_for_xp(999999, _catalogs) == 5, "tables: huge xp capped at max level")
+	_check(_service.level_for_xp(14000, _catalogs) == 6, "tables: 14000 xp -> level 6")
+	_check(_service.level_for_xp(355000, _catalogs) == 20, "tables: 355000 xp -> level 20")
+	_check(_service.level_for_xp(355001, _catalogs) == 20, "tables: xp above level 20 stays 20")
+	_check(_service.level_for_xp(999999, _catalogs) == 20, "tables: huge xp capped at max level 20")
 	_check(_service.level_for_xp(-1, _catalogs) == 0, "tables: negative xp -> 0")
 	_check(_service.level_for_xp("0", _catalogs) == 0, "tables: string xp -> 0")
 	_check(_service.level_for_xp(0, {}) == 0, "tables: missing catalogs -> 0")
@@ -122,17 +127,22 @@ func _test_level_tables() -> void:
 	_check(_service.next_level_xp(1, 299, _catalogs) == 1, "tables: next level remaining 1")
 	_check(_service.next_level_xp(2, 300, _catalogs) == 600, "tables: next level from 2/300 is 600")
 	_check(_service.next_level_xp(4, 2700, _catalogs) == 3800, "tables: next level from 4/2700 is 3800")
-	_check(_service.next_level_xp(5, 6500, _catalogs) == 0, "tables: max level next is 0")
-	_check(_service.next_level_xp(5, 7000, _catalogs) == 0, "tables: max level overflow xp next is 0")
-	_check(_service.next_level_xp(6, 7000, _catalogs) == 0, "tables: valid level 6 above table next is 0")
-	_check(_service.next_level_xp(20, 7000, _catalogs) == 0, "tables: valid level 20 above table next is 0")
+	_check(_service.next_level_xp(5, 6500, _catalogs) == 7500, "tables: level 5 next remaining 7500")
+	_check(_service.next_level_xp(5, 7000, _catalogs) == 7000, "tables: level 5 at 7000 next remaining 7000")
+	_check(_service.next_level_xp(6, 7000, _catalogs) == 16000, "tables: level 6 at 7000 next remaining 16000")
+	_check(_service.next_level_xp(20, 7000, _catalogs) == 0, "tables: max level 20 next is 0")
+	_check(_service.next_level_xp(20, 355000, _catalogs) == 0, "tables: max level 20 at threshold next is 0")
 	_check(_service.next_level_xp(21, 7000, _catalogs) == -1, "tables: level 21 invalid -1")
 	_check(_service.next_level_xp(-1, 0, _catalogs) == -1, "tables: invalid level -1")
 	_check(_service.next_level_xp(1, "0", _catalogs) == -1, "tables: invalid xp -1")
 	_check(_service.proficiency_bonus_for_level(1, _catalogs) == 2, "tables: PB level 1 = 2")
 	_check(_service.proficiency_bonus_for_level(4, _catalogs) == 2, "tables: PB level 4 = 2")
 	_check(_service.proficiency_bonus_for_level(5, _catalogs) == 3, "tables: PB level 5 = 3")
-	_check(_service.proficiency_bonus_for_level(6, _catalogs) == 0, "tables: PB unknown level = 0")
+	_check(_service.proficiency_bonus_for_level(6, _catalogs) == 3, "tables: PB level 6 = 3")
+	_check(_service.proficiency_bonus_for_level(9, _catalogs) == 4, "tables: PB level 9 = 4")
+	_check(_service.proficiency_bonus_for_level(17, _catalogs) == 6, "tables: PB level 17 = 6")
+	_check(_service.proficiency_bonus_for_level(20, _catalogs) == 6, "tables: PB level 20 = 6")
+	_check(_service.proficiency_bonus_for_level(21, _catalogs) == 0, "tables: PB level 21 = 0")
 	_check(_service.proficiency_bonus_for_level(1, {}) == 0, "tables: PB missing catalogs = 0")
 
 func _test_spell_slots() -> void:
@@ -142,6 +152,8 @@ func _test_spell_slots() -> void:
 	_check(_service.spell_slots_for(mage, _catalogs) == {"1": 4, "2": 2}, "slots: mage level 3 has 4/2 slots")
 	mage["level"] = 5
 	_check(_service.spell_slots_for(mage, _catalogs) == {"1": 4, "2": 3, "3": 2}, "slots: mage level 5 has 4/3/2 slots")
+	mage["level"] = 20
+	_check(_service.spell_slots_for(mage, _catalogs) == {"1": 4, "2": 3, "3": 3, "4": 3, "5": 3, "6": 2, "7": 2, "8": 1, "9": 1}, "slots: mage level 20 has slots 1..9")
 	var warrior := _clone_hero("h001")
 	_check(_service.spell_slots_for(warrior, _catalogs).is_empty(), "slots: warrior has no spell slots")
 	var unknown_class := _clone_hero("h003")
@@ -194,7 +206,7 @@ func _test_apply_xp_basic_and_level_ups() -> void:
 	_check(int(hero["level"]) == 5 and int(hero["xp"]) == 6500, "h001 +3800: level 5 xp 6500")
 	_check((report["unlocked_ability_ids"] as Array).is_empty(), "h001 level 5: no new abilities")
 	_check(int(report["proficiency_bonus"]) == 3, "h001 level 5: PB 3")
-	_check(int(report["next_level_xp"]) == 0 and bool(report["at_max_level"]), "h001 level 5: at max level")
+	_check(int(report["next_level_xp"]) == 7500 and not bool(report["at_max_level"]), "h001 level 5: next 14000 threshold, not max")
 	_check(bool(model.validate(hero["rpg"], _catalogs, 5)["ok"]), "h001 level 5: rpg valid")
 	_check(_snapshot(_catalogs) == snapshot_catalogs, "h001: catalogs not mutated")
 
@@ -209,10 +221,20 @@ func _test_multi_level_jump_and_max_level() -> void:
 	_check((report["asi_levels"] as Array) == [4], "jump: ASI level 4")
 	var snapshot_hero := _snapshot(hero)
 	var extra: Dictionary = _service.apply_xp(hero, 100, _catalogs)
-	_check(bool(extra["ok"]) and int(hero["level"]) == 5 and int(hero["xp"]) == 6600, "max level: xp accumulates, level capped")
-	_check(int(extra["levels_gained"]) == 0 and (extra["level_ups"] as Array).is_empty(), "max level: no level up entries")
-	_check(int(extra["next_level_xp"]) == 0 and bool(extra["at_max_level"]), "max level: summary flags")
-	_check(_ability_ids(hero) == (JSON.parse_string(snapshot_hero)["rpg"]["abilities"] as Array), "max level: abilities preserved")
+	_check(bool(extra["ok"]) and int(hero["level"]) == 5 and int(hero["xp"]) == 6600, "level 5: xp accumulates below next threshold")
+	_check(int(extra["levels_gained"]) == 0 and (extra["level_ups"] as Array).is_empty(), "level 5: no level up entries")
+	_check(int(extra["next_level_xp"]) == 7400 and not bool(extra["at_max_level"]), "level 5: next remaining 7400, not max")
+	_check(_ability_ids(hero) == (JSON.parse_string(snapshot_hero)["rpg"]["abilities"] as Array), "level 5: abilities preserved")
+	# Потолок 20: XP выше 355000, уровень не растёт, at_max_level true.
+	var capped := _clone_hero("h001")
+	var cap_report: Dictionary = _service.apply_xp(capped, 355000, _catalogs)
+	_check(bool(cap_report["ok"]) and int(capped["level"]) == 20 and int(capped["xp"]) == 355000, "cap: reaches level 20 xp 355000")
+	_check(int(cap_report["proficiency_bonus"]) == 6 and int(cap_report["next_level_xp"]) == 0 and bool(cap_report["at_max_level"]), "cap: PB 6, next 0, at max")
+	_check((cap_report["asi_levels"] as Array) == [4, 8, 12, 16, 19], "cap: all ASI levels 4/8/12/16/19 reported")
+	var cap_extra: Dictionary = _service.apply_xp(capped, 500, _catalogs)
+	_check(bool(cap_extra["ok"]) and int(capped["level"]) == 20 and int(capped["xp"]) == 355500 and int(cap_extra["levels_gained"]) == 0, "cap: xp above 355000 accumulates, level stays 20")
+	_check(int(cap_extra["next_level_xp"]) == 0 and bool(cap_extra["at_max_level"]), "cap: summary flags at max 20")
+	_check(bool(RpgProfileModel.new().validate(capped["rpg"], _catalogs, 20)["ok"]), "cap: level 20 rpg valid")
 
 func _test_other_classes_unlocks() -> void:
 	var mage := _clone_hero("h003")
@@ -331,13 +353,20 @@ func _test_invalid_inputs_no_mutation() -> void:
 		_check(bool(malformed_report["ok"]) and int(malformed_hero["level"]) == 3 and int(malformed_hero["xp"]) == 900, "malformed rpg (%s): level/xp updated" % case_name)
 		_check((malformed_report["unlocked_ability_ids"] as Array).is_empty(), "malformed rpg (%s): no unlock" % case_name)
 		_check(_snapshot(malformed_hero["rpg"]) == rpg_snapshot, "malformed rpg (%s): rpg untouched" % case_name)
-	# Valid hero already above the slice table keeps level and gets consistent report fields.
+	# Valid hero at max level 20 keeps level and gets consistent report fields.
 	var over_level := _clone_hero("h001")
-	over_level["level"] = 6
-	over_level["xp"] = 6500
+	over_level["level"] = 20
+	over_level["xp"] = 355000
 	var over_report: Dictionary = _service.apply_xp(over_level, 100, _catalogs)
-	_check(bool(over_report["ok"]) and int(over_level["level"]) == 6 and int(over_level["xp"]) == 6600, "level 6: xp accumulates, level kept")
-	_check(int(over_report["levels_gained"]) == 0 and int(over_report["next_level_xp"]) == 0 and bool(over_report["at_max_level"]), "level 6: report matches summary contract")
+	_check(bool(over_report["ok"]) and int(over_level["level"]) == 20 and int(over_level["xp"]) == 355100, "level 20: xp accumulates, level kept")
+	_check(int(over_report["levels_gained"]) == 0 and int(over_report["next_level_xp"]) == 0 and bool(over_report["at_max_level"]), "level 20: report matches summary contract")
+	# Hero level 6 (now inside table) with xp below next threshold keeps level and reports next.
+	var level6 := _clone_hero("h001")
+	level6["level"] = 6
+	level6["xp"] = 6500
+	var level6_report: Dictionary = _service.apply_xp(level6, 100, _catalogs)
+	_check(bool(level6_report["ok"]) and int(level6["level"]) == 6 and int(level6["xp"]) == 6600, "level 6: xp accumulates, level kept")
+	_check(int(level6_report["levels_gained"]) == 0 and int(level6_report["next_level_xp"]) == 16400 and not bool(level6_report["at_max_level"]), "level 6: next remaining 16400, not max")
 
 func _test_invalid_progression_data() -> void:
 	var hero := _clone_hero("h001")
@@ -389,24 +418,28 @@ func _test_progression_summary() -> void:
 	var hero := _clone_hero("h001")
 	var summary: Dictionary = _service.progression_summary(hero, _catalogs)
 	_check(bool(summary["ok"]) and int(summary["level"]) == 1 and int(summary["xp"]) == 0, "summary: h001 level 1 xp 0")
-	_check(int(summary["max_level"]) == 5 and int(summary["next_level_xp"]) == 300, "summary: max 5 next 300")
+	_check(int(summary["max_level"]) == 20 and int(summary["next_level_xp"]) == 300, "summary: max 20 next 300")
 	_check(int(summary["xp_for_current_level"]) == 0 and int(summary["xp_for_next_level"]) == 300, "summary: thresholds")
 	_check(int(summary["proficiency_bonus"]) == 2 and not bool(summary["at_max_level"]), "summary: PB 2 not max")
 	_check((summary["spell_slots"] as Dictionary).is_empty(), "summary: warrior slots empty")
 	_service.apply_xp(hero, 6500, _catalogs)
+	var level5_summary: Dictionary = _service.progression_summary(hero, _catalogs)
+	_check(int(level5_summary["level"]) == 5 and int(level5_summary["next_level_xp"]) == 7500 and not bool(level5_summary["at_max_level"]), "summary: level 5 not max, next 7500")
+	_check(int(level5_summary["proficiency_bonus"]) == 3 and int(level5_summary["xp_for_next_level"]) == 14000, "summary: level 5 PB 3 next threshold 14000")
+	_service.apply_xp(hero, 348500, _catalogs)
 	var max_summary: Dictionary = _service.progression_summary(hero, _catalogs)
-	_check(int(max_summary["level"]) == 5 and int(max_summary["next_level_xp"]) == 0 and bool(max_summary["at_max_level"]), "summary: max level flags")
-	_check(int(max_summary["proficiency_bonus"]) == 3 and int(max_summary["xp_for_next_level"]) == 0, "summary: max PB 3 no next threshold")
+	_check(int(max_summary["level"]) == 20 and int(max_summary["xp"]) == 355000 and int(max_summary["next_level_xp"]) == 0 and bool(max_summary["at_max_level"]), "summary: max level 20 flags")
+	_check(int(max_summary["proficiency_bonus"]) == 6 and int(max_summary["xp_for_next_level"]) == 0, "summary: max PB 6 no next threshold")
 	var mage := _clone_hero("h003")
 	_service.apply_xp(mage, 2700, _catalogs)
 	var mage_summary: Dictionary = _service.progression_summary(mage, _catalogs)
 	_check((mage_summary["spell_slots"] as Dictionary) == {"1": 4, "2": 3}, "summary: mage level 4 slots 4/3")
 	_check(int(mage_summary["xp_for_next_level"]) == 6500 and int(mage_summary["next_level_xp"]) == 3800, "summary: mage level 4 next remaining 3800")
 	var over_max := _clone_hero("h001")
-	over_max["level"] = 6
+	over_max["level"] = 20
 	over_max["xp"] = 7000
 	var over_summary: Dictionary = _service.progression_summary(over_max, _catalogs)
-	_check(bool(over_summary["ok"]) and int(over_summary["level"]) == 6 and bool(over_summary["at_max_level"]) and int(over_summary["next_level_xp"]) == 0, "summary: level above table is max")
+	_check(bool(over_summary["ok"]) and int(over_summary["level"]) == 20 and bool(over_summary["at_max_level"]) and int(over_summary["next_level_xp"]) == 0, "summary: level 20 is max")
 	var invalid_hero: Dictionary = _service.progression_summary("hero", _catalogs)
 	_check(not bool(invalid_hero["ok"]) and String(invalid_hero["reason"]) == "invalid_hero" and not String(invalid_hero["error"]).is_empty(), "summary: invalid hero rejected")
 	_check(int(invalid_hero.get("level", -1)) == 0 and int(invalid_hero.get("next_level_xp", -1)) == 0 and (invalid_hero.get("spell_slots", {}) as Dictionary).is_empty(), "summary failure: schema has safe defaults")
@@ -638,37 +671,39 @@ func _test_asi() -> void:
 	_check((all_cap_report.get("ability_score_improvements", [1]) as Array).is_empty(), "asi: all abilities at 20 yields no improvement")
 	_check(((all_cap_report.get("level_ups", []) as Array)[2] as Dictionary).get("asi_applied", {"x": 1}).is_empty(), "asi: all abilities at 20 level_up asi_applied empty")
 	_check((all_cap_report.get("asi_levels", []) as Array) == [4] and int(all_cap.get("level", 0)) == 4, "asi: all cap still reports ASI level and level 4")
-	# Несколько ASI за один прыжок (синтетическая таблица до 9 уровня, ASI на 4 и 8):
+	# Несколько ASI за один прыжок (реальная таблица 1–20, ASI на 4 и 8):
 	# STR 15→17 на 4 ур., затем 17→19 на 8 ур.; две записи с уровнями 4 и 8.
-	var extended_catalogs: Dictionary = _catalogs.duplicate(true)
-	var raw_levels: Array = (extended_catalogs["progression"] as Dictionary)["levels"]
-	var template_level: Dictionary = (raw_levels[4] as Dictionary).duplicate(true)
-	for extra_level in range(6, 10):
-		var extra_entry: Dictionary = template_level.duplicate(true)
-		extra_entry["level"] = extra_level
-		extra_entry["xp_required"] = 6500 + (extra_level - 5) * 2500
-		extra_entry["proficiency_bonus"] = 3
-		extra_entry["ability_score_improvement"] = (extra_level == 8)
-		raw_levels.append(extra_entry)
-	(extended_catalogs["progression"] as Dictionary)["max_level"] = 9
 	var multi_asi := _clone_hero("h001")
-	var multi_report: Dictionary = _service.apply_xp(multi_asi, 6500 + 4 * 2500, extended_catalogs)
-	_check(bool(multi_report.get("ok", false)) and int(multi_asi.get("level", 0)) == 9, "asi: synthetic table reaches level 9")
+	var multi_report: Dictionary = _service.apply_xp(multi_asi, 34000, _catalogs)
+	_check(bool(multi_report.get("ok", false)) and int(multi_asi.get("level", 0)) == 8, "asi: jump 1->8 reaches level 8")
 	var multi_improvements: Array = multi_report.get("ability_score_improvements", [])
-	_check(multi_improvements.size() == 2, "asi: jump 1->9 applies two ASIs")
+	_check(multi_improvements.size() == 2, "asi: jump 1->8 applies two ASIs")
 	if multi_improvements.size() == 2:
 		var first_asi: Dictionary = multi_improvements[0]
 		var second_asi: Dictionary = multi_improvements[1]
 		_check(int(first_asi.get("level", 0)) == 4 and String(first_asi.get("ability_id", "")) == "STR" and int(first_asi.get("score_before", 0)) == 15 and int(first_asi.get("score_after", 0)) == 17, "asi: first ASI at level 4 STR 15 -> 17")
 		_check(int(second_asi.get("level", 0)) == 8 and String(second_asi.get("ability_id", "")) == "STR" and int(second_asi.get("score_before", 0)) == 17 and int(second_asi.get("score_after", 0)) == 19, "asi: second ASI at level 8 STR 17 -> 19")
 	var multi_level_ups: Array = multi_report.get("level_ups", [])
-	_check(multi_level_ups.size() == 8, "asi: jump 1->9 has eight level ups")
-	if multi_level_ups.size() == 8:
+	_check(multi_level_ups.size() == 7, "asi: jump 1->8 has seven level ups")
+	if multi_level_ups.size() == 7:
 		_check(int((multi_level_ups[2] as Dictionary).get("level", 0)) == 4 and String(((multi_level_ups[2] as Dictionary).get("asi_applied", {}) as Dictionary).get("ability_id", "")) == "STR" and int(((multi_level_ups[2] as Dictionary).get("asi_applied", {}) as Dictionary).get("score_after", 0)) == 17, "asi: level 4 level_up carries first ASI")
 		_check(int((multi_level_ups[6] as Dictionary).get("level", 0)) == 8 and String(((multi_level_ups[6] as Dictionary).get("asi_applied", {}) as Dictionary).get("ability_id", "")) == "STR" and int(((multi_level_ups[6] as Dictionary).get("asi_applied", {}) as Dictionary).get("score_after", 0)) == 19, "asi: level 8 level_up carries second ASI")
 		_check(((multi_level_ups[3] as Dictionary).get("asi_applied", {"x": 1}) as Dictionary).is_empty() and ((multi_level_ups[4] as Dictionary).get("asi_applied", {"x": 1}) as Dictionary).is_empty() and ((multi_level_ups[5] as Dictionary).get("asi_applied", {"x": 1}) as Dictionary).is_empty(), "asi: non-ASI levels 5-7 have empty asi_applied")
 	_check(int(((multi_asi["rpg"] as Dictionary)["ability_scores"] as Dictionary).get("STR", 0)) == 19, "asi: multi-ASI final STR 19")
-	_check((_catalogs["progression"] as Dictionary)["max_level"] == 5, "asi: original catalogs not mutated by synthetic table")
+	_check((_catalogs["progression"] as Dictionary)["max_level"] == 20, "asi: real catalog max_level 20")
+	# Прыжок до 20 уровня: ASI на 4/8/12/16/19, характеристики не выше 20, rpg валиден.
+	var top_asi := _clone_hero("h001")
+	var top_report: Dictionary = _service.apply_xp(top_asi, 355000, _catalogs)
+	_check(bool(top_report.get("ok", false)) and int(top_asi.get("level", 0)) == 20, "asi: jump to level 20 ok")
+	_check((top_report.get("asi_levels", []) as Array) == [4, 8, 12, 16, 19], "asi: jump to 20 reports all five ASI levels")
+	_check((top_report.get("ability_score_improvements", []) as Array).size() == 5, "asi: jump to 20 applies five ASIs")
+	var top_scores: Dictionary = (top_asi["rpg"] as Dictionary)["ability_scores"]
+	var top_scores_ok := true
+	for ability_id in ["STR", "DEX", "CON", "INT", "WIS", "CHA"]:
+		if int(top_scores.get(ability_id, 0)) > 20:
+			top_scores_ok = false
+	_check(top_scores_ok, "asi: level 20 ability scores capped at 20")
+	_check(bool(RpgProfileModel.new().validate(top_asi["rpg"], _catalogs, 20)["ok"]), "asi: level 20 rpg valid")
 	# Нет ASI на уровнях 2-3; легаси/невалидный rpg без ASI.
 	var low := _clone_hero("h001")
 	var low_report: Dictionary = _service.apply_xp(low, 900, _catalogs)

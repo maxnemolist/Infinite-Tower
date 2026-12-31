@@ -151,7 +151,9 @@ func _test_effective_scores_and_helpers() -> void:
 	_check(_model.proficiency_bonus(1, _catalogs) == 2, "PB: level 1 -> 2")
 	_check(_model.proficiency_bonus(4, _catalogs) == 2, "PB: level 4 -> 2")
 	_check(_model.proficiency_bonus(5, _catalogs) == 3, "PB: level 5 -> 3")
-	_check(_model.proficiency_bonus(6, _catalogs) == 0, "PB: unknown level -> 0")
+	_check(_model.proficiency_bonus(6, _catalogs) == 3, "PB: level 6 -> 3")
+	_check(_model.proficiency_bonus(20, _catalogs) == 6, "PB: level 20 -> 6")
+	_check(_model.proficiency_bonus(21, _catalogs) == 0, "PB: unknown level 21 -> 0")
 	_check(_model.proficiency_bonus(1, {}) == 0, "PB: missing catalogs -> 0")
 
 func _test_level_requirements_and_subclass_abilities() -> void:
