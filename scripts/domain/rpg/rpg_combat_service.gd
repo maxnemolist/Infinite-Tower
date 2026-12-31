@@ -19,8 +19,9 @@ extends RefCounted
 ## невалидные записи инвентаря отсекаются валидацией профиля, а предметы
 ## каталога с отсутствующим/невалидным `heal_dice` пропускаются в состоянии.
 ## Заклинания в бою (spell_state): поддерживаемые заклинания из `hero.rpg.known_spells`
-## (`spell_ember_bolt`, `spell_cinder_fan`, `spell_mending_light`) и ячейки
-## заклинаний из `data/rpg/progression.json` на текущий бой.
+## (`spell_ember_bolt`, `spell_cinder_fan`, `spell_mending_light` — действие;
+## `spell_warding_veil` — реакция, бонус защиты) и ячейки заклинаний из
+## `data/rpg/progression.json` на текущий бой.
 ## Не зависит от UI/файлов; при отсутствии/невалидности `hero.rpg` или каталогов
 ## возвращает пустое состояние (старое поведение боя сохраняется).
 ## Предусловие: `catalogs` — результат `RpgCatalogLoader.load_all()`.
@@ -30,8 +31,10 @@ const RpgProgressionService = preload("res://scripts/domain/rpg/rpg_progression_
 const SUPPORTED_SPELL_IDS := [
 	"spell_ember_bolt",
 	"spell_cinder_fan",
-	"spell_mending_light"
+	"spell_mending_light",
+	"spell_warding_veil"
 ]
+const MAX_SPELL_DEFENSE_BONUS := 20
 const SUPPORTED_ABILITY_IDS := [
 	"ability_second_wind",
 	"ability_action_surge",
@@ -151,20 +154,29 @@ func spell_state(hero: Variant, catalogs: Dictionary) -> Dictionary:
 			damage_dice = ""
 		if not healing_dice.is_empty() and not _matches_dice_expression(healing_dice):
 			healing_dice = ""
-		if damage_dice.is_empty() and healing_dice.is_empty():
-			continue
+		var defense_bonus := _spell_defense_bonus(entry)
 		var level_value: Variant = entry.get("level", null)
 		if not _is_integral_number(level_value):
 			continue
 		var spell_level := int(level_value)
 		if spell_level < 0 or spell_level > 9:
 			continue
-		# В бою исполняются только заклинания с действием (action); реакции/бонусные
-		# действия и прочие типы не поддерживаются и пропускаются.
+		# В бою исполняются заклинания с действием (action: урон/лечение по кубикам)
+		# и реакции защиты (reaction: `defense_bonus` из effects); бонусные действия
+		# и прочие типы не поддерживаются и пропускаются.
 		var casting_time := _optional_string(entry, "casting_time")
 		if casting_time.is_empty():
 			casting_time = "action"
-		if casting_time != "action":
+		var stored_defense_bonus := defense_bonus
+		if casting_time == "action":
+			if damage_dice.is_empty() and healing_dice.is_empty():
+				continue
+			# `defense_bonus` относится только к реакциям; у action-заклинаний поле 0.
+			stored_defense_bonus = 0
+		elif casting_time == "reaction":
+			if defense_bonus <= 0:
+				continue
+		else:
 			continue
 		var requires_attack_roll_value: Variant = entry.get("requires_attack_roll", false)
 		var requires_attack_roll: bool = typeof(requires_attack_roll_value) == TYPE_BOOL and bool(requires_attack_roll_value)
@@ -178,6 +190,7 @@ func spell_state(hero: Variant, catalogs: Dictionary) -> Dictionary:
 			"casting_time": casting_time,
 			"damage_dice": damage_dice,
 			"healing_dice": healing_dice,
+			"defense_bonus": stored_defense_bonus,
 			"requires_attack_roll": requires_attack_roll
 		}
 	if spells_state.is_empty():
@@ -194,6 +207,27 @@ func spell_state(hero: Variant, catalogs: Dictionary) -> Dictionary:
 		"casting_ability": casting_ability,
 		"casting_modifier": casting_modifier
 	}
+
+# Бонус защиты из эффектов заклинания (`effects[].type == "defense_bonus"`):
+# максимальный целочисленный `amount` в диапазоне 1..MAX_SPELL_DEFENSE_BONUS.
+func _spell_defense_bonus(entry: Dictionary) -> int:
+	var effects_value: Variant = entry.get("effects", [])
+	if typeof(effects_value) != TYPE_ARRAY:
+		return 0
+	var best := 0
+	for effect in (effects_value as Array):
+		if typeof(effect) != TYPE_DICTIONARY:
+			continue
+		var effect_dict: Dictionary = effect
+		if String(effect_dict.get("type", "")) != "defense_bonus":
+			continue
+		var amount_value: Variant = effect_dict.get("amount", null)
+		if not _is_integral_number(amount_value):
+			continue
+		var amount := int(amount_value)
+		if amount >= 1 and amount <= MAX_SPELL_DEFENSE_BONUS and amount > best:
+			best = amount
+	return best
 
 func _optional_string(entry: Dictionary, key: String) -> String:
 	var value: Variant = entry.get(key, null)

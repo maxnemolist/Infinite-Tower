@@ -50,6 +50,7 @@ func _run_tests() -> void:
 	_test_consumable_usage()
 	_test_critical_hits()
 	_test_spells()
+	_test_warding_veil()
 	_test_forged_rpg_abilities_rejected()
 
 func _check(condition: bool, message: String) -> void:
@@ -1752,7 +1753,10 @@ func _test_spells() -> void:
 	var mage := _clone_hero("h003")
 	var mage_state: Dictionary = _combat.spell_state(mage, _catalogs)
 	var mage_spells: Dictionary = mage_state.get("spells", {})
-	_check(mage_spells.has("spell_ember_bolt") and mage_spells.has("spell_cinder_fan") and not mage_spells.has("spell_warding_veil"), "spells state: mage has ember bolt and cinder fan")
+	_check(mage_spells.has("spell_ember_bolt") and mage_spells.has("spell_cinder_fan") and mage_spells.has("spell_warding_veil"), "spells state: mage has ember bolt, cinder fan and warding veil")
+	var mage_veil: Dictionary = mage_spells.get("spell_warding_veil", {})
+	_check(int(mage_veil.get("level", -1)) == 1 and String(mage_veil.get("casting_time", "")) == "reaction" and int(mage_veil.get("defense_bonus", 0)) == 5, "spells state: warding veil reaction defense bonus 5")
+	_check(int((mage_spells.get("spell_ember_bolt", {}) as Dictionary).get("defense_bonus", -1)) == 0, "spells state: action spells have zero defense bonus")
 	_check(int((mage_state.get("slots_remaining", {}) as Dictionary).get("1", 0)) == 2 and int((mage_state.get("slots_max", {}) as Dictionary).get("1", 0)) == 2, "spells state: level 1 slots 2")
 	_check(String(mage_state.get("casting_ability", "")) == "INT" and int(mage_state.get("casting_modifier", 0)) == 2, "spells state: mage casting INT +2")
 	_check(String((mage_spells.get("spell_ember_bolt", {}) as Dictionary).get("damage_dice", "")) == "1d10" and int((mage_spells.get("spell_ember_bolt", {}) as Dictionary).get("level", -1)) == 0, "spells state: ember bolt cantrip data")
@@ -1760,7 +1764,7 @@ func _test_spells() -> void:
 	var support := _clone_hero("h004")
 	var support_state: Dictionary = _combat.spell_state(support, _catalogs)
 	var support_spells: Dictionary = support_state.get("spells", {})
-	_check(support_spells.size() == 1 and support_spells.has("spell_mending_light"), "spells state: support knows mending light only")
+	_check(support_spells.size() == 2 and support_spells.has("spell_mending_light") and support_spells.has("spell_warding_veil"), "spells state: support knows mending light and warding veil")
 	_check(String(support_state.get("casting_ability", "")) == "WIS" and int(support_state.get("casting_modifier", 0)) == 3, "spells state: support casting WIS +3")
 	_check(String((support_spells.get("spell_mending_light", {}) as Dictionary).get("healing_dice", "")) == "1d8", "spells state: mending light healing dice")
 	_check(_combat.spell_state(_clone_hero("h001"), _catalogs).is_empty(), "spells state: warrior non-caster empty")
@@ -2184,6 +2188,392 @@ func _test_spells() -> void:
 	_check(empty_actor_line.contains("Герой") and empty_actor_line.contains("Цель получает 5"), "formatter spell: empty actor/target fallbacks")
 	var heal_only_line: String = _formatter.format_battle_event({"type": "spell_cast", "actor": "Мира", "spell_name": "Тёплый свет", "heal": 7})
 	_check(heal_only_line.contains("Восстановлено HP: 7"), "formatter spell: heal without category uses heal format")
+
+func _test_warding_veil() -> void:
+	# --- choose_rpg_spell не выбирает реакцию ---
+	var veil_mage := _clone_hero("h003")
+	veil_mage["alive"] = true
+	(veil_mage["rpg"] as Dictionary)["known_spells"] = ["spell_warding_veil"]
+	var veil_state: Dictionary = _combat.spell_state(veil_mage, _catalogs)
+	_check(veil_state.get("spells", {}).has("spell_warding_veil") and (veil_state.get("spells", {}) as Dictionary).size() == 1, "warding veil state: only reaction spell in state")
+	var enemy_one: Dictionary = {"id": "e0", "name": "Манекен", "hp": 1000, "max_hp": 1000, "attack": 25, "defense": 0, "alive": true}
+	var enemies_one: Array[Dictionary] = [enemy_one]
+	var veil_choice: Dictionary = _decision.choose_rpg_spell(veil_mage, [], enemies_one, {"spells": veil_state})
+	_check(String(veil_choice.get("action", "")) == "none", "warding veil decision: reaction is never chosen as action")
+
+	# --- Реакция в бою: Маг, 1 враг attack 25, defense 2 ---
+	var veil_rules := _combat_rules({"rpg_spells_enabled": true, "enemy_attack_base": 25})
+	var battle_mage := _clone_hero("h003")
+	battle_mage["hp"] = 82
+	battle_mage["max_hp"] = 82
+	battle_mage["alive"] = true
+	var veil_data := _setup_battle([battle_mage], veil_rules, 201, true)
+	var veil_battle = veil_data["battle"]
+	veil_battle.start()
+	for _round in range(3):
+		veil_battle.advance(0.85)
+	var defense_events := _events_of_type(veil_data["events"], "spell_cast")
+	var veil_events: Array = []
+	for spell_event in defense_events:
+		if String((spell_event as Dictionary).get("category", "")) == "defense":
+			veil_events.append(spell_event)
+	_check(veil_events.size() == 2, "warding veil battle: reaction triggered twice (two slots)")
+	if veil_events.size() == 2:
+		var first_veil: Dictionary = veil_events[0]
+		_check(String(first_veil.get("spell_id", "")) == "spell_warding_veil" and String(first_veil.get("actor", "")) == "Элвин", "warding veil battle: spell id and actor")
+		_check(int(first_veil.get("defense_bonus", 0)) == 5 and int(first_veil.get("slot_remaining", -1)) == 1, "warding veil battle: bonus 5 and first slot spent")
+		var second_veil: Dictionary = veil_events[1]
+		_check(int(second_veil.get("slot_remaining", -1)) == 0, "warding veil battle: second slot spent")
+		_check(String(first_veil.get("decision_reason", "")) == "reaction_defense" and String(first_veil.get("explanation", "")) == "Атака «Манекен».", "warding veil battle: reason and explanation without duplicate defense phrase")
+	var enemy_attacks := _events_of_type(veil_data["events"], "enemy_attack")
+	_check(enemy_attacks.size() == 3, "warding veil battle: three enemy attacks")
+	if enemy_attacks.size() == 3:
+		_check(int((enemy_attacks[0] as Dictionary).get("damage", 0)) == 18 and int((enemy_attacks[1] as Dictionary).get("damage", 0)) == 18, "warding veil battle: warded damage 25-(2+5)=18")
+		_check(int((enemy_attacks[2] as Dictionary).get("damage", 0)) == 23, "warding veil battle: no slot -> damage 25-2=23")
+	_check(int(veil_battle.party[0]["rpg_spells"]["slots_remaining"]["1"]) == 0, "warding veil battle: slots depleted")
+	var veil_damage_casts := 0
+	for spell_event in _events_of_type(veil_data["events"], "spell_cast"):
+		if String((spell_event as Dictionary).get("category", "")) == "damage":
+			veil_damage_casts += 1
+	_check(_events_of_type(veil_data["events"], "hero_attack").is_empty() and veil_damage_casts == 3, "warding veil battle: mage keeps casting cantrip every round")
+
+	# --- Два врага в фазе: одна завеса на раунд, бонус на обе атаки ---
+	var two_enemy_rules := _combat_rules({
+		"rpg_spells_enabled": true,
+		"enemy_count_base": 2,
+		"enemy_count_max": 2,
+		"enemy_names": ["Цель A", "Цель B"],
+		"enemy_attack_base": 25
+	})
+	var two_mage := _clone_hero("h003")
+	two_mage["hp"] = 82
+	two_mage["max_hp"] = 82
+	two_mage["alive"] = true
+	var two_data := _setup_battle([two_mage], two_enemy_rules, 203, true)
+	two_data["battle"].start()
+	two_data["battle"].advance(0.85)
+	var two_defense_events: Array = []
+	for spell_event in _events_of_type(two_data["events"], "spell_cast"):
+		if String((spell_event as Dictionary).get("category", "")) == "defense":
+			two_defense_events.append(spell_event)
+	_check(two_defense_events.size() == 1, "warding veil two enemies: one reaction per round")
+	# С двумя врагами Маг сначала тратит ячейку на «Веер искр» (2 -> 1), затем завеса (1 -> 0).
+	if two_defense_events.size() == 1:
+		_check(int((two_defense_events[0] as Dictionary).get("slot_remaining", -1)) == 0, "warding veil two enemies: reaction spends remaining slot after area cast")
+	_check(int(two_data["battle"].party[0]["rpg_spells"]["slots_remaining"]["1"]) == 0, "warding veil two enemies: both slots spent (area cast + veil)")
+	_check(_events_of_type(two_data["events"], "spell_cast").size() == 3, "warding veil two enemies: two area hits and one reaction event")
+	var two_attacks := _events_of_type(two_data["events"], "enemy_attack")
+	_check(two_attacks.size() == 2 and int((two_attacks[0] as Dictionary).get("damage", 0)) == 18 and int((two_attacks[1] as Dictionary).get("damage", 0)) == 18, "warding veil two enemies: both attacks warded")
+	_check(int(two_data["battle"].party[0]["hp"]) == 82 - 36, "warding veil two enemies: hp reduced by warded damage")
+
+	# --- Слабая атака (attack <= defense) не тратит ячейку ---
+	var weak_rules := _combat_rules({"rpg_spells_enabled": true, "enemy_attack_base": 2})
+	var weak_mage := _clone_hero("h003")
+	weak_mage["hp"] = 82
+	weak_mage["max_hp"] = 82
+	weak_mage["alive"] = true
+	var weak_data := _setup_battle([weak_mage], weak_rules, 205, true)
+	weak_data["battle"].start()
+	weak_data["battle"].advance(0.85)
+	var weak_defense := 0
+	for spell_event in _events_of_type(weak_data["events"], "spell_cast"):
+		if String((spell_event as Dictionary).get("category", "")) == "defense":
+			weak_defense += 1
+	_check(weak_defense == 0 and int(weak_data["battle"].party[0]["rpg_spells"]["slots_remaining"]["1"]) == 2, "warding veil weak attack: reaction not triggered and slot kept")
+	var weak_attacks := _events_of_type(weak_data["events"], "enemy_attack")
+	_check(weak_attacks.size() == 1 and int((weak_attacks[0] as Dictionary).get("damage", 0)) == 1, "warding veil weak attack: minimal damage 1")
+
+	# --- Откат rpg_spells_enabled=false и независимость от rpg_abilities_enabled ---
+	var off_rules := _combat_rules({"rpg_spells_enabled": false, "enemy_attack_base": 25})
+	var off_mage := _clone_hero("h003")
+	off_mage["hp"] = 82
+	off_mage["max_hp"] = 82
+	off_mage["alive"] = true
+	var off_data := _setup_battle([off_mage], off_rules, 207, true)
+	off_data["battle"].start()
+	off_data["battle"].advance(0.85)
+	var off_spawned_defense := 0
+	for spell_event in _events_of_type(off_data["events"], "spell_cast"):
+		if String((spell_event as Dictionary).get("category", "")) == "defense":
+			off_spawned_defense += 1
+	_check(off_spawned_defense == 0, "warding veil rollback: no reaction events")
+	_check(_events_of_type(off_data["events"], "hero_attack").size() == 1, "warding veil rollback: normal attack")
+	var off_attacks := _events_of_type(off_data["events"], "enemy_attack")
+	_check(off_attacks.size() == 1 and int((off_attacks[0] as Dictionary).get("damage", 0)) == 23, "warding veil rollback: unwarded damage")
+	var no_abil_rules := _combat_rules({"rpg_spells_enabled": true, "rpg_abilities_enabled": false, "enemy_attack_base": 25})
+	var no_abil_mage := _clone_hero("h003")
+	no_abil_mage["hp"] = 82
+	no_abil_mage["max_hp"] = 82
+	no_abil_mage["alive"] = true
+	var no_abil_data := _setup_battle([no_abil_mage], no_abil_rules, 209, true)
+	no_abil_data["battle"].start()
+	no_abil_data["battle"].advance(0.85)
+	var no_abil_defense := 0
+	for spell_event in _events_of_type(no_abil_data["events"], "spell_cast"):
+		if String((spell_event as Dictionary).get("category", "")) == "defense":
+			no_abil_defense += 1
+	_check(no_abil_defense == 1, "warding veil: works with rpg_abilities_enabled=false")
+	var no_abil_attacks := _events_of_type(no_abil_data["events"], "enemy_attack")
+	_check(no_abil_attacks.size() == 1 and int((no_abil_attacks[0] as Dictionary).get("damage", 0)) == 18, "warding veil: warded damage independent of abilities")
+
+	# --- Поддержка: лечащее заклинание и завеса в одном раунде (слоты 2 -> 1 -> 0) ---
+	var support_veil_rules := _combat_rules({"rpg_spells_enabled": true, "rpg_abilities_enabled": false, "enemy_attack_base": 25})
+	var support_veil := _clone_hero("h004")
+	support_veil["hp"] = 40
+	support_veil["max_hp"] = 105
+	support_veil["alive"] = true
+	var support_veil_data := _setup_battle([support_veil], support_veil_rules, 211, true)
+	support_veil_data["battle"].start()
+	support_veil_data["battle"].advance(0.85)
+	var support_spell_casts := _events_of_type(support_veil_data["events"], "spell_cast")
+	var support_heal_casts := 0
+	var support_defense_casts := 0
+	for spell_event in support_spell_casts:
+		var cast_event: Dictionary = spell_event
+		if String(cast_event.get("category", "")) == "heal" and String(cast_event.get("spell_id", "")) == "spell_mending_light":
+			support_heal_casts += 1
+			_check(int(cast_event.get("slot_remaining", -1)) == 1, "warding veil support: heal spends first slot")
+		elif String(cast_event.get("category", "")) == "defense":
+			support_defense_casts += 1
+			_check(int(cast_event.get("slot_remaining", -1)) == 0, "warding veil support: veil spends second slot")
+	_check(support_heal_casts == 1 and support_defense_casts == 1, "warding veil support: heal and reaction in one round")
+	_check(int(support_veil_data["battle"].party[0]["rpg_spells"]["slots_remaining"]["1"]) == 0, "warding veil support: both slots spent")
+	var support_attacks := _events_of_type(support_veil_data["events"], "enemy_attack")
+	_check(support_attacks.size() == 1 and int((support_attacks[0] as Dictionary).get("damage", 0)) == 16, "warding veil support: damage 25-(4+5)=16")
+
+	# --- Кастомный каталог: defense_bonus 7 учитывается, 999 — отклоняется ---
+	var strong_veil_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (strong_veil_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_warding_veil":
+			for effect in ((entry as Dictionary).get("effects", []) as Array):
+				if typeof(effect) == TYPE_DICTIONARY:
+					(effect as Dictionary)["amount"] = 7
+	var strong_mage := _clone_hero("h003")
+	strong_mage["hp"] = 82
+	strong_mage["max_hp"] = 82
+	strong_mage["alive"] = true
+	var strong_battle = BattleManager.new(213)
+	strong_battle.setup([strong_mage], 1, veil_rules, strong_veil_catalog)
+	var strong_events: Array = []
+	strong_battle.battle_event.connect(func(event: Dictionary) -> void: strong_events.append(event.duplicate(true)))
+	strong_battle.start()
+	strong_battle.advance(0.85)
+	var strong_attacks := _events_of_type(strong_events, "enemy_attack")
+	_check(strong_attacks.size() == 1 and int((strong_attacks[0] as Dictionary).get("damage", 0)) == 16, "warding veil custom catalog: bonus 7 reduces damage to 16")
+	var huge_veil_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (huge_veil_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_warding_veil":
+			for effect in ((entry as Dictionary).get("effects", []) as Array):
+				if typeof(effect) == TYPE_DICTIONARY:
+					(effect as Dictionary)["amount"] = 999
+	var huge_mage := _clone_hero("h003")
+	huge_mage["hp"] = 82
+	huge_mage["max_hp"] = 82
+	huge_mage["alive"] = true
+	var huge_state: Dictionary = _combat.spell_state(huge_mage, huge_veil_catalog)
+	_check((huge_state.get("spells", {}) as Dictionary).has("spell_ember_bolt") and not (huge_state.get("spells", {}) as Dictionary).has("spell_warding_veil"), "warding veil state: out-of-range defense bonus skips reaction spell")
+	var huge_battle = BattleManager.new(215)
+	huge_battle.setup([huge_mage], 1, veil_rules, huge_veil_catalog)
+	var huge_events: Array = []
+	huge_battle.battle_event.connect(func(event: Dictionary) -> void: huge_events.append(event.duplicate(true)))
+	huge_battle.start()
+	huge_battle.advance(0.85)
+	var huge_attacks := _events_of_type(huge_events, "enemy_attack")
+	_check(huge_attacks.size() == 1 and int((huge_attacks[0] as Dictionary).get("damage", 0)) == 23, "warding veil custom catalog: huge bonus rejected, damage 23")
+
+	# --- Форматтер и детерминизм ---
+	var defense_line: String = _formatter.format_battle_event({"type": "spell_cast", "actor": "Элвин", "spell_name": "Мерцающая завеса", "category": "defense", "defense_bonus": 5, "explanation": "Атака «Манекен»."})
+	_check(defense_line.contains("Элвин") and defense_line.contains("Мерцающая завеса") and defense_line.contains("защита +5 до начала следующего хода. Атака «Манекен»."), "formatter warding veil: defense line without duplicate phrase")
+	var defense_fallback: String = _formatter.format_battle_event({"type": "spell_cast", "spell_name": "Мерцающая завеса", "defense_bonus": 5})
+	_check(defense_fallback.contains("защита +5"), "formatter warding veil: defense fallback without category")
+
+	# --- Аудит: границы defense_bonus, casting_time, ключ по индексу, летальное выживание ---
+	var amount_cases: Array = [
+		[1, 1, "min 1"],
+		[20, 20, "max 20"],
+		[0, -1, "zero rejected"],
+		[-3, -1, "negative rejected"],
+		["5", -1, "string rejected"],
+		[true, -1, "bool rejected"],
+		[5.5, -1, "fractional rejected"],
+		[5.0, 5, "integral float accepted"]
+	]
+	for amount_case in amount_cases:
+		var case_catalog: Dictionary = _catalogs.duplicate(true)
+		for entry in (case_catalog["spells"] as Array):
+			if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_warding_veil":
+				for effect in ((entry as Dictionary).get("effects", []) as Array):
+					if typeof(effect) == TYPE_DICTIONARY:
+						(effect as Dictionary)["amount"] = amount_case[0]
+		var case_mage := _clone_hero("h003")
+		case_mage["alive"] = true
+		var case_spells: Dictionary = _combat.spell_state(case_mage, case_catalog).get("spells", {})
+		var expected_amount: int = amount_case[1]
+		if expected_amount < 0:
+			_check(not case_spells.has("spell_warding_veil"), "warding veil amount: %s" % amount_case[2])
+		else:
+			_check(case_spells.has("spell_warding_veil") and int((case_spells["spell_warding_veil"] as Dictionary).get("defense_bonus", -1)) == expected_amount, "warding veil amount: %s" % amount_case[2])
+	# Несколько эффектов defense_bonus — берётся максимум.
+	var multi_effect_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (multi_effect_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_warding_veil":
+			((entry as Dictionary)["effects"] as Array).append({"type": "defense_bonus", "amount": 3})
+	var multi_mage := _clone_hero("h003")
+	multi_mage["alive"] = true
+	var multi_spells: Dictionary = _combat.spell_state(multi_mage, multi_effect_catalog).get("spells", {})
+	_check(int((multi_spells.get("spell_warding_veil", {}) as Dictionary).get("defense_bonus", 0)) == 5, "warding veil amount: multiple effects take maximum")
+	# Реакция без defense_bonus не попадает в состояние и не срабатывает.
+	var no_effect_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (no_effect_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_warding_veil":
+			(entry as Dictionary)["effects"] = []
+	var no_effect_mage := _clone_hero("h003")
+	no_effect_mage["alive"] = true
+	var no_effect_spells: Dictionary = _combat.spell_state(no_effect_mage, no_effect_catalog).get("spells", {})
+	_check(not no_effect_spells.has("spell_warding_veil") and no_effect_spells.has("spell_ember_bolt"), "warding veil state: reaction without defense bonus skipped")
+	# defense_bonus у action-заклинания обнуляется и не работает как реакция.
+	var action_bonus_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (action_bonus_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_ember_bolt":
+			(entry as Dictionary)["effects"] = [{"type": "defense_bonus", "amount": 5}]
+	var action_bonus_mage := _clone_hero("h003")
+	action_bonus_mage["hp"] = 82
+	action_bonus_mage["max_hp"] = 82
+	action_bonus_mage["alive"] = true
+	(action_bonus_mage["rpg"] as Dictionary)["known_spells"] = ["spell_ember_bolt"]
+	var action_bonus_spells: Dictionary = _combat.spell_state(action_bonus_mage, action_bonus_catalog).get("spells", {})
+	_check(int((action_bonus_spells.get("spell_ember_bolt", {}) as Dictionary).get("defense_bonus", -1)) == 0, "warding veil state: action spell defense bonus forced to zero")
+	var action_bonus_battle = BattleManager.new(219)
+	action_bonus_battle.setup([action_bonus_mage], 1, veil_rules, action_bonus_catalog)
+	var action_bonus_events: Array = []
+	action_bonus_battle.battle_event.connect(func(event: Dictionary) -> void: action_bonus_events.append(event.duplicate(true)))
+	action_bonus_battle.start()
+	action_bonus_battle.advance(0.85)
+	var action_bonus_defense := 0
+	for spell_event in _events_of_type(action_bonus_events, "spell_cast"):
+		if String((spell_event as Dictionary).get("category", "")) == "defense":
+			action_bonus_defense += 1
+	_check(action_bonus_defense == 0 and int(action_bonus_battle.party[0]["rpg_spells"]["slots_remaining"]["1"]) == 2, "warding veil: action spell with defense effect never triggers reaction")
+	# Завеса с caster_time != reaction (даже с defense_bonus) не попадает в состояние.
+	var reaction_meta_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (reaction_meta_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_warding_veil":
+			(entry as Dictionary)["casting_time"] = "bonus_action"
+	var reaction_meta_mage := _clone_hero("h003")
+	reaction_meta_mage["alive"] = true
+	var reaction_meta_spells: Dictionary = _combat.spell_state(reaction_meta_mage, reaction_meta_catalog).get("spells", {})
+	_check(not reaction_meta_spells.has("spell_warding_veil"), "warding veil state: non-action/non-reaction casting time skipped")
+	# Завеса уровня 0 (заговор) срабатывает без списания ячейки.
+	var zero_level_veil_catalog: Dictionary = _catalogs.duplicate(true)
+	for entry in (zero_level_veil_catalog["spells"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "spell_warding_veil":
+			(entry as Dictionary)["level"] = 0
+	var zero_veil_mage := _clone_hero("h003")
+	zero_veil_mage["hp"] = 82
+	zero_veil_mage["max_hp"] = 82
+	zero_veil_mage["alive"] = true
+	var zero_veil_battle = BattleManager.new(221)
+	zero_veil_battle.setup([zero_veil_mage], 1, veil_rules, zero_level_veil_catalog)
+	var zero_veil_events: Array = []
+	zero_veil_battle.battle_event.connect(func(event: Dictionary) -> void: zero_veil_events.append(event.duplicate(true)))
+	zero_veil_battle.start()
+	zero_veil_battle.advance(0.85)
+	var zero_veil_defense: Array = []
+	for spell_event in _events_of_type(zero_veil_events, "spell_cast"):
+		if String((spell_event as Dictionary).get("category", "")) == "defense":
+			zero_veil_defense.append(spell_event)
+	_check(zero_veil_defense.size() == 1 and int((zero_veil_defense[0] as Dictionary).get("slot_remaining", 0)) == -1, "warding veil level 0: reaction uses no slot")
+	_check(int(zero_veil_battle.party[0]["rpg_spells"]["slots_remaining"]["1"]) == 2, "warding veil level 0: slots untouched")
+	var zero_veil_attacks := _events_of_type(zero_veil_events, "enemy_attack")
+	_check(zero_veil_attacks.size() == 1 and int((zero_veil_attacks[0] as Dictionary).get("damage", 0)) == 18, "warding veil level 0: bonus applied")
+	# Герой без id: ключ завесы — индекс в party, реакция работает.
+	var no_id_mage := _clone_hero("h003")
+	no_id_mage.erase("id")
+	no_id_mage["hp"] = 82
+	no_id_mage["max_hp"] = 82
+	no_id_mage["alive"] = true
+	var no_id_data := _setup_battle([no_id_mage], veil_rules, 223, true)
+	no_id_data["battle"].start()
+	no_id_data["battle"].advance(0.85)
+	var no_id_defense := 0
+	for spell_event in _events_of_type(no_id_data["events"], "spell_cast"):
+		if String((spell_event as Dictionary).get("category", "")) == "defense":
+			no_id_defense += 1
+	_check(no_id_defense == 1 and int(no_id_data["battle"].party[0]["rpg_spells"]["slots_remaining"]["1"]) == 1, "warding veil hero without id: indexed key works")
+	var no_id_attacks := _events_of_type(no_id_data["events"], "enemy_attack")
+	_check(no_id_attacks.size() == 1 and int((no_id_attacks[0] as Dictionary).get("damage", 0)) == 18, "warding veil hero without id: warded damage")
+	# Два кастера: завеса атакованного не даёт бонус второму герою.
+	var pair_mage := _clone_hero("h003")
+	pair_mage["hp"] = 82
+	pair_mage["max_hp"] = 82
+	pair_mage["alive"] = true
+	var pair_support := _clone_hero("h004")
+	pair_support["hp"] = 105
+	pair_support["max_hp"] = 105
+	pair_support["alive"] = true
+	var pair_data := _setup_battle([pair_mage, pair_support], veil_rules, 225, true)
+	pair_data["battle"].start()
+	pair_data["battle"].advance(0.85)
+	var pair_events: Array = pair_data["events"]
+	var pair_defense := 0
+	for spell_event in _events_of_type(pair_events, "spell_cast"):
+		if String((spell_event as Dictionary).get("category", "")) == "defense":
+			pair_defense += 1
+	_check(pair_defense == 1, "warding veil two casters: exactly one reaction in enemy phase")
+	_check(int(pair_data["battle"].party[0]["rpg_spells"]["slots_remaining"]["1"]) + int(pair_data["battle"].party[1]["rpg_spells"]["slots_remaining"]["1"]) == 3, "warding veil two casters: only attacked hero spent a slot")
+	var pair_attacks := _events_of_type(pair_events, "enemy_attack")
+	var pair_attack_valid := pair_attacks.size() == 1
+	if pair_attack_valid:
+		var pair_target := String((pair_attacks[0] as Dictionary).get("target", ""))
+		var pair_damage := int((pair_attacks[0] as Dictionary).get("damage", 0))
+		if pair_target == "Элвин":
+			pair_attack_valid = pair_damage == 18 and int(pair_data["battle"].party[0]["rpg_spells"]["slots_remaining"]["1"]) == 1
+		else:
+			pair_attack_valid = pair_target == "Мира" and pair_damage == 16 and int(pair_data["battle"].party[1]["rpg_spells"]["slots_remaining"]["1"]) == 1
+	_check(pair_attack_valid, "warding veil two casters: attacked hero gets warded damage and spends his own slot")
+	# Повторный setup очищает активные завесы.
+	var reuse_mage := _clone_hero("h003")
+	reuse_mage["hp"] = 82
+	reuse_mage["max_hp"] = 82
+	reuse_mage["alive"] = true
+	var reuse_battle = BattleManager.new(227)
+	reuse_battle.setup([reuse_mage], 1, veil_rules, _catalogs)
+	reuse_battle.start()
+	reuse_battle.advance(0.85)
+	_check(reuse_battle.rpg_warding_active.size() == 1, "warding veil reuse: active entry after first round")
+	var reuse_mage_again := _clone_hero("h003")
+	reuse_mage_again["hp"] = 82
+	reuse_mage_again["max_hp"] = 82
+	reuse_mage_again["alive"] = true
+	reuse_battle.setup([reuse_mage_again], 1, veil_rules, _catalogs)
+	_check(reuse_battle.rpg_warding_active.is_empty(), "warding veil reuse: setup clears active warding")
+	_check(int(reuse_battle.party[0]["rpg_spells"]["slots_remaining"]["1"]) == 2, "warding veil reuse: slots refreshed in setup")
+	# Летальная атака: завеса спасает героя (hp 5, attack 10, defense 2 -> урон 3 вместо 8).
+	var lethal_veil_rules := _combat_rules({"rpg_spells_enabled": true, "enemy_attack_base": 10})
+	var lethal_veil_mage := _clone_hero("h003")
+	lethal_veil_mage["hp"] = 5
+	lethal_veil_mage["max_hp"] = 82
+	lethal_veil_mage["alive"] = true
+	var lethal_veil_data := _setup_battle([lethal_veil_mage], lethal_veil_rules, 229, true)
+	lethal_veil_data["battle"].start()
+	lethal_veil_data["battle"].advance(0.85)
+	_check(_events_of_type(lethal_veil_data["events"], "hero_defeated").is_empty() and int(lethal_veil_data["battle"].party[0]["hp"]) == 2, "warding veil lethal attack: hero survives with 2 hp")
+	_check(_events_of_type(lethal_veil_data["events"], "enemy_attack").size() == 1, "warding veil lethal attack: enemy attack event emitted")
+	var det_a := _clone_hero("h003")
+	det_a["hp"] = 82
+	det_a["max_hp"] = 82
+	det_a["alive"] = true
+	var det_b := _clone_hero("h003")
+	det_b["hp"] = 82
+	det_b["max_hp"] = 82
+	det_b["alive"] = true
+	var run_a := _setup_battle([det_a], veil_rules, 217, true)
+	var run_b := _setup_battle([det_b], veil_rules, 217, true)
+	(run_a["battle"] as Object).start()
+	(run_b["battle"] as Object).start()
+	(run_a["battle"] as Object).advance(0.85)
+	(run_b["battle"] as Object).advance(0.85)
+	_check(JSON.stringify(run_a["events"]) == JSON.stringify(run_b["events"]), "warding veil: deterministic events")
 
 func _test_forged_rpg_abilities_rejected() -> void:
 	# Rule disabled: forged state must be cleared and never used.
