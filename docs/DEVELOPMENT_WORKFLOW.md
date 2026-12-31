@@ -239,10 +239,10 @@ gh repo view maxnemolist/Infinite-Tower --json nameWithOwner,visibility,defaultB
 - `git` 2.56.1 установлен; репозиторий инициализирован, ветка `main`, remote `origin` указывает на `https://github.com/maxnemolist/Infinite-Tower.git`.
 - `main` синхронизирован с `origin/main` на ревизии `07d9998`; `git ls-remote` и `gh repo view` доступны.
 - `gh` 2.108.0 установлен; `gh auth status` — активная авторизация `maxnemolist` (keyring), scope включает `repo`; репозиторий публичный, права `ADMIN` (`push: true`, `admin: true`).
-- **Не настроена Git-идентичность:** `user.name` и `user.email` пусты (локально и глобально). Без настройки `git commit` завершится ошибкой. Требуется настроить репозиторий/пользователь локально (без изменения системных настроек).
-- **Рабочее дерево не чистое:** незакоммиченные изменения P0.1 (`scripts/core/game.gd`, `scripts/core/save_manager.gd`), неотслеживаемые `docs/AUDIT_REPORT.md`, `docs/P01_REVIEW.md`, `docs/RUNTIME_VALIDATION.md`, `tests/`, `.uid`-файлы и `Godot_v4.8-stable_win64.exe`. Эти изменения не опубликованы и не должны быть потеряны.
-- Исполняемый файл Godot лежит в корне и не покрыт `.gitignore` — его нельзя коммитить; нужно добавить правило игнорирования или вынести файл за пределы репозитория (решение согласовать).
-- `.uid`-файлы, сгенерированные Godot 4.8, не отслеживаются и не игнорируются; требуется единое решение по проекту.
+- **Git-идентичность настроена локально:** `user.name = maxnemolist`, `user.email = 45651494+maxnemolist@users.noreply.github.com` (GitHub noreply). Глобальные настройки Git не изменялись.
+- **Bootstrap выполнен:** изменения P0.1/P0.1.1, тесты, отчёты, инструкции и `.uid`-файлы вошли в коммит `5de14e0` ветки `feature/project-bootstrap`; создан Pull Request #1 в `main` (не слит). Отчёт `docs/GITHUB_BOOTSTRAP_REPORT.md` добавлен отдельным коммитом в ту же ветку.
+- Исполняемый файл Godot остаётся локально в корне, исключён `.gitignore` и не коммитится.
+- `.uid`-файлы Godot 4.8 отслеживаются как часть ресурсов проекта и не игнорируются.
 
 ### Godot и тесты
 
@@ -253,7 +253,7 @@ gh repo view maxnemolist/Infinite-Tower --json nameWithOwner,visibility,defaultB
 ### Продуктовые ограничения (из аудита, вне рамок настройки)
 
 - `project.godot`: `window/handheld/orientation=1` (Portrait) вместо landscape (BUG-01); `stretch/aspect` не задан.
-- `export_presets.cfg` отсутствует и игнорируется `.gitignore` (BUG-22).
+- `export_presets.cfg` отсутствует; игнорирование из `.gitignore` убрано, файл нужно создать отдельной задачей (BUG-22).
 - `scripts/core/game.gd` — god object; `scripts/combat/battle_manager.gd` мутирует словари профиля и содержит BBCode; `data/heroes.json` не используется (BUG-05–08, BUG-27).
 - Облачный провайдер не выбран; сетевые функции не реализованы — это соответствует текущему ТЗ.
 - Gacha, экипировка, база, сюжет, постоянная смерть и Android-экспорт вне первого спринта.
