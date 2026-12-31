@@ -6,6 +6,7 @@ const CMD_START_BATTLE := "start_battle"
 const CMD_TOGGLE_PAUSE := "toggle_pause"
 const CMD_TOGGLE_SPEED := "toggle_speed"
 const CMD_FOCUS_TARGET := "focus_target"
+const CMD_GUILD_DAY := "guild_day"
 const CMD_SAVE := "save"
 
 func bind_button(button: BaseButton, command: String, payload: Dictionary = {}) -> void:

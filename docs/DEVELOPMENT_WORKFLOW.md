@@ -85,10 +85,10 @@
 
 ### Текущие архитектурные долги (учитывать при планировании)
 
-- `scripts/core/game.gd` — god object: UI, состояние профиля, боевой цикл, награды, сохранение и форматирование лога в одном скрипте.
-- `scripts/combat/battle_manager.gd` — `setup()` сохраняет ссылку на массив героев профиля, бой мутирует `hp`/`alive`; BBCode в событиях; захардкоженные враги и RNG без seed.
-- `data/heroes.json` не используется; стартовый отряд, враги и награды захардкожены.
-- Целевых каталогов `scripts/domain`, `application`, `presentation`, `input`, `infrastructure` пока нет — миграция постепенная.
+- `scripts/core/game.gd` — всё ещё совмещает UI-контроллер, боевой цикл и форматирование логов/отчётов (TD-09); профиль/сохранения/награды/гильдейская симуляция уже вынесены в `application`/`domain`.
+- `scripts/combat/battle_manager.gd` — профиль не мутирует (работает с копией), события структурированные без BBCode, RNG с seed, параметры врагов/наград из `data/battle_rules.json`; остаются формулы урона/награды в коде с data-коэффициентами (TD-16).
+- `data/heroes.json`, `data/battle_rules.json`, `data/guild_activities.json` загружаются валидируемыми загрузчиками; fallback-отряд/правила/активности остаются в коде.
+- Выделены `scripts/domain/character`, `scripts/domain/guild`, `scripts/application`, `scripts/infrastructure`, `scripts/input`; слоя `presentation` и `SaveRepository` пока нет (TD-19), UI-код в `game.gd`.
 
 ---
 
@@ -127,7 +127,7 @@
 
 ### Текущее покрытие (на 2026-12-31)
 
-Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон: **1243 passed, 0 failed** в 17 наборах.
+Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон: **1288 passed, 0 failed** в 17 наборах.
 
 | Набор | Что проверяет | Проверок |
 |---|---|---|
@@ -137,9 +137,9 @@
 | `tests/test_battle_rules_loader.gd` | загрузка и валидация `data/battle_rules.json` | 44 |
 | `tests/test_battle_result_service.gd` | награды, восстановление героев, кастомные правила | 18 |
 | `tests/test_game_session.gd` | сессия: старт из данных, победа/поражение, события личности, прогресс целей, инициативы, цикл гильдии/fallback/миграция, save/load, повреждённый сейв | 76 |
-| `tests/test_game_flow.gd` | UI/поток: старт по команде, бой, сохранение в бою, победа, перезагрузка, autosave, причина решения в логе | 40 |
+| `tests/test_game_flow.gd` | UI/поток: выбор героя и панель личности, старт по команде, бой, сохранение в бою, победа, перезагрузка, autosave, причина решения в логе, день гильдии и журнал | 84 |
 | `tests/test_hero_content_loader.gd` | загрузка и валидация `data/heroes.json`, блока `life` и целей | 63 |
-| `tests/test_input_adapter.gd` | команды кнопок и payload | 9 |
+| `tests/test_input_adapter.gd` | команды кнопок и payload (включая `CMD_GUILD_DAY`) | 10 |
 | `tests/test_project_settings.gd` | landscape, stretch/aspect, main scene | 5 |
 | `tests/test_character_life_model.gd` | схема личности, значения по умолчанию, валидация и нормализация (включая цели и триггеры) | 150 |
 | `tests/test_character_life_service.gd` | детерминированные события (включая активности гильдии), память, отношения, `adjust_trait`, жизненный цикл целей, слоты и отказы | 202 |
@@ -267,14 +267,14 @@ gh repo view maxnemolist/Infinite-Tower --json nameWithOwner,visibility,defaultB
 ### Godot и тесты
 
 - Godot 4.8 доступен только как `./Godot_v4.8-stable_win64.exe` в корне; в `PATH` отсутствует.
-- Headless-импорт и загрузка сцены выполняются успешно; суммарный прогон автотестов: `1243 passed, 0 failed` (ожидаемые ERROR/WARNING от негативных сценариев).
+- Headless-импорт и загрузка сцены выполняются успешно; суммарный прогон автотестов: `1288 passed, 0 failed` (ожидаемые ERROR/WARNING от негативных сценариев).
 - Автотесты ядра, контента, сессии и smoke-потока добавлены в `tests/`; Android SDK/JDK и export templates не проверялись, Android-сборка не выполнялась.
 
 ### Продуктовые ограничения (из аудита, вне рамок настройки)
 
 - `project.godot`: исправлено на `window/handheld/orientation=0` (Landscape) и `stretch/aspect="expand"`; safe area и адаптивные колонки для узких экранов ещё не реализованы.
 - `export_presets.cfg` отсутствует; игнорирование из `.gitignore` убрано, файл нужно создать отдельной задачей (BUG-22), проверить Windows/Android сборку.
-- `scripts/core/game.gd` — god object; `scripts/combat/battle_manager.gd` мутирует словари профиля и содержит BBCode; `data/heroes.json` не используется (BUG-05–08, BUG-27).
+- `scripts/core/game.gd` — всё ещё совмещает UI-контроллер, боевой цикл и форматирование (TD-09); `battle_manager.gd` работает с копией профиля и структурированными событиями; `data/heroes.json` используется (BUG-05–08 исправлены, BUG-27 частично).
 - Облачный провайдер не выбран; сетевые функции не реализованы — это соответствует текущему ТЗ.
 - Gacha, экипировка, база, сюжет, постоянная смерть и Android-экспорт вне первого спринта.
 
