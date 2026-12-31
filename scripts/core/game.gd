@@ -386,7 +386,10 @@ func _on_battle_state_changed() -> void:
 
 func _on_battle_finished(victory: bool) -> void:
 	battle_running = false
-	var result: Dictionary = session.apply_battle_result(victory, battle_rules)
+	var consumable_usage: Dictionary = {}
+	if battle != null:
+		consumable_usage = battle.get_rpg_consumable_usage()
+	var result: Dictionary = session.apply_battle_result(victory, battle_rules, consumable_usage)
 	pause_button.text = "Пауза"
 	focus_button.text = "Тактический приказ"
 	if victory:
@@ -429,6 +432,14 @@ func _on_battle_finished(victory: bool) -> void:
 							_append_log("%s достигает уровня %d!" % [hero_name, int(xp_event.get("level_after", 0))])
 	else:
 		_append_log("Отряд не смог завершить испытание. Попробуйте снова.")
+	var consumables_spent: Variant = result.get("consumables_spent", [])
+	if typeof(consumables_spent) == TYPE_ARRAY:
+		for spent_entry in (consumables_spent as Array):
+			if typeof(spent_entry) != TYPE_DICTIONARY:
+				continue
+			var spent_line := event_log_formatter.format_consumable_spent(spent_entry)
+			if not spent_line.is_empty():
+				_append_log(spent_line)
 	var progressed := int(result.get("goals_progressed", 0))
 	var completed := int(result.get("goals_completed", 0))
 	if progressed > 0 or completed > 0:

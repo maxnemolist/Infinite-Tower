@@ -47,6 +47,7 @@ func _run_tests() -> void:
 	_test_battle_healing_abilities()
 	_test_passive_abilities()
 	_test_consumables()
+	_test_consumable_usage()
 	_test_forged_rpg_abilities_rejected()
 
 func _check(condition: bool, message: String) -> void:
@@ -984,7 +985,8 @@ func _test_passive_abilities() -> void:
 	surge_hero["max_hp"] = 145
 	surge_hero["alive"] = true
 	var surge_battle = BattleManager.new(61)
-	surge_battle.setup([surge_hero], 1, _combat_rules(), surge_catalogs)
+	var surge_party: Array[Dictionary] = [surge_hero]
+	surge_battle.setup(surge_party, 1, _combat_rules(), surge_catalogs)
 	var surge_events: Array = []
 	surge_battle.battle_event.connect(func(event: Dictionary) -> void:
 		surge_events.append(event.duplicate(true))
@@ -1054,7 +1056,8 @@ func _test_passive_abilities() -> void:
 					(effect as Dictionary)["value"] = "1d8-9"
 	var zero_archer := _hero_at_level("h002", 900)
 	var zero_battle = BattleManager.new(79)
-	zero_battle.setup([zero_archer], 1, _combat_rules(), zero_dice_catalogs)
+	var zero_archer_party: Array[Dictionary] = [zero_archer]
+	zero_battle.setup(zero_archer_party, 1, _combat_rules(), zero_dice_catalogs)
 	var zero_events: Array = []
 	zero_battle.battle_event.connect(func(event: Dictionary) -> void:
 		zero_events.append(event.duplicate(true))
@@ -1334,7 +1337,8 @@ func _test_consumables() -> void:
 	zero_dice_hero["max_hp"] = 95
 	zero_dice_hero["alive"] = true
 	var zero_battle = BattleManager.new(119)
-	zero_battle.setup([zero_dice_hero], 1, _combat_rules({"rpg_consumables_enabled": true}), zero_dice_catalogs)
+	var zero_dice_party: Array[Dictionary] = [zero_dice_hero]
+	zero_battle.setup(zero_dice_party, 1, _combat_rules({"rpg_consumables_enabled": true}), zero_dice_catalogs)
 	var zero_events: Array = []
 	zero_battle.battle_event.connect(func(event: Dictionary) -> void:
 		zero_events.append(event.duplicate(true))
@@ -1374,6 +1378,97 @@ func _test_consumables() -> void:
 	_check(potion_line.contains("Восстановлено HP: 6") and potion_line.contains("Здоровье 32%"), "formatter consumable: heal and explanation")
 	var potion_fallback: String = _formatter.format_battle_event({"type": "consumable_used"})
 	_check(potion_fallback.contains("Герой") and potion_fallback.contains("Предмет"), "formatter consumable: fallback")
+
+func _test_consumable_usage() -> void:
+	# Single potion use is recorded for the hero id and not duplicated afterwards.
+	var archer := _clone_hero("h002")
+	archer["hp"] = 30
+	archer["max_hp"] = 95
+	archer["alive"] = true
+	var potion_data := _setup_battle([archer], _combat_rules({"rpg_consumables_enabled": true}), 101, true)
+	var potion_battle = potion_data["battle"]
+	_check(potion_battle.get_rpg_consumable_usage().is_empty(), "usage: empty before battle")
+	potion_battle.start()
+	potion_battle.advance(0.85)
+	var usage: Dictionary = potion_battle.get_rpg_consumable_usage()
+	_check(usage.size() == 1 and int((usage.get("h002", {}) as Dictionary).get("item_restoration_draught", 0)) == 1, "usage: single potion recorded")
+	potion_battle.advance(0.85)
+	potion_battle.advance(0.85)
+	usage = potion_battle.get_rpg_consumable_usage()
+	_check(int((usage.get("h002", {}) as Dictionary).get("item_restoration_draught", 0)) == 1, "usage: no extra use after depletion")
+	# Getter returns a copy.
+	usage["h002"]["item_restoration_draught"] = 99
+	_check(int((potion_battle.get_rpg_consumable_usage().get("h002", {}) as Dictionary).get("item_restoration_draught", 0)) == 1, "usage: getter returns deep copy")
+	# New setup resets usage.
+	var reset_party: Array[Dictionary] = [_clone_hero("h002")]
+	potion_battle.setup(reset_party, 1, _combat_rules({"rpg_consumables_enabled": true}), _catalogs)
+	_check(potion_battle.get_rpg_consumable_usage().is_empty(), "usage: setup resets usage")
+
+	# Stacked potions: two uses recorded for support.
+	var support := _clone_hero("h004")
+	support["hp"] = 20
+	support["max_hp"] = 105
+	support["alive"] = true
+	var support_data := _setup_battle([support], _combat_rules({"rpg_consumables_enabled": true}), 103, true)
+	var support_battle = support_data["battle"]
+	support_battle.start()
+	for _round in range(5):
+		support_battle.advance(0.85)
+	var support_usage: Dictionary = support_battle.get_rpg_consumable_usage()
+	_check(support_usage.size() == 1 and int((support_usage.get("h004", {}) as Dictionary).get("item_restoration_draught", 0)) == 2, "usage: stacked potions recorded twice")
+
+	# Zero heal, rollback rule and missing catalogs produce no usage.
+	var zero_dice_catalogs: Dictionary = _catalogs.duplicate(true)
+	for entry in (zero_dice_catalogs["items"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "item_restoration_draught":
+			(entry as Dictionary)["heal_dice"] = "1d4-4"
+	var zero_hero := _clone_hero("h002")
+	zero_hero["hp"] = 30
+	zero_hero["max_hp"] = 95
+	zero_hero["alive"] = true
+	var zero_battle = BattleManager.new(119)
+	var zero_party: Array[Dictionary] = [zero_hero]
+	zero_battle.setup(zero_party, 1, _combat_rules({"rpg_consumables_enabled": true}), zero_dice_catalogs)
+	zero_battle.start()
+	zero_battle.advance(0.85)
+	_check(zero_battle.get_rpg_consumable_usage().is_empty(), "usage: zero heal produces no usage")
+	var disabled_hero := _clone_hero("h002")
+	disabled_hero["hp"] = 30
+	disabled_hero["max_hp"] = 95
+	var disabled_battle = BattleManager.new(101)
+	var disabled_party: Array[Dictionary] = [disabled_hero]
+	disabled_battle.setup(disabled_party, 1, _combat_rules({"rpg_consumables_enabled": false}), _catalogs)
+	disabled_battle.start()
+	disabled_battle.advance(0.85)
+	_check(disabled_battle.get_rpg_consumable_usage().is_empty(), "usage: disabled rule produces no usage")
+	var no_cat_hero := _clone_hero("h002")
+	no_cat_hero["hp"] = 30
+	no_cat_hero["max_hp"] = 95
+	var no_cat_battle = BattleManager.new(101)
+	var no_cat_party: Array[Dictionary] = [no_cat_hero]
+	no_cat_battle.setup(no_cat_party, 1, _combat_rules({"rpg_consumables_enabled": true}), {})
+	no_cat_battle.start()
+	no_cat_battle.advance(0.85)
+	_check(no_cat_battle.get_rpg_consumable_usage().is_empty(), "usage: missing catalogs produces no usage")
+
+	# Hero id is normalized (trimmed) when recording usage.
+	var spaced_archer := _clone_hero("h002")
+	spaced_archer["id"] = " h002 "
+	spaced_archer["hp"] = 30
+	spaced_archer["max_hp"] = 95
+	spaced_archer["alive"] = true
+	var spaced_battle = BattleManager.new(121)
+	var spaced_party: Array[Dictionary] = [spaced_archer]
+	spaced_battle.setup(spaced_party, 1, _combat_rules({"rpg_consumables_enabled": true}), _catalogs)
+	spaced_battle.start()
+	spaced_battle.advance(0.85)
+	var spaced_usage: Dictionary = spaced_battle.get_rpg_consumable_usage()
+	_check(spaced_usage.size() == 1 and spaced_usage.has("h002") and int((spaced_usage.get("h002", {}) as Dictionary).get("item_restoration_draught", 0)) == 1, "usage: hero id trimmed")
+
+	# Formatter line for spent consumables.
+	_check(_formatter.format_consumable_spent({"hero_name": "Мира", "item_name": "Настой восстановления", "quantity": 2}) == "Мира: израсходовано «Настой восстановления» ×2.", "formatter spent: full line")
+	_check(_formatter.format_consumable_spent({"quantity": 1}) == "Герой: израсходовано «Предмет» ×1.", "formatter spent: fallback names")
+	_check(_formatter.format_consumable_spent({"hero_name": "Мира", "item_name": "Настой", "quantity": 0}) == "", "formatter spent: zero quantity hidden")
 
 func _test_forged_rpg_abilities_rejected() -> void:
 	# Rule disabled: forged state must be cleared and never used.

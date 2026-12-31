@@ -97,7 +97,7 @@ func load_or_create() -> void:
 func save_progress() -> bool:
 	return save_repository.save_game({"heroes": heroes, "floor": floor_number, "gold": gold, "guild_time": guild_time})
 
-func apply_battle_result(victory: bool, rules: Dictionary = {}) -> Dictionary:
+func apply_battle_result(victory: bool, rules: Dictionary = {}, consumable_usage: Dictionary = {}) -> Dictionary:
 	var result: Dictionary = battle_result_service.apply_battle_result(heroes, floor_number, gold, victory, rules)
 	floor_number = int(result.get("floor", floor_number))
 	gold = int(result.get("gold", gold))
@@ -139,7 +139,104 @@ func apply_battle_result(victory: bool, rules: Dictionary = {}) -> Dictionary:
 	result["life_events_applied"] = life_events_applied
 	result["goals_progressed"] = goals_progressed
 	result["goals_completed"] = goals_completed
+	# Расходники, потраченные в бою, списываются из persistent-инвентаря героев
+	# (независимо от исхода боя); usage приходит из BattleManager.get_rpg_consumable_usage().
+	var spent: Array = _apply_rpg_consumable_usage(consumable_usage)
+	var spent_total := 0
+	for spent_entry in spent:
+		spent_total += int((spent_entry as Dictionary).get("quantity", 0))
+	result["consumables_spent"] = spent
+	result["consumables_spent_total"] = spent_total
 	return result
+
+# Decrements hero.rpg.inventory quantities according to battle usage:
+# usage = {hero_id: {item_id: used_count}}. Unknown heroes, items missing from
+# the hero's inventory and invalid counts are ignored; zero quantities remove
+# the inventory entry; overspend is clamped to the available amount. Intended to
+# be called once per battle (repeat calls with the same usage consume again).
+# Returns the list of actually consumed records
+# {hero_id, hero_name, item_id, item_name, quantity}.
+func _apply_rpg_consumable_usage(usage: Dictionary) -> Array:
+	var spent: Array = []
+	if usage.is_empty():
+		return spent
+	var items_index := {}
+	var catalogs := _get_rpg_catalogs()
+	if not catalogs.is_empty():
+		var raw_items: Variant = catalogs.get("items", [])
+		if typeof(raw_items) == TYPE_ARRAY:
+			for item_entry in (raw_items as Array):
+				if typeof(item_entry) == TYPE_DICTIONARY and typeof(item_entry.get("id")) == TYPE_STRING:
+					items_index[String(item_entry["id"]).strip_edges()] = item_entry
+	for hero_id_key in usage.keys():
+		var hero_id := String(hero_id_key).strip_edges()
+		var raw_items_used: Variant = usage[hero_id_key]
+		if hero_id.is_empty() or typeof(raw_items_used) != TYPE_DICTIONARY:
+			continue
+		var hero: Dictionary = {}
+		for candidate in heroes:
+			if String(candidate.get("id", "")).strip_edges() == hero_id:
+				hero = candidate
+				break
+		if hero.is_empty():
+			continue
+		var raw_rpg: Variant = hero.get("rpg", null)
+		if typeof(raw_rpg) != TYPE_DICTIONARY:
+			continue
+		var rpg: Dictionary = raw_rpg
+		var raw_inventory: Variant = rpg.get("inventory", null)
+		if typeof(raw_inventory) != TYPE_ARRAY:
+			continue
+		var inventory: Array = raw_inventory
+		var hero_name := String(hero.get("name", "Герой"))
+		for item_id_key in (raw_items_used as Dictionary).keys():
+			var item_id := String(item_id_key).strip_edges()
+			var used_value: Variant = (raw_items_used as Dictionary)[item_id_key]
+			if item_id.is_empty() or not _is_positive_int(used_value):
+				continue
+			var used := int(used_value)
+			for index in range(inventory.size() - 1, -1, -1):
+				var entry_value: Variant = inventory[index]
+				if typeof(entry_value) != TYPE_DICTIONARY:
+					continue
+				var entry: Dictionary = entry_value
+				if String(entry.get("item_id", "")).strip_edges() != item_id:
+					continue
+				var available := int(entry.get("quantity", 0))
+				if available <= 0:
+					inventory.remove_at(index)
+					continue
+				var actual := mini(available, used)
+				var remaining := available - actual
+				if remaining <= 0:
+					inventory.remove_at(index)
+				else:
+					entry["quantity"] = remaining
+					inventory[index] = entry
+				var item_name := item_id
+				if items_index.has(item_id):
+					var catalog_name := String((items_index[item_id] as Dictionary).get("name", "")).strip_edges()
+					if not catalog_name.is_empty():
+						item_name = catalog_name
+				spent.append({
+					"hero_id": hero_id,
+					"hero_name": hero_name,
+					"item_id": item_id,
+					"item_name": item_name,
+					"quantity": actual
+				})
+				break
+		rpg["inventory"] = inventory
+		hero["rpg"] = rpg
+	return spent
+
+func _is_positive_int(value: Variant) -> bool:
+	if typeof(value) == TYPE_INT:
+		return value > 0
+	if typeof(value) == TYPE_FLOAT:
+		var number := float(value)
+		return is_finite(number) and number == floor(number) and number >= 1.0 and number <= 2147483647.0
+	return false
 
 func suggest_party_initiatives(options: Array[Dictionary]) -> Array[Dictionary]:
 	var suggestions: Array[Dictionary] = []
