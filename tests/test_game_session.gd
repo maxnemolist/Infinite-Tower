@@ -29,6 +29,7 @@ func _run_tests() -> void:
 	_test_corrupt_save_falls_back_to_new_game()
 	_test_party_initiatives()
 	_test_guild_simulation()
+	_test_guild_skill_checks()
 	_test_guild_mira_training_and_fallback()
 	_test_legacy_mira_goal_migration()
 	_test_guild_time_backup_recovery()
@@ -212,6 +213,120 @@ class BrokenActivitiesLoader:
 
 	func load_activities(_path: String = "") -> Array[Dictionary]:
 		return []
+
+class BrokenRpgLoader:
+	extends RefCounted
+	var last_error := "forced failure"
+
+	func load_all(_base_dir: String = "") -> Dictionary:
+		return {}
+
+func _force_lira_explore(session) -> void:
+	var lira: Dictionary = session.heroes[1]
+	lira["life"]["state"]["fatigue"] = 0
+	lira["life"]["state"]["stress"] = 0
+	lira["life"]["personality"]["traits"]["curiosity"] = 100
+	lira["life"]["personality"]["traits"]["courage"] = 100
+	lira["life"]["personality"]["traits"]["independence"] = 100
+
+func _test_guild_skill_checks() -> void:
+	_cleanup()
+	var session = GameSession.new(TEST_PATH)
+	session.load_or_create()
+	_force_lira_explore(session)
+	var gold_before: int = int(session.gold)
+	var report: Dictionary = session.simulate_guild_cycle(1)
+	_check(bool(report.get("ok", false)), "skill: guild cycle ok")
+	var checks: Array = report.get("skill_checks", [])
+	_check(checks.size() == 1, "skill: one explore check for Lira")
+	var check: Dictionary = checks[0] if checks.size() > 0 else {}
+	if not check.is_empty():
+		_check(String(check.get("hero_id", "")) == "h002" and String(check.get("hero_name", "")) == "Лира", "skill: check identifies Lira")
+		_check(String(check.get("skill_id", "")) == "skill_survival" and String(check.get("skill_name", "")) == "Выживание", "skill: survival check fields")
+		_check(int(check.get("dc", 0)) == 12 and int(check.get("cycle", 0)) == 1 and int(check.get("game_time", 0)) == 1, "skill: dc/cycle/game time")
+		_check(int(check.get("ability_modifier", 0)) == 2 and bool(check.get("proficient", false)) and int(check.get("proficiency_bonus", 0)) == 2, "skill: WIS +2 and PB +2")
+		_check(int(check.get("ability_bonus", 0)) == 2 and (check.get("ability_bonus_ids", []) as Array) == ["ability_favored_enemy"], "skill: favored enemy +2 applied")
+		_check((check.get("ability_bonus_names", []) as Array) == ["Заклятый враг"], "skill: favored enemy name")
+		_check(int(check.get("total_modifier", 0)) == 6, "skill: total modifier +6")
+		_check(int(check.get("roll", 0)) >= 1 and int(check.get("roll", 0)) <= 20, "skill: d20 roll range")
+		_check(int(check.get("total", 0)) == int(check.get("roll", 0)) + 6, "skill: total = roll + modifier")
+		var success := bool(check.get("success", false))
+		var reward := int(check.get("reward_gold", 0))
+		_check(success == (int(check.get("total", 0)) >= 12), "skill: success flag")
+		_check(reward == (10 if success else 0), "skill: reward on success only")
+		_check(int(report.get("exploration_gold", -1)) == reward, "skill: report exploration gold")
+		_check(session.gold == gold_before + reward, "skill: session gold updated by reward")
+	# Детерминизм: новая сессия с теми же условиями даёт тот же бросок и золото.
+	var twin = GameSession.new(TEST_PATH)
+	twin.load_or_create()
+	_force_lira_explore(twin)
+	var twin_report: Dictionary = twin.simulate_guild_cycle(1)
+	var twin_checks: Array = twin_report.get("skill_checks", [])
+	_check(twin_checks.size() == 1 and int((twin_checks[0] as Dictionary).get("roll", -1)) == int(check.get("roll", -2)) and twin.gold == session.gold, "skill: deterministic across sessions")
+	# Второй день гильдии: время 2, другой seed.
+	var second_report: Dictionary = session.simulate_guild_cycle(1)
+	var second_checks: Array = second_report.get("skill_checks", [])
+	_check(int(session.guild_time) == 2 and second_checks.size() == 1, "skill: second guild day has Lira check")
+	if not check.is_empty() and second_checks.size() == 1:
+		var second_check: Dictionary = second_checks[0]
+		_check(int(second_check.get("game_time", 0)) == 2, "skill: second check uses game time 2")
+		_check(int(second_check.get("seed", 0)) != int(check.get("seed", 0)), "skill: seed changes with game time")
+		_check(int(second_check.get("ability_bonus", 0)) == 2, "skill: favored enemy bonus kept on second day")
+	var gold_after_two: int = int(session.gold)
+	_check(session.save_progress(), "skill: save after guild checks")
+	var reloaded = GameSession.new(TEST_PATH)
+	reloaded.load_or_create()
+	_check(int(reloaded.gold) == gold_after_two, "skill: reward gold persisted")
+	# Недоступные каталоги: проверки пропускаются, золото не меняется, цикл успешен.
+	var broken = GameSession.new(TEST_PATH)
+	broken.load_or_create()
+	var broken_gold: int = int(broken.gold)
+	broken._rpg_catalogs = {}
+	broken._rpg_loader = BrokenRpgLoader.new()
+	var broken_report: Dictionary = broken.simulate_guild_cycle(1)
+	_check(bool(broken_report.get("ok", false)), "skill: cycle ok without catalogs")
+	_check((broken_report.get("skill_checks", []) as Array).is_empty() and int(broken_report.get("exploration_gold", -1)) == 0, "skill: checks skipped without catalogs")
+	_check(broken.gold == broken_gold, "skill: no gold change without catalogs")
+	# Невалидный цикл не добавляет полей проверок и не меняет золото.
+	_check(not bool(session.simulate_guild_cycle(0).get("ok", true)), "skill: invalid cycle still rejected")
+	# Два дня подряд: проверка на каждый день (время 1 и 2), золото — сумма наград.
+	_cleanup()
+	var two_session = GameSession.new(TEST_PATH)
+	two_session.load_or_create()
+	_force_lira_explore(two_session)
+	var two_report: Dictionary = two_session.simulate_guild_cycle(2)
+	var two_checks: Array = two_report.get("skill_checks", [])
+	_check(two_checks.size() >= 2, "skill: multi-cycle has Lira checks")
+	var two_gold := 0
+	var seen_times := {}
+	for entry in two_checks:
+		var two_check: Dictionary = entry
+		seen_times[int(two_check.get("game_time", 0))] = true
+		_check(int(two_check.get("ability_bonus", 0)) == 2 and int(two_check.get("dc", 0)) == 12, "skill: multi-cycle check fields")
+		two_gold += int(two_check.get("reward_gold", 0))
+	_check(seen_times.has(1) and seen_times.has(2), "skill: multi-cycle checks use game times 1 and 2")
+	_check(two_session.gold == 100 + two_gold and int(two_report.get("exploration_gold", -1)) == two_gold, "skill: multi-cycle gold sum")
+	# Clamp золота по int32: отчётный exploration_gold — фактический прирост.
+	_cleanup()
+	var clamp_session = GameSession.new(TEST_PATH)
+	clamp_session.load_or_create()
+	_force_lira_explore(clamp_session)
+	clamp_session.gold = 2147483640
+	var clamp_probe: Dictionary = clamp_session.rpg_skill_check_service.explore_check(clamp_session.heroes[1], clamp_session.get_rpg_catalogs(), 1)
+	var clamp_reward := int(clamp_probe.get("reward_gold", 0))
+	var clamp_expected_gain := mini(clamp_reward, 2147483647 - 2147483640)
+	var clamp_report: Dictionary = clamp_session.simulate_guild_cycle(1)
+	_check(clamp_session.gold == 2147483640 + clamp_expected_gain and int(clamp_report.get("exploration_gold", -1)) == clamp_expected_gain, "skill: gold clamped at int32 with actual gain")
+	# Отсутствие game_time в событии: fallback на guild_time (день цикла).
+	_cleanup()
+	var fallback_session = GameSession.new(TEST_PATH)
+	fallback_session.load_or_create()
+	fallback_session.guild_time = 3
+	var fake_report: Dictionary = {"events": [{"type": "explore", "hero_id": "h002"}]}
+	fallback_session._resolve_guild_skill_checks(fake_report)
+	var fallback_checks: Array = fake_report.get("skill_checks", [])
+	_check(fallback_checks.size() == 1 and int((fallback_checks[0] as Dictionary).get("game_time", -1)) == 3, "skill: missing event game_time falls back to guild_time")
+	_cleanup()
 
 func _force_training_hero(hero: Dictionary) -> void:
 	hero["life"]["state"]["fatigue"] = 0

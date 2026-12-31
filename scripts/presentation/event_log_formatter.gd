@@ -163,6 +163,55 @@ func format_item_purchased(result: Dictionary) -> String:
 func purchase_failure_label(reason: String) -> String:
 	return String(PURCHASE_FAILURE_LABELS.get(reason, reason))
 
+func format_skill_check(check: Dictionary) -> String:
+	if check.is_empty():
+		return ""
+	var hero_name := String(check.get("hero_name", "")).strip_edges()
+	if hero_name.is_empty():
+		hero_name = "Герой"
+	var skill_name := String(check.get("skill_name", "")).strip_edges()
+	if skill_name.is_empty():
+		skill_name = "Навык"
+	var roll := int(check.get("roll", 0))
+	var modifier := int(check.get("total_modifier", 0))
+	var total := int(check.get("total", 0))
+	var dc := int(check.get("dc", 0))
+	var details: Array[String] = []
+	var ability_modifier := int(check.get("ability_modifier", 0))
+	if ability_modifier != 0:
+		details.append("характеристика %s" % _signed_int(ability_modifier))
+	if bool(check.get("proficient", false)):
+		var proficiency_bonus := int(check.get("proficiency_bonus", 0))
+		if proficiency_bonus != 0:
+			details.append("мастерство %s" % _signed_int(proficiency_bonus))
+	var ability_bonus := int(check.get("ability_bonus", 0))
+	if ability_bonus > 0:
+		var bonus_text := "способности %s" % _signed_int(ability_bonus)
+		var names: Array[String] = []
+		var raw_names: Variant = check.get("ability_bonus_names", [])
+		if typeof(raw_names) == TYPE_ARRAY:
+			for raw_name in (raw_names as Array):
+				var name_text := String(raw_name).strip_edges()
+				if not name_text.is_empty():
+					names.append("«%s»" % name_text)
+		if not names.is_empty():
+			bonus_text += " (%s)" % ", ".join(names)
+		details.append(bonus_text)
+	var success := bool(check.get("success", false))
+	var sign_text := "+" if modifier >= 0 else "-"
+	var line := "%s: проверка «%s»: d20 %d %s %d" % [hero_name, skill_name, roll, sign_text, absi(modifier)]
+	if not details.is_empty():
+		line += " (%s)" % ", ".join(details)
+	line += " = %d против %d — %s" % [total, dc, "успех" if success else "провал"]
+	var reward := maxi(0, int(check.get("reward_gold", 0)))
+	if success and reward > 0:
+		line += "; найдено золота: +%d" % reward
+	line += "."
+	return line
+
+func _signed_int(value: int) -> String:
+	return ("+%d" % value) if value >= 0 else str(value)
+
 func format_guild_event(event: Dictionary, heroes: Array = []) -> String:
 	var hero_name := _string_or_empty(event.get("hero_name", "")).strip_edges()
 	if hero_name.is_empty():

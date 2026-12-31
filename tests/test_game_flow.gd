@@ -3,6 +3,7 @@ extends SceneTree
 const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
 const SaveManagerScript = preload("res://scripts/core/save_manager.gd")
 const BattleManagerScript = preload("res://scripts/combat/battle_manager.gd")
+const RpgSkillCheckService = preload("res://scripts/domain/rpg/rpg_skill_check_service.gd")
 const SAVE_DIR := "user://save_manager_tests"
 const SAVE_PATH := "user://save_manager_tests/game_flow_save.json"
 
@@ -443,6 +444,18 @@ func _test_full_flow() -> void:
 	_check(reloaded.heroes.size() == 5 and _all_heroes_full(reloaded.heroes), "flow: reload restores heroes")
 	_check(reloaded.heroes.size() == 5 and int(reloaded.heroes[0].get("xp", -1)) == 75 and int(reloaded.heroes[0].get("level", 0)) == 1, "flow: reload restores xp and level")
 	_check(not reloaded.battle_running, "flow: reloaded game is idle")
+	# Ожидаемая проверка разведки Лиры (день 1) считается тем же сервисом, без
+	# жёстких roll/total в тесте; строка журнала и золото сверяются динамически.
+	var skill_service = RpgSkillCheckService.new()
+	var expected_explore: Dictionary = skill_service.explore_check(
+		(reloaded.session.heroes[1] as Dictionary).duplicate(true),
+		reloaded.session.get_rpg_catalogs(),
+		1
+	)
+	var expected_explore_total := int(expected_explore.get("total", 0))
+	var expected_explore_success := bool(expected_explore.get("success", false))
+	var expected_explore_reward := int(expected_explore.get("reward_gold", 0))
+	var expected_gold_after_guild := 135 + expected_explore_reward
 	reloaded.guild_day_button.pressed.emit()
 	_check(reloaded.session.guild_time == 1, "flow: guild day simulated via input command")
 	_check(reloaded.status_label.text.contains("Гильдия: день 1"), "flow: guild day updated in status")
@@ -451,6 +464,12 @@ func _test_full_flow() -> void:
 	_check(guild_log.contains("Лира:"), "flow: guild event logged with hero")
 	_check(guild_log.contains("Нанести на карту новые тропы Башни"), "flow: guild goal progress logged")
 	_check(guild_log.contains("Личные цели отряда"), "flow: guild goal summary logged")
+	_check(guild_log.contains("Лира: проверка «Выживание»: d20 "), "flow: guild explore skill check logged")
+	_check(guild_log.contains("способности +2 («Заклятый враг»)"), "flow: favored enemy bonus shown in explore check")
+	var expected_outcome := "успех" if expected_explore_success else "провал"
+	_check(guild_log.contains("= %d против 12 — %s" % [expected_explore_total, expected_outcome]), "flow: explore check outcome matches service")
+	_check(guild_log.contains("найдено золота: +10.") == expected_explore_success, "flow: explore reward suffix matches success flag")
+	_check(int(reloaded.gold) == expected_gold_after_guild, "flow: explore check reward added to gold")
 	_check(int(reloaded.session.heroes[1]["life"]["goals"][0]["progress"]) == 20, "flow: guild day progressed selected hero goal")
 	(reloaded.hero_container.get_child(1) as Button).pressed.emit()
 	_check(reloaded.hero_detail_label.text.contains("20%"), "flow: hero detail reflects goal progress after guild day")
@@ -481,10 +500,11 @@ func _test_full_flow() -> void:
 	var guild_saved_heroes: Array = guild_saved.get("heroes", [])
 	_check(guild_saved_heroes.size() == 5 and int((guild_saved_heroes[1]["life"]["goals"] as Array)[0]["progress"]) == 20, "flow: guild day autosaved goal progress")
 	_check(int(guild_saved.get("guild_time", -1)) == 1, "flow: guild day autosaved guild time")
+	_check(int(guild_saved.get("gold", -1)) == expected_gold_after_guild, "flow: guild day autosaved explore reward gold")
 	reloaded.floor_number = 3
 	reloaded.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	var lifecycle_save := _load_saved()
-	_check(int(lifecycle_save.get("floor", 0)) == 3 and int(lifecycle_save.get("gold", 0)) == 135, "flow: autosave on application pause")
+	_check(int(lifecycle_save.get("floor", 0)) == 3 and int(lifecycle_save.get("gold", 0)) == expected_gold_after_guild, "flow: autosave on application pause")
 	_check(int(lifecycle_save.get("guild_time", -1)) == 1, "flow: autosave keeps guild time")
 	reloaded.queue_free()
 	await process_frame
