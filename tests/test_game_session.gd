@@ -25,6 +25,7 @@ func _run_tests() -> void:
 	_test_battle_results_and_save()
 	_test_reload_from_disk()
 	_test_corrupt_save_falls_back_to_new_game()
+	_test_party_initiatives()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -63,6 +64,9 @@ func _test_new_session_from_content() -> void:
 		var life: Dictionary = session.heroes[0].get("life", {})
 		_check(int((life.get("personality", {}) as Dictionary).get("traits", {}).get("courage", -1)) == 82, "new session: personality loaded")
 		_check(int((life.get("state", {}) as Dictionary).get("mood", -1)) == 62, "new session: state loaded")
+		var goals: Array = life.get("goals", [])
+		_check(goals.size() == 1 and String((goals[0] as Dictionary).get("id", "")) == "goal_rein_vanguard", "new session: goal loaded")
+		_check(int((goals[0] as Dictionary).get("progress", -1)) == 0, "new session: goal starts at 0")
 
 func _test_battle_results_and_save() -> void:
 	_cleanup()
@@ -75,10 +79,13 @@ func _test_battle_results_and_save() -> void:
 	_check(session.floor_number == 2 and session.gold == 135, "result: victory progress")
 	_check(_all_heroes_full(session.heroes), "result: heroes restored after victory")
 	_check(int(victory.get("life_events_applied", 0)) == 5, "result: life events applied to party")
+	_check(int(victory.get("goals_progressed", -1)) == 1, "result: victory progressed only the battle_victory goal")
+	_check(int(victory.get("goals_completed", -1)) == 0, "result: no goal completed in one victory")
 	var first_life: Dictionary = session.heroes[0].get("life", {})
 	_check(int((first_life.get("state", {}) as Dictionary).get("mood", 0)) == 67, "result: victory changed mood")
 	var first_memories: Array = first_life.get("memories", [])
 	_check(first_memories.size() == 1 and String((first_memories[0] as Dictionary).get("type", "")) == "victory", "result: victory memory recorded")
+	_check(int((first_life.get("goals", []) as Array)[0]["progress"]) == 20, "result: victory goal progress 20")
 	session.heroes[0]["hp"] = 0
 	session.heroes[0]["alive"] = false
 	var defeat: Dictionary = session.apply_battle_result(false)
@@ -86,9 +93,11 @@ func _test_battle_results_and_save() -> void:
 	_check(session.floor_number == 2 and session.gold == 135, "result: defeat keeps progress")
 	_check(_all_heroes_full(session.heroes), "result: heroes restored after defeat")
 	_check(int(defeat.get("life_events_applied", 0)) == 5, "result: defeat life events applied")
+	_check(int(defeat.get("goals_progressed", -1)) == 0, "result: defeat does not progress victory/rest/training goals")
 	var after_defeat_life: Dictionary = session.heroes[0].get("life", {})
 	_check(int((after_defeat_life.get("state", {}) as Dictionary).get("mood", 0)) == 61, "result: defeat changed mood")
 	_check((after_defeat_life.get("memories", []) as Array).size() == 2, "result: defeat memory recorded")
+	_check(int((after_defeat_life.get("goals", []) as Array)[0]["progress"]) == 20, "result: defeat keeps goal progress")
 	_check(session.save_progress(), "save: session saves progress")
 	_check(session.save_manager.revision == 1, "save: revision starts at 1")
 
@@ -107,6 +116,7 @@ func _test_reload_from_disk() -> void:
 	var reloaded_life: Dictionary = second.heroes[0].get("life", {})
 	_check(int((reloaded_life.get("state", {}) as Dictionary).get("mood", 0)) == 67, "reload: life state restored")
 	_check((reloaded_life.get("memories", []) as Array).size() == 1, "reload: life memory restored")
+	_check(int((reloaded_life.get("goals", []) as Array)[0]["progress"]) == 20, "reload: goal progress restored")
 
 func _test_corrupt_save_falls_back_to_new_game() -> void:
 	_cleanup()
@@ -123,3 +133,24 @@ func _test_corrupt_save_falls_back_to_new_game() -> void:
 	_check(session.floor_number == 1 and session.gold == 100, "corrupt: defaults restored")
 	_check(not session.load_notice.is_empty(), "corrupt: notice prepared for UI")
 	_check(session.save_manager.last_load_status == session.save_manager.LOAD_CORRUPT, "corrupt: corrupt status reported")
+
+func _test_party_initiatives() -> void:
+	_cleanup()
+	var session = GameSession.new(TEST_PATH)
+	session.load_or_create()
+	session.heroes[0]["life"]["state"]["fatigue"] = 90
+	session.heroes[0]["life"]["state"]["stress"] = 90
+	var options: Array[Dictionary] = [
+		{"id": "opt_rest", "type": "rest", "label": "Отдохнуть"},
+		{"id": "opt_study", "type": "study", "label": "Учиться"}
+	]
+	var before := JSON.stringify(session.heroes)
+	var suggestions: Array[Dictionary] = session.suggest_party_initiatives(options)
+	_check(suggestions.size() == 5, "initiatives: one suggestion per hero")
+	_check(String(suggestions[0].get("hero_id", "")) == "h001", "initiatives: first hero id")
+	var first_initiative: Dictionary = suggestions[0].get("initiative", {})
+	_check(String(first_initiative.get("action_id", "")) == "opt_rest", "initiatives: exhausted hero chooses rest")
+	_check(String(first_initiative.get("reason", "")) == "needs_rest", "initiatives: exhausted hero reason")
+	var again: Array[Dictionary] = session.suggest_party_initiatives(options)
+	_check(JSON.stringify(suggestions) == JSON.stringify(again), "initiatives: deterministic")
+	_check(before == JSON.stringify(session.heroes), "initiatives: suggestions do not mutate heroes")

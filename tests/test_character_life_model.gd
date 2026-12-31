@@ -94,6 +94,7 @@ func _test_valid_partial_life_is_normalized() -> void:
 		var goal: Dictionary = goals[0]
 		_check(String(goal["id"]) == "g1" and String(goal["title"]) == "Стать сильнее", "valid partial: goal trimmed")
 		_check(int(goal["progress"]) == 25 and String(goal["status"]) == "active", "valid partial: goal progress/status")
+		_check(String(goal["trigger"]) == "" and int(goal["progress_per_trigger"]) == 0, "valid partial: goal default trigger")
 	var memories: Array = life["memories"]
 	_check(memories.size() == 1, "valid partial: one memory")
 	if memories.size() == 1:
@@ -156,6 +157,14 @@ func _test_invalid_cases() -> void:
 	cases.append({"name": "goal progress out of range", "life": {"goals": [{"id": "g1", "title": "x", "progress": 101}]}})
 	cases.append({"name": "goal bad status", "life": {"goals": [{"id": "g1", "title": "x", "status": "paused"}]}})
 	cases.append({"name": "goal description not string", "life": {"goals": [{"id": "g1", "title": "x", "description": 5}]}})
+	cases.append({"name": "goal bad trigger", "life": {"goals": [{"id": "g1", "title": "x", "trigger": "unknown_event", "progress_per_trigger": 10}]}})
+	cases.append({"name": "goal trigger not string", "life": {"goals": [{"id": "g1", "title": "x", "trigger": 5, "progress_per_trigger": 10}]}})
+	cases.append({"name": "goal progress_per_trigger without trigger", "life": {"goals": [{"id": "g1", "title": "x", "progress_per_trigger": 10}]}})
+	cases.append({"name": "goal trigger without progress step", "life": {"goals": [{"id": "g1", "title": "x", "trigger": "battle_victory"}]}})
+	cases.append({"name": "goal progress step zero", "life": {"goals": [{"id": "g1", "title": "x", "trigger": "battle_victory", "progress_per_trigger": 0}]}})
+	cases.append({"name": "goal progress step above 100", "life": {"goals": [{"id": "g1", "title": "x", "trigger": "battle_victory", "progress_per_trigger": 101}]}})
+	cases.append({"name": "goal progress step not int", "life": {"goals": [{"id": "g1", "title": "x", "trigger": "battle_victory", "progress_per_trigger": "20"}]}})
+	cases.append({"name": "completed goal progress below 100", "life": {"goals": [{"id": "g1", "title": "x", "status": "completed", "progress": 50}]}})
 	cases.append({"name": "memories not array", "life": {"memories": {}}})
 	var many_memories: Array = []
 	for i in range(21):
