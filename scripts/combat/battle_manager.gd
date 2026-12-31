@@ -323,7 +323,9 @@ func _process_round() -> void:
 				battle_event.emit(_enemy_attack_event_fields({
 					"type": "enemy_attack",
 					"actor": String(enemy.name),
+					"actor_id": String(enemy.get("id", "")),
 					"target": String(target.name),
+					"target_id": String(target.get("id", "")),
 					"damage": 0,
 					"target_hp": int(target.hp),
 					"miss": true
@@ -336,7 +338,9 @@ func _process_round() -> void:
 				battle_event.emit(_enemy_attack_event_fields({
 					"type": "enemy_attack",
 					"actor": String(enemy.name),
+					"actor_id": String(enemy.get("id", "")),
 					"target": String(target.name),
+					"target_id": String(target.get("id", "")),
 					"damage": 0,
 					"target_hp": int(target.hp),
 					"miss": true
@@ -351,7 +355,9 @@ func _process_round() -> void:
 			var defeat_event := _enemy_attack_event_fields({
 				"type": "hero_defeated",
 				"actor": String(enemy.name),
+				"actor_id": String(enemy.get("id", "")),
 				"target": String(target.name),
+				"target_id": String(target.get("id", "")),
 				"damage": damage
 			}, enemy_attack_roll, enemy_attack_rolls, enemy_attack_mode)
 			battle_event.emit(defeat_event)
@@ -359,7 +365,9 @@ func _process_round() -> void:
 			var enemy_attack_event := _enemy_attack_event_fields({
 				"type": "enemy_attack",
 				"actor": String(enemy.name),
+				"actor_id": String(enemy.get("id", "")),
 				"target": String(target.name),
+				"target_id": String(target.get("id", "")),
 				"damage": damage,
 				"target_hp": int(target.hp)
 			}, enemy_attack_roll, enemy_attack_rolls, enemy_attack_mode)
@@ -819,7 +827,11 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 			spell_event["saved"] = bool(save_result["saved"])
 		battle_event.emit(spell_event)
 		if int(target["hp"]) == 0:
-			battle_event.emit({"type": "enemy_defeated", "target": String(target.get("name", ""))})
+			battle_event.emit({
+				"type": "enemy_defeated",
+				"target": String(target.get("name", "")),
+				"target_id": String(target.get("id", "")),
+			})
 		else:
 			# Состояние на цель («Наведённая цель» и дебаффы вроде «Отравления»):
 			# только по выжившей цели и только если она не преуспела в спасброске.
@@ -1307,7 +1319,11 @@ func _perform_hero_attack(hero: Dictionary, target: Dictionary, decision: Dictio
 		attack_event["passive_id"] = "ability_colossus_slayer"
 	battle_event.emit(attack_event)
 	if int(target.hp) == 0:
-		battle_event.emit({"type": "enemy_defeated", "target": String(target.name)})
+		battle_event.emit({
+			"type": "enemy_defeated",
+			"target": String(target.name),
+			"target_id": String(target.get("id", "")),
+		})
 
 # Порог критического удара d20: 20 по умолчанию, ниже при пассивке
 # ability_improved_critical (эффект critical_range из каталога). Принимаются
