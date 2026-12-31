@@ -29,6 +29,7 @@ func _run_tests() -> void:
 	_test_guild_simulation()
 	_test_guild_mira_training_and_fallback()
 	_test_legacy_mira_goal_migration()
+	_test_guild_time_backup_recovery()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -131,9 +132,11 @@ func _test_corrupt_save_falls_back_to_new_game() -> void:
 	file.store_string("{ broken")
 	file.close()
 	var session = GameSession.new(TEST_PATH)
+	session.guild_time = 4
 	session.load_or_create()
 	_check(session.heroes.size() == 5, "corrupt: starting party created")
 	_check(session.floor_number == 1 and session.gold == 100, "corrupt: defaults restored")
+	_check(session.guild_time == 0, "corrupt: guild time reset to 0")
 	_check(not session.load_notice.is_empty(), "corrupt: notice prepared for UI")
 	_check(session.save_manager.last_load_status == session.save_manager.LOAD_CORRUPT, "corrupt: corrupt status reported")
 
@@ -191,9 +194,9 @@ func _test_guild_simulation() -> void:
 	reloaded.load_or_create()
 	_check(int((reloaded.heroes[0]["life"]["state"] as Dictionary)["fatigue"]) < 90, "guild: activity state persisted")
 	_check(int((reloaded.heroes[1]["life"]["goals"] as Array)[0]["progress"]) == 20, "guild: goal progress persisted")
-	_check(reloaded.guild_time == 0, "guild: guild time is not persisted yet")
+	_check(reloaded.guild_time == 1, "guild: guild time persisted")
 	session.load_or_create()
-	_check(session.guild_time == 0, "guild: reload resets in-memory guild time")
+	_check(session.guild_time == 1, "guild: reload restores persisted guild time")
 
 class BrokenActivitiesLoader:
 	extends RefCounted
@@ -261,3 +264,25 @@ func _test_legacy_mira_goal_migration() -> void:
 	var report: Dictionary = loaded.simulate_guild_cycle(1)
 	_check(bool(report.get("ok", false)), "legacy mira: cycle ok after migration")
 	_check(int((loaded_mira["life"]["goals"] as Array)[0]["progress"]) == 25, "legacy mira: migrated goal progresses")
+
+func _test_guild_time_backup_recovery() -> void:
+	_cleanup()
+	var session = GameSession.new(TEST_PATH)
+	session.load_or_create()
+	session.guild_time = 3
+	_check(session.save_progress(), "guild backup: first save succeeds")
+	session.guild_time = 5
+	_check(session.save_progress(), "guild backup: second save succeeds")
+	var file := FileAccess.open(TEST_PATH, FileAccess.WRITE)
+	if file == null:
+		_failed += 1
+		printerr("FAIL: unable to corrupt guild backup test save")
+		return
+	file.store_string("{ broken")
+	file.close()
+	var recovered = GameSession.new(TEST_PATH)
+	recovered.load_or_create()
+	_check(recovered.save_manager.last_load_status == recovered.save_manager.LOAD_RECOVERED_FROM_BACKUP, "guild backup: recovered from backup status")
+	_check(recovered.guild_time == 3, "guild backup: guild time restored from backup")
+	_check(not recovered.load_notice.is_empty(), "guild backup: recovery notice prepared")
+	_cleanup()

@@ -201,9 +201,18 @@ func _test_full_flow() -> void:
 	var guild_saved := _load_saved()
 	var guild_saved_heroes: Array = guild_saved.get("heroes", [])
 	_check(guild_saved_heroes.size() == 5 and int((guild_saved_heroes[1]["life"]["goals"] as Array)[0]["progress"]) == 20, "flow: guild day autosaved goal progress")
+	_check(int(guild_saved.get("guild_time", -1)) == 1, "flow: guild day autosaved guild time")
 	reloaded.floor_number = 3
 	reloaded.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	var lifecycle_save := _load_saved()
 	_check(int(lifecycle_save.get("floor", 0)) == 3 and int(lifecycle_save.get("gold", 0)) == 135, "flow: autosave on application pause")
+	_check(int(lifecycle_save.get("guild_time", -1)) == 1, "flow: autosave keeps guild time")
 	reloaded.queue_free()
+	await process_frame
+	var reloaded_after = scene.instantiate()
+	reloaded_after.save_manager.save_path = SAVE_PATH
+	root.add_child(reloaded_after)
+	_check(int(reloaded_after.floor_number) == 3 and reloaded_after.session.guild_time == 1, "flow: reload restores floor and guild day")
+	_check(reloaded_after.status_label.text.contains("Гильдия: день 1"), "flow: reloaded status shows persisted guild day")
+	reloaded_after.queue_free()
 	await process_frame

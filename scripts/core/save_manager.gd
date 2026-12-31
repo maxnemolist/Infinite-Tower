@@ -175,7 +175,8 @@ func _prepare_payload(state: Dictionary) -> Dictionary:
 		"updated_at": updated_at,
 		"heroes": state.get("heroes", []),
 		"floor": state.get("floor", 1),
-		"gold": state.get("gold", 0)
+		"gold": state.get("gold", 0),
+		"guild_time": state.get("guild_time", 0)
 	}
 	var result := _validate_payload(candidate)
 	if int(result["status"]) != LOAD_OK:
@@ -221,6 +222,13 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 	var gold_value := int(root["gold"])
 	if gold_value < 0:
 		return _invalid("золото не может быть отрицательным")
+	var guild_time_value := 0
+	if root.has("guild_time"):
+		if not _is_integral_number(root["guild_time"]):
+			return _invalid("поле guild_time должно быть целым числом")
+		guild_time_value = int(root["guild_time"])
+		if guild_time_value < 0:
+			return _invalid("guild_time не может быть отрицательным")
 	var metadata_result := _extract_metadata(root)
 	if not bool(metadata_result["ok"]):
 		return _invalid(String(metadata_result["error"]))
@@ -238,7 +246,8 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 			"updated_at": String(metadata["updated_at"]),
 			"heroes": normalized_heroes,
 			"floor": floor_value,
-			"gold": gold_value
+			"gold": gold_value,
+			"guild_time": guild_time_value
 		},
 		"error": ""
 	}
@@ -340,7 +349,8 @@ func _validate_hero(raw: Variant, index: int) -> Dictionary:
 
 func _is_integral_number(value: Variant) -> bool:
 	if typeof(value) == TYPE_INT:
-		return true
+		var int_value := int(value)
+		return int_value >= -2147483648 and int_value <= 2147483647
 	if typeof(value) == TYPE_FLOAT:
 		var number := float(value)
 		return is_finite(number) and number == floor(number) and number >= -2147483648.0 and number <= 2147483647.0

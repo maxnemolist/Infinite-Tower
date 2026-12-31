@@ -235,7 +235,7 @@ func _clear_children(container: Container) -> void:
 
 func _refresh_ui() -> void:
 	_ensure_selected_hero()
-	status_label.text = "Этаж %d   •   Золото %d   •   Гильдия: день %d (в сессии)" % [floor_number, gold, session.guild_time]
+	status_label.text = "Этаж %d   •   Золото %d   •   Гильдия: день %d" % [floor_number, gold, session.guild_time]
 	if battle != null and battle_running:
 		_refresh_hero_cards(battle.party)
 		_update_enemies(battle.enemies)
