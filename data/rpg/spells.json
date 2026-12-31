@@ -1,0 +1,118 @@
+{
+  "schema_version": 1,
+  "catalog": "spells",
+  "entries": [
+    {
+      "id": "spell_ember_bolt",
+      "name": "Уголёк",
+      "description": "Сгусток огня срывается с ладони и жжёт выбранную цель.",
+      "level": 0,
+      "school": "evocation",
+      "casting_time": "action",
+      "range_ft": 120,
+      "components": [
+        "V",
+        "S"
+      ],
+      "concentration": false,
+      "duration_rounds": 0,
+      "damage_dice": "1d10",
+      "damage_type": "fire",
+      "healing_dice": null,
+      "saving_throw": null,
+      "requires_attack_roll": true,
+      "condition_ids": [],
+      "area_radius_ft": 0,
+      "effects": [],
+      "tags": [
+        "offense",
+        "fire"
+      ]
+    },
+    {
+      "id": "spell_warding_veil",
+      "name": "Мерцающая завеса",
+      "description": "Плотная пелена света на миг отклоняет удар: заклинатель получает +5 к защите до начала своего следующего хода.",
+      "level": 1,
+      "school": "abjuration",
+      "casting_time": "reaction",
+      "range_ft": 0,
+      "components": [
+        "V",
+        "S"
+      ],
+      "concentration": false,
+      "duration_rounds": 1,
+      "damage_dice": null,
+      "damage_type": null,
+      "healing_dice": null,
+      "saving_throw": null,
+      "requires_attack_roll": false,
+      "condition_ids": [],
+      "area_radius_ft": 0,
+      "effects": [
+        {
+          "type": "defense_bonus",
+          "amount": 5,
+          "note": "до начала следующего хода"
+        }
+      ],
+      "tags": [
+        "defense"
+      ]
+    },
+    {
+      "id": "spell_mending_light",
+      "name": "Тёплый свет",
+      "description": "Тёплое сияние затягивает раны существа, которого коснулся заклинатель.",
+      "level": 1,
+      "school": "evocation",
+      "casting_time": "action",
+      "range_ft": 0,
+      "components": [
+        "V",
+        "S"
+      ],
+      "concentration": false,
+      "duration_rounds": 0,
+      "damage_dice": null,
+      "damage_type": null,
+      "healing_dice": "1d8",
+      "saving_throw": null,
+      "requires_attack_roll": false,
+      "condition_ids": [],
+      "area_radius_ft": 0,
+      "effects": [],
+      "tags": [
+        "healing"
+      ]
+    },
+    {
+      "id": "spell_cinder_fan",
+      "name": "Веер искр",
+      "description": "Широкий веер искр вырывается из ладоней и опаляет всех впереди.",
+      "level": 1,
+      "school": "evocation",
+      "casting_time": "action",
+      "range_ft": 0,
+      "components": [
+        "V",
+        "S"
+      ],
+      "concentration": false,
+      "duration_rounds": 0,
+      "damage_dice": "3d6",
+      "damage_type": "fire",
+      "healing_dice": null,
+      "saving_throw": "DEX",
+      "requires_attack_roll": false,
+      "condition_ids": [],
+      "area_radius_ft": 15,
+      "effects": [],
+      "tags": [
+        "area",
+        "fire"
+      ]
+    }
+  ]
+}

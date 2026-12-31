@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "content_version": "1.0.0",
+  "generated_by": "tools/dnd_convert.py",
+  "sources": [
+    {
+      "name": "DND_Master_AI",
+      "repository": "https://github.com/maxnemolist/DND_Master_AI",
+      "commit": "1e53c8145c3c1e5c41677facbf25a8d0b0feada3",
+      "file_sha256": {
+        "engine/character/enums.py": "20e2d8c179c7554ff31fa3fd893cd814df9f8daf1ef1ec3310a7f48aaa2fa71d",
+        "engine/character/classes.py": "5389dba73085887c837c67caa9e279357db90654941bd36afd5cc947c3958f84",
+        "engine/character/races.py": "6cee2bdb555b7406d52f716333963cb7680ebb6ee187997d4c1dc0565c02f0b0",
+        "engine/character/features.py": "0d0e0e1bbc402b0e1a5979c7a1b8a4062ddfaa950358c166c8673a17ad9b06f4",
+        "engine/character/progression.py": "351b52c288915f36654e26f78d6c52509da8315b5db96bde84bbbaf19b4b441c",
+        "engine/spells.py": "b84af0ceaec70964678307579684a3e9a5beed4f67b9edd161ee074e0df53939",
+        "engine/inventory.py": "af7b9a79e1a0821400f64a4717367b493078033d4a8f38ec941ef32ee11890ac",
+        "engine/npc_library.py": "765c00b52bfd66eb8f858b181eeb83328d26c5c7f00136dee4d8995bf75f5520",
+        "engine/npc_stat_block.py": "f7cdc1b7f43b1dd118e77bf3e7a3b1c52030ec9c311fd90ba89e4e7fcc6a14ba",
+        "engine/conditions.py": "37d957e4656000213be775e239b4b9cf6c0116b760d965288dd9f2af6aba1e05"
+      },
+      "rights": "Owner-confirmed content (decision 2026-12-31, docs/DND_CONTENT_AUDIT.md); converted offline and adapted into original INFINITE TOWER catalogs; not a runtime dependency."
+    },
+    {
+      "name": "RealmAI Engine",
+      "repository": "https://github.com/CocoLng/RealmAI-Engine",
+      "license": "MIT",
+      "rights": "MIT License, Copyright (c) 2026 CocoLng; upstream attribution preserved; no upstream runtime code is bundled."
+    }
+  ],
+  "catalogs": [
+    {
+      "catalog": "abilities",
+      "file": "abilities.json",
+      "schema_version": 1,
+      "entry_count": 6,
+      "sha256": "cf0fbd43b1f2a6751207b974091f787b5b9f4de73a65ae3e5ab549fb7ef372d8"
+    },
+    {
+      "catalog": "skills",
+      "file": "skills.json",
+      "schema_version": 1,
+      "entry_count": 6,
+      "sha256": "c7e6f15cc2e41411f5ada9865067499e5ded68560c056657c6c6ece2e25c5f13"
+    },
+    {
+      "catalog": "races",
+      "file": "races.json",
+      "schema_version": 1,
+      "entry_count": 3,
+      "sha256": "ad473191d3303fbebdace941822eb4b2b1784072fc24f434624de11ebd51c39b"
+    },
+    {
+      "catalog": "classes",
+      "file": "classes.json",
+      "schema_version": 1,
+      "entry_count": 5,
+      "sha256": "7d407e7f384a4379438ee7b39dbc737453cdb9ee401b884d30eaf31a862453a1"
+    },
+    {
+      "catalog": "subclasses",
+      "file": "subclasses.json",
+      "schema_version": 1,
+      "entry_count": 3,
+      "sha256": "b09fb1eaf8cfd47eeecc00c651c3d0c4a46aeccd221d0fff9c00789338489596"
+    },
+    {
+      "catalog": "backgrounds",
+      "file": "backgrounds.json",
+      "schema_version": 1,
+      "entry_count": 2,
+      "sha256": "c7aa7681e71d26ee69065647967a84203449f9463abb06df1b3b7854e7e12dff"
+    },
+    {
+      "catalog": "class_abilities",
+      "file": "class_abilities.json",
+      "schema_version": 1,
+      "entry_count": 10,
+      "sha256": "86b9d4575ea96d4a740e920f785f71371d3ff313eba6c695018469468c896b8d"
+    },
+    {
+      "catalog": "spells",
+      "file": "spells.json",
+      "schema_version": 1,
+      "entry_count": 4,
+      "sha256": "bc8457793b1095c9d9968ea1de4d20b6a4224df78b535e524ef028b5ad9ae940"
+    },
+    {
+      "catalog": "items",
+      "file": "items.json",
+      "schema_version": 1,
+      "entry_count": 6,
+      "sha256": "a3ce5ca7b593033ef0376775b751a2d8790f88ee4c2d05c8661316da4cbfdef9"
+    },
+    {
+      "catalog": "monsters",
+      "file": "monsters.json",
+      "schema_version": 1,
+      "entry_count": 3,
+      "sha256": "4fc41e3c4fc71beb7ba1a96b2c538ea8596a33caa21b51ca367f2c5b5a1c7397"
+    },
+    {
+      "catalog": "conditions",
+      "file": "conditions.json",
+      "schema_version": 1,
+      "entry_count": 3,
+      "sha256": "8606b16d6f6ff4aeb17f97db777e055ff63fefa9253fbe7049290b4efe80d031"
+    },
+    {
+      "catalog": "progression",
+      "file": "progression.json",
+      "schema_version": 1,
+      "entry_count": 5,
+      "sha256": "64b44e3f1897fd52e4758ff403e29f8e60adeb145223f7feff145ff357d10b93"
+    }
+  ]
+}

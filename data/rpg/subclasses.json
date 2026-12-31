@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "catalog": "subclasses",
+  "entries": [
+    {
+      "id": "subclass_vanguard",
+      "name": "Авангард",
+      "description": "Мастер решающего удара: быстрее замечает брешь в обороне врага.",
+      "class_id": "class_warrior",
+      "ability_ids": [
+        "ability_improved_critical"
+      ],
+      "tags": [
+        "martial",
+        "offense"
+      ]
+    },
+    {
+      "id": "subclass_hearth_keeper",
+      "name": "Хранитель очага",
+      "description": "Хранитель тепла и уюта гильдии: его лечение особенно надёжно.",
+      "class_id": "class_support",
+      "ability_ids": [
+        "ability_hearth_ward"
+      ],
+      "tags": [
+        "support",
+        "healing"
+      ]
+    },
+    {
+      "id": "subclass_shadow_master",
+      "name": "Мастер тени",
+      "description": "Охотник, добивающий уже раненую добычу.",
+      "class_id": "class_archer",
+      "ability_ids": [
+        "ability_colossus_slayer"
+      ],
+      "tags": [
+        "ranged",
+        "hunter"
+      ]
+    }
+  ]
+}

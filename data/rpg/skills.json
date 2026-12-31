@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "catalog": "skills",
+  "entries": [
+    {
+      "id": "skill_athletics",
+      "name": "Атлетика",
+      "ability_id": "STR",
+      "description": "Бег, лазанье, плавание и применение грубой силы."
+    },
+    {
+      "id": "skill_perception",
+      "name": "Внимательность",
+      "ability_id": "WIS",
+      "description": "Замечать детали, засады и скрытые угрозы."
+    },
+    {
+      "id": "skill_arcana",
+      "name": "Магия",
+      "ability_id": "INT",
+      "description": "Знание заклинаний, рун и магических явлений."
+    },
+    {
+      "id": "skill_persuasion",
+      "name": "Убеждение",
+      "ability_id": "CHA",
+      "description": "Влиять на людей словом, обаянием и доводами."
+    },
+    {
+      "id": "skill_stealth",
+      "name": "Скрытность",
+      "ability_id": "DEX",
+      "description": "Прятаться, красться и действовать незаметно."
+    },
+    {
+      "id": "skill_survival",
+      "name": "Выживание",
+      "ability_id": "WIS",
+      "description": "Ориентироваться, выслеживать и жить в дикой местности."
+    }
+  ]
+}

@@ -1,0 +1,117 @@
+# RPG Content Slice — D&D-inspired каталоги `data/rpg/*`
+
+**Статус:** этап 1 плана `docs/DND_CONTENT_AUDIT.md` §9 (контентный фундамент) реализован.
+**Дата:** 2026-12-31.
+**Связанные документы:** `docs/DND_CONTENT_AUDIT.md`, `docs/DND_RPG_INTEGRATION.md`, `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, `docs/DEVELOPMENT_LOG.md`.
+
+## 1. Назначение
+
+Минимальный вертикальный срез D&D-inspired RPG-слоя: собственные каталоги `data/rpg/*.json` с проверяемой схемой, `manifest.json` с источниками, sha256 каталогов и sha256 исходных модулей, офлайн-конвертер `tools/dnd_convert.py` и валидируемый загрузчик `scripts/infrastructure/rpg/rpg_catalog_loader.gd`.
+
+Границы:
+- **Нет runtime-зависимости от DND_Master_AI.** Игра читает только `res://data/rpg/*`; конвертер запускается офлайн разработчиком и в runtime/export не входит.
+- **RPG-слой отделён от Character Life.** `life` (`data/heroes.json`) не меняется; каталоги описывают народ, класс, специализацию, предысторию, характеристики, навыки, способности, заклинания, предметы, монстров, состояния и прогрессию.
+- **Полуавтоматический бой не заменяется.** Каталоги пока не подключены к `BattleManager`/`CharacterDecisionService`/сохранениям — это следующие этапы (§5).
+- **Происхождение и оригинальность.** ID, описания и состав среза — оригинальные для INFINITE TOWER; часть названий способностей/состояний — адаптированные русские термины из разрешённого владельцем источника (D&D-inspired); длинные защищённые тексты источника не копируются.
+- **Механики и адаптации.** Механики, которые читаются из источника напрямую (хит-дайс, спасброски, карта навыков, параметры заклинаний/предметов/монстров, таблицы прогрессии, бонусы народов, эффекты и уровни способностей), извлекаются конвертером и сверяются `_assert`-ами. Осознанные упрощения среза помечены полем `adaptation` в данных и перечислены в §4.
+
+## 2. Состав среза (`data/rpg/`)
+
+| Файл | Кол-во | Содержимое |
+|---|---:|---|
+| `manifest.json` | — | `schema_version`, `content_version`, `generated_by`, `sources` (DND_Master_AI: коммит, права владельца, `file_sha256` исходных модулей; RealmAI: MIT-атрибуция), `catalogs` (файл, schema_version, entry_count, sha256) |
+| `abilities.json` | 6 | `STR/DEX/CON/INT/WIS/CHA`, русские названия/сокращения |
+| `skills.json` | 6 | Атлетика (STR), Внимательность (WIS), Магия (INT), Убеждение (CHA), Скрытность (DEX), Выживание (WIS) |
+| `races.json` | 3 | Люди, Эльфы, Дворфы: бонусы характеристик, размер, скорость, особенности с эффектами, языки |
+| `classes.json` | 5 | Воин, Лучник, Маг, Поддержка, Страж: hit die, 2 спасброска, выбор навыков, владения, способности, заклинания, способность колдовства |
+| `subclasses.json` | 3 | Авангард (Воин), Хранитель очага (Поддержка), Мастер тени (Лучник) |
+| `backgrounds.json` | 2 | Ветеран стражи, Ученик библиотеки: 2 навыка + черта-описание |
+| `class_abilities.json` | 10 | 7 классовых (8 назначений между 5 классами; `ability_extra_attack` общая для Лучника и Стража) + 3 подклассовых; у каждой записи `min_level`, у адаптированных — `adaptation` |
+| `spells.json` | 4 | Уголёк (атака), Мерцающая завеса (защита), Тёплый свет (лечение), Веер искр (область/спасбросок) |
+| `items.json` | 6 | Клинок стража, Лук разведчика, Кожаный доспех, Настой восстановления, Походный фонарь, Щит стража |
+| `monsters.json` | 3 | Пещерный зверь, Теневой охотник, Страж руин: HP/AC, характеристики, атаки, сопротивления |
+| `conditions.json` | 3 | Замедление, Под защитой, Испуг: простые эффекты; `adaptation` у упрощённых |
+| `progression.json` | 1–5 ур. | XP-пороги 0/300/900/2700/6500, бонус мастерства 2/2/2/2/3, ASI на 4 уровне, ячейки заклинаний Мага и Поддержки |
+
+Общие правила данных:
+- `schema_version: 1`, `catalog`, `entries` у каталогов; у `progression` — `max_level` и `levels`.
+- ID стабильные, `snake_case`, с префиксом типа и непустым суффиксом: `race_`, `class_`, `subclass_`, `background_`, `skill_`, `spell_`, `item_`, `monster_`, `condition_`, `ability_` (классовые способности), `trait_` (особенности внутри народа). Характеристики — коды `STR..CHA`.
+- Ссылки только по ID; вложенных дубликатов нет.
+- Эффекты — ограниченный whitelist типов (`heal`, `damage_bonus`, `defense_bonus`, `attack_bonus`, `extra_attack`, `movement`, `critical_range`, `heal_bonus`, `action_grant`, `resource_grant`, `skill_bonus`, `skill_proficiency`, `skill_choice`, `save_advantage`, `damage_resistance`, `sense`, `expertise_conditional`, `condition_apply`, `spell_grant`, `spellcasting`) с валидацией полей, диапазонов, допустимых ключевых слов и ссылок:
+  - `damage_resistance` → тип урона из `DAMAGE_TYPES`; `save_advantage` → `charmed/frightened/poison/spell/magic`; `sense` → `darkvision/blindsight/tremorsense/truesight`; `expertise_conditional` → `stonework`;
+  - `action_grant` → `extra_action/extra_bonus_action/extra_reaction`; `resource_grant` → `spell_slot`; `skill_choice` → `any` или существующий `skill_*`; `critical_range` → 15..20;
+  - кубики: 1..20 кубиков, грани 4/6/8/10/12/20, модификатор ±1..99;
+  - `skill_bonus`/`skill_proficiency` → существующий навык; `condition_apply` → существующее состояние; `spell_grant` → существующее заклинание; `spellcasting` → характеристика.
+
+## 3. Валидируемый загрузчик
+
+`scripts/infrastructure/rpg/rpg_catalog_loader.gd` (`extends RefCounted`):
+
+```gdscript
+const RpgCatalogLoader = preload("res://scripts/infrastructure/rpg/rpg_catalog_loader.gd")
+var loader := RpgCatalogLoader.new()
+var catalogs: Dictionary = loader.load_all()  # по умолчанию res://data/rpg
+if catalogs.is_empty():
+    push_error(loader.last_error)
+else:
+    var races: Array = catalogs["races"]
+    var progression: Dictionary = catalogs["progression"]
+```
+
+`load_all(base_dir)`:
+1. Читает и валидирует `manifest.json`: schema_version, content_version, generated_by, источники (`name/repository/rights`, опционально `commit`, `license`, `file_sha256`), обязательное наличие источника `DND_Master_AI` и MIT-атрибуции (RealmAI), полный набор из 12 каталогов без дублей, имена файлов, schema_version, entry_count (1..128), sha256.
+2. Читает каждый файл, проверяет sha256, `schema_version`/`catalog`, лимит записей (≤128), отсутствие неизвестных полей.
+3. Двухпроходная проверка ссылок: сначала собираются ID всех каталогов и классы-заклинатели, затем валидируются записи. Это позволяет `condition_apply` внутри состояний и `spell_grant` внутри заклинаний ссылаться на другие записи; неизвестная ссылка всегда ошибка.
+4. Валидирует записи каждого каталога: типы, диапазоны, enum-значения, форматы кубиков, уникальность и префиксы ID, непустые строки, `adaptation` (если задано), `min_level` способностей (1..20 и не больше `progression.max_level`).
+5. Согласованность: `spell_ids` ↔ `spellcasting_ability` (оба задаются вместе); `progression` — уровни подряд 1..`max_level`, XP строго возрастает с 0 на 1 уровне, бонус мастерства не убывает, ASI только на уровнях 4/8/12/16/19, ячейки только для классов-заклинателей (пустой объект ячеек допустим, например для будущих полукастеров).
+6. Диапазоны типов атак включают `melee/ranged/reach`. Нормализует целые числа в `int` и возвращает словарь: `manifest` + 12 каталогов (`progression` — `{"max_level": int, "levels": Array}`). При любой ошибке возвращает `{}` и пишет диагностику в `last_error` (с путём/ID/полем).
+
+## 4. Адаптации среза (явные упрощения)
+
+Механики, извлечённые и проверенные по источнику: бонусы/размер/скорость и эффекты особенностей Эльфов/Дворфов, хит-дайс и спасброски классов, допустимость выбранных навыков и характеристика колдовства, эффекты и `min_level` способностей, поля заклинаний (уровень, школа, время, радиус, компоненты, концентрация, урон/лечение, спасбросок, область), параметры предметов, стат-блоки монстров, таблицы прогрессии и ячейки.
+
+| Место | В источнике | В срезе | Пометка в данных |
+|---|---|---|---|
+| Люди: «Разносторонность» | только +1 ко всем характеристикам | +1 навык на выбор | `races.json` → `adaptation` |
+| Второе дыхание | число применений = бонус мастерства, лечение 1d10 + уровень воина | 2 применения, лечение 1d10 | `class_abilities.json` → `adaptation` |
+| Колдовство Лучника/Стража | Рейнджер/Паладин получают колдовство на 2 уровне | в срезе не подключено (`spell_ids` пуст, ячеек нет) | `classes.json` → `adaptation` |
+| Заклятый враг | преимущество на Выживание/Интеллект по врагу | +2 к навыку Выживание | `adaptation` |
+| Молитва восстановления | Divine Domain — выбор домена | лечение 1d4 (2 применения) | `adaptation` |
+| Возложение рук | запас лечения 5 × уровень | 1d8 за применение | `adaptation` |
+| Тепло очага | +2 + уровень заклинания к лечению | фиксированный +2 | `adaptation` |
+| Добивающий удар | 1d8 раз за ход по раненой цели | уточнение «раз за раунд» | `adaptation` |
+| Испуг | помеха на броски атаки | −2 к броскам атаки | `conditions.json` → `adaptation` |
+| Выбор навыков классов | полные списки источника | только 6 навыков среза, число выборов уменьшено | `classes.json` → `adaptation` |
+
+## 5. Офлайн-конвертер
+
+`tools/dnd_convert.py` (Python 3.12, запускается вручную с окружением, где установлен pydantic; в runtime/export не входит):
+
+```powershell
+# <python> — интерпретатор с зависимостями DND_Master_AI, <DND_Master_AI> — путь к его копии
+python tools/dnd_convert.py --source <DND_Master_AI>
+
+# проверка, что data/rpg/*.json соответствуют конвертеру (детерминированность и отсутствие лишних файлов)
+python tools/dnd_convert.py --source <DND_Master_AI> --check
+```
+
+Конвертер:
+- импортирует Python-модули DND_Master_AI (`engine.character.*`, `engine.spells`, `engine.inventory`, `engine.npc_library`, `engine.conditions`) без записи `__pycache__` в источник и проверяет (`_assert`), что извлечённые механики совпадают с ожидаемыми;
+- применяет оригинальную адаптацию INFINITE TOWER (ID, русские названия/описания, состав среза, пометки `adaptation`);
+- пишет детерминированный UTF-8 JSON (без временных меток) и `manifest.json` с sha256 каждого файла, закреплённым коммитом источника (`1e53c8145c3c1e5c41677facbf25a8d0b0feada3`), sha256 использованных исходных файлов и атрибуцией RealmAI (MIT, Copyright (c) 2026 CocoLng);
+- `--check` ничего не пишет и возвращает код 1, если файлы устарели или в каталоге есть лишние `*.json`.
+
+## 6. Что осталось (следующие этапы)
+
+1. **RPG-профиль героя (этап 2):** блок `rpg` в `data/heroes.json`, `RpgProfileModel`, миграция сохранений `schema_version` v1 → v2, legacy-совместимость, roundtrip-тесты. `life` не смешивается с `rpg`.
+2. **Прогрессия (этап 3):** начисление XP/уровней по `progression.json` через `GameSession`, выдача способностей с учётом `min_level`.
+3. **Боевая адаптация (этап 4):** поэтапное подключение способностей/состояний/AC к `BattleManager` и `CharacterDecisionService` при сохранении текущих тестов боя.
+4. **Предметы и экипировка (этап 5).**
+5. **Мир и гильдия (этап 6).** Расширение каталогов (18 навыков, 31 класс, 68 заклинаний, 29 архетипов и т.д.) — по мере появления механик, без раздувания среза.
+
+## 7. Проверки
+
+- `tests/test_rpg_catalog_loader.gd` — загрузка реальных каталогов, состав/значения/типы (включая `min_level` и `adaptation`), manifest/атрибуция/`file_sha256`, перекрёстные ссылки, отсутствие локальных путей/runtime-зависимости, негативные manifest- и catalog-кейсы, позитивные фикстуры (`condition_apply` в состояниях, `spell_grant` в заклинаниях, пустые ячейки кастера, `reach`); изолированный `user://rpg_catalog_tests`, очистка после прогона.
+- Полный прогон 21 набора на 2026-12-31: **2278 passed, 0 failed**, все exit 0 (прежние 20 наборов — 1665 passed без регрессий; `test_rpg_catalog_loader.gd` — 613).
+- `--headless --path . --quit-after 10` и `--resolution 800x450` — exit 0.
+- `tools/dnd_convert.py --check` — «catalogs up to date (13 files)», exit 0.

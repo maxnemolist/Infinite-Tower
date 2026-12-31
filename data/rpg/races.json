@@ -1,0 +1,154 @@
+{
+  "schema_version": 1,
+  "catalog": "races",
+  "entries": [
+    {
+      "id": "race_human",
+      "name": "Люди",
+      "description": "Самый многочисленный народ долин: быстро приспосабливаются к новым ремёслам и обычаям.",
+      "size": "medium",
+      "speed": 30,
+      "ability_bonuses": {
+        "STR": 1,
+        "DEX": 1,
+        "CON": 1,
+        "INT": 1,
+        "WIS": 1,
+        "CHA": 1
+      },
+      "traits": [
+        {
+          "id": "trait_human_versatility",
+          "name": "Разносторонность",
+          "description": "Люди легко осваивают новое дело и получают один дополнительный навык на выбор.",
+          "effects": [
+            {
+              "type": "skill_choice",
+              "value": "any",
+              "amount": 1
+            }
+          ],
+          "adaptation": "Оригинальная особенность среза: в источнике у людей только бонусы характеристик."
+        }
+      ],
+      "languages": [
+        "common"
+      ],
+      "tags": [
+        "civilized"
+      ]
+    },
+    {
+      "id": "race_elf",
+      "name": "Эльфы",
+      "description": "Древний лесной народ с острым восприятием и долгой памятью о первых песнях мира.",
+      "size": "medium",
+      "speed": 30,
+      "ability_bonuses": {
+        "DEX": 2
+      },
+      "traits": [
+        {
+          "id": "trait_elf_darkvision",
+          "name": "Ночное зрение",
+          "description": "В полумраке эльф видит так же ясно, как при свете дня.",
+          "effects": [
+            {
+              "type": "sense",
+              "value": "darkvision",
+              "amount": 60
+            }
+          ]
+        },
+        {
+          "id": "trait_elf_keen_senses",
+          "name": "Острый взгляд",
+          "description": "Эльф владеет навыком Внимательность.",
+          "effects": [
+            {
+              "type": "skill_proficiency",
+              "value": "skill_perception"
+            }
+          ]
+        },
+        {
+          "id": "trait_elf_fey_ancestry",
+          "name": "Стойкость к чарам",
+          "description": "Эльф с преимуществом сопротивляется эффектам, вызывающим очарование.",
+          "effects": [
+            {
+              "type": "save_advantage",
+              "value": "charmed"
+            }
+          ]
+        }
+      ],
+      "languages": [
+        "common",
+        "elvish"
+      ],
+      "tags": [
+        "woodland",
+        "ancient"
+      ]
+    },
+    {
+      "id": "race_dwarf",
+      "name": "Дворфы",
+      "description": "Упорный подгорный народ, чтящий мастерство, договор и память предков.",
+      "size": "medium",
+      "speed": 25,
+      "ability_bonuses": {
+        "CON": 2
+      },
+      "traits": [
+        {
+          "id": "trait_dwarf_darkvision",
+          "name": "Ночное зрение",
+          "description": "В полумраке дворф видит так же ясно, как при свете дня.",
+          "effects": [
+            {
+              "type": "sense",
+              "value": "darkvision",
+              "amount": 60
+            }
+          ]
+        },
+        {
+          "id": "trait_dwarf_resilience",
+          "name": "Стойкость к яду",
+          "description": "Дворф с преимуществом сопротивляется яду и получает сопротивление урону ядом.",
+          "effects": [
+            {
+              "type": "save_advantage",
+              "value": "poison"
+            },
+            {
+              "type": "damage_resistance",
+              "value": "poison"
+            }
+          ]
+        },
+        {
+          "id": "trait_dwarf_stonecunning",
+          "name": "Камнерезный глаз",
+          "description": "При проверках, связанных с камнем и кладкой, дворф удваивает бонус мастерства.",
+          "effects": [
+            {
+              "type": "expertise_conditional",
+              "value": "stonework"
+            }
+          ]
+        }
+      ],
+      "languages": [
+        "common",
+        "dwarvish"
+      ],
+      "tags": [
+        "mountain",
+        "craftsmen"
+      ]
+    }
+  ]
+}

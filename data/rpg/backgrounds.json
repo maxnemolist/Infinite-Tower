@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "catalog": "backgrounds",
+  "entries": [
+    {
+      "id": "background_veteran_guard",
+      "name": "Ветеран стражи",
+      "description": "Годы службы у городских ворот научили читать людей и держать удар.",
+      "skill_ids": [
+        "skill_athletics",
+        "skill_perception"
+      ],
+      "feature": {
+        "name": "Страж порядка",
+        "description": "В городах и крепостях стража охотнее идёт на контакт и делится слухами."
+      },
+      "tags": [
+        "urban",
+        "military"
+      ]
+    },
+    {
+      "id": "background_library_apprentice",
+      "name": "Ученик библиотеки",
+      "description": "Тишина читальных залов заменила ему детские игры.",
+      "skill_ids": [
+        "skill_arcana",
+        "skill_persuasion"
+      ],
+      "feature": {
+        "name": "Учёный собеседник",
+        "description": "В библиотеках и у образованных людей легче найти нужные сведения и поддержку."
+      },
+      "tags": [
+        "scholarly"
+      ]
+    }
+  ]
+}

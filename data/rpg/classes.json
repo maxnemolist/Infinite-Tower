@@ -1,0 +1,182 @@
+{
+  "schema_version": 1,
+  "catalog": "classes",
+  "entries": [
+    {
+      "id": "class_warrior",
+      "name": "Воин",
+      "description": "Закалённый боец переднего края: держит строй и выдерживает натиск.",
+      "hit_die": "1d10",
+      "saving_throws": [
+        "STR",
+        "CON"
+      ],
+      "skill_choices": {
+        "choose": 2,
+        "options": [
+          "skill_athletics",
+          "skill_perception",
+          "skill_survival"
+        ]
+      },
+      "proficiencies": [
+        "armor_light",
+        "armor_medium",
+        "armor_heavy",
+        "shield",
+        "weapons_simple",
+        "weapons_martial"
+      ],
+      "spell_ids": [],
+      "ability_ids": [
+        "ability_second_wind",
+        "ability_action_surge"
+      ],
+      "adaptation": "Набор навыков для выбора ограничен шестью навыками среза; число выборов при необходимости уменьшено.",
+      "tags": [
+        "martial",
+        "frontline"
+      ]
+    },
+    {
+      "id": "class_archer",
+      "name": "Лучник",
+      "description": "Меткий охотник и следопыт, бьющий с расстояния и читающий местность.",
+      "hit_die": "1d10",
+      "saving_throws": [
+        "STR",
+        "DEX"
+      ],
+      "skill_choices": {
+        "choose": 2,
+        "options": [
+          "skill_athletics",
+          "skill_perception",
+          "skill_stealth",
+          "skill_survival"
+        ]
+      },
+      "proficiencies": [
+        "armor_light",
+        "armor_medium",
+        "shield",
+        "weapons_simple",
+        "weapons_martial"
+      ],
+      "spell_ids": [],
+      "ability_ids": [
+        "ability_favored_enemy",
+        "ability_extra_attack"
+      ],
+      "adaptation": "Набор навыков для выбора ограничен шестью навыками среза; число выборов при необходимости уменьшено. Колдовство класса (Рейнджер/Паладин) в срезе не подключено: spell_ids пуст, ячейки не задаются.",
+      "tags": [
+        "martial",
+        "ranged"
+      ]
+    },
+    {
+      "id": "class_mage",
+      "name": "Маг",
+      "description": "Учёный чародей, обращающий знание в разрушительную и защитную силу.",
+      "hit_die": "1d6",
+      "saving_throws": [
+        "INT",
+        "WIS"
+      ],
+      "skill_choices": {
+        "choose": 1,
+        "options": [
+          "skill_arcana"
+        ]
+      },
+      "proficiencies": [
+        "weapons_simple"
+      ],
+      "spell_ids": [
+        "spell_ember_bolt",
+        "spell_warding_veil",
+        "spell_cinder_fan"
+      ],
+      "ability_ids": [
+        "ability_arcane_recovery"
+      ],
+      "adaptation": "Набор навыков для выбора ограничен шестью навыками среза; число выборов при необходимости уменьшено.",
+      "spellcasting_ability": "INT",
+      "tags": [
+        "caster",
+        "scholar"
+      ]
+    },
+    {
+      "id": "class_support",
+      "name": "Поддержка",
+      "description": "Наставник и целитель отряда, поддерживающий союзников словом и светом.",
+      "hit_die": "1d8",
+      "saving_throws": [
+        "WIS",
+        "CHA"
+      ],
+      "skill_choices": {
+        "choose": 1,
+        "options": [
+          "skill_persuasion"
+        ]
+      },
+      "proficiencies": [
+        "armor_light",
+        "armor_medium",
+        "shield",
+        "weapons_simple"
+      ],
+      "spell_ids": [
+        "spell_mending_light",
+        "spell_warding_veil"
+      ],
+      "ability_ids": [
+        "ability_mending_prayer"
+      ],
+      "adaptation": "Набор навыков для выбора ограничен шестью навыками среза; число выборов при необходимости уменьшено.",
+      "spellcasting_ability": "WIS",
+      "tags": [
+        "caster",
+        "support"
+      ]
+    },
+    {
+      "id": "class_guardian",
+      "name": "Страж",
+      "description": "Несокрушимый защитник клятвы, принимающий удар на себя.",
+      "hit_die": "1d10",
+      "saving_throws": [
+        "WIS",
+        "CHA"
+      ],
+      "skill_choices": {
+        "choose": 1,
+        "options": [
+          "skill_athletics",
+          "skill_persuasion"
+        ]
+      },
+      "proficiencies": [
+        "armor_light",
+        "armor_medium",
+        "armor_heavy",
+        "shield",
+        "weapons_simple",
+        "weapons_martial"
+      ],
+      "spell_ids": [],
+      "ability_ids": [
+        "ability_lay_on_hands",
+        "ability_extra_attack"
+      ],
+      "adaptation": "Набор навыков для выбора ограничен шестью навыками среза; число выборов при необходимости уменьшено. Колдовство класса (Рейнджер/Паладин) в срезе не подключено: spell_ids пуст, ячейки не задаются.",
+      "tags": [
+        "martial",
+        "frontline",
+        "oath"
+      ]
+    }
+  ]
+}
