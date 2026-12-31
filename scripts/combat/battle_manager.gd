@@ -39,6 +39,7 @@ var rng := RandomNumberGenerator.new()
 var rules: Dictionary = {}
 var rpg_abilities_enabled := true
 var rpg_equipment_enabled := true
+var rpg_consumables_enabled := true
 var rpg_catalogs: Dictionary = {}
 var decision_service := CharacterDecisionService.new()
 var rpg_service := RpgCombatService.new()
@@ -63,6 +64,7 @@ func setup(source_party: Array[Dictionary], source_floor: int, source_rules: Dic
 		hero_copy.erase("rpg_equipment")
 		hero_copy.erase("rpg_passives")
 		hero_copy.erase("rpg_passive_round")
+		hero_copy.erase("rpg_consumables")
 		party.append(hero_copy)
 	enemies.clear()
 	var count_base := _rule_int("enemy_count_base", 3)
@@ -91,6 +93,7 @@ func setup(source_party: Array[Dictionary], source_floor: int, source_rules: Dic
 		hero["alive"] = int(hero.get("hp", 0)) > 0
 	_init_rpg_equipment_state()
 	_init_rpg_ability_state()
+	_init_rpg_consumable_state()
 
 func _init_rpg_equipment_state() -> void:
 	for hero in party:
@@ -124,6 +127,16 @@ func _init_rpg_ability_state() -> void:
 		if not passives.is_empty():
 			hero["rpg_passives"] = passives
 
+func _init_rpg_consumable_state() -> void:
+	for hero in party:
+		hero.erase("rpg_consumables")
+	if not rpg_consumables_enabled or rpg_catalogs.is_empty():
+		return
+	for hero in party:
+		var state: Dictionary = rpg_service.consumable_state(hero, rpg_catalogs)
+		if not state.is_empty():
+			hero["rpg_consumables"] = state
+
 func _apply_rules(source_rules: Dictionary) -> void:
 	rules = source_rules.duplicate(true) if not source_rules.is_empty() else {}
 	turn_interval = _rule_float("turn_interval", DEFAULT_TURN_INTERVAL)
@@ -133,6 +146,7 @@ func _apply_rules(source_rules: Dictionary) -> void:
 	enemy_damage_spread = _rule_int("enemy_damage_spread", ENEMY_DAMAGE_SPREAD)
 	rpg_abilities_enabled = _rule_bool("rpg_abilities_enabled", true)
 	rpg_equipment_enabled = _rule_bool("rpg_equipment_enabled", true)
+	rpg_consumables_enabled = _rule_bool("rpg_consumables_enabled", true)
 
 func _rule_bool(key: String, default_value: bool) -> bool:
 	if rules.has(key) and typeof(rules[key]) == TYPE_BOOL:
@@ -204,7 +218,19 @@ func _process_round() -> void:
 			hero["rpg_passive_round"] = {"slayer_used": false}
 		else:
 			hero.erase("rpg_passive_round")
-		var attack_consumed: bool = _process_rpg_ability(hero)
+		var ability_decision: Dictionary = _choose_ability_decision(hero)
+		var consumable_decision: Dictionary = _choose_consumable_decision(hero)
+		var attack_consumed := false
+		# Расходник применяется, только если активная способность не выбрана или
+		# это «Рывок действия» (тогда при серьёзной ране лечение важнее доп. атаки).
+		if String(consumable_decision.get("action", "")) == "consumable":
+			var ability_id := ""
+			if String(ability_decision.get("action", "")) == "ability":
+				ability_id = String(ability_decision.get("ability_id", ""))
+			if ability_id.is_empty() or ability_id == "ability_action_surge":
+				attack_consumed = _process_rpg_consumable(hero, consumable_decision)
+		if not attack_consumed:
+			attack_consumed = _process_rpg_ability(hero, ability_decision)
 		living_enemies = _living(enemies)
 		if living_enemies.is_empty():
 			break
@@ -250,16 +276,74 @@ func _process_round() -> void:
 				"target_hp": int(target.hp)
 			})
 
+func _choose_ability_decision(hero: Dictionary) -> Dictionary:
+	if not rpg_abilities_enabled or not hero.has("rpg_abilities"):
+		return {}
+	var state: Variant = hero.get("rpg_abilities", {})
+	if typeof(state) != TYPE_DICTIONARY or (state as Dictionary).is_empty():
+		return {}
+	return decision_service.choose_rpg_ability(hero, party, enemies, {"abilities": state})
+
+func _choose_consumable_decision(hero: Dictionary) -> Dictionary:
+	if not rpg_consumables_enabled or not hero.has("rpg_consumables"):
+		return {}
+	var state: Variant = hero.get("rpg_consumables", {})
+	if typeof(state) != TYPE_DICTIONARY or (state as Dictionary).is_empty():
+		return {}
+	return decision_service.choose_rpg_consumable(hero, enemies, {"consumables": state})
+
+## Расходник лечит владельца по `heal_dice` предмета и расходует действие героя
+## (обычная атака в этом ходу пропускается). Возвращает true при применении.
+func _process_rpg_consumable(hero: Dictionary, decision: Dictionary) -> bool:
+	if not rpg_consumables_enabled or not hero.has("rpg_consumables"):
+		return false
+	var state: Variant = hero.get("rpg_consumables", {})
+	if typeof(state) != TYPE_DICTIONARY or (state as Dictionary).is_empty():
+		return false
+	var consumables: Dictionary = state
+	if String(decision.get("action", "")) != "consumable":
+		return false
+	var item_id := String(decision.get("item_id", ""))
+	if not consumables.has(item_id):
+		return false
+	var item: Dictionary = consumables[item_id]
+	if int(item.get("quantity_remaining", 0)) <= 0:
+		return false
+	var heal_dice := String(item.get("heal_dice", ""))
+	var heal_amount: int = rpg_service.roll_dice(heal_dice, rng)
+	if heal_amount <= 0:
+		return false
+	var hp_before := int(hero.get("hp", 0))
+	var max_hp := maxi(1, int(hero.get("max_hp", hp_before)))
+	var hp_after := mini(max_hp, hp_before + heal_amount)
+	var actual_heal := hp_after - hp_before
+	if actual_heal <= 0:
+		return false
+	item["quantity_remaining"] = int(item["quantity_remaining"]) - 1
+	hero["hp"] = hp_after
+	battle_event.emit({
+		"type": "consumable_used",
+		"item_id": item_id,
+		"item_name": String(item.get("name", item_id)),
+		"actor": String(hero.get("name", "")),
+		"target": String(hero.get("name", "")),
+		"heal": actual_heal,
+		"hp": hp_after,
+		"quantity_remaining": int(item["quantity_remaining"]),
+		"decision_reason": String(decision.get("reason", "")),
+		"explanation": String(decision.get("explanation", ""))
+	})
+	return true
+
 ## Возвращает true, если способность израсходовала действие героя
 ## (лечение с `activation: "action"` — обычная атака в этом раунде пропускается).
-func _process_rpg_ability(hero: Dictionary) -> bool:
+func _process_rpg_ability(hero: Dictionary, decision: Dictionary) -> bool:
 	if not rpg_abilities_enabled or not hero.has("rpg_abilities"):
 		return false
 	var state: Variant = hero.get("rpg_abilities", {})
 	if typeof(state) != TYPE_DICTIONARY or (state as Dictionary).is_empty():
 		return false
 	var abilities: Dictionary = state
-	var decision: Dictionary = decision_service.choose_rpg_ability(hero, party, enemies, {"abilities": abilities})
 	if String(decision.get("action", "")) != "ability":
 		return false
 	var ability_id := String(decision.get("ability_id", ""))

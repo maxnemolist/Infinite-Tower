@@ -32,6 +32,7 @@ func _run_tests() -> void:
 	_test_spells_errors()
 	_test_abilities_errors()
 	_test_equipment_errors()
+	_test_inventory_validation()
 	_test_missing_catalogs()
 
 func _check(condition: bool, message: String) -> void:
@@ -388,6 +389,91 @@ func _test_equipment_errors() -> void:
 	var trinket_any := _profile()
 	(trinket_any["equipment"] as Dictionary)["trinket"] = "item_restoration_draught"
 	_check(bool(_model.validate(trinket_any, _catalogs, 1)["ok"]), "equipment trinket accepts any item")
+
+func _test_inventory_validation() -> void:
+	var absent: Dictionary = _profile()
+	var absent_result: Dictionary = _model.validate(absent, _catalogs, 1)
+	_check(bool(absent_result["ok"]) and (absent_result["profile"]["inventory"] as Array).is_empty(), "inventory: absent normalizes to empty array")
+	var one: Dictionary = _profile()
+	one["inventory"] = [{"item_id": "item_restoration_draught", "quantity": 2.0}]
+	var one_result: Dictionary = _model.validate(one, _catalogs, 1)
+	_check(bool(one_result["ok"]), "inventory: valid single entry accepted")
+	if bool(one_result["ok"]):
+		var normalized: Array = one_result["profile"]["inventory"]
+		_check(normalized.size() == 1 and String((normalized[0] as Dictionary)["item_id"]) == "item_restoration_draught", "inventory: normalized item id")
+		_check(typeof((normalized[0] as Dictionary)["quantity"]) == TYPE_INT and int((normalized[0] as Dictionary)["quantity"]) == 2, "inventory: integral float quantity normalized to int")
+		_check((normalized[0] as Dictionary).size() == 2, "inventory: normalized entry has only item_id and quantity")
+	(one["inventory"] as Array)[0]["quantity"] = 5
+	_check(int((one_result["profile"]["inventory"] as Array)[0]["quantity"]) == 2, "inventory: normalized result copied")
+	var empty: Dictionary = _profile()
+	empty["inventory"] = []
+	_check(bool(_model.validate(empty, _catalogs, 1)["ok"]), "inventory: empty array accepted")
+	var max_qty: Dictionary = _profile()
+	max_qty["inventory"] = [{"item_id": "item_restoration_draught", "quantity": RpgProfileModel.MAX_ITEM_QUANTITY}]
+	var max_qty_result: Dictionary = _model.validate(max_qty, _catalogs, 1)
+	_check(bool(max_qty_result["ok"]) and int((max_qty_result["profile"]["inventory"] as Array)[0]["quantity"]) == RpgProfileModel.MAX_ITEM_QUANTITY, "inventory: max quantity boundary accepted")
+	var potion_no_tag_catalogs: Dictionary = _catalogs.duplicate(true)
+	for entry in (potion_no_tag_catalogs["items"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "item_restoration_draught":
+			(entry as Dictionary)["tags"] = ["healing"]
+	var no_tag: Dictionary = _profile()
+	no_tag["inventory"] = [{"item_id": "item_restoration_draught", "quantity": 1}]
+	var no_tag_result: Dictionary = _model.validate(no_tag, potion_no_tag_catalogs, 1)
+	_check(not bool(no_tag_result["ok"]) and not String(no_tag_result["error"]).is_empty(), "inventory: potion without consumable tag rejected")
+	var potion_no_dice_catalogs: Dictionary = _catalogs.duplicate(true)
+	for entry in (potion_no_dice_catalogs["items"] as Array):
+		if typeof(entry) == TYPE_DICTIONARY and String((entry as Dictionary).get("id", "")) == "item_restoration_draught":
+			(entry as Dictionary)["heal_dice"] = ""
+	var no_dice_result: Dictionary = _model.validate(one, potion_no_dice_catalogs, 1)
+	_check(not bool(no_dice_result["ok"]) and not String(no_dice_result["error"]).is_empty(), "inventory: potion without heal_dice rejected")
+
+	var bad_type: Dictionary = _profile()
+	bad_type["inventory"] = "bad"
+	_expect_invalid("inventory not array string", bad_type)
+	var bad_null: Dictionary = _profile()
+	bad_null["inventory"] = null
+	_expect_invalid("inventory null", bad_null)
+	var bad_dict: Dictionary = _profile()
+	bad_dict["inventory"] = {}
+	_expect_invalid("inventory object", bad_dict)
+	var too_many: Dictionary = _profile()
+	var many: Array = []
+	for index in range(RpgProfileModel.MAX_INVENTORY_ITEMS + 1):
+		many.append({"item_id": "item_restoration_draught", "quantity": 1})
+	too_many["inventory"] = many
+	_expect_invalid("inventory too many entries", too_many)
+	var entry_not_dict: Dictionary = _profile()
+	entry_not_dict["inventory"] = ["item_restoration_draught"]
+	_expect_invalid("inventory entry not object", entry_not_dict)
+	var missing_quantity: Dictionary = _profile()
+	missing_quantity["inventory"] = [{"item_id": "item_restoration_draught"}]
+	_expect_invalid("inventory missing quantity", missing_quantity)
+	var missing_item: Dictionary = _profile()
+	missing_item["inventory"] = [{"quantity": 1}]
+	_expect_invalid("inventory missing item_id", missing_item)
+	var extra_field: Dictionary = _profile()
+	extra_field["inventory"] = [{"item_id": "item_restoration_draught", "quantity": 1, "note": "x"}]
+	_expect_invalid("inventory extra field", extra_field)
+	var bad_id: Dictionary = _profile()
+	bad_id["inventory"] = [{"item_id": "", "quantity": 1}]
+	_expect_invalid("inventory empty item id", bad_id)
+	var non_string_id: Dictionary = _profile()
+	non_string_id["inventory"] = [{"item_id": 5, "quantity": 1}]
+	_expect_invalid("inventory numeric item id", non_string_id)
+	var unknown_item: Dictionary = _profile()
+	unknown_item["inventory"] = [{"item_id": "item_missing", "quantity": 1}]
+	_expect_invalid("inventory unknown item", unknown_item)
+	for non_consumable in ["item_guard_blade", "item_leather_armor", "item_scout_lantern", "item_guard_shield"]:
+		var wrong_item: Dictionary = _profile()
+		wrong_item["inventory"] = [{"item_id": non_consumable, "quantity": 1}]
+		_expect_invalid("inventory non-consumable %s" % non_consumable, wrong_item)
+	var duplicate: Dictionary = _profile()
+	duplicate["inventory"] = [{"item_id": "item_restoration_draught", "quantity": 1}, {"item_id": "item_restoration_draught", "quantity": 2}]
+	_expect_invalid("inventory duplicate item id", duplicate)
+	for bad_quantity in [0, -1, RpgProfileModel.MAX_ITEM_QUANTITY + 1, 1.5, "1", true, null]:
+		var wrong_quantity: Dictionary = _profile()
+		wrong_quantity["inventory"] = [{"item_id": "item_restoration_draught", "quantity": bad_quantity}]
+		_expect_invalid("inventory bad quantity %s" % str(bad_quantity), wrong_quantity)
 
 func _test_missing_catalogs() -> void:
 	var result: Dictionary = _model.validate(_profile(), {}, 1)

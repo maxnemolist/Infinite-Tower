@@ -36,6 +36,7 @@ func _run_tests() -> void:
 	_test_game_session_keeps_existing_rpg()
 	_test_game_session_unknown_hero_has_no_rpg()
 	_test_new_session_has_rpg_and_roundtrip()
+	_test_v2_save_without_inventory()
 	_test_broken_rpg_catalogs()
 	_test_level_cap()
 	_test_null_rpg_on_disk()
@@ -84,7 +85,8 @@ func _valid_rpg() -> Dictionary:
 		"proficiencies": ["armor_light", "armor_medium", "armor_heavy", "shield", "weapons_simple", "weapons_martial"],
 		"known_spells": [],
 		"abilities": ["ability_second_wind"],
-		"equipment": {"weapon": "item_guard_blade", "armor": "item_leather_armor", "trinket": "item_scout_lantern"}
+		"equipment": {"weapon": "item_guard_blade", "armor": "item_leather_armor", "trinket": "item_scout_lantern"},
+		"inventory": [{"item_id": "item_restoration_draught", "quantity": 2.0}]
 	}
 
 func _hero_with_rpg(hero_id: String = "h001", level: int = 1) -> Dictionary:
@@ -143,6 +145,9 @@ func _test_save_manager_roundtrip_with_rpg() -> void:
 		_check((rpg.get("ability_scores", {}) as Dictionary).size() == 6, "roundtrip: ability scores preserved")
 		_check((rpg.get("abilities", []) as Array) == ["ability_second_wind"], "roundtrip: abilities preserved")
 		_check(String((rpg.get("equipment", {}) as Dictionary).get("weapon", "")) == "item_guard_blade", "roundtrip: equipment preserved")
+		var inventory: Array = rpg.get("inventory", [])
+		_check(inventory.size() == 1 and String((inventory[0] as Dictionary).get("item_id", "")) == "item_restoration_draught", "roundtrip: inventory preserved")
+		_check(typeof((inventory[0] as Dictionary).get("quantity")) == TYPE_INT and int((inventory[0] as Dictionary).get("quantity")) == 2, "roundtrip: inventory quantity normalized to int")
 		var life: Dictionary = loaded_hero.get("life", {})
 		_check(not life.is_empty(), "roundtrip: life still present")
 		_check(not rpg.has("personality") and not life.has("rpg"), "roundtrip: life and rpg stay separate")
@@ -349,6 +354,37 @@ func _test_new_session_has_rpg_and_roundtrip() -> void:
 	if reloaded.heroes.size() == 5:
 		_check(String((reloaded.heroes[0].get("rpg", {}) as Dictionary).get("race_id", "")) == "race_human", "new session: rpg survives save/load")
 		_check(String((reloaded.heroes[1].get("rpg", {}) as Dictionary).get("race_id", "")) == "race_elf", "new session: h002 rpg survives")
+	_cleanup()
+
+func _test_v2_save_without_inventory() -> void:
+	_cleanup()
+	var create_manager = SaveManager.new(TEST_PATH)
+	var hero := _hero_with_rpg("h001", 1)
+	(hero["rpg"] as Dictionary).erase("inventory")
+	_check(create_manager.save_game(_state(hero)), "v2 no inventory: baseline save succeeds")
+	var raw := _read_json(TEST_PATH)
+	var raw_heroes: Array = raw.get("heroes", [])
+	if raw_heroes.is_empty() or typeof((raw_heroes[0] as Dictionary).get("rpg", null)) != TYPE_DICTIONARY:
+		_check(false, "v2 no inventory: baseline file has hero rpg")
+		_cleanup()
+		return
+	var raw_rpg: Dictionary = (raw_heroes[0] as Dictionary)["rpg"]
+	_check(raw_rpg.has("inventory"), "v2 no inventory: baseline save already normalizes inventory")
+	raw_rpg.erase("inventory")
+	if not _write_raw(TEST_PATH, JSON.stringify(raw)):
+		_cleanup()
+		return
+	var manager = SaveManager.new(TEST_PATH)
+	var loaded: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManager.LOAD_OK, "v2 no inventory: old file without inventory loads OK")
+	var loaded_heroes: Array = loaded.get("heroes", [])
+	var loaded_rpg: Dictionary = (loaded_heroes[0] as Dictionary).get("rpg", {}) if not loaded_heroes.is_empty() else {}
+	_check(loaded_rpg.has("inventory") and (loaded_rpg.get("inventory", []) as Array).is_empty(), "v2 no inventory: normalizes to empty array")
+	_check(manager.save_game({"heroes": loaded.get("heroes", []), "floor": loaded.get("floor", 1), "gold": loaded.get("gold", 0), "guild_time": loaded.get("guild_time", 0)}), "v2 no inventory: resave succeeds")
+	var saved := _read_json(TEST_PATH)
+	var saved_heroes: Array = saved.get("heroes", [])
+	var saved_rpg: Dictionary = (saved_heroes[0] as Dictionary).get("rpg", {}) if not saved_heroes.is_empty() else {}
+	_check(saved_rpg.has("inventory") and (saved_rpg.get("inventory", []) as Array).is_empty(), "v2 no inventory: stays empty after resave")
 	_cleanup()
 
 func _test_broken_rpg_catalogs() -> void:

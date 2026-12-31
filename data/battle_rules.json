@@ -21,5 +21,6 @@
   "reward_base_xp": 60,
   "reward_xp_per_floor": 15,
   "rpg_abilities_enabled": true,
-  "rpg_equipment_enabled": true
+  "rpg_equipment_enabled": true,
+  "rpg_consumables_enabled": true
 }

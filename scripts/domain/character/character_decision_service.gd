@@ -5,6 +5,7 @@ const CharacterLifeModel = preload("res://scripts/domain/character/character_lif
 const LOW_ALLY_HP_RATIO := 0.5
 const HEAL_ABILITY_IDS := ["ability_mending_prayer", "ability_lay_on_hands"]
 const DEFAULT_HEAL_THRESHOLD := 0.5
+const DEFAULT_CONSUMABLE_THRESHOLD := 0.4
 
 var _model := CharacterLifeModel.new()
 
@@ -80,6 +81,59 @@ func choose_rpg_ability(actor: Dictionary, _allies: Array[Dictionary], enemies: 
 			"reason": "press_advantage",
 			"explanation": "Есть живые противники и запас сил — дополнительная атака.",
 			"score": 80.0
+		}
+	return empty_result
+
+func choose_rpg_consumable(actor: Dictionary, enemies: Array[Dictionary], context: Dictionary = {}) -> Dictionary:
+	var actor_id := String(actor.get("id", ""))
+	var empty_result := {
+		"action": "none",
+		"actor_id": actor_id,
+		"item_id": "",
+		"item_name": "",
+		"reason": "no_consumable",
+		"explanation": "",
+		"score": 0.0
+	}
+	if not bool(actor.get("alive", true)) or int(actor.get("hp", 0)) <= 0:
+		return empty_result
+	var consumables_value: Variant = context.get("consumables", {})
+	if typeof(consumables_value) != TYPE_DICTIONARY or (consumables_value as Dictionary).is_empty():
+		return empty_result
+	var consumables: Dictionary = consumables_value
+	var living_enemies := 0
+	for enemy in enemies:
+		if typeof(enemy) == TYPE_DICTIONARY and int(enemy.get("hp", 0)) > 0 and bool(enemy.get("alive", true)):
+			living_enemies += 1
+	if living_enemies <= 0:
+		return empty_result
+	var hp := int(actor.get("hp", 0))
+	var max_hp := maxi(1, int(actor.get("max_hp", 1)))
+	if hp >= max_hp:
+		return empty_result
+	var hp_ratio := float(hp) / float(max_hp)
+	var threshold := clampf(float(context.get("consumable_threshold", DEFAULT_CONSUMABLE_THRESHOLD)), 0.0, 1.0)
+	if hp_ratio > threshold:
+		return empty_result
+	for item_value in consumables.values():
+		if typeof(item_value) != TYPE_DICTIONARY:
+			continue
+		var item: Dictionary = item_value
+		if int(item.get("quantity_remaining", 0)) <= 0:
+			continue
+		var item_id := String(item.get("id", ""))
+		var dice := String(item.get("heal_dice", "")).strip_edges()
+		if item_id.is_empty() or dice.is_empty():
+			continue
+		return {
+			"action": "consumable",
+			"actor_id": actor_id,
+			"item_id": item_id,
+			"item_name": String(item.get("name", item_id)),
+			"reason": "wounded_self",
+			"explanation": "Здоровье %s не выше порога %s." % [_percent_text(hp_ratio), _percent_text(threshold)],
+			"score": 100.0,
+			"hp_ratio": hp_ratio
 		}
 	return empty_result
 

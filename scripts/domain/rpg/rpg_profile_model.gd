@@ -11,6 +11,9 @@ const MAX_SKILLS := 10
 const MAX_PROFICIENCIES := 16
 const MAX_KNOWN_SPELLS := 12
 const MAX_ABILITIES := 8
+const MAX_INVENTORY_ITEMS := 8
+const MAX_ITEM_QUANTITY := 99
+const INVENTORY_ENTRY_FIELDS := ["item_id", "quantity"]
 const ABILITY_SCORE_MIN := 3
 const ABILITY_SCORE_MAX := 20
 const EQUIPMENT_SLOTS := ["weapon", "armor", "trinket"]
@@ -36,6 +39,7 @@ const ALLOWED_FIELDS := [
 	"known_spells",
 	"abilities",
 	"equipment",
+	"inventory",
 ]
 const REQUIRED_CATALOGS := [
 	"races",
@@ -200,6 +204,50 @@ func validate(raw: Variant, catalogs: Dictionary, hero_level: Variant, label: St
 			return _fail_result(label, "в слот armor можно экипировать только броню или щит: %s" % item_id)
 		normalized_equipment[slot] = item_id
 
+	# Инвентарь необязателен (legacy-профили без него валидны). В срезе
+	# допускаются только расходуемые предметы (зелья с heal_dice) с количеством 1..99.
+	var normalized_inventory: Array = []
+	if profile.has("inventory"):
+		var raw_inventory: Variant = profile["inventory"]
+		if typeof(raw_inventory) != TYPE_ARRAY:
+			return _fail_result(label, "inventory должен быть массивом")
+		var inventory_array: Array = raw_inventory
+		if inventory_array.size() > MAX_INVENTORY_ITEMS:
+			return _fail_result(label, "inventory: не более %d предметов" % MAX_INVENTORY_ITEMS)
+		var seen_inventory_ids := {}
+		for index in range(inventory_array.size()):
+			var raw_entry: Variant = inventory_array[index]
+			if typeof(raw_entry) != TYPE_DICTIONARY:
+				return _fail_result(label, "inventory[%d] должен быть объектом" % index)
+			var entry: Dictionary = raw_entry
+			for key in entry.keys():
+				if not INVENTORY_ENTRY_FIELDS.has(String(key)):
+					return _fail_result(label, "inventory[%d]: недопустимое поле %s" % [index, String(key)])
+			if not entry.has("item_id") or not entry.has("quantity"):
+				return _fail_result(label, "inventory[%d]: обязательны item_id и quantity" % index)
+			if not _is_nonempty_string(entry["item_id"]):
+				return _fail_result(label, "inventory[%d].item_id должен быть непустой строкой" % index)
+			var item_id := String(entry["item_id"]).strip_edges()
+			if seen_inventory_ids.has(item_id):
+				return _fail_result(label, "inventory[%d]: повторяющийся предмет %s" % [index, item_id])
+			if not items_catalog.has(item_id):
+				return _fail_result(label, "inventory[%d]: неизвестный предмет %s" % [index, item_id])
+			var item_entry: Dictionary = items_catalog[item_id]
+			var item_tags: Variant = item_entry.get("tags", [])
+			var is_consumable := String(item_entry.get("item_type", "")) == "potion" and typeof(item_tags) == TYPE_ARRAY and (item_tags as Array).has("consumable")
+			if not is_consumable:
+				return _fail_result(label, "inventory[%d]: предмет %s не является расходуемым" % [index, item_id])
+			if not _is_nonempty_string(item_entry.get("heal_dice")):
+				return _fail_result(label, "inventory[%d]: у предмета %s нет heal_dice" % [index, item_id])
+			var quantity_value: Variant = entry["quantity"]
+			if not _is_integral_number(quantity_value):
+				return _fail_result(label, "inventory[%d].quantity должно быть целым" % index)
+			var quantity := int(quantity_value)
+			if quantity < 1 or quantity > MAX_ITEM_QUANTITY:
+				return _fail_result(label, "inventory[%d].quantity должно быть от 1 до %d" % [index, MAX_ITEM_QUANTITY])
+			seen_inventory_ids[item_id] = true
+			normalized_inventory.append({"item_id": item_id, "quantity": quantity})
+
 	return {
 		"ok": true,
 		"error": "",
@@ -214,6 +262,7 @@ func validate(raw: Variant, catalogs: Dictionary, hero_level: Variant, label: St
 			"known_spells": normalized_spells,
 			"abilities": normalized_abilities,
 			"equipment": normalized_equipment,
+			"inventory": normalized_inventory,
 		},
 	}
 
