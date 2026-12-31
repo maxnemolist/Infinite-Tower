@@ -22,6 +22,7 @@ func _run_tests() -> void:
 	_test_large_delta_is_limited()
 	_test_pause_stops_simulation()
 	_test_defeat_result()
+	_test_custom_rules_applied()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -234,3 +235,39 @@ func _test_defeat_result() -> void:
 		if String(event.get("type", "")) == "hero_defeated":
 			has_hero_defeated = true
 	_check(has_hero_defeated, "defeat: hero_defeated event emitted")
+
+func _test_custom_rules_applied() -> void:
+	var party: Array[Dictionary] = [_make_hero("h001", "Рейн", 100, 20, 5)]
+	var rules := {
+		"turn_interval": 0.5,
+		"max_advance_delta": 0.5,
+		"max_rounds_per_advance": 1,
+		"hero_damage_spread": 0,
+		"enemy_damage_spread": 0,
+		"enemy_count_base": 1,
+		"enemy_count_floor_divisor": 10,
+		"enemy_count_max": 2,
+		"enemy_hp_base": 20,
+		"enemy_hp_per_floor": 0,
+		"enemy_hp_per_index": 0,
+		"enemy_attack_base": 5,
+		"enemy_attack_per_floor": 0,
+		"enemy_defense_base": 1,
+		"enemy_defense_per_floor": 1,
+		"enemy_names": ["Тестовый враг"]
+	}
+	var battle = BattleScript.new(9)
+	battle.setup(party, 1, rules)
+	_check(battle.enemies.size() == 1, "custom rules: enemy count")
+	if battle.enemies.size() == 1:
+		var enemy: Dictionary = battle.enemies[0]
+		_check(String(enemy.get("name", "")) == "Тестовый враг", "custom rules: enemy name")
+		_check(int(enemy.get("hp", 0)) == 20 and int(enemy.get("attack", 0)) == 5 and int(enemy.get("defense", 0)) == 2, "custom rules: enemy stats")
+	_check(is_equal_approx(battle.turn_interval, 0.5), "custom rules: turn interval")
+	_check(is_equal_approx(battle.max_advance_delta, 0.5), "custom rules: max delta")
+	_check(battle.max_rounds_per_advance == 1, "custom rules: max rounds")
+	_check(battle.hero_damage_spread == 0 and battle.enemy_damage_spread == 0, "custom rules: damage spreads")
+	battle.setup(party, 1)
+	_check(battle.enemies.size() == 3, "custom rules: defaults restored on next setup")
+	_check(is_equal_approx(battle.turn_interval, 0.85), "custom rules: default turn interval restored")
+	_check(battle.hero_damage_spread == 3 and battle.enemy_damage_spread == 2, "custom rules: default spreads restored")

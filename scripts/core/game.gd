@@ -2,13 +2,16 @@ extends Control
 
 const Battle = preload("res://scripts/combat/battle_manager.gd")
 const BattleResultService = preload("res://scripts/application/battle_result_service.gd")
+const BattleRulesLoader = preload("res://scripts/infrastructure/battle_rules_loader.gd")
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 const SaveManager = preload("res://scripts/core/save_manager.gd")
 
 var battle: Battle
 var save_manager := SaveManager.new()
 var battle_result_service := BattleResultService.new()
+var battle_rules_loader := BattleRulesLoader.new()
 var hero_content_loader := HeroContentLoader.new()
+var battle_rules: Dictionary = {}
 var heroes: Array[Dictionary] = []
 var floor_number := 1
 var gold := 100
@@ -26,6 +29,7 @@ var pause_button: Button
 var speed_button: Button
 
 func _ready() -> void:
+	battle_rules = battle_rules_loader.load_rules()
 	_load_or_create_game()
 	_build_ui()
 	_refresh_ui()
@@ -232,7 +236,7 @@ func _on_start_battle() -> void:
 	if battle_running:
 		return
 	battle = Battle.new()
-	battle.setup(heroes, floor_number)
+	battle.setup(heroes, floor_number, battle_rules)
 	battle.battle_event.connect(_on_battle_event)
 	battle.state_changed.connect(_on_battle_state_changed)
 	battle.battle_finished.connect(_on_battle_finished)
@@ -292,7 +296,7 @@ func _on_battle_state_changed() -> void:
 
 func _on_battle_finished(victory: bool) -> void:
 	battle_running = false
-	var result: Dictionary = battle_result_service.apply_battle_result(heroes, floor_number, gold, victory)
+	var result: Dictionary = battle_result_service.apply_battle_result(heroes, floor_number, gold, victory, battle_rules)
 	floor_number = int(result.get("floor", floor_number))
 	gold = int(result.get("gold", gold))
 	pause_button.text = "Пауза"

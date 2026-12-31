@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "turn_interval": 0.85,
+  "max_advance_delta": 1.0,
+  "max_rounds_per_advance": 4,
+  "hero_damage_spread": 3,
+  "enemy_damage_spread": 2,
+  "enemy_count_base": 3,
+  "enemy_count_floor_divisor": 3,
+  "enemy_count_max": 6,
+  "enemy_hp_base": 55,
+  "enemy_hp_per_floor": 12,
+  "enemy_hp_per_index": 8,
+  "enemy_attack_base": 9,
+  "enemy_attack_per_floor": 2,
+  "enemy_defense_base": 2,
+  "enemy_defense_per_floor": 1,
+  "enemy_names": ["Пещерный зверь", "Теневой охотник", "Страж руин"],
+  "reward_base_gold": 30,
+  "reward_gold_per_floor": 5
+}

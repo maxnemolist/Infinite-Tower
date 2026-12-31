@@ -15,6 +15,7 @@ func _run_tests() -> void:
 	_test_defeat_has_no_reward()
 	_test_heroes_are_restored_after_battle()
 	_test_floor_is_clamped()
+	_test_custom_rules()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -74,3 +75,13 @@ func _test_floor_is_clamped() -> void:
 	var result: Dictionary = service.apply_battle_result(heroes, 0, -50, true)
 	_check(int(result.get("floor", 0)) == 2, "clamp: floor 0 treated as floor 1 and incremented")
 	_check(int(result.get("gold", 0)) == 35, "clamp: negative gold clamped before reward")
+
+func _test_custom_rules() -> void:
+	var service = BattleResultService.new()
+	var rules := {"reward_base_gold": 10, "reward_gold_per_floor": 2}
+	var heroes: Array[Dictionary] = [_make_hero("h001", 100, true)]
+	_check(service.victory_gold_reward(3, rules) == 16, "custom rules: reward uses loaded values")
+	var result: Dictionary = service.apply_battle_result(heroes, 3, 0, true, rules)
+	_check(int(result.get("floor", 0)) == 4, "custom rules: floor progress")
+	_check(int(result.get("gold", 0)) == 16, "custom rules: gold reward")
+	_check(int(result.get("gold_reward", 0)) == 16, "custom rules: reported reward")

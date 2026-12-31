@@ -30,7 +30,7 @@
 | TD-13 | UI/UX | P1 | Карточки героев не обновляются во время боя | BUG-11 | Fixed: карточки строятся из `battle.party` на `state_changed` |
 | TD-14 | UI/UX | P1 | Малые touch-цели, нет scroll/safe area, `aspect=keep` | BUG-20 | Partial: `MarginContainer`, кнопки 48 dp, прокрутка отряда, `aspect="expand"`; safe area и адаптивные колонки остаются |
 | TD-15 | Android | P1 | `window/handheld/orientation=1` (Portrait) вместо landscape | BUG-01 | Fixed: `orientation=0` (Landscape), тест `test_project_settings.gd` |
-| TD-16 | Данные | P1 | `data/heroes.json` не используется, герои/враги/награды захардкожены | BUG-07 | Partial: стартовый отряд загружается из `data/heroes.json` с валидацией (`hero_content_loader.gd`); враги, награды и формулы остаются в коде |
+| TD-16 | Данные | P1 | `data/heroes.json` не используется, герои/враги/награды захардкожены | BUG-07 | Partial: герои (`data/heroes.json`), параметры врагов, имена, награды и разбросы (`data/battle_rules.json`) загружаются с валидацией; формулы урона/награды остаются кодом с data-коэффициентами, fallback в коде |
 | TD-17 | Данные | P1 | Нет DTO/модели героя и единой нормализации | BUG-16 | Partial: загрузчик контента нормализует поля героя; доменной DTO-модели и единого кодека с `SaveManager` нет |
 | TD-18 | Сохранения | P1 | Нет метаданных профиля и миграций версий | BUG-24 | Open |
 | TD-19 | Архитектура | P1 | Нет целевых слоёв и `SaveRepository`/`InputAdapter` | BUG-23, BUG-26 | Open |

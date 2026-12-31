@@ -54,6 +54,16 @@
 
 ---
 
+## 2026-12-31 — Этап 3.2: data-driven правила боя
+
+- **Ветка/PR:** `feature/project-bootstrap`, PR #1 (продолжение).
+- **Сделано:** добавлен `data/battle_rules.json` (интервал хода, лимиты шага/раундов, разбросы урона, параметры и имена врагов, награда) и `scripts/infrastructure/battle_rules_loader.gd` с валидацией schema_version, типов, минимумов и непустых имён. `BattleManager.setup()` принимает правила и сбрасывает их к дефолтам при следующем вызове без правил; `BattleResultService` принимает правила для награды; `game.gd` загружает правила один раз и передаёт в бой/награды. Дефолтные константы сохранены как fallback. Добавлен `tests/test_battle_rules_loader.gd` (44 проверки), расширены тесты боя (122) и сервиса (18) на кастомные правила и отсутствие утечки состояния между боями.
+- **Проверено:** `BattleRulesLoader tests: 44 passed, 0 failed`; `BattleManager tests: 122 passed, 0 failed`; `BattleResultService tests: 18 passed, 0 failed`; `HeroContentLoader tests: 46 passed, 0 failed`; `SaveManager tests: 154 passed, 0 failed`; `GameFlow tests: 38 passed, 0 failed`; `ProjectSettings tests: 5 passed, 0 failed`; синтаксис и headless-сцена exit 0.
+- **Осталось:** TD-16 (формулы/fallback в коде), TD-17–TD-28.
+- **Следующий этап:** метаданные и миграции сохранений (BUG-24, TD-18) либо разгрузка `game.gd` (TD-09).
+
+---
+
 ## Шаблон записи
 
 ```markdown

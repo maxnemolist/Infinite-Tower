@@ -4,6 +4,7 @@ signal battle_event(event: Dictionary)
 signal state_changed
 signal battle_finished(victory: bool)
 
+const DEFAULT_TURN_INTERVAL := 0.85
 const MAX_ADVANCE_DELTA := 1.0
 const MAX_ROUNDS_PER_ADVANCE := 4
 const HERO_DAMAGE_SPREAD := 3
@@ -23,10 +24,15 @@ var floor_number := 1
 var paused := false
 var active := false
 var elapsed := 0.0
-var turn_interval := 0.85
+var turn_interval := DEFAULT_TURN_INTERVAL
+var max_advance_delta := MAX_ADVANCE_DELTA
+var max_rounds_per_advance := MAX_ROUNDS_PER_ADVANCE
+var hero_damage_spread := HERO_DAMAGE_SPREAD
+var enemy_damage_spread := ENEMY_DAMAGE_SPREAD
 var focus_order := false
 var finished := false
 var rng := RandomNumberGenerator.new()
+var rules: Dictionary = {}
 
 func _init(seed_value: int = 0) -> void:
 	if seed_value != 0:
@@ -34,26 +40,67 @@ func _init(seed_value: int = 0) -> void:
 	else:
 		rng.randomize()
 
-func setup(source_party: Array[Dictionary], source_floor: int) -> void:
+func setup(source_party: Array[Dictionary], source_floor: int, source_rules: Dictionary = {}) -> void:
 	_reset_state()
 	floor_number = maxi(1, source_floor)
+	_apply_rules(source_rules)
 	party.clear()
 	for source_hero in source_party:
 		party.append(source_hero.duplicate(true))
 	enemies.clear()
-	var enemy_count := mini(3 + int(floor_number / 3), 6)
+	var count_base := _rule_int("enemy_count_base", 3)
+	var count_divisor := maxi(1, _rule_int("enemy_count_floor_divisor", 3))
+	var count_max := maxi(1, _rule_int("enemy_count_max", 6))
+	var hp_base := _rule_int("enemy_hp_base", ENEMY_BASE_HP)
+	var hp_per_floor := _rule_int("enemy_hp_per_floor", ENEMY_HP_PER_FLOOR)
+	var hp_per_index := _rule_int("enemy_hp_per_index", ENEMY_HP_PER_INDEX)
+	var attack_base := _rule_int("enemy_attack_base", ENEMY_BASE_ATTACK)
+	var attack_per_floor := _rule_int("enemy_attack_per_floor", ENEMY_ATTACK_PER_FLOOR)
+	var defense_base := _rule_int("enemy_defense_base", ENEMY_BASE_DEFENSE)
+	var defense_per_floor := _rule_int("enemy_defense_per_floor", ENEMY_DEFENSE_PER_FLOOR)
+	var enemy_names := _rule_names()
+	var enemy_count := mini(count_base + int(floor_number / count_divisor), count_max)
 	for i in range(enemy_count):
-		var hp := ENEMY_BASE_HP + floor_number * ENEMY_HP_PER_FLOOR + i * ENEMY_HP_PER_INDEX
+		var hp := hp_base + floor_number * hp_per_floor + i * hp_per_index
 		enemies.append({
 			"id": "e%d" % i,
-			"name": ENEMY_NAMES[i % ENEMY_NAMES.size()],
+			"name": enemy_names[i % enemy_names.size()],
 			"hp": hp,
 			"max_hp": hp,
-			"attack": ENEMY_BASE_ATTACK + floor_number * ENEMY_ATTACK_PER_FLOOR,
-			"defense": ENEMY_BASE_DEFENSE + floor_number * ENEMY_DEFENSE_PER_FLOOR
+			"attack": attack_base + floor_number * attack_per_floor,
+			"defense": defense_base + floor_number * defense_per_floor
 		})
 	for hero in party:
 		hero["alive"] = int(hero.get("hp", 0)) > 0
+
+func _apply_rules(source_rules: Dictionary) -> void:
+	rules = source_rules.duplicate(true) if not source_rules.is_empty() else {}
+	turn_interval = _rule_float("turn_interval", DEFAULT_TURN_INTERVAL)
+	max_advance_delta = _rule_float("max_advance_delta", MAX_ADVANCE_DELTA)
+	max_rounds_per_advance = _rule_int("max_rounds_per_advance", MAX_ROUNDS_PER_ADVANCE)
+	hero_damage_spread = _rule_int("hero_damage_spread", HERO_DAMAGE_SPREAD)
+	enemy_damage_spread = _rule_int("enemy_damage_spread", ENEMY_DAMAGE_SPREAD)
+
+func _rule_float(key: String, default_value: float) -> float:
+	if rules.has(key) and (typeof(rules[key]) == TYPE_INT or typeof(rules[key]) == TYPE_FLOAT):
+		return float(rules[key])
+	return default_value
+
+func _rule_int(key: String, default_value: int) -> int:
+	if rules.has(key) and (typeof(rules[key]) == TYPE_INT or typeof(rules[key]) == TYPE_FLOAT):
+		return int(rules[key])
+	return default_value
+
+func _rule_names() -> Array[String]:
+	var result: Array[String] = []
+	var value: Variant = rules.get("enemy_names", null)
+	if typeof(value) == TYPE_ARRAY and not (value as Array).is_empty():
+		for entry in value:
+			result.append(String(entry))
+		return result
+	for entry in ENEMY_NAMES:
+		result.append(String(entry))
+	return result
 
 func start() -> void:
 	active = true
@@ -66,16 +113,16 @@ func start() -> void:
 func advance(delta: float) -> void:
 	if not active or paused or finished:
 		return
-	elapsed += clampf(delta, 0.0, MAX_ADVANCE_DELTA)
+	elapsed += clampf(delta, 0.0, max_advance_delta)
 	var rounds := 0
-	while elapsed >= turn_interval and rounds < MAX_ROUNDS_PER_ADVANCE:
+	while elapsed >= turn_interval and rounds < max_rounds_per_advance:
 		elapsed -= turn_interval
 		rounds += 1
 		_process_round()
 		state_changed.emit()
 		if _check_end():
 			break
-	if rounds >= MAX_ROUNDS_PER_ADVANCE and elapsed >= turn_interval:
+	if rounds >= max_rounds_per_advance and elapsed >= turn_interval:
 		elapsed = fmod(elapsed, turn_interval)
 
 func _reset_state() -> void:
@@ -96,7 +143,7 @@ func _process_round() -> void:
 		if living_enemies.is_empty():
 			break
 		var target: Dictionary = living_enemies[0] if focus_order else _pick_random_unit(living_enemies)
-		var damage := maxi(1, int(hero.attack) - int(target.defense) + rng.randi_range(-HERO_DAMAGE_SPREAD, HERO_DAMAGE_SPREAD))
+		var damage := maxi(1, int(hero.attack) - int(target.defense) + rng.randi_range(-hero_damage_spread, hero_damage_spread))
 		target.hp = maxi(0, int(target.hp) - damage)
 		battle_event.emit({
 			"type": "hero_attack",
@@ -114,7 +161,7 @@ func _process_round() -> void:
 		if targets.is_empty():
 			break
 		var target: Dictionary = _pick_random_unit(targets)
-		var damage := maxi(1, int(enemy.attack) - int(target.defense) + rng.randi_range(-ENEMY_DAMAGE_SPREAD, ENEMY_DAMAGE_SPREAD))
+		var damage := maxi(1, int(enemy.attack) - int(target.defense) + rng.randi_range(-enemy_damage_spread, enemy_damage_spread))
 		target.hp = maxi(0, int(target.hp) - damage)
 		if int(target.hp) == 0:
 			target.alive = false

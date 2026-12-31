@@ -3,10 +3,12 @@ extends RefCounted
 const BASE_VICTORY_GOLD := 30
 const VICTORY_GOLD_PER_FLOOR := 5
 
-func victory_gold_reward(floor_number: int) -> int:
-	return BASE_VICTORY_GOLD + maxi(1, floor_number) * VICTORY_GOLD_PER_FLOOR
+func victory_gold_reward(floor_number: int, rules: Dictionary = {}) -> int:
+	var base_gold := _rule_int(rules, "reward_base_gold", BASE_VICTORY_GOLD)
+	var per_floor := _rule_int(rules, "reward_gold_per_floor", VICTORY_GOLD_PER_FLOOR)
+	return base_gold + maxi(1, floor_number) * per_floor
 
-func apply_battle_result(heroes: Array[Dictionary], floor_number: int, gold: int, victory: bool) -> Dictionary:
+func apply_battle_result(heroes: Array[Dictionary], floor_number: int, gold: int, victory: bool, rules: Dictionary = {}) -> Dictionary:
 	for hero in heroes:
 		var max_hp := maxi(1, int(hero.get("max_hp", 1)))
 		hero["hp"] = max_hp
@@ -15,7 +17,12 @@ func apply_battle_result(heroes: Array[Dictionary], floor_number: int, gold: int
 	var new_gold := maxi(0, gold)
 	var reward := 0
 	if victory:
-		reward = victory_gold_reward(new_floor)
+		reward = victory_gold_reward(new_floor, rules)
 		new_gold += reward
 		new_floor += 1
 	return {"floor": new_floor, "gold": new_gold, "gold_reward": reward}
+
+func _rule_int(rules: Dictionary, key: String, default_value: int) -> int:
+	if rules.has(key) and (typeof(rules[key]) == TYPE_INT or typeof(rules[key]) == TYPE_FLOAT):
+		return int(rules[key])
+	return default_value
