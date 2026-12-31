@@ -26,6 +26,10 @@ func _run_tests() -> void:
 	_test_reload_continues_revision()
 	_test_explicit_metadata_from_state()
 	_test_legacy_v1_without_metadata_loads_and_migrates()
+	_test_schema_zero_is_migrated()
+	_test_schema_zero_backup_recovered()
+	_test_future_schema_version_is_unsupported()
+	_test_schema_version_edge_cases_through_manager()
 	_test_invalid_metadata_is_rejected()
 
 func _check(condition: bool, message: String) -> void:
@@ -44,7 +48,10 @@ func _cleanup() -> void:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_DIR + "/" + file_name))
 
 func _write_raw(text: String) -> bool:
-	var file := FileAccess.open(TEST_PATH, FileAccess.WRITE)
+	return _write_raw_to(TEST_PATH, text)
+
+func _write_raw_to(path: String, text: String) -> bool:
+	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
 		_failed += 1
 		printerr("FAIL: unable to write metadata test file")
@@ -52,6 +59,15 @@ func _write_raw(text: String) -> bool:
 	file.store_string(text)
 	file.close()
 	return true
+
+func _payload_with_schema(schema_value: Variant) -> Dictionary:
+	return {
+		"version": 1,
+		"schema_version": schema_value,
+		"heroes": _make_state()["heroes"],
+		"floor": 2,
+		"gold": 150
+	}
 
 func _make_state() -> Dictionary:
 	return {
@@ -167,6 +183,82 @@ func _test_legacy_v1_without_metadata_loads_and_migrates() -> void:
 		_check(int(saved.get("revision", 0)) == 1, "legacy: new save has revision 1")
 		_check(String(saved.get("operation_id", "")).begins_with("op-"), "legacy: new save has operation_id")
 
+func _test_schema_zero_is_migrated() -> void:
+	_cleanup()
+	var raw := {
+		"version": 1,
+		"schema_version": 0,
+		"heroes": _make_state()["heroes"],
+		"floor": 2,
+		"gold": 150
+	}
+	if not _write_raw(JSON.stringify(raw)):
+		return
+	var manager = SaveManagerScript.new(TEST_PATH)
+	var loaded: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManagerScript.LOAD_OK, "schema 0: loads via migration")
+	_check(int(loaded.get("schema_version", 0)) == 1, "schema 0: migrated to schema 1")
+	_check(int(loaded.get("floor", 0)) == 2 and int(loaded.get("gold", 0)) == 150, "schema 0: game state preserved")
+	_check(manager.save_game({"heroes": loaded["heroes"], "floor": loaded["floor"], "gold": loaded["gold"]}), "schema 0: save after migration succeeds")
+	_check(int(manager.load_game().get("schema_version", 0)) == 1, "schema 0: reload keeps schema 1")
+	_cleanup()
+
+func _test_schema_zero_backup_recovered() -> void:
+	_cleanup()
+	if not _write_raw_to(TEST_PATH + ".bak", JSON.stringify(_payload_with_schema(0))):
+		return
+	if not _write_raw("{ broken"):
+		return
+	var manager = SaveManagerScript.new(TEST_PATH)
+	var loaded: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManagerScript.LOAD_RECOVERED_FROM_BACKUP, "schema 0 backup: recovered from backup")
+	_check(int(loaded.get("schema_version", 0)) == 1, "schema 0 backup: migrated to schema 1")
+	_check(int(loaded.get("floor", 0)) == 2 and int(loaded.get("gold", 0)) == 150, "schema 0 backup: game state preserved")
+	_cleanup()
+
+func _test_future_schema_version_is_unsupported() -> void:
+	_cleanup()
+	var manager = SaveManagerScript.new(TEST_PATH)
+	_check(manager.save_game(_make_state()), "future schema: first save succeeds")
+	_check(manager.save_game(_make_state()), "future schema: second save creates backup")
+	if not _write_raw(JSON.stringify(_payload_with_schema(2))):
+		return
+	var loaded: Dictionary = manager.load_game()
+	_check(loaded.is_empty(), "future schema: load returns empty")
+	_check(manager.last_load_status == SaveManagerScript.LOAD_UNSUPPORTED_VERSION, "future schema: UNSUPPORTED_VERSION status")
+	_check(manager.last_found_version == 2, "future schema: found version reported")
+	_check(not manager.last_archived_path.is_empty() and FileAccess.file_exists(manager.last_archived_path), "future schema: future save archived")
+	_check(FileAccess.file_exists(TEST_PATH + ".bak"), "future schema: backup is not auto-loaded or deleted")
+	_check(not FileAccess.file_exists(TEST_PATH), "future schema: primary moved to archive")
+	_cleanup()
+
+func _test_schema_version_edge_cases_through_manager() -> void:
+	var cases := [
+		{"name": "negative", "value": -1, "status": SaveManagerScript.LOAD_UNSUPPORTED_VERSION},
+		{"name": "string", "value": "1", "status": SaveManagerScript.LOAD_INVALID_STRUCTURE},
+		{"name": "bool", "value": true, "status": SaveManagerScript.LOAD_INVALID_STRUCTURE},
+		{"name": "fractional", "value": 1.5, "status": SaveManagerScript.LOAD_INVALID_STRUCTURE},
+		{"name": "null", "value": null, "status": SaveManagerScript.LOAD_INVALID_STRUCTURE},
+		{"name": "float 0.0", "value": 0.0, "status": SaveManagerScript.LOAD_OK},
+		{"name": "float 1.0", "value": 1.0, "status": SaveManagerScript.LOAD_OK}
+	]
+	for test_case in cases:
+		_cleanup()
+		if not _write_raw(JSON.stringify(_payload_with_schema(test_case["value"]))):
+			continue
+		var manager = SaveManagerScript.new(TEST_PATH)
+		var loaded: Dictionary = manager.load_game()
+		var case_name := String(test_case["name"])
+		var expected_status := int(test_case["status"])
+		_check(manager.last_load_status == expected_status, "schema edge (%s): expected status" % case_name)
+		if expected_status == SaveManagerScript.LOAD_OK:
+			_check(int(loaded.get("schema_version", 0)) == 1 and typeof(loaded.get("schema_version")) == TYPE_INT, "schema edge (%s): normalized schema_version 1" % case_name)
+			_check(int(loaded.get("floor", 0)) == 2 and int(loaded.get("gold", 0)) == 150, "schema edge (%s): state preserved" % case_name)
+		else:
+			_check(loaded.is_empty(), "schema edge (%s): empty result" % case_name)
+			_check(not manager.last_archived_path.is_empty(), "schema edge (%s): primary archived" % case_name)
+	_cleanup()
+
 func _test_invalid_metadata_is_rejected() -> void:
 	var base := {
 		"version": 1,
@@ -182,9 +274,6 @@ func _test_invalid_metadata_is_rejected() -> void:
 		"schema_version": 1
 	}
 	var cases: Array[Dictionary] = []
-	var bad_schema := base.duplicate(true)
-	bad_schema["schema_version"] = 2
-	cases.append({"name": "unsupported schema_version", "payload": bad_schema})
 	var empty_profile := base.duplicate(true)
 	empty_profile["profile_id"] = "  "
 	cases.append({"name": "empty profile_id", "payload": empty_profile})

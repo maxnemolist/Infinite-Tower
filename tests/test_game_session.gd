@@ -137,6 +137,8 @@ func _test_corrupt_save_falls_back_to_new_game() -> void:
 	file.close()
 	var session = GameSession.new(TEST_PATH)
 	session.guild_time = 4
+	session.floor_number = 5
+	session.gold = 300
 	session.load_or_create()
 	_check(session.heroes.size() == 5, "corrupt: starting party created")
 	_check(session.floor_number == 1 and session.gold == 100, "corrupt: defaults restored")

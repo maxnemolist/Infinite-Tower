@@ -8,8 +8,16 @@ const GuildActivitiesLoader = preload("res://scripts/infrastructure/guild_activi
 const GuildSimulationService = preload("res://scripts/domain/guild/guild_simulation_service.gd")
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 const SaveManager = preload("res://scripts/core/save_manager.gd")
+const SaveRepository = preload("res://scripts/infrastructure/save_repository.gd")
 
 var save_manager: SaveManager
+var save_repository: SaveRepository:
+	set(value):
+		save_repository = value
+		if value is SaveManager:
+			save_manager = value
+		else:
+			save_manager = null
 var battle_result_service := BattleResultService.new()
 var character_life_service := CharacterLifeService.new()
 var character_initiative_service := CharacterInitiativeService.new()
@@ -28,21 +36,27 @@ var floor_number := 1
 var gold := 100
 var load_notice := ""
 
-func _init(save_path: String = "") -> void:
+func _init(save_path: String = "", repository: SaveRepository = null) -> void:
+	if repository != null:
+		save_repository = repository
+		return
 	if save_path.is_empty():
 		save_manager = SaveManager.new()
 	else:
 		save_manager = SaveManager.new(save_path)
+	save_repository = save_manager
 
 func load_or_create() -> void:
 	load_notice = ""
 	guild_time = 0
+	floor_number = 1
+	gold = 100
 	_content_life_attempted = false
 	if not is_same(_content_loader_owner, hero_content_loader):
 		_content_lives.clear()
 		_content_lives_loaded = false
 		_content_loader_owner = hero_content_loader
-	var saved: Dictionary = save_manager.load_game()
+	var saved: Dictionary = save_repository.load_game()
 	if saved.is_empty():
 		_create_starting_party()
 		load_notice = _build_load_notice()
@@ -62,11 +76,11 @@ func load_or_create() -> void:
 	floor_number = maxi(1, int(saved.get("floor", 1)))
 	gold = maxi(0, int(saved.get("gold", 100)))
 	guild_time = maxi(0, int(saved.get("guild_time", 0)))
-	if save_manager.last_load_status == SaveManager.LOAD_RECOVERED_FROM_BACKUP:
+	if save_repository.last_load_status == SaveRepository.LOAD_RECOVERED_FROM_BACKUP:
 		load_notice = _build_load_notice()
 
 func save_progress() -> bool:
-	return save_manager.save_game({"heroes": heroes, "floor": floor_number, "gold": gold, "guild_time": guild_time})
+	return save_repository.save_game({"heroes": heroes, "floor": floor_number, "gold": gold, "guild_time": guild_time})
 
 func apply_battle_result(victory: bool, rules: Dictionary = {}) -> Dictionary:
 	var result: Dictionary = battle_result_service.apply_battle_result(heroes, floor_number, gold, victory, rules)
@@ -215,18 +229,18 @@ func _create_starting_party() -> void:
 	]
 
 func _build_load_notice() -> String:
-	match save_manager.last_load_status:
-		SaveManager.LOAD_RECOVERED_FROM_BACKUP:
+	match save_repository.last_load_status:
+		SaveRepository.LOAD_RECOVERED_FROM_BACKUP:
 			return "[color=#f6cf83]Основное сохранение отсутствует или повреждено — загружена резервная копия.[/color]"
-		SaveManager.LOAD_CORRUPT, SaveManager.LOAD_INVALID_STRUCTURE:
-			if save_manager.last_archived_path != "":
-				return "[color=#ff9d9d]Сохранение повреждено и не может быть загружено. Копия файла сохранена: %s. Начата новая игра.[/color]" % save_manager.last_archived_path
+		SaveRepository.LOAD_CORRUPT, SaveRepository.LOAD_INVALID_STRUCTURE:
+			if save_repository.last_archived_path != "":
+				return "[color=#ff9d9d]Сохранение повреждено и не может быть загружено. Копия файла сохранена: %s. Начата новая игра.[/color]" % save_repository.last_archived_path
 			return "[color=#ff9d9d]Сохранение повреждено и не может быть загружено. Начата новая игра.[/color]"
-		SaveManager.LOAD_UNSUPPORTED_VERSION:
-			if save_manager.last_archived_path != "":
-				return "[color=#f6cf83]Версия сохранения %d не поддерживается. Копия файла сохранена: %s. Начата новая игра.[/color]" % [save_manager.last_found_version, save_manager.last_archived_path]
-			return "[color=#f6cf83]Версия сохранения %d не поддерживается. Начата новая игра.[/color]" % save_manager.last_found_version
-		SaveManager.LOAD_READ_ERROR:
+		SaveRepository.LOAD_UNSUPPORTED_VERSION:
+			if save_repository.last_archived_path != "":
+				return "[color=#f6cf83]Версия сохранения %d не поддерживается. Копия файла сохранена: %s. Начата новая игра.[/color]" % [save_repository.last_found_version, save_repository.last_archived_path]
+			return "[color=#f6cf83]Версия сохранения %d не поддерживается. Начата новая игра.[/color]" % save_repository.last_found_version
+		SaveRepository.LOAD_READ_ERROR:
 			return "[color=#ff9d9d]Не удалось прочитать сохранение. Начата новая игра.[/color]"
 	return ""
 

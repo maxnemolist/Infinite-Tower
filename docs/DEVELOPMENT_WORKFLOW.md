@@ -88,7 +88,7 @@
 - `scripts/core/game.gd` — всё ещё совмещает UI-контроллер, боевой цикл и форматирование логов/отчётов (TD-09); профиль/сохранения/награды/гильдейская симуляция уже вынесены в `application`/`domain`.
 - `scripts/combat/battle_manager.gd` — профиль не мутирует (работает с копией), события структурированные без BBCode, RNG с seed, параметры врагов/наград из `data/battle_rules.json`; остаются формулы урона/награды в коде с data-коэффициентами (TD-16).
 - `data/heroes.json`, `data/battle_rules.json`, `data/guild_activities.json` загружаются валидируемыми загрузчиками; fallback-отряд/правила/активности остаются в коде.
-- Выделены `scripts/domain/character`, `scripts/domain/guild`, `scripts/application`, `scripts/infrastructure`, `scripts/input`; слоя `presentation` и `SaveRepository` пока нет (TD-19), UI-код в `game.gd`.
+- Выделены `scripts/domain/character`, `scripts/domain/guild`, `scripts/application`, `scripts/infrastructure` (включая `SaveRepository` и `SaveMigrations`), `scripts/input`; слоя `presentation` и клавиатурных привязок пока нет (TD-19), UI-код в `game.gd`.
 
 ---
 
@@ -127,12 +127,14 @@
 
 ### Текущее покрытие (на 2026-12-31)
 
-Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон: **1371 passed, 0 failed** в 17 наборах.
+Все наборы запускаются через `--headless --script res://tests/<файл>.gd` и возвращают код 0 при успехе. Фактический суммарный прогон: **1471 passed, 0 failed** в 19 наборах.
 
 | Набор | Что проверяет | Проверок |
 |---|---|---|
 | `tests/test_save_manager.gd` (+ `faulty_save_manager.gd`) | атомарное сохранение, backup/rollback, инъекция сбоев, валидация, `guild_time` (границы/типы) | 189 |
-| `tests/test_save_metadata.gd` | метаданные, ревизии, legacy v1, невалидные метаданные | 70 |
+| `tests/test_save_metadata.gd` | метаданные, ревизии, legacy v1, миграции/edge cases schema_version (включая backup и future → unsupported), невалидные метаданные | 104 |
+| `tests/test_save_migrations.gd` | `SaveMigrations`: цепочка 0→1, identity, future/невалидные версии, коды ошибок, deep copy, int32-хелпер | 35 |
+| `tests/test_save_repository.gd` | `SaveRepository` контракт, реализация `SaveManager`, инъекция in-memory в `GameSession`, статусы/ошибки | 31 |
 | `tests/test_battle_manager.gd` | изоляция профиля, RNG, фокус-приказ, лимит delta, события, правила, решения в событиях | 119 |
 | `tests/test_battle_rules_loader.gd` | загрузка и валидация `data/battle_rules.json` | 44 |
 | `tests/test_battle_result_service.gd` | награды, восстановление героев, кастомные правила | 18 |
@@ -267,7 +269,7 @@ gh repo view maxnemolist/Infinite-Tower --json nameWithOwner,visibility,defaultB
 ### Godot и тесты
 
 - Godot 4.8 доступен только как `./Godot_v4.8-stable_win64.exe` в корне; в `PATH` отсутствует.
-- Headless-импорт и загрузка сцены выполняются успешно; суммарный прогон автотестов: `1371 passed, 0 failed` (ожидаемые ERROR/WARNING от негативных сценариев).
+- Headless-импорт и загрузка сцены выполняются успешно; суммарный прогон автотестов: `1471 passed, 0 failed` (ожидаемые ERROR/WARNING от негативных сценариев).
 - Автотесты ядра, контента, сессии и smoke-потока добавлены в `tests/`; Android SDK/JDK и export templates не проверялись, Android-сборка не выполнялась.
 
 ### Продуктовые ограничения (из аудита, вне рамок настройки)
