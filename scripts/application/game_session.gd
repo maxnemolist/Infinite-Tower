@@ -9,6 +9,8 @@ const GachaService = preload("res://scripts/domain/gacha/gacha_service.gd")
 const GuildActivitiesLoader = preload("res://scripts/infrastructure/guild_activities_loader.gd")
 const GuildSimulationService = preload("res://scripts/domain/guild/guild_simulation_service.gd")
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
+const MissionService = preload("res://scripts/domain/missions/mission_service.gd")
+const MissionsLoader = preload("res://scripts/infrastructure/missions_loader.gd")
 const RpgCatalogLoader = preload("res://scripts/infrastructure/rpg/rpg_catalog_loader.gd")
 const RpgProfileModel = preload("res://scripts/domain/rpg/rpg_profile_model.gd")
 const RpgProgressionService = preload("res://scripts/domain/rpg/rpg_progression_service.gd")
@@ -45,6 +47,8 @@ var guild_simulation_service := GuildSimulationService.new()
 var hero_content_loader = HeroContentLoader.new()
 var gacha_content_loader = GachaContentLoader.new()
 var gacha_service := GachaService.new()
+var missions_loader = MissionsLoader.new()
+var mission_service := MissionService.new()
 var _life_model := CharacterLifeModel.new()
 var _rpg_loader = RpgCatalogLoader.new()
 var _rpg_model := RpgProfileModel.new()
@@ -53,6 +57,9 @@ var _rpg_catalogs_error := ""
 var _gacha_content: Dictionary = {}
 var _gacha_content_error := ""
 var _gacha_content_attempted := false
+var _missions: Array[Dictionary] = []
+var _missions_error := ""
+var _missions_attempted := false
 var _content_lives := {}
 var _content_rpgs := {}
 var _content_heroes_attempted := false
@@ -62,6 +69,7 @@ var guild_time := 0
 var heroes: Array[Dictionary] = []
 var reserve: Array[Dictionary] = []
 var gacha_state: Dictionary = {"total_pulls": 0, "banners": {}, "duplicates": {}}
+var missions_state: Dictionary = {"progress": {}, "claimed": {}}
 var floor_number := 1
 var gold := 100
 var load_notice := ""
@@ -86,6 +94,10 @@ func load_or_create() -> void:
 	_gacha_content = {}
 	_gacha_content_error = ""
 	_gacha_content_attempted = false
+	missions_state = mission_service.default_state()
+	_missions = []
+	_missions_error = ""
+	_missions_attempted = false
 	_content_heroes_attempted = false
 	if not is_same(_content_loader_owner, hero_content_loader):
 		_content_lives.clear()
@@ -115,6 +127,7 @@ func load_or_create() -> void:
 			if typeof(raw_reserve_hero) == TYPE_DICTIONARY:
 				reserve.append((raw_reserve_hero as Dictionary).duplicate(true))
 	gacha_state = gacha_service.normalize_state(saved.get("gacha", null))
+	missions_state = mission_service.normalize_state(saved.get("missions", null))
 	floor_number = maxi(1, int(saved.get("floor", 1)))
 	gold = maxi(0, int(saved.get("gold", 100)))
 	guild_time = maxi(0, int(saved.get("guild_time", 0)))
@@ -126,10 +139,41 @@ func save_progress() -> bool:
 		"heroes": heroes,
 		"reserve": reserve,
 		"gacha": gacha_state,
+		"missions": _missions_state_for_save(),
 		"floor": floor_number,
 		"gold": gold,
 		"guild_time": guild_time
 	})
+
+# Состояние заданий для записи в сейв: при доступном контенте неизвестные id
+# (не входящие в текущий каталог) отбрасываются, чтобы ограничение
+# `SaveManager.MAX_MISSION_KEYS` не могло быть превышено при добавлении
+# прогресса по известным заданиям. Если контент недоступен, состояние
+# возвращается как есть (новые события/награды в этом случае не применяются).
+func _missions_state_for_save() -> Dictionary:
+	var missions := _get_missions()
+	if missions.is_empty():
+		return missions_state
+	var known_ids := {}
+	for mission in missions:
+		var mission_id := String(mission.get("id", "")).strip_edges()
+		if not mission_id.is_empty():
+			known_ids[mission_id] = true
+	var progress := {}
+	var raw_progress: Variant = missions_state.get("progress", {})
+	if typeof(raw_progress) == TYPE_DICTIONARY:
+		for key in (raw_progress as Dictionary).keys():
+			var mission_id := String(key).strip_edges()
+			if known_ids.has(mission_id):
+				progress[mission_id] = int((raw_progress as Dictionary)[key])
+	var claimed := {}
+	var raw_claimed: Variant = missions_state.get("claimed", {})
+	if typeof(raw_claimed) == TYPE_DICTIONARY:
+		for key in (raw_claimed as Dictionary).keys():
+			var mission_id := String(key).strip_edges()
+			if known_ids.has(mission_id) and bool((raw_claimed as Dictionary)[key]):
+				claimed[mission_id] = true
+	return {"progress": progress, "claimed": claimed}
 
 func apply_battle_result(victory: bool, rules: Dictionary = {}, consumable_usage: Dictionary = {}) -> Dictionary:
 	var floor_before := floor_number
@@ -194,6 +238,13 @@ func apply_battle_result(victory: bool, rules: Dictionary = {}, consumable_usage
 		granted_total += int((granted_entry as Dictionary).get("quantity", 0))
 	result["consumables_granted"] = granted
 	result["consumables_granted_total"] = granted_total
+	# Задания гильдии: победа засчитывает `win_battles` и достигнутый этаж
+	# (floor_number уже новый номер этажа после победы); поражение прогресс не
+	# меняет. Награды выдаются отдельно (`claim_mission`/`claim_completed_missions`).
+	if victory:
+		result["missions"] = _apply_mission_event({"type": "battle_victory", "floor": floor_number})
+	else:
+		result["missions"] = _mission_noop_result("battle_defeat")
 	return result
 
 # Выдаёт по 1 «Настою восстановления» героям с валидным `hero.rpg` (непустой
@@ -885,6 +936,17 @@ func simulate_guild_cycle(cycles: int = 1) -> Dictionary:
 	if bool(report.get("ok", false)):
 		guild_time = int(report.get("game_time", guild_time))
 		_resolve_guild_skill_checks(report)
+		var explore_successes := 0
+		var raw_checks: Variant = report.get("skill_checks", [])
+		if typeof(raw_checks) == TYPE_ARRAY:
+			for check in (raw_checks as Array):
+				if typeof(check) == TYPE_DICTIONARY and bool((check as Dictionary).get("success", false)):
+					explore_successes += 1
+		report["missions"] = _apply_mission_event({
+			"type": "guild_day",
+			"days": int(cycles),
+			"explore_successes": explore_successes
+		})
 	return report
 
 func _resolve_guild_skill_checks(report: Dictionary) -> void:
@@ -1225,6 +1287,166 @@ func _generate_gacha_seed() -> int:
 	if generated == 0:
 		generated = 1
 	return generated
+
+# Контент заданий гильдии (data/missions.json): ленивая загрузка и кэш.
+# При ошибке возвращает пустой список; текст ошибки — в get_missions_error();
+# неудачная загрузка не кэшируется и повторяется при следующем вызове.
+# Наружу отдаётся глубокая копия, чтобы вызов не мог испортить кэш сессии.
+func get_missions() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for mission in _get_missions():
+		result.append(mission.duplicate(true))
+	return result
+
+func get_missions_error() -> String:
+	_get_missions()
+	return _missions_error
+
+func _get_missions() -> Array[Dictionary]:
+	if _missions_attempted:
+		return _missions
+	var loaded: Variant = missions_loader.load_missions()
+	if typeof(loaded) == TYPE_ARRAY and not (loaded as Array).is_empty():
+		var normalized: Array[Dictionary] = []
+		for raw_mission in (loaded as Array):
+			if typeof(raw_mission) == TYPE_DICTIONARY:
+				normalized.append((raw_mission as Dictionary).duplicate(true))
+		if not normalized.is_empty():
+			_missions = normalized
+			_missions_attempted = true
+			_missions_error = ""
+			return _missions
+	_missions = []
+	var loader_error := String(missions_loader.last_error).strip_edges()
+	if loader_error.is_empty():
+		loader_error = "каталог заданий недоступен"
+	_missions_error = loader_error
+	push_warning("Missions content unavailable: %s" % _missions_error)
+	return _missions
+
+# Представление заданий для UI/тестов: список с прогрессом, статусом
+# завершения и доступностью награды (пустой, если контент недоступен).
+func get_missions_view() -> Array[Dictionary]:
+	var missions := _get_missions()
+	if missions.is_empty():
+		return []
+	return mission_service.list_missions(missions, missions_state)
+
+func get_claimable_mission_count() -> int:
+	var count := 0
+	for entry in get_missions_view():
+		if bool(entry.get("claimable", false)):
+			count += 1
+	return count
+
+# Применяет событие к прогрессу заданий (см. MissionService.apply_event).
+# Если контент недоступен — возвращает отказ `missions_unavailable` без
+# изменения состояния. При успехе состояние сессии обновляется.
+func _apply_mission_event(event: Dictionary) -> Dictionary:
+	var missions := _get_missions()
+	if missions.is_empty():
+		return {
+			"ok": false,
+			"reason": "missions_unavailable",
+			"event_type": String(event.get("type", "")),
+			"changed": false,
+			"progressed": [],
+			"completed": []
+		}
+	var result: Dictionary = mission_service.apply_event(missions, missions_state, event)
+	if bool(result.get("ok", false)):
+		var next_state: Variant = result.get("state", null)
+		if typeof(next_state) == TYPE_DICTIONARY:
+			missions_state = next_state
+	return result
+
+func _mission_noop_result(event_type: String) -> Dictionary:
+	return {
+		"ok": true,
+		"reason": "",
+		"event_type": event_type,
+		"changed": false,
+		"progressed": [],
+		"completed": []
+	}
+
+# Получение награды за одно завершённое задание: золото начисляется только
+# после проверки домена и переполнения int32; при отказе состояние и золото не
+# меняются. Результат `{ok, reason, mission_id, title, reward_gold, gold}`.
+func claim_mission(mission_id: String) -> Dictionary:
+	var normalized_id := mission_id.strip_edges()
+	var result := {
+		"ok": false,
+		"reason": "",
+		"mission_id": normalized_id,
+		"title": "",
+		"reward_gold": 0,
+		"gold": gold
+	}
+	var missions := _get_missions()
+	if missions.is_empty():
+		result["reason"] = "missions_unavailable"
+		return result
+	var plan: Dictionary = mission_service.claim_mission(missions, missions_state, normalized_id)
+	result["reason"] = String(plan.get("reason", ""))
+	result["mission_id"] = String(plan.get("mission_id", normalized_id))
+	result["title"] = String(plan.get("title", ""))
+	result["reward_gold"] = int(plan.get("reward_gold", 0))
+	if not bool(plan.get("ok", false)):
+		return result
+	var reward_gold := maxi(0, int(plan.get("reward_gold", 0)))
+	if reward_gold > 2147483647 or gold > 2147483647 - reward_gold:
+		result["reason"] = "gold_limit"
+		return result
+	var next_state: Variant = plan.get("state", null)
+	if typeof(next_state) != TYPE_DICTIONARY:
+		result["reason"] = "missions_unavailable"
+		return result
+	missions_state = next_state
+	gold += reward_gold
+	result["ok"] = true
+	result["reason"] = ""
+	result["gold"] = gold
+	return result
+
+# Получение наград за все завершённые задания без полученной награды (в
+# порядке контента). Золото и состояние меняются только при успехе и
+# отсутствии переполнения int32 (иначе `gold_limit` без изменений).
+# Результат `{ok, reason, missions[], count, total_gold, gold}`.
+func claim_completed_missions() -> Dictionary:
+	var result := {
+		"ok": false,
+		"reason": "",
+		"missions": [],
+		"count": 0,
+		"total_gold": 0,
+		"gold": gold
+	}
+	var missions := _get_missions()
+	if missions.is_empty():
+		result["reason"] = "missions_unavailable"
+		return result
+	var plan: Dictionary = mission_service.claim_completed(missions, missions_state)
+	result["reason"] = String(plan.get("reason", ""))
+	if not bool(plan.get("ok", false)):
+		return result
+	var total_gold := int(plan.get("total_gold", 0))
+	if total_gold < 0 or total_gold > 2147483647 or gold > 2147483647 - total_gold:
+		result["reason"] = "gold_limit"
+		return result
+	var next_state: Variant = plan.get("state", null)
+	if typeof(next_state) != TYPE_DICTIONARY:
+		result["reason"] = "missions_unavailable"
+		return result
+	missions_state = next_state
+	gold += total_gold
+	result["ok"] = true
+	result["reason"] = ""
+	result["missions"] = plan.get("missions", [])
+	result["count"] = int(plan.get("count", 0))
+	result["total_gold"] = total_gold
+	result["gold"] = gold
+	return result
 
 func _find_hero(hero_id: String) -> Dictionary:
 	var normalized_id := hero_id.strip_edges()

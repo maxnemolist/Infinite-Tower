@@ -20,6 +20,7 @@ func _run_tests() -> void:
 	_test_buy_command()
 	_test_item_commands()
 	_test_commander_commands()
+	_test_mission_command()
 	_test_key_bindings()
 
 func _check(condition: bool, message: String) -> void:
@@ -126,6 +127,22 @@ func _test_commander_commands() -> void:
 		button.free()
 		_commands.clear()
 	_check(InputAdapter.CMD_PRAISE == "praise" and InputAdapter.CMD_REPRIMAND == "reprimand" and InputAdapter.CMD_REST == "rest", "commander command: constant names")
+
+func _test_mission_command() -> void:
+	_commands.clear()
+	var adapter = InputAdapter.new()
+	adapter.command_requested.connect(_record)
+	var button := Button.new()
+	adapter.bind_button(button, InputAdapter.CMD_CLAIM_MISSIONS)
+	button.pressed.emit()
+	_check(_commands.size() == 1 and String(_commands[0]["command"]) == InputAdapter.CMD_CLAIM_MISSIONS, "missions: button emits claim command")
+	button.free()
+	_commands.clear()
+	_check(InputAdapter.CMD_CLAIM_MISSIONS == "claim_missions", "missions: command constant")
+	_check(adapter.key_bindings.get(KEY_C, "") == InputAdapter.CMD_CLAIM_MISSIONS, "missions: key C bound by default")
+	_check(adapter.handle_key_event(_make_key_event(KEY_C)) and _commands.size() == 1 and String(_commands[0]["command"]) == InputAdapter.CMD_CLAIM_MISSIONS, "missions: key C emits claim command")
+	_commands.clear()
+	_check(not adapter.handle_key_event(_make_key_event(KEY_C, true, true)) and _commands.is_empty(), "missions: key C repeat ignored")
 
 func _make_key_event(keycode: int, pressed: bool = true, echo: bool = false, physical: int = KEY_NONE) -> InputEventKey:
 	var event := InputEventKey.new()

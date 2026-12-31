@@ -16,6 +16,7 @@ const CMD_SELL_ITEM := "sell_item"
 const CMD_TRANSFER_ITEM := "transfer_item"
 const CMD_SUMMON := "summon"
 const CMD_SUMMON_MULTI := "summon_multi"
+const CMD_CLAIM_MISSIONS := "claim_missions"
 
 const DEFAULT_KEY_BINDINGS := {
 	KEY_ENTER: CMD_START_BATTLE,
@@ -31,7 +32,8 @@ const DEFAULT_KEY_BINDINGS := {
 	KEY_V: CMD_SELL_ITEM,
 	KEY_N: CMD_TRANSFER_ITEM,
 	KEY_R: CMD_SUMMON,
-	KEY_M: CMD_SUMMON_MULTI
+	KEY_M: CMD_SUMMON_MULTI,
+	KEY_C: CMD_CLAIM_MISSIONS
 }
 
 var key_bindings := {}

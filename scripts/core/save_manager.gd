@@ -1,6 +1,7 @@
 extends "res://scripts/infrastructure/save_repository.gd"
 
 const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
+const MissionService = preload("res://scripts/domain/missions/mission_service.gd")
 const RpgCatalogLoader = preload("res://scripts/infrastructure/rpg/rpg_catalog_loader.gd")
 const RpgProfileModel = preload("res://scripts/domain/rpg/rpg_profile_model.gd")
 const SaveMigrations = preload("res://scripts/infrastructure/save_migrations.gd")
@@ -18,12 +19,14 @@ const MAX_PARTY_SIZE := 5
 const MAX_RESERVE_SIZE := 20
 const MAX_GACHA_BANNERS := 64
 const MAX_GACHA_DUPLICATE_KEYS := 256
+const MAX_MISSION_KEYS := 256
 
 var save_path: String
 var profile_id: String = DEFAULT_PROFILE_ID
 var client_id: String = DEFAULT_CLIENT_ID
 var revision: int = 0
 var _life_model := CharacterLifeModel.new()
+var _mission_service := MissionService.new()
 var _migrations := SaveMigrations.new()
 var _rpg_loader = RpgCatalogLoader.new()
 var _rpg_model := RpgProfileModel.new()
@@ -175,6 +178,7 @@ func _prepare_payload(state: Dictionary) -> Dictionary:
 		"heroes": state.get("heroes", []),
 		"reserve": state.get("reserve", []),
 		"gacha": state.get("gacha", _default_gacha_state()),
+		"missions": state.get("missions", _default_missions_state()),
 		"floor": state.get("floor", 1),
 		"gold": state.get("gold", 0),
 		"guild_time": state.get("guild_time", 0)
@@ -235,6 +239,10 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 	if not bool(gacha_result["ok"]):
 		return _invalid(String(gacha_result["error"]))
 	var normalized_gacha: Dictionary = gacha_result["gacha"]
+	var missions_result := _validate_missions(root.get("missions", null))
+	if not bool(missions_result["ok"]):
+		return _invalid(String(missions_result["error"]))
+	var normalized_missions: Dictionary = missions_result["missions"]
 	if not root.has("floor") or not _is_integral_number(root["floor"]):
 		return _invalid("поле floor отсутствует или не является целым числом")
 	var floor_value := int(root["floor"])
@@ -270,6 +278,7 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 			"heroes": normalized_heroes,
 			"reserve": normalized_reserve,
 			"gacha": normalized_gacha,
+			"missions": normalized_missions,
 			"floor": floor_value,
 			"gold": gold_value,
 			"guild_time": guild_time_value
@@ -279,6 +288,88 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 
 func _default_gacha_state() -> Dictionary:
 	return {"total_pulls": 0, "banners": {}, "duplicates": {}}
+
+func _default_missions_state() -> Dictionary:
+	return _mission_service.default_state()
+
+# Состояние заданий гильдии (система миссий): необязательное поле сейва.
+# `missions.progress` — объект `id задания → неотрицательное целое (int32)`,
+# `missions.claimed` — объект `id задания → true` (полученная награда).
+# Ключи — непустые строки, уникальные после trim; лимит MAX_MISSION_KEYS на
+# каждый объект; неизвестные поля и неверные типы отклоняются. Отсутствующее
+# поле (старые сейвы) даёт пустое состояние.
+func _validate_missions(raw: Variant) -> Dictionary:
+	if raw == null:
+		return {"ok": true, "error": "", "missions": _default_missions_state()}
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "поле missions должно быть объектом", "missions": {}}
+	var source: Dictionary = raw
+	for key in source.keys():
+		var key_text := String(key)
+		if key_text != "progress" and key_text != "claimed":
+			return {"ok": false, "error": "неизвестное поле missions: %s" % key_text, "missions": {}}
+	var progress_result := _validate_mission_progress(source)
+	if not bool(progress_result["ok"]):
+		return {"ok": false, "error": String(progress_result["error"]), "missions": {}}
+	var claimed_result := _validate_mission_claimed(source)
+	if not bool(claimed_result["ok"]):
+		return {"ok": false, "error": String(claimed_result["error"]), "missions": {}}
+	return {
+		"ok": true,
+		"error": "",
+		"missions": {
+			"progress": progress_result["progress"],
+			"claimed": claimed_result["claimed"]
+		}
+	}
+
+func _validate_mission_progress(source: Dictionary) -> Dictionary:
+	if not source.has("progress"):
+		return {"ok": true, "error": "", "progress": {}}
+	var raw_map: Variant = source["progress"]
+	if typeof(raw_map) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "missions.progress должен быть объектом", "progress": {}}
+	var map: Dictionary = raw_map
+	if map.size() > MAX_MISSION_KEYS:
+		return {"ok": false, "error": "missions.progress: слишком много записей", "progress": {}}
+	var result := {}
+	for raw_key in map.keys():
+		if typeof(raw_key) != TYPE_STRING:
+			return {"ok": false, "error": "missions.progress: ключ задания должен быть строкой", "progress": {}}
+		var mission_id := String(raw_key).strip_edges()
+		if mission_id.is_empty():
+			return {"ok": false, "error": "missions.progress: пустой id задания", "progress": {}}
+		if result.has(mission_id):
+			return {"ok": false, "error": "missions.progress: дублирующийся id задания после нормализации: %s" % mission_id, "progress": {}}
+		var value: Variant = map[raw_key]
+		if not _is_integral_number(value) or int(value) < 0:
+			return {"ok": false, "error": "missions.progress.%s должен быть неотрицательным целым" % mission_id, "progress": {}}
+		result[mission_id] = int(value)
+	return {"ok": true, "error": "", "progress": result}
+
+func _validate_mission_claimed(source: Dictionary) -> Dictionary:
+	if not source.has("claimed"):
+		return {"ok": true, "error": "", "claimed": {}}
+	var raw_map: Variant = source["claimed"]
+	if typeof(raw_map) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "missions.claimed должен быть объектом", "claimed": {}}
+	var map: Dictionary = raw_map
+	if map.size() > MAX_MISSION_KEYS:
+		return {"ok": false, "error": "missions.claimed: слишком много записей", "claimed": {}}
+	var result := {}
+	for raw_key in map.keys():
+		if typeof(raw_key) != TYPE_STRING:
+			return {"ok": false, "error": "missions.claimed: ключ задания должен быть строкой", "claimed": {}}
+		var mission_id := String(raw_key).strip_edges()
+		if mission_id.is_empty():
+			return {"ok": false, "error": "missions.claimed: пустой id задания", "claimed": {}}
+		if result.has(mission_id):
+			return {"ok": false, "error": "missions.claimed: дублирующийся id задания после нормализации: %s" % mission_id, "claimed": {}}
+		var value: Variant = map[raw_key]
+		if typeof(value) != TYPE_BOOL or not bool(value):
+			return {"ok": false, "error": "missions.claimed.%s должен быть true" % mission_id, "claimed": {}}
+		result[mission_id] = true
+	return {"ok": true, "error": "", "claimed": result}
 
 # Резерв героев (Gacha): массив записей героев того же формата, что и отряд,
 # не более MAX_RESERVE_SIZE; id героев уникальны среди отряда и резерва.

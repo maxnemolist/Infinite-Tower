@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "missions": [
+    {
+      "id": "mission_first_victory",
+      "title": "Первый шаг к вершине",
+      "description": "Одержите первую победу на этажах Башни.",
+      "objective": {"type": "win_battles", "required": 1},
+      "rewards": {"gold": 40}
+    },
+    {
+      "id": "mission_floor_3",
+      "title": "Третий рубеж",
+      "description": "Дойдите до третьего этажа Башни.",
+      "objective": {"type": "reach_floor", "required": 3},
+      "rewards": {"gold": 60}
+    },
+    {
+      "id": "mission_guild_life",
+      "title": "Жизнь гильдии",
+      "description": "Проживите три дня в гильдии.",
+      "objective": {"type": "guild_days", "required": 3},
+      "rewards": {"gold": 45}
+    },
+    {
+      "id": "mission_scouts",
+      "title": "Глаза гильдии",
+      "description": "Проведите две успешные разведки в дни гильдии.",
+      "objective": {"type": "explore_successes", "required": 2},
+      "rewards": {"gold": 35}
+    },
+    {
+      "id": "mission_five_victories",
+      "title": "Проверка отряда",
+      "description": "Одержите пять побед на этажах Башни.",
+      "objective": {"type": "win_battles", "required": 5},
+      "rewards": {"gold": 120}
+    },
+    {
+      "id": "mission_floor_8",
+      "title": "Глубина Башни",
+      "description": "Дойдите до восьмого этажа Башни.",
+      "objective": {"type": "reach_floor", "required": 8},
+      "rewards": {"gold": 180}
+    }
+  ]
+}

@@ -5,6 +5,7 @@ const BattleRulesLoader = preload("res://scripts/infrastructure/battle_rules_loa
 const EventLogFormatter = preload("res://scripts/presentation/event_log_formatter.gd")
 const GameSession = preload("res://scripts/application/game_session.gd")
 const HeroLifeFormatter = preload("res://scripts/presentation/hero_life_formatter.gd")
+const MissionFormatter = preload("res://scripts/presentation/mission_formatter.gd")
 const RpgProfileFormatter = preload("res://scripts/presentation/rpg_profile_formatter.gd")
 const InputAdapter = preload("res://scripts/input/input_adapter.gd")
 const SaveManager = preload("res://scripts/core/save_manager.gd")
@@ -15,6 +16,7 @@ var input_adapter := InputAdapter.new()
 var battle_rules_loader := BattleRulesLoader.new()
 var event_log_formatter := EventLogFormatter.new()
 var hero_life_formatter := HeroLifeFormatter.new()
+var mission_formatter := MissionFormatter.new()
 var rpg_profile_formatter := RpgProfileFormatter.new()
 var battle_rules: Dictionary = {}
 var battle_running := false
@@ -52,6 +54,8 @@ var speed_button: Button
 var guild_day_button: Button
 var summon_button: Button
 var summon_multi_button: Button
+var claim_missions_button: Button
+var mission_label: Label
 var buy_button: Button
 var sell_button: Button
 var transfer_button: Button
@@ -147,11 +151,21 @@ func _build_ui() -> void:
 	enemy_container = VBoxContainer.new()
 	enemy_container.add_theme_constant_override("separation", 8)
 	center_panel.add_child(enemy_container)
-	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	center_panel.add_child(spacer)
+	var mission_heading := Label.new()
+	mission_heading.text = "ЗАДАНИЯ ГИЛЬДИИ"
+	mission_heading.add_theme_color_override("font_color", Color("7ed8e8"))
+	center_panel.add_child(mission_heading)
+	var mission_scroll := ScrollContainer.new()
+	mission_scroll.custom_minimum_size.y = 96
+	mission_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	mission_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	center_panel.add_child(mission_scroll)
+	mission_label = Label.new()
+	mission_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	mission_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mission_scroll.add_child(mission_label)
 	log_box = RichTextLabel.new()
-	log_box.custom_minimum_size.y = 145
+	log_box.custom_minimum_size.y = 110
 	log_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	log_box.bbcode_enabled = true
 	log_box.scroll_following = true
@@ -174,6 +188,8 @@ func _build_ui() -> void:
 	controls.add_child(summon_button)
 	summon_multi_button = _make_button(_summon_button_caption(true), InputAdapter.CMD_SUMMON_MULTI)
 	controls.add_child(summon_multi_button)
+	claim_missions_button = _make_button(_claim_missions_caption(0), InputAdapter.CMD_CLAIM_MISSIONS)
+	controls.add_child(claim_missions_button)
 	buy_button = _make_button("Купить настой", InputAdapter.CMD_BUY_ITEM)
 	controls.add_child(buy_button)
 	sell_button = _make_button("Продать настой", InputAdapter.CMD_SELL_ITEM)
@@ -229,6 +245,8 @@ func _on_command_requested(command: String, _payload: Dictionary = {}) -> void:
 			_on_summon(false)
 		InputAdapter.CMD_SUMMON_MULTI:
 			_on_summon(true)
+		InputAdapter.CMD_CLAIM_MISSIONS:
+			_on_claim_missions()
 		InputAdapter.CMD_BUY_ITEM:
 			_on_buy_item()
 		InputAdapter.CMD_SELL_ITEM:
@@ -259,7 +277,13 @@ func _refresh_ui() -> void:
 		_refresh_hero_cards(heroes)
 		_update_enemies([])
 	_refresh_hero_detail()
+	_refresh_missions()
 	_refresh_controls()
+
+func _refresh_missions() -> void:
+	if mission_label == null:
+		return
+	mission_label.text = mission_formatter.format_panel(session.get_missions_view())
 
 func _refresh_controls() -> void:
 	start_button.disabled = battle_running
@@ -269,6 +293,9 @@ func _refresh_controls() -> void:
 	guild_day_button.disabled = battle_running
 	summon_button.disabled = battle_running
 	summon_multi_button.disabled = battle_running
+	var claimable_missions := session.get_claimable_mission_count()
+	claim_missions_button.text = _claim_missions_caption(claimable_missions)
+	claim_missions_button.disabled = battle_running or claimable_missions <= 0
 	var selected_hero := _selected_hero()
 	var hero_action_disabled := battle_running or selected_hero.is_empty()
 	var selected_hero_id := String(selected_hero.get("id", "")).strip_edges()
@@ -500,6 +527,7 @@ func _on_battle_finished(victory: bool) -> void:
 			var granted_line := event_log_formatter.format_consumable_granted(granted_entry)
 			if not granted_line.is_empty():
 				_append_log(granted_line)
+	_log_mission_events(result.get("missions", null))
 	var progressed := int(result.get("goals_progressed", 0))
 	var completed := int(result.get("goals_completed", 0))
 	if progressed > 0 or completed > 0:
@@ -529,6 +557,7 @@ func _on_guild_day() -> void:
 			var check_line := event_log_formatter.format_skill_check(check)
 			if not check_line.is_empty():
 				_append_log(check_line)
+	_log_mission_events(report.get("missions", null))
 	var progressed := int(report.get("goals_progressed", 0))
 	var completed := int(report.get("goals_completed", 0))
 	if progressed > 0 or completed > 0:
@@ -565,6 +594,49 @@ func _on_summon(multi: bool) -> void:
 			var line := event_log_formatter.format_gacha_result(entry)
 			if not line.is_empty():
 				_append_log(line)
+	_on_save()
+
+# Подпись кнопки получения наград за задания: с числом готовых наград, если они есть.
+func _claim_missions_caption(claimable_count: int) -> String:
+	if claimable_count > 0:
+		return "Забрать награды (%d)" % claimable_count
+	return "Забрать награды"
+
+# Выводит в журнал строки прогресса/завершения заданий из отчёта события.
+func _log_mission_events(raw_report: Variant) -> void:
+	if typeof(raw_report) != TYPE_DICTIONARY:
+		return
+	var report: Dictionary = raw_report
+	var raw_completed: Variant = report.get("completed", [])
+	if typeof(raw_completed) == TYPE_ARRAY:
+		for raw_entry in (raw_completed as Array):
+			if typeof(raw_entry) != TYPE_DICTIONARY:
+				continue
+			var completion_line := mission_formatter.format_completion(raw_entry)
+			if not completion_line.is_empty():
+				_append_log(completion_line)
+	var raw_progressed: Variant = report.get("progressed", [])
+	if typeof(raw_progressed) == TYPE_ARRAY:
+		for raw_entry in (raw_progressed as Array):
+			if typeof(raw_entry) != TYPE_DICTIONARY:
+				continue
+			if bool((raw_entry as Dictionary).get("completed", false)):
+				continue
+			var progress_line := mission_formatter.format_progress(raw_entry)
+			if not progress_line.is_empty():
+				_append_log(progress_line)
+
+func _on_claim_missions() -> void:
+	if battle_running:
+		return
+	var result: Dictionary = session.claim_completed_missions()
+	if not bool(result.get("ok", false)):
+		_append_log("[color=#ff9d9d]Не удалось получить награды: %s[/color]" % mission_formatter.failure_label(String(result.get("reason", ""))))
+		_refresh_ui()
+		return
+	var claim_line := mission_formatter.format_claim_result(result)
+	if not claim_line.is_empty():
+		_append_log(claim_line)
 	_on_save()
 
 func _on_buy_item() -> void:
