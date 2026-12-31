@@ -13,9 +13,9 @@ const MAX_ADVANCE_DELTA := 1.0
 const MAX_ROUNDS_PER_ADVANCE := 4
 const HERO_DAMAGE_SPREAD := 3
 const ENEMY_DAMAGE_SPREAD := 2
-# Fallback-значения совпадают с `data/battle_rules.json` (этап 17 и этап 21: `enemy_hp_per_floor` 10→12, `docs/BALANCE_PASS.md`).
+# Fallback-значения совпадают с `data/battle_rules.json` (этап 17 и этап 21: `enemy_hp_per_floor` 10→12; этап 27: 12→11 под спасброски заклинаний, `docs/BALANCE_PASS.md` §12).
 const ENEMY_BASE_HP := 55
-const ENEMY_HP_PER_FLOOR := 12
+const ENEMY_HP_PER_FLOOR := 11
 const ENEMY_HP_PER_INDEX := 8
 const ENEMY_BASE_ATTACK := 8
 const ENEMY_ATTACK_PER_FLOOR := 1
@@ -46,6 +46,7 @@ var rpg_critical_enabled := false
 var rpg_spells_enabled := false
 var rpg_attack_rolls_enabled := false
 var rpg_conditions_enabled := false
+var rpg_saving_throws_enabled := false
 var rpg_consumable_usage: Dictionary = {}
 # `spell_warding_veil`: индекс героя в `party` → бонус защиты, активный до
 # начала его следующего хода (в текущей тиковой модели — до конца фазы врагов).
@@ -176,6 +177,7 @@ func _apply_rules(source_rules: Dictionary) -> void:
 	rpg_spells_enabled = _rule_bool("rpg_spells_enabled", false)
 	rpg_attack_rolls_enabled = _rule_bool("rpg_attack_rolls_enabled", false)
 	rpg_conditions_enabled = _rule_bool("rpg_conditions_enabled", false)
+	rpg_saving_throws_enabled = _rule_bool("rpg_saving_throws_enabled", false)
 
 func _rule_bool(key: String, default_value: bool) -> bool:
 	if rules.has(key) and typeof(rules[key]) == TYPE_BOOL:
@@ -717,13 +719,25 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 		return 0
 	var slot_remaining := _consume_spell_slot(state, spell_level)
 	var damage_conditions: Array = _spell_condition_list(spell, "enemy")
+	# Спасбросок цели (срез 12): для заклинаний с `saving_throw` при включённом
+	# правиле `rpg_saving_throws_enabled` каждая цель бросает d20 + модификатор
+	# спасброска против `save_dc`; успех — урон вдвое меньше (минимум 1), провал —
+	# полный урон. Без правила броски не выполняются (старое поведение).
+	var save_ability := _spell_save_ability(spell)
+	var save_dc := int(spell.get("save_dc", 0))
+	var use_saves: bool = rpg_saving_throws_enabled and not save_ability.is_empty() and save_dc > 0
 	for target in targets:
 		if int(target.get("hp", 0)) <= 0 or not bool(target.get("alive", true)):
 			continue
 		var base_damage := maxi(1, int(hero.get("attack", 0)) - _effective_defense(target) + rng.randi_range(-hero_damage_spread, hero_damage_spread))
 		var damage := base_damage + spell_damage_roll
+		var save_result := {}
+		if use_saves:
+			save_result = _roll_spell_save(target, save_ability, save_dc)
+			if bool(save_result.get("saved", false)):
+				damage = maxi(1, damage / 2)
 		target["hp"] = maxi(0, int(target["hp"]) - damage)
-		battle_event.emit({
+		var spell_event := {
 			"type": "spell_cast",
 			"spell_id": spell_id,
 			"spell_name": spell_name,
@@ -740,7 +754,15 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 			"slot_remaining": slot_remaining,
 			"decision_reason": reason,
 			"explanation": explanation
-		})
+		}
+		if not save_result.is_empty():
+			spell_event["save_ability"] = save_ability
+			spell_event["save_roll"] = int(save_result["roll"])
+			spell_event["save_modifier"] = int(save_result["modifier"])
+			spell_event["save_total"] = int(save_result["total"])
+			spell_event["save_dc"] = save_dc
+			spell_event["saved"] = bool(save_result["saved"])
+		battle_event.emit(spell_event)
 		if int(target["hp"]) == 0:
 			battle_event.emit({"type": "enemy_defeated", "target": String(target.get("name", ""))})
 		else:
@@ -748,6 +770,34 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 			for condition in damage_conditions:
 				_apply_condition(target, condition, spell_id)
 	return 2
+
+# Характеристика спасброска заклинания из состояния `spell_state` (STR..CHA);
+# пустая строка — заклинание без спасброска.
+func _spell_save_ability(spell: Dictionary) -> String:
+	var raw: Variant = spell.get("saving_throw", "")
+	if typeof(raw) != TYPE_STRING:
+		return ""
+	var ability := String(raw).strip_edges()
+	if not RpgCombatService.ABILITY_IDS.has(ability):
+		return ""
+	return ability
+
+# Бросок спасброска цели против `dc`: d20 (`rng.randi_range(1, 20)`) +
+# модификатор спасброска юнита (`RpgCombatService.unit_save_modifier`), успех
+# при `total >= dc` (без автоуспеха/автопровала на 1/20). Возвращает
+# `{roll, modifier, total, saved}`; `rng` расходуется ровно один раз.
+func _roll_spell_save(target: Dictionary, ability_id: String, dc: int) -> Dictionary:
+	var roll := rng.randi_range(1, 20)
+	var modifier := 0
+	if not rpg_catalogs.is_empty():
+		modifier = rpg_service.unit_save_modifier(target, ability_id, rpg_catalogs)
+	var total := roll + modifier
+	return {
+		"roll": roll,
+		"modifier": modifier,
+		"total": total,
+		"saved": total >= dc
+	}
 
 ## Расходник лечит владельца по `heal_dice` предмета. С этапа 18 (балансовый
 ## проход, `docs/BALANCE_PASS.md` / `docs/RPG_INVENTORY_CONSUMABLES.md`) приём

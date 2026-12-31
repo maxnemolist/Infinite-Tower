@@ -33,7 +33,12 @@ extends RefCounted
 ## (`spell_ember_bolt`, `spell_cinder_fan`, `spell_mending_light`,
 ## `spell_shield_of_faith`, `spell_guiding_bolt` — действие;
 ## `spell_warding_veil` — реакция, бонус защиты) и ячейки заклинаний из
-## `data/rpg/progression.json` на текущий бой.
+## `data/rpg/progression.json` на текущий бой. Спасброски (срез 12): для
+## заклинаний с `saving_throw` — характеристика спасброска и сложность
+## `save_dc` (8 + бонус мастерства уровня + модификатор кастера);
+## `unit_save_modifier` — модификатор спасброска героя (эффективная
+## характеристика) или врага (характеристики монстра из каталога `monsters`
+## по имени юнита).
 ## Не зависит от UI/файлов; при отсутствии/невалидности `hero.rpg` или каталогов
 ## возвращает пустое состояние (старое поведение боя сохраняется).
 ## Предусловие: `catalogs` — результат `RpgCatalogLoader.load_all()`.
@@ -49,6 +54,7 @@ const SUPPORTED_SPELL_IDS := [
 	"spell_guiding_bolt"
 ]
 const MAX_SPELL_DEFENSE_BONUS := 20
+const ABILITY_IDS := ["STR", "DEX", "CON", "INT", "WIS", "CHA"]
 const SUPPORTED_SPELL_CONDITION_IDS := [
 	"condition_shielded",
 	"condition_helped",
@@ -166,6 +172,15 @@ func spell_state(hero: Variant, catalogs: Dictionary, options: Dictionary = {}) 
 	var known_spells: Variant = profile.get("known_spells", [])
 	if typeof(known_spells) != TYPE_ARRAY:
 		return {}
+	# Сложность спасбросков заклинаний героя: 8 + бонус мастерства (по уровню
+	# героя из progression.json) + модификатор заклинательной характеристики.
+	var current_level: Variant = hero_dict.get("level", null)
+	var proficiency_bonus := _progression_service.proficiency_bonus_for_level(current_level, catalogs)
+	var effective_scores: Dictionary = _profile_model.effective_ability_scores(profile, catalogs)
+	var casting_modifier := 0
+	if effective_scores.has(casting_ability) and _is_integral_number(effective_scores[casting_ability]):
+		casting_modifier = _profile_model.ability_modifier(int(effective_scores[casting_ability]))
+	var spell_save_dc := 8 + proficiency_bonus + casting_modifier
 	var spells_state := {}
 	for spell_value in (known_spells as Array):
 		var spell_id := String(spell_value)
@@ -239,6 +254,17 @@ func spell_state(hero: Variant, catalogs: Dictionary, options: Dictionary = {}) 
 			continue
 		var requires_attack_roll_value: Variant = entry.get("requires_attack_roll", false)
 		var requires_attack_roll: bool = typeof(requires_attack_roll_value) == TYPE_BOOL and bool(requires_attack_roll_value)
+		# Спасбросок цели (срез 12): характеристика из `saving_throw` (STR..CHA,
+		# иначе пусто) и сложность `save_dc` (0 для заклинаний без спасброска).
+		var saving_throw := _optional_string(entry, "saving_throw")
+		if not ABILITY_IDS.has(saving_throw):
+			saving_throw = ""
+		# Без валидного бонуса мастерства (нет/повреждён progression или уровень
+		# вне таблицы) спасбросок не подключается — заклинание работает как до
+		# среза 12 (полный урон, без бросков).
+		if proficiency_bonus <= 0:
+			saving_throw = ""
+		var stored_save_dc := spell_save_dc if not saving_throw.is_empty() else 0
 		var spell_name := _optional_string(entry, "name")
 		if spell_name.is_empty():
 			spell_name = spell_id
@@ -251,6 +277,8 @@ func spell_state(hero: Variant, catalogs: Dictionary, options: Dictionary = {}) 
 			"healing_dice": healing_dice,
 			"defense_bonus": stored_defense_bonus,
 			"requires_attack_roll": requires_attack_roll,
+			"saving_throw": saving_throw,
+			"save_dc": stored_save_dc,
 			"condition_ids": spell_condition_ids,
 			"conditions": spell_conditions,
 			"condition_target": condition_target
@@ -258,10 +286,6 @@ func spell_state(hero: Variant, catalogs: Dictionary, options: Dictionary = {}) 
 	if spells_state.is_empty():
 		return {}
 	var slots := _normalize_spell_slots(_progression_service.spell_slots_for(hero, catalogs))
-	var effective_scores: Dictionary = _profile_model.effective_ability_scores(profile, catalogs)
-	var casting_modifier := 0
-	if effective_scores.has(casting_ability) and _is_integral_number(effective_scores[casting_ability]):
-		casting_modifier = _profile_model.ability_modifier(int(effective_scores[casting_ability]))
 	return {
 		"spells": spells_state,
 		"slots_max": slots.duplicate(true),
@@ -269,6 +293,54 @@ func spell_state(hero: Variant, catalogs: Dictionary, options: Dictionary = {}) 
 		"casting_ability": casting_ability,
 		"casting_modifier": casting_modifier
 	}
+
+# Модификатор спасброска юнита по характеристике (STR..CHA):
+# - герой с валидным `rpg`: модификатор эффективной характеристики (с бонусом народа);
+# - враг: характеристика из каталога `monsters` по имени юнита (имена врагов в
+#   `battle_rules.json` совпадают с именами монстров каталога), модификатор
+#   `ability_modifier`; неизвестный юнит/имя/характеристика → 0.
+func unit_save_modifier(unit: Variant, ability_id: String, catalogs: Dictionary) -> int:
+	if typeof(unit) != TYPE_DICTIONARY or catalogs.is_empty():
+		return 0
+	if not ABILITY_IDS.has(ability_id):
+		return 0
+	var unit_dict: Dictionary = unit
+	var raw_rpg: Variant = unit_dict.get("rpg", null)
+	if typeof(raw_rpg) == TYPE_DICTIONARY:
+		var validation: Dictionary = _profile_model.validate(
+			raw_rpg,
+			catalogs,
+			unit_dict.get("level", null),
+			"save rpg"
+		)
+		if not bool(validation["ok"]):
+			# Юнит с полем `rpg` — герой; невалидный профиль не подменяется
+			# поиском монстра по имени (модификатор 0).
+			return 0
+		var scores: Dictionary = _profile_model.effective_ability_scores(validation["profile"], catalogs)
+		var hero_score: Variant = scores.get(ability_id, null)
+		if not _is_integral_number(hero_score):
+			return 0
+		return _profile_model.ability_modifier(clampi(int(hero_score), 1, 30))
+	var unit_name := _optional_string(unit_dict, "name")
+	if unit_name.is_empty():
+		return 0
+	var monsters_catalog := _index_catalog(catalogs, "monsters")
+	for monster_id in monsters_catalog.keys():
+		var monster_value: Variant = monsters_catalog[monster_id]
+		if typeof(monster_value) != TYPE_DICTIONARY:
+			continue
+		var monster: Dictionary = monster_value
+		if _optional_string(monster, "name") != unit_name:
+			continue
+		var raw_scores: Variant = monster.get("ability_scores", {})
+		if typeof(raw_scores) != TYPE_DICTIONARY:
+			return 0
+		var monster_score: Variant = (raw_scores as Dictionary).get(ability_id, null)
+		if not _is_integral_number(monster_score):
+			return 0
+		return _profile_model.ability_modifier(clampi(int(monster_score), 1, 30))
+	return 0
 
 # Бонус защиты из эффектов заклинания (`effects[].type == "defense_bonus"`):
 # максимальный целочисленный `amount` в диапазоне 1..MAX_SPELL_DEFENSE_BONUS.
