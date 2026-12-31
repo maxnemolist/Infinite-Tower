@@ -22,6 +22,7 @@ extends RefCounted
 const ProceduralArt = preload("res://scripts/presentation/ui/procedural_art.gd")
 
 const BACKGROUND_KEY := "background:tower_banner"
+const ARENA_BACKGROUND_KEY := "background:battle_arena"
 
 var _cache: Dictionary = {}
 var _disk_loads := 0
@@ -104,6 +105,66 @@ func tower_background() -> Texture2D:
 	else:
 		_disk_loads += 1
 	_cache[BACKGROUND_KEY] = texture
+	return texture
+
+## Полноростовой боевой спрайт героя для арены (96×128): готовый PNG
+## `assets/generated/arena/heroes/<slug>.png`, иначе детерминированный
+## fallback в памяти по `id`/классу/редкости. Ключ кеша нормализуется тем же
+## `safe_slug`, что и путь (`H001` == `h001`).
+func battle_hero_texture(hero_id: String, hero_class: String = "", rarity: String = "") -> Texture2D:
+	var normalized_id := hero_id.strip_edges()
+	var slug := ProceduralArt.safe_slug(normalized_id)
+	var cache_key := ""
+	var fallback_id := normalized_id
+	if slug.is_empty():
+		cache_key = "battle_hero_unsafe:%s|%s|%s" % [normalized_id, hero_class, rarity]
+	else:
+		cache_key = "battle_hero:%s|%s|%s" % [slug, hero_class, rarity]
+		fallback_id = slug
+	if _cache.has(cache_key):
+		return _cache[cache_key] as Texture2D
+	var path := ProceduralArt.battle_hero_path(slug)
+	var texture := _load_texture_from_disk(path)
+	if texture == null:
+		texture = _texture_from_image(ProceduralArt.battle_hero_sprite(fallback_id, hero_class, rarity))
+		_fallbacks += 1
+	else:
+		_disk_loads += 1
+	_cache[cache_key] = texture
+	return texture
+
+## Полноростовой боевой спрайт врага для арены (96×128) по отображаемому
+## имени; неизвестный враг получает детерминированный fallback.
+func battle_enemy_texture(enemy_name: String) -> Texture2D:
+	var normalized := enemy_name.strip_edges()
+	var path := ProceduralArt.battle_enemy_path(normalized)
+	var cache_key := ""
+	if not path.is_empty():
+		cache_key = "battle_enemy:" + ProceduralArt.enemy_file_key(normalized)
+	else:
+		cache_key = "battle_enemy_fallback:" + normalized
+	if _cache.has(cache_key):
+		return _cache[cache_key] as Texture2D
+	var texture := _load_texture_from_disk(path)
+	if texture == null:
+		texture = _texture_from_image(ProceduralArt.battle_enemy_sprite(normalized))
+		_fallbacks += 1
+	else:
+		_disk_loads += 1
+	_cache[cache_key] = texture
+	return texture
+
+## Фон боевой арены (720×240).
+func arena_background() -> Texture2D:
+	if _cache.has(ARENA_BACKGROUND_KEY):
+		return _cache[ARENA_BACKGROUND_KEY] as Texture2D
+	var texture := _load_texture_from_disk(ProceduralArt.arena_background_path())
+	if texture == null:
+		texture = _texture_from_image(ProceduralArt.arena_background())
+		_fallbacks += 1
+	else:
+		_disk_loads += 1
+	_cache[ARENA_BACKGROUND_KEY] = texture
 	return texture
 
 ## Сброс кеша (например, для тестов fallback-пути или горячей перезагрузки).
