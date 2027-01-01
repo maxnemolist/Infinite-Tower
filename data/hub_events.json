@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "events": [
+    {
+      "id": "evt_cook_soup",
+      "profession_id": "prof_cook",
+      "text": "Повар приготовил сытный суп: {name} помешивает котёл, и над лагерем плывёт запах горячего бульона."
+    },
+    {
+      "id": "evt_cook_bread",
+      "profession_id": "prof_cook",
+      "text": "Повар испёк хлеб: {name} вынимает из печи румяные буханки, и у кухни сразу выстраивается очередь."
+    },
+    {
+      "id": "evt_cook_porridge",
+      "profession_id": "prof_cook",
+      "text": "Повар сварил кашу: {name} не жалеет крупы, и к вечеру у всех прибавилось сил."
+    },
+    {
+      "id": "evt_carpenter_shields",
+      "profession_id": "prof_carpenter",
+      "text": "Плотник смастерил учебные щиты: {name} строгает доски, и щепа летит по всей мастерской."
+    },
+    {
+      "id": "evt_carpenter_bench",
+      "profession_id": "prof_carpenter",
+      "text": "Плотник починил скамьи: {name} подгоняет доски так, что скрип уходит из таверны."
+    },
+    {
+      "id": "evt_carpenter_dummy",
+      "profession_id": "prof_carpenter",
+      "text": "Плотник вырезал чучело для тренировок: {name} любовно выводит плечи и голову будущей мишени."
+    },
+    {
+      "id": "evt_merchant_caravan",
+      "profession_id": "prof_merchant",
+      "text": "Торговец удачно продал припасы: {name} сторговался с караванщиками, и кошель гильдии потяжелел."
+    },
+    {
+      "id": "evt_merchant_barter",
+      "profession_id": "prof_merchant",
+      "text": "Торговец обменял лишнее на нужное: {name} выменял у проезжих соль и горсть монет."
+    },
+    {
+      "id": "evt_merchant_buyers",
+      "profession_id": "prof_merchant",
+      "text": "Торговец зазвал покупателей: {name} расхваливает настои так, что у прилавка становится людно."
+    },
+    {
+      "id": "evt_storyteller_tower",
+      "profession_id": "prof_storyteller",
+      "text": "Сказитель спел о Башне: {name} ведёт рассказ у очага, и слушатели забывают про усталость."
+    },
+    {
+      "id": "evt_storyteller_climb",
+      "profession_id": "prof_storyteller",
+      "text": "Сказитель рассказал быль о первом восхождении: {name} понижает голос, и в таверне становится тихо."
+    },
+    {
+      "id": "evt_storyteller_song",
+      "profession_id": "prof_storyteller",
+      "text": "Сказитель спел весёлую песню: {name} заводит знакомый мотив, и хмурые лица светлеют."
+    },
+    {
+      "id": "evt_blacksmith_horseshoes",
+      "profession_id": "prof_blacksmith",
+      "text": "Кузнец выковал подковы и гвозди: {name} остужает готовое в кадке, и заказы расхватали в тот же день."
+    },
+    {
+      "id": "evt_blacksmith_blade",
+      "profession_id": "prof_blacksmith",
+      "text": "Кузнец перековал клинок: {name} держит молот ровно, и сталь отвечает звоном."
+    },
+    {
+      "id": "evt_blacksmith_tools",
+      "profession_id": "prof_blacksmith",
+      "text": "Кузнец наточил инструменты: {name} правит лезвия так, что работать ими — одно удовольствие."
+    },
+    {
+      "id": "evt_herbalist_tincture",
+      "profession_id": "prof_herbalist",
+      "text": "Травник сварил настой: {name} смешивает ромашку и тысячелистник, и в лазарете пахнет летом."
+    },
+    {
+      "id": "evt_herbalist_bandages",
+      "profession_id": "prof_herbalist",
+      "text": "Травник сменил повязки: {name} ловко бинтует раны, и раненым сразу легче дышать."
+    },
+    {
+      "id": "evt_herbalist_herbs",
+      "profession_id": "prof_herbalist",
+      "text": "Травник насушил сбор: {name} раскладывает пучки трав, чтобы хватило на долгие недели."
+    }
+  ],
+  "hero_events": [
+    {
+      "id": "hero_evt_evening_fire",
+      "phase": "evening",
+      "text": "Вечером у очага {name} перебирает снаряжение и делится планами на завтрашний подъём."
+    },
+    {
+      "id": "hero_evt_evening_rest",
+      "phase": "evening",
+      "text": "{name} задерживается у костра: сегодня можно не спешить к Вратам."
+    },
+    {
+      "id": "hero_evt_day_training",
+      "phase": "day",
+      "text": "{name} тренируется у шатра: несколько точных ударов по чучелу — и дыхание ровное."
+    },
+    {
+      "id": "hero_evt_day_supplies",
+      "phase": "day",
+      "text": "{name} проверяет запас настоев и пересчитывает припасы перед выходом к Башне."
+    },
+    {
+      "id": "hero_evt_any_view",
+      "phase": "any",
+      "text": "{name} разглядывает Башню с площади: сегодня она кажется чуть ближе."
+    }
+  ],
+  "hero_quotes": [
+    "Сегодня Башня кажется ближе, чем вчера.",
+    "К вечеру ноги гудят, зато есть о чём рассказать.",
+    "Проверю снаряжение ещё раз — лишним не будет.",
+    "Хорошо бы завтра подняться выше, чем вчера.",
+    "У костра думается легче, чем на этаже.",
+    "Новый день — новый подъём."
+  ]
+}

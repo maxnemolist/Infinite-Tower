@@ -11,6 +11,18 @@ extends RefCounted
 const MAX_VISITED_KEYS := 64
 const MAX_ID_LENGTH := 64
 const STATE_KEYS := ["visited", "last_location"]
+# Расписание жителей хаба (этап 41, живое лобби): фазы дня и виды занятий.
+const PHASE_DAY := "day"
+const PHASE_EVENING := "evening"
+const ACTIVITY_WORK := "works"
+const ACTIVITY_REST := "rest"
+const ACTIVITY_WALK := "walk"
+const ACTIVITY_STAY := "stay"
+# Обыватель на своей точке, но без назначения на смену (выработки не даёт).
+const ACTIVITY_WAIT := "wait"
+const TAVERN_LOCATION_ID := "hub_tavern"
+const SQUARE_LOCATION_ID := "hub_summon_circle"
+const MAX_SCHEDULE_ACTORS := 40
 
 func default_state() -> Dictionary:
 	return {"visited": {}, "last_location": ""}
@@ -179,6 +191,130 @@ func residents_by_location(heroes: Array, locations: Array) -> Dictionary:
 			"rarity": _trimmed_string(hero.get("rarity", ""))
 		})
 	return result
+
+# --- Расписание жителей (этап 41, живое лобби) -------------------------------
+# Детерминированные смены точек: день — работа у своих зданий, вечер — таверна,
+# площадь или задержка на рабочем месте. Фаза выводится из номера дня гильдии
+# (`guild_time`): чётные дни — день, нечётные — вечер; явная фаза может быть
+# передана параметром (например, для предпросмотра). Без RNG движка и часов.
+
+## Фаза дня по номеру дня гильдии: `day` (день) или `evening` (вечер).
+func day_phase(guild_time: int) -> String:
+	if guild_time > 0 and guild_time % 2 == 1:
+		return PHASE_EVENING
+	return PHASE_DAY
+
+## Нормализует явную фазу (`day`/`evening`, регистр и пробелы не важны);
+## неизвестное значение → "".
+func normalize_phase(phase: Variant) -> String:
+	if typeof(phase) != TYPE_STRING:
+		return ""
+	var text := String(phase).strip_edges().to_lower()
+	if text == PHASE_DAY or text == PHASE_EVENING:
+		return text
+	return ""
+
+## Расписание обывателя: `{location_id, activity, phase}`. Днём — рабочая точка
+## профессии (`activity` = `works`), вечером детерминированно (по стабильному хешу
+## id жителя): задержка на рабочем месте (`stay`), таверна (`rest`) или площадь
+## (`walk`). Если рабочая точка недоступна (закрыта до открытия гильдии или
+## отсутствует в списке), житель идёт в таверну/на площадь. Вход не мутируется.
+func citizen_schedule(citizen_id: String, profession: Dictionary, locations: Array, guild_time: int, phase: String = "") -> Dictionary:
+	var result := {"location_id": "", "activity": "", "phase": ""}
+	var available := location_ids(locations)
+	if available.is_empty():
+		return result
+	var resolved_phase := normalize_phase(phase)
+	if resolved_phase.is_empty():
+		resolved_phase = day_phase(guild_time)
+	result["phase"] = resolved_phase
+	var work_location := _location_id_if_available(profession.get("hub_location", ""), available)
+	var tavern := TAVERN_LOCATION_ID if available.has(TAVERN_LOCATION_ID) else ""
+	var square := SQUARE_LOCATION_ID if available.has(SQUARE_LOCATION_ID) else ""
+	if resolved_phase == PHASE_DAY:
+		if not work_location.is_empty():
+			result["location_id"] = work_location
+			result["activity"] = ACTIVITY_WORK
+		elif not tavern.is_empty():
+			result["location_id"] = tavern
+			result["activity"] = ACTIVITY_REST
+		elif not square.is_empty():
+			result["location_id"] = square
+			result["activity"] = ACTIVITY_WALK
+		return result
+	var evening_hash := stable_hash(citizen_id.strip_edges() + "|evening")
+	if not work_location.is_empty() and evening_hash % 5 == 0:
+		result["location_id"] = work_location
+		result["activity"] = ACTIVITY_STAY
+		return result
+	if not tavern.is_empty() and evening_hash % 3 != 0:
+		result["location_id"] = tavern
+		result["activity"] = ACTIVITY_REST
+		return result
+	if not square.is_empty():
+		result["location_id"] = square
+		result["activity"] = ACTIVITY_WALK
+		return result
+	if not tavern.is_empty():
+		result["location_id"] = tavern
+		result["activity"] = ACTIVITY_REST
+		return result
+	if not work_location.is_empty():
+		result["location_id"] = work_location
+		result["activity"] = ACTIVITY_STAY
+	return result
+
+## Расписание героя: `{location_id, activity, phase}`. Днём герой у своего
+## жилья (`rest`), вечером — в таверне (`rest`) или на площади (`walk`), если
+## они доступны; иначе остаётся дома. Детерминировано от id героя и фазы.
+func hero_schedule(hero_id: String, home_location: String, locations: Array, guild_time: int, phase: String = "") -> Dictionary:
+	var result := {"location_id": "", "activity": "", "phase": ""}
+	var available := location_ids(locations)
+	if available.is_empty():
+		return result
+	var resolved_phase := normalize_phase(phase)
+	if resolved_phase.is_empty():
+		resolved_phase = day_phase(guild_time)
+	result["phase"] = resolved_phase
+	var home := _location_id_if_available(home_location, available)
+	var tavern := TAVERN_LOCATION_ID if available.has(TAVERN_LOCATION_ID) else ""
+	var square := SQUARE_LOCATION_ID if available.has(SQUARE_LOCATION_ID) else ""
+	if resolved_phase == PHASE_EVENING:
+		var evening_hash := stable_hash(hero_id.strip_edges() + "|evening")
+		if not tavern.is_empty() and evening_hash % 4 != 0:
+			result["location_id"] = tavern
+			result["activity"] = ACTIVITY_REST
+			return result
+		if not square.is_empty():
+			result["location_id"] = square
+			result["activity"] = ACTIVITY_WALK
+			return result
+		if not tavern.is_empty():
+			result["location_id"] = tavern
+			result["activity"] = ACTIVITY_REST
+			return result
+	if not home.is_empty():
+		result["location_id"] = home
+		result["activity"] = ACTIVITY_REST
+	return result
+
+## Множество id точек `{id: true}` в порядке контента (без дублей).
+func location_ids(locations: Array) -> Dictionary:
+	var result := {}
+	for raw_location in locations:
+		if typeof(raw_location) != TYPE_DICTIONARY:
+			continue
+		var location_id := _trimmed_string((raw_location as Dictionary).get("id", ""))
+		if location_id.is_empty() or result.has(location_id):
+			continue
+		result[location_id] = true
+	return result
+
+func _location_id_if_available(raw: Variant, available: Dictionary) -> String:
+	var location_id := _trimmed_string(raw)
+	if location_id.is_empty() or not available.has(location_id):
+		return ""
+	return location_id
 
 ## FNV-1a (32 бита) по UTF-16 кодовым единицам строки: не зависит от
 ## `String.hash()`, версии движка и глобального RNG.

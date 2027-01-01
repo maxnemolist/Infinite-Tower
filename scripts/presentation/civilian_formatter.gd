@@ -9,6 +9,8 @@ const MASTERY_LABELS := {
 	"apprentice": "подмастерье",
 	"master": "мастер"
 }
+# Ограничение строк событий дня гильдии в журнале (этап 41).
+const MAX_DAY_EVENT_LINES := 12
 const OUTPUT_LABELS := {
 	"heal_hp": "лечение отряда",
 	"gold": "золото",
@@ -143,6 +145,58 @@ func format_workshops(workshops: Dictionary) -> Array[String]:
 			if not text.is_empty():
 				lines.append(text)
 	return lines
+
+## Строки событий «Дня гильдии» у жителей и героев (этап 41, живое лобби):
+## «Ира (Повар): Повар приготовил сытный суп: …», «Кай: Вечером у очага …».
+## Неуспешный отчёт — пустой список; число строк ограничено
+## `MAX_DAY_EVENT_LINES`, чтобы журнал не разрастался, при этом под события
+## героев резервируется место (длинный список событий жителей их не вытесняет).
+func format_day_events(workshops: Dictionary) -> Array[String]:
+	var lines: Array[String] = []
+	if workshops.is_empty() or not bool(workshops.get("ok", false)):
+		return lines
+	var hero_lines: Array[String] = []
+	var raw_hero_events: Variant = workshops.get("hero_events", [])
+	if typeof(raw_hero_events) == TYPE_ARRAY:
+		for raw_hero_event in (raw_hero_events as Array):
+			if hero_lines.size() >= MAX_DAY_EVENT_LINES:
+				break
+			if typeof(raw_hero_event) != TYPE_DICTIONARY:
+				continue
+			var hero_event: Dictionary = raw_hero_event
+			var hero_line := _format_event_line(hero_event, String(hero_event.get("hero_name", "")), "")
+			if not hero_line.is_empty():
+				hero_lines.append(hero_line)
+	var reserved := mini(hero_lines.size(), MAX_DAY_EVENT_LINES)
+	var worker_limit := maxi(0, MAX_DAY_EVENT_LINES - reserved)
+	var raw_events: Variant = workshops.get("events", [])
+	if typeof(raw_events) == TYPE_ARRAY:
+		for raw_event in (raw_events as Array):
+			if lines.size() >= worker_limit:
+				break
+			if typeof(raw_event) != TYPE_DICTIONARY:
+				continue
+			var event: Dictionary = raw_event
+			var line := _format_event_line(event, String(event.get("name", "")), String(event.get("profession_name", "")))
+			if not line.is_empty():
+				lines.append(line)
+	for hero_line in hero_lines:
+		if lines.size() >= MAX_DAY_EVENT_LINES:
+			break
+		lines.append(hero_line)
+	return lines
+
+func _format_event_line(event: Dictionary, actor_name: String, role_name: String) -> String:
+	var text := _escape(String(event.get("text", "")).strip_edges())
+	if text.is_empty():
+		return ""
+	var name := _escape(actor_name.strip_edges())
+	if name.is_empty():
+		return text
+	var role := _escape(role_name.strip_edges())
+	if role.is_empty():
+		return "%s: %s" % [name, text]
+	return "%s (%s): %s" % [name, role, text]
 
 ## Короткое описание жителя: «Ира — Повар (N, подмастерье), талант: Воин;
 ## назначена: Кухня.»
