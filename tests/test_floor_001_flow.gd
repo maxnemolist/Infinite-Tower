@@ -300,15 +300,22 @@ func _test_application_rewards() -> void:
 	session.gold = 100
 	var retry_keeper: Dictionary = session.complete_world_encounter("floors/floor_001/encounters/encounter_ruin_keeper")
 	_check(bool(retry_keeper.get("ok", false)) and session.gold == 180, "app: retry keeper after gold fix succeeds (+80)")
-	# Ограничение 2B (до Save v3, документировано): v2-сейв сохраняет золото, но
-	# in-memory журнал наград/встреч сбрасывается при загрузке.
-	_check(session.save_progress(), "app: save_progress succeeds")
+	# Схема v3 (этап 3): журнал наград/встреч/предметов сохраняется и восстанавливается.
+	_check(session.save_progress(), "app: save_progress succeeds (v3)")
 	var saved_gold: int = session.gold
+	var raw_saved: Variant = JSON.parse_string(FileAccess.get_file_as_string(SESSION_SAVE))
+	_check(typeof(raw_saved) == TYPE_DICTIONARY and int((raw_saved as Dictionary).get("schema_version", 0)) == 3, "app: saved file schema_version 3")
 	var reloaded = GameSession.new(SESSION_SAVE)
 	reloaded.new_game_seed = NEW_GAME_SEED
 	reloaded.load_or_create()
-	_check(reloaded.gold == saved_gold, "app: v2 save persists gold including world rewards")
-	_check(not reloaded.world_reward_claimed("floors/floor_001/rewards/reward_guardian"), "app: 2B limitation - world reward ledger is in-memory until Save v3")
+	_check(reloaded.gold == saved_gold, "app: v3 save persists gold including world rewards")
+	_check(reloaded.world_reward_claimed("floors/floor_001/rewards/reward_guardian"), "app: v3 restores reward claims")
+	_check(not reloaded.world_reward_claimed("floors/floor_001/rewards/reward_corridors_chest"), "app: v3 keeps only actually claimed rewards (reset state)")
+	_check(reloaded.world_encounter_cleared("floors/floor_001/encounters/encounter_ruin_keeper"), "app: v3 restores encounter clears")
+	var restored_items: Dictionary = reloaded.get_world_items()
+	_check(restored_items.has("keeper_sigil") and not restored_items.has("blue_crystal"), "app: v3 restores world items")
+	var restored_flags: Dictionary = reloaded.get_exploration_state().get("flags", {})
+	_check(bool(restored_flags.get("guardian_defeated", false)) and bool(restored_flags.get("keeper_defeated_reward", false)), "app: v3 restores world flags (guardian/keeper reward)")
 
 # --- Часть 3: UI-поток -----------------------------------------------------------------
 
@@ -611,7 +618,8 @@ func _test_wide_ui_flow() -> void:
 	await process_frame
 	_check(game.gold == gold_before_repeat, "wide: repeat visit chest does not duplicate gold")
 	_check(game.session.world_reward_claimed("floors/floor_001/rewards/reward_corridors_chest"), "wide: session ledger keeps reward claim")
-	# Закрытие в меню и повторное открытие: исследование сбрасывается, журнал наград сессии — нет.
+	# Закрытие в меню и повторное открытие (этап 3): открывается сохранённая
+	# локация/комната/позиция (floor_001, коридоры у сундука), флаги/награды живы.
 	ws.back_button.pressed.emit()
 	await process_frame
 	await process_frame
@@ -620,8 +628,11 @@ func _test_wide_ui_flow() -> void:
 	game.world_toggle_button.pressed.emit()
 	await process_frame
 	await process_frame
-	_check(ws.is_open() and ws.current_world_id() == "camp_foothold", "wide: reopened camp")
-	_check(ws.service.position() == Vector2(368, 400) and not ws.service.has_flag("examined_gate"), "wide: exploration state fresh per visit (stage 3 persistence later)")
+	_check(ws.is_open() and ws.current_world_id() == "floor_001", "wide: reopened saved location floor_001 (%s)" % ws.current_world_id())
+	_check(ws.service.current_room_id() == "room_ruined_corridors", "wide: restored saved room (%s)" % ws.service.current_room_id())
+	_check(ws.room_label.text == "Разрушенные коридоры", "wide: restored room HUD (%s)" % ws.room_label.text)
+	_check(ws.service.position().distance_to(Vector2(112, 140)) < 0.01, "wide: restored saved position (%s)" % str(ws.service.position()))
+	_check(ws.service.has_flag("floor_001_completed") and ws.service.has_flag("opened_chest_corridors"), "wide: restored floor_001 flags across reopen")
 	_check(game.session.world_reward_claimed("floors/floor_001/rewards/reward_corridors_chest"), "wide: session reward ledger persists across visits")
 	game._unhandled_input(_key(KEY_ESCAPE, true))
 	await process_frame

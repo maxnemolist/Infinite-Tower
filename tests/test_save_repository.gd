@@ -4,6 +4,7 @@ const GameSession = preload("res://scripts/application/game_session.gd")
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 const SaveManagerScript = preload("res://scripts/core/save_manager.gd")
 const SaveRepository = preload("res://scripts/infrastructure/save_repository.gd")
+const SaveSeedPolicy = preload("res://scripts/infrastructure/seed_policy.gd")
 
 const TEST_DIR := "user://save_manager_tests"
 const TEST_PATH := "user://save_manager_tests/repository_test.json"
@@ -142,6 +143,9 @@ func _test_game_session_with_in_memory_repository() -> void:
 	_check(int(repository.store.get("guild_time", 0)) == 6, "in-memory: guild_time stored")
 	_check((repository.store.get("heroes", []) as Array).size() == 1, "in-memory: starter hero stored")
 	_check(bool(repository.store.get("solo_start", false)) and int(repository.store.get("starter_seed", 0)) == 424242, "in-memory: solo start fields stored")
+	_check(repository.store.has("exploration") and repository.store.has("narrative") and repository.store.has("npcs") and repository.store.has("presentation") and repository.store.has("content_version") and repository.store.has("world_seed"), "in-memory: v3 sections stored")
+	_check(int(repository.store.get("world_seed", 0)) == session.world_seed and int(repository.store.get("world_seed", 0)) > 0, "in-memory: world_seed stored")
+	_check(String(repository.store.get("content_version", "")).length() > 0, "in-memory: content_version stored")
 	_check(not FileAccess.file_exists(TEST_PATH), "in-memory: no disk save written")
 	_check(session.save_manager == null, "in-memory: custom repository clears stale save_manager")
 	repository.next_load_status = SaveRepository.LOAD_RECOVERED_FROM_BACKUP
@@ -150,6 +154,8 @@ func _test_game_session_with_in_memory_repository() -> void:
 	_check(int(loaded.floor_number) == 3 and int(loaded.gold) == 220 and int(loaded.guild_time) == 6, "in-memory: session loads from repository")
 	_check(loaded.heroes.size() == 1 and String(loaded.heroes[0].get("id", "")) == "magnus", "in-memory: authored starter loaded")
 	_check(loaded.solo_start and loaded.starter_seed == 424242, "in-memory: solo start flags loaded")
+	_check(int(loaded.world_seed) == session.world_seed, "in-memory: world_seed restored")
+	_check(String(loaded.get_exploration_state().get("location_ref", "")) == "floors/camp_foothold", "in-memory: exploration defaults restored")
 	_check(not loaded.load_notice.is_empty() and loaded.load_notice.contains("резервная копия"), "in-memory: recovered notice built from repository status")
 	# Legacy snapshot (5 content heroes, no solo_start/starter_seed) loads as before.
 	var legacy_repository = InMemoryRepository.new()
@@ -166,6 +172,8 @@ func _test_game_session_with_in_memory_repository() -> void:
 	_check(not legacy.solo_start and legacy.starter_seed == 0, "in-memory legacy: not a solo start")
 	_check(int(legacy.floor_number) == 2 and int(legacy.gold) == 130, "in-memory legacy: progress restored")
 	_check(not legacy.is_guild_locked(), "in-memory legacy: guild never locked")
+	_check(legacy.world_seed == SaveSeedPolicy.world_seed_from_starter(0), "in-memory legacy: world_seed derived from starter_seed")
+	_check(String(legacy.get_exploration_state().get("location_ref", "")) == "floors/camp_foothold", "in-memory legacy: exploration default camp")
 	var failing = GameSession.new(TEST_PATH, SaveRepository.new())
 	_check(not failing.save_progress(), "in-memory: failing repository propagates false")
 	_check(not failing.save_repository.last_save_error.is_empty(), "in-memory: failing repository exposes error")

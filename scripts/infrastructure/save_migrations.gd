@@ -1,6 +1,10 @@
 extends RefCounted
 
-const LATEST_SCHEMA_VERSION := 2
+const SeedPolicy = preload("res://scripts/infrastructure/seed_policy.gd")
+
+const LATEST_SCHEMA_VERSION := 3
+const DEFAULT_CONTENT_VERSION := "0.0.0"
+const DEFAULT_LOCATION_REF := "floors/camp_foothold"
 
 # Shared numeric guard: integral values in int32 range (JSON numbers arrive as float or int).
 static func is_integral_int32(value: Variant) -> bool:
@@ -11,6 +15,41 @@ static func is_integral_int32(value: Variant) -> bool:
 		var number := float(value)
 		return is_finite(number) and number == floor(number) and number >= -2147483648.0 and number <= 2147483647.0
 	return false
+
+## Дефолтные секции схемы v3 (этап 3; docs/SAVE_SYSTEM_V3.md).
+## Возвращают новые словари без разделяемых ссылок.
+static func default_exploration_state() -> Dictionary:
+	return {
+		"location_ref": DEFAULT_LOCATION_REF,
+		"room_ref": "",
+		"position": {"x": 0.0, "y": 0.0},
+		"facing": "down",
+		"leader_hero_id": "",
+		"visited_locations": [],
+		"rooms": {},
+		"objects": {},
+		"encounters_done": [],
+		"flags": {},
+		"discovered": {},
+		"triggers": {},
+		"encounters": {},
+		"reward_claims": {},
+		"world_items": {}
+	}
+
+static func default_narrative_state() -> Dictionary:
+	return {"flags": {}, "seen": [], "codex": [], "arc": "", "hero_beats": {}}
+
+static func default_presentation_state() -> Dictionary:
+	return {"visual_costumes": {}, "locale": "ru", "settings": {}}
+
+## world_seed для миграции 2→3: детерминированно выводится из starter_seed
+## (в v2 world_seed хранился неявно через SeedPolicy.world_seed_from_starter).
+static func default_world_seed_for(starter_seed: Variant) -> int:
+	var seed_value := 0
+	if is_integral_int32(starter_seed) and int(starter_seed) > 0:
+		seed_value = int(starter_seed)
+	return SeedPolicy.world_seed_from_starter(seed_value)
 
 # Migrates a raw save root to the latest schema version on a deep copy (input is not mutated).
 # A missing schema_version is treated as legacy version 0. Future/unknown versions are rejected
@@ -46,7 +85,7 @@ func _detect_schema_version(root: Dictionary) -> Variant:
 		return null
 	return int(value)
 
-func _apply_step(from_version: int, _root: Dictionary) -> Dictionary:
+func _apply_step(from_version: int, root: Dictionary) -> Dictionary:
 	match from_version:
 		0:
 			# Legacy saves without schema_version are normalized to v1 defaults by SaveManager.
@@ -57,4 +96,24 @@ func _apply_step(from_version: int, _root: Dictionary) -> Dictionary:
 			# and optional hero fields (generation_seed/appearance). Legacy v1 saves without them
 			# stay valid (defaults); SaveManager validates each field only when present.
 			return {"ok": true, "error": "", "step": "1->2"}
+		2:
+			# Schema v3 (этап 3): аддитивные секции content_version/world_seed/exploration/
+			# narrative/npcs/presentation. Существующие поля не изменяются; добавляются
+			# только дефолты отсутствующих секций (world_seed выводится из starter_seed).
+			_migrate_2_to_3(root)
+			return {"ok": true, "error": "", "step": "2->3"}
 	return {"ok": false, "error": "нет миграции для schema_version: %d" % from_version, "step": ""}
+
+func _migrate_2_to_3(root: Dictionary) -> void:
+	if not root.has("content_version"):
+		root["content_version"] = DEFAULT_CONTENT_VERSION
+	if not root.has("world_seed"):
+		root["world_seed"] = default_world_seed_for(root.get("starter_seed", 0))
+	if not root.has("exploration"):
+		root["exploration"] = default_exploration_state()
+	if not root.has("narrative"):
+		root["narrative"] = default_narrative_state()
+	if not root.has("npcs"):
+		root["npcs"] = {}
+	if not root.has("presentation"):
+		root["presentation"] = default_presentation_state()

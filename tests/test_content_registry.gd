@@ -468,6 +468,7 @@ func _test_manifest_validation_edge_cases() -> void:
 		{"manifest": {"schema_version": 1, "content_version": "1.0.0", "kinds": "heroes"}, "code": "bad_type", "label": "kinds not array"},
 		{"manifest": {"schema_version": 1, "content_version": "1.0.0", "kinds": ["Bad-Kind"]}, "code": "bad_id", "label": "invalid kind slug"},
 		{"manifest": {"schema_version": 1, "content_version": ""}, "code": "bad_type", "label": "empty content_version"},
+		{"manifest": {"schema_version": 1, "content_version": "x".repeat(33)}, "code": "bad_value", "label": "content_version too long"},
 		{"manifest": {"schema_version": 1, "content_version": 5}, "code": "bad_type", "label": "non-string content_version"},
 		{"manifest": {"content_version": "1.0.0"}, "code": "missing_field", "label": "missing manifest schema_version"}
 	]

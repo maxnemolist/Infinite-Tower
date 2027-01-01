@@ -186,6 +186,144 @@ func snapshot_state() -> Dictionary:
 		"encounters": _encounter_states.duplicate(true),
 	}
 
+## Восстанавливает состояние исследования из сохранённой секции `exploration`
+## схемы v3 (этап 3) для текущей локации `_model.floor_id`. Применяются только
+## записи этой локации (ключи `floors/<floor_id>/...`); флаги мира общие.
+## Неизвестные id контента сохраняются как есть (структурная валидация — SaveManager).
+## Комната/позиция восстанавливаются вызывающим слоем через restore_position/enter_room.
+## Возвращает {ok, reason, restored:{flags,rooms,objects,encounters,triggers,discovered,npcs}}.
+func restore_persisted_state(state: Dictionary, npc_states: Dictionary = {}) -> Dictionary:
+	var floor_id := String(_model.get("floor_id", "")).strip_edges()
+	if floor_id.is_empty():
+		return {"ok": false, "reason": "no_location", "restored": {}}
+	var floor_ref := "floors/%s" % floor_id
+	var restored := {"flags": 0, "rooms": 0, "objects": 0, "encounters": 0, "triggers": 0, "discovered": 0, "npcs": 0}
+	var raw_flags: Variant = state.get("flags", {})
+	if typeof(raw_flags) == TYPE_DICTIONARY:
+		for raw_flag in (raw_flags as Dictionary).keys():
+			if typeof((raw_flags as Dictionary)[raw_flag]) == TYPE_BOOL and bool((raw_flags as Dictionary)[raw_flag]):
+				var flag_text := String(raw_flag).strip_edges()
+				if not flag_text.is_empty():
+					_flags[flag_text] = true
+					restored["flags"] = int(restored["flags"]) + 1
+	var rooms_prefix := floor_ref + "/rooms/"
+	var raw_rooms: Variant = state.get("rooms", {})
+	if typeof(raw_rooms) == TYPE_DICTIONARY:
+		for raw_ref in (raw_rooms as Dictionary).keys():
+			var room_ref := String(raw_ref).strip_edges()
+			if not room_ref.begins_with(rooms_prefix):
+				continue
+			var room_id := room_ref.substr(rooms_prefix.length())
+			if room_id.is_empty():
+				continue
+			var raw_entry: Variant = (raw_rooms as Dictionary)[raw_ref]
+			var visited := true
+			var cleared := false
+			if typeof(raw_entry) == TYPE_DICTIONARY:
+				visited = bool((raw_entry as Dictionary).get("visited", true))
+				cleared = bool((raw_entry as Dictionary).get("cleared", false))
+			_room_states[room_id] = {"visited": visited, "cleared": cleared}
+			if visited:
+				_visited_rooms[room_id] = true
+			restored["rooms"] = int(restored["rooms"]) + 1
+	var objects_prefix := floor_ref + "/objects/"
+	var raw_objects: Variant = state.get("objects", {})
+	if typeof(raw_objects) == TYPE_DICTIONARY:
+		for raw_ref in (raw_objects as Dictionary).keys():
+			var persistence_id := String(raw_ref).strip_edges()
+			if not persistence_id.begins_with(objects_prefix):
+				continue
+			var raw_object_entry: Variant = (raw_objects as Dictionary)[raw_ref]
+			if typeof(raw_object_entry) != TYPE_DICTIONARY:
+				continue
+			var object_entry: Dictionary = raw_object_entry
+			var interactions := maxi(0, int(object_entry.get("interactions", 0)))
+			var object_state := String(object_entry.get("state", "")).strip_edges()
+			_object_states[persistence_id] = {"state": object_state, "interactions": interactions}
+			_interaction_counts[persistence_id] = interactions
+			restored["objects"] = int(restored["objects"]) + 1
+	var encounters_prefix := floor_ref + "/encounters/"
+	var raw_encounters: Variant = state.get("encounters", {})
+	if typeof(raw_encounters) == TYPE_DICTIONARY:
+		for raw_ref in (raw_encounters as Dictionary).keys():
+			var encounter_ref := String(raw_ref).strip_edges()
+			if not encounter_ref.begins_with(encounters_prefix):
+				continue
+			var encounter_id := encounter_ref.substr(encounters_prefix.length())
+			if encounter_id.is_empty():
+				continue
+			var raw_encounter_entry: Variant = (raw_encounters as Dictionary)[raw_ref]
+			if typeof(raw_encounter_entry) != TYPE_DICTIONARY:
+				continue
+			var encounter_entry: Dictionary = raw_encounter_entry
+			var state_entry := {
+				"triggered": bool(encounter_entry.get("triggered", false)),
+				"cleared": bool(encounter_entry.get("cleared", false))
+			}
+			var trigger_ref := String(encounter_entry.get("trigger_ref", "")).strip_edges()
+			if not trigger_ref.is_empty():
+				state_entry["trigger_ref"] = trigger_ref
+			_encounter_states[encounter_id] = state_entry
+			restored["encounters"] = int(restored["encounters"]) + 1
+	# Журнал очищенных встреч (encounters_done) — источник истины для cleared,
+	# даже если запись в карте encounters отсутствует/неполная (структурный сейв).
+	var raw_encounters_done: Variant = state.get("encounters_done", [])
+	if typeof(raw_encounters_done) == TYPE_ARRAY:
+		for raw_done_ref in (raw_encounters_done as Array):
+			var done_ref := String(raw_done_ref).strip_edges()
+			if not done_ref.begins_with(encounters_prefix):
+				continue
+			var done_id := done_ref.substr(encounters_prefix.length())
+			if done_id.is_empty():
+				continue
+			var done_entry: Dictionary = {}
+			if typeof(_encounter_states.get(done_id, null)) == TYPE_DICTIONARY:
+				done_entry = (_encounter_states[done_id] as Dictionary).duplicate(true)
+			done_entry["triggered"] = true
+			done_entry["cleared"] = true
+			_encounter_states[done_id] = done_entry
+	var triggers_prefix := floor_ref + "/triggers/"
+	var raw_triggers: Variant = state.get("triggers", {})
+	if typeof(raw_triggers) == TYPE_DICTIONARY:
+		for raw_ref in (raw_triggers as Dictionary).keys():
+			var trigger_ref_key := String(raw_ref).strip_edges()
+			if not trigger_ref_key.begins_with(triggers_prefix):
+				continue
+			var trigger_id := trigger_ref_key.substr(triggers_prefix.length())
+			if trigger_id.is_empty():
+				continue
+			if typeof((raw_triggers as Dictionary)[raw_ref]) == TYPE_BOOL and bool((raw_triggers as Dictionary)[raw_ref]):
+				_triggered_triggers[trigger_id] = true
+				restored["triggers"] = int(restored["triggers"]) + 1
+	var raw_discovered: Variant = state.get("discovered", {})
+	if typeof(raw_discovered) == TYPE_DICTIONARY:
+		for raw_ref in (raw_discovered as Dictionary).keys():
+			var discovered_ref := String(raw_ref).strip_edges()
+			if not discovered_ref.begins_with(rooms_prefix):
+				continue
+			if typeof((raw_discovered as Dictionary)[raw_ref]) == TYPE_BOOL and bool((raw_discovered as Dictionary)[raw_ref]):
+				_discovered[discovered_ref] = true
+				restored["discovered"] = int(restored["discovered"]) + 1
+	var npcs_prefix := floor_ref + "/npcs/"
+	if typeof(npc_states) == TYPE_DICTIONARY:
+		for raw_npc_ref in (npc_states as Dictionary).keys():
+			var npc_persistence_id := String(raw_npc_ref).strip_edges()
+			if not npc_persistence_id.begins_with(npcs_prefix):
+				continue
+			var raw_npc_entry: Variant = (npc_states as Dictionary)[raw_npc_ref]
+			if typeof(raw_npc_entry) != TYPE_DICTIONARY:
+				continue
+			var npc_entry: Dictionary = raw_npc_entry
+			var met := bool(npc_entry.get("met", false))
+			var talk_count := maxi(0, int(npc_entry.get("talk_count", 0)))
+			if not met and talk_count == 0:
+				continue
+			var count := talk_count if talk_count > 0 else 1
+			_interaction_counts[npc_persistence_id] = count
+			_object_states[npc_persistence_id] = {"state": "used", "interactions": count}
+			restored["npcs"] = int(restored["npcs"]) + 1
+	return {"ok": true, "reason": "", "restored": restored}
+
 ## Вход в комнату и постановка на точку спавна. Пустой spawn_id — первый спавн комнаты.
 func enter_room(room_id: String, spawn_id: String = "") -> Dictionary:
 	var rooms: Dictionary = _model.get("rooms", {})

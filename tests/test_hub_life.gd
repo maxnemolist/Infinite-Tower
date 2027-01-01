@@ -666,7 +666,7 @@ func _test_history_and_persistence() -> void:
 	# Совместимость сохранения: новые поля не меняют схему и не пишутся в сейв.
 	_check(session.save_progress(), "persistence: save succeeds")
 	var saved: Dictionary = _load_json(SAVE_PATH)
-	_check(int(saved.get("schema_version", 0)) == 2, "persistence: schema stays v2")
+	_check(int(saved.get("schema_version", 0)) == 3, "persistence: schema v3")
 	_check(not saved.has("hub_events"), "persistence: no new save fields required")
 	_check(not saved.has("schedule"), "persistence: schedule is not persisted")
 	_check((saved.get("residents", []) as Array).size() == 2, "persistence: residents saved")

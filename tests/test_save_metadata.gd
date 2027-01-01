@@ -1,6 +1,7 @@
 extends SceneTree
 
 const SaveManagerScript = preload("res://scripts/core/save_manager.gd")
+const SaveMigrations = preload("res://scripts/infrastructure/save_migrations.gd")
 
 const TEST_DIR := "user://save_manager_tests"
 const TEST_PATH := "user://save_manager_tests/save_metadata.json"
@@ -66,7 +67,13 @@ func _payload_with_schema(schema_value: Variant) -> Dictionary:
 		"schema_version": schema_value,
 		"heroes": _make_state()["heroes"],
 		"floor": 2,
-		"gold": 150
+		"gold": 150,
+		"content_version": SaveMigrations.DEFAULT_CONTENT_VERSION,
+		"world_seed": 20260101,
+		"exploration": SaveMigrations.default_exploration_state(),
+		"narrative": SaveMigrations.default_narrative_state(),
+		"npcs": {},
+		"presentation": SaveMigrations.default_presentation_state()
 	}
 
 func _make_state() -> Dictionary:
@@ -95,7 +102,7 @@ func _test_new_save_has_metadata() -> void:
 	_check(manager.save_game(_make_state()), "new save: saved")
 	var loaded: Dictionary = manager.load_game()
 	_check(manager.last_load_status == SaveManagerScript.LOAD_OK, "new save: loads OK")
-	_check(int(loaded.get("schema_version", 0)) == 2, "new save: schema_version 2")
+	_check(int(loaded.get("schema_version", 0)) == 3, "new save: schema_version 3")
 	_check(String(loaded.get("profile_id", "")) == "local-profile", "new save: default profile_id")
 	_check(String(loaded.get("client_id", "")) == "client-test", "new save: client_id from constructor")
 	_check(int(loaded.get("revision", 0)) == 1, "new save: revision 1")
@@ -104,6 +111,9 @@ func _test_new_save_has_metadata() -> void:
 	_check(not String(loaded.get("updated_at", "")).is_empty(), "new save: updated_at set")
 	_check(manager.revision == 1 and manager.profile_id == "local-profile", "new save: manager tracks metadata")
 	_check(manager.client_id == "client-test", "new save: manager tracks client_id")
+	_check(String(loaded.get("content_version", "")) == SaveMigrations.DEFAULT_CONTENT_VERSION, "new save: v3 content_version default")
+	_check(typeof(loaded.get("world_seed", null)) == TYPE_INT and int(loaded.get("world_seed", 0)) > 0, "new save: v3 world_seed present")
+	_check(loaded.has("exploration") and loaded.has("narrative") and loaded.has("npcs") and loaded.has("presentation"), "new save: v3 sections present")
 
 func _test_revision_increments_and_backup() -> void:
 	_cleanup()
@@ -169,7 +179,7 @@ func _test_legacy_v1_without_metadata_loads_and_migrates() -> void:
 	var loaded: Dictionary = manager.load_game()
 	_check(manager.last_load_status == SaveManagerScript.LOAD_OK, "legacy: loads OK")
 	_check(int(loaded.get("floor", 0)) == 2 and int(loaded.get("gold", 0)) == 150, "legacy: game state preserved")
-	_check(int(loaded.get("schema_version", 0)) == 2, "legacy: default schema_version 2")
+	_check(int(loaded.get("schema_version", 0)) == 3, "legacy: default schema_version 3")
 	_check(int(loaded.get("revision", -1)) == 0, "legacy: default revision 0")
 	_check(String(loaded.get("profile_id", "")) == "local-profile", "legacy: default profile_id")
 	_check(String(loaded.get("operation_id", "x")).is_empty(), "legacy: empty operation_id")
@@ -197,10 +207,10 @@ func _test_schema_zero_is_migrated() -> void:
 	var manager = SaveManagerScript.new(TEST_PATH)
 	var loaded: Dictionary = manager.load_game()
 	_check(manager.last_load_status == SaveManagerScript.LOAD_OK, "schema 0: loads via migration")
-	_check(int(loaded.get("schema_version", 0)) == 2, "schema 0: migrated to schema 2")
+	_check(int(loaded.get("schema_version", 0)) == 3, "schema 0: migrated to schema 3")
 	_check(int(loaded.get("floor", 0)) == 2 and int(loaded.get("gold", 0)) == 150, "schema 0: game state preserved")
 	_check(manager.save_game({"heroes": loaded["heroes"], "floor": loaded["floor"], "gold": loaded["gold"]}), "schema 0: save after migration succeeds")
-	_check(int(manager.load_game().get("schema_version", 0)) == 2, "schema 0: reload keeps schema 2")
+	_check(int(manager.load_game().get("schema_version", 0)) == 3, "schema 0: reload keeps schema 3")
 	_cleanup()
 
 func _test_schema_zero_backup_recovered() -> void:
@@ -212,7 +222,7 @@ func _test_schema_zero_backup_recovered() -> void:
 	var manager = SaveManagerScript.new(TEST_PATH)
 	var loaded: Dictionary = manager.load_game()
 	_check(manager.last_load_status == SaveManagerScript.LOAD_RECOVERED_FROM_BACKUP, "schema 0 backup: recovered from backup")
-	_check(int(loaded.get("schema_version", 0)) == 2, "schema 0 backup: migrated to schema 2")
+	_check(int(loaded.get("schema_version", 0)) == 3, "schema 0 backup: migrated to schema 3")
 	_check(int(loaded.get("floor", 0)) == 2 and int(loaded.get("gold", 0)) == 150, "schema 0 backup: game state preserved")
 	_cleanup()
 
@@ -221,12 +231,12 @@ func _test_future_schema_version_is_unsupported() -> void:
 	var manager = SaveManagerScript.new(TEST_PATH)
 	_check(manager.save_game(_make_state()), "future schema: first save succeeds")
 	_check(manager.save_game(_make_state()), "future schema: second save creates backup")
-	if not _write_raw(JSON.stringify(_payload_with_schema(3))):
+	if not _write_raw(JSON.stringify(_payload_with_schema(4))):
 		return
 	var loaded: Dictionary = manager.load_game()
 	_check(loaded.is_empty(), "future schema: load returns empty")
 	_check(manager.last_load_status == SaveManagerScript.LOAD_UNSUPPORTED_VERSION, "future schema: UNSUPPORTED_VERSION status")
-	_check(manager.last_found_version == 3, "future schema: found version reported")
+	_check(manager.last_found_version == 4, "future schema: found version reported")
 	_check(not manager.last_archived_path.is_empty() and FileAccess.file_exists(manager.last_archived_path), "future schema: future save archived")
 	_check(FileAccess.file_exists(TEST_PATH + ".bak"), "future schema: backup is not auto-loaded or deleted")
 	_check(not FileAccess.file_exists(TEST_PATH), "future schema: primary moved to archive")
@@ -241,7 +251,8 @@ func _test_schema_version_edge_cases_through_manager() -> void:
 		{"name": "null", "value": null, "status": SaveManagerScript.LOAD_INVALID_STRUCTURE},
 		{"name": "float 0.0", "value": 0.0, "status": SaveManagerScript.LOAD_OK},
 		{"name": "float 1.0", "value": 1.0, "status": SaveManagerScript.LOAD_OK},
-		{"name": "float 2.0", "value": 2.0, "status": SaveManagerScript.LOAD_OK}
+		{"name": "float 2.0", "value": 2.0, "status": SaveManagerScript.LOAD_OK},
+		{"name": "float 3.0", "value": 3.0, "status": SaveManagerScript.LOAD_OK}
 	]
 	for test_case in cases:
 		_cleanup()
@@ -253,7 +264,7 @@ func _test_schema_version_edge_cases_through_manager() -> void:
 		var expected_status := int(test_case["status"])
 		_check(manager.last_load_status == expected_status, "schema edge (%s): expected status" % case_name)
 		if expected_status == SaveManagerScript.LOAD_OK:
-			_check(int(loaded.get("schema_version", 0)) == 2 and typeof(loaded.get("schema_version")) == TYPE_INT, "schema edge (%s): normalized schema_version 2" % case_name)
+			_check(int(loaded.get("schema_version", 0)) == 3 and typeof(loaded.get("schema_version")) == TYPE_INT, "schema edge (%s): normalized schema_version 3" % case_name)
 			_check(int(loaded.get("floor", 0)) == 2 and int(loaded.get("gold", 0)) == 150, "schema edge (%s): state preserved" % case_name)
 		else:
 			_check(loaded.is_empty(), "schema edge (%s): empty result" % case_name)

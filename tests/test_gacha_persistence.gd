@@ -205,6 +205,8 @@ func _test_save_roundtrip_and_legacy_compat() -> void:
 	var manager = SaveManagerScript.new(TEST_PATH)
 	var loaded: Dictionary = manager.load_game()
 	_check(manager.last_load_status == SaveManagerScript.LOAD_OK, "roundtrip: save loads OK")
+	_check(int(loaded.get("schema_version", 0)) == 3, "roundtrip: schema_version 3")
+	_check(String((loaded.get("exploration", {}) as Dictionary).get("location_ref", "")) == "floors/camp_foothold", "roundtrip: exploration section default present")
 	_check(bool(loaded.get("solo_start", true)) == false and int(loaded.get("starter_seed", -1)) == 0, "roundtrip: legacy payload keeps solo_start false and starter_seed 0")
 	_check(typeof(loaded.get("reserve", null)) == TYPE_ARRAY and typeof(loaded.get("gacha", null)) == TYPE_DICTIONARY, "roundtrip: reserve and gacha persisted")
 	_check((loaded.get("reserve", []) as Array).size() == session.reserve.size(), "roundtrip: reserve size persisted")

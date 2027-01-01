@@ -87,6 +87,8 @@ func _test_content_hero_life_roundtrip() -> void:
 	_check(manager.save_game({"heroes": party, "floor": 2, "gold": 140}), "roundtrip: save succeeds")
 	var loaded: Dictionary = manager.load_game()
 	_check(manager.last_load_status == SaveManagerScript.LOAD_OK, "roundtrip: load OK")
+	_check(int(loaded.get("schema_version", 0)) == 3, "roundtrip: schema_version 3")
+	_check(String((loaded.get("exploration", {}) as Dictionary).get("location_ref", "")) == "floors/camp_foothold", "roundtrip: exploration section default present")
 	var loaded_heroes: Array = loaded.get("heroes", [])
 	_check(loaded_heroes.size() == 5, "roundtrip: hero count preserved")
 	if loaded_heroes.size() == 5:

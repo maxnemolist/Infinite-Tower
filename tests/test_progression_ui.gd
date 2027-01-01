@@ -109,7 +109,7 @@ func _test_ui() -> void:
 	var manager = SaveManagerScript.new(SAVE_PATH)
 	var saved: Dictionary = manager.load_game()
 	_check(manager.last_load_status == SaveManagerScript.LOAD_OK, "ui: saved progress loads")
-	_check(int(saved.get("schema_version", 0)) == 2, "ui: saved schema 2")
+	_check(int(saved.get("schema_version", 0)) == 3, "ui: saved schema 3")
 	var saved_heroes: Array = saved.get("heroes", [])
 	_check(saved_heroes.size() == 5 and int((saved_heroes[0] as Dictionary).get("level", 0)) == 5 and int((saved_heroes[0] as Dictionary).get("xp", 0)) == 6500, "ui: saved hero level and xp")
 	_check(saved_heroes.size() == 5 and int((saved_heroes[0] as Dictionary).get("hp", 0)) == 169 and int((saved_heroes[0] as Dictionary).get("max_hp", 0)) == 169 and int((saved_heroes[0] as Dictionary).get("attack", 0)) == 26 and int((saved_heroes[0] as Dictionary).get("defense", 0)) == 10, "ui: saved warrior combat stats grown")

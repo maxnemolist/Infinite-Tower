@@ -229,6 +229,9 @@ func _test_wide_flow() -> void:
 	_check(ws.dialogue_text().contains("Магнус"), "wide: gatekeeper dialogue (%s)" % ws.dialogue_text())
 	_check(ws.service.has_flag("met_gatekeeper"), "wide: met_gatekeeper flag")
 	_check(_has_event(events, "npc", "id", "npc_gatekeeper"), "wide: npc_talked event published")
+	var npc_state: Dictionary = game.session.get_npcs_state()
+	_check(npc_state.has("floors/camp_foothold/npcs/npc_gatekeeper") and bool((npc_state["floors/camp_foothold/npcs/npc_gatekeeper"] as Dictionary).get("met", false)), "wide: npcs section updated on gatekeeper talk")
+	var saved_position: Vector2 = ws.service.position()
 	# Возврат в меню кнопкой «Назад».
 	ws.back_button.pressed.emit()
 	await process_frame
@@ -265,12 +268,15 @@ func _test_wide_flow() -> void:
 	game.hub_toggle_button.pressed.emit()
 	await process_frame
 	_check(not game.view.is_hub_visible(), "wide: hub closes")
-	# Повторное открытие и выход по Escape; состояние мира новое (in-memory, этап 3 — сохранение).
+	# Повторное открытие (этап 3): сохранённая в сессии комната/позиция/флаги
+	# исследования восстанавливаются; выход по Escape.
 	game.world_toggle_button.pressed.emit()
 	await process_frame
 	await process_frame
 	_check(ws.is_open() and game.screen_stack.current_id() == "world", "wide: world reopens")
-	_check(ws.service.position() == Vector2(368, 400) and not ws.service.has_flag("rested_at_campfire"), "wide: exploration state fresh in-memory per visit (stage 3 persistence later)")
+	_check(ws.current_world_id() == "camp_foothold" and ws.service.current_room_id() == "room_gate_path", "wide: reopen restores saved room (%s/%s)" % [ws.current_world_id(), ws.service.current_room_id()])
+	_check(ws.service.has_flag("rested_at_campfire") and ws.service.has_flag("met_gatekeeper"), "wide: reopen restores exploration flags")
+	_check(ws.service.position().distance_to(saved_position) < 0.01, "wide: reopen restores saved position (%s vs %s)" % [str(ws.service.position()), str(saved_position)])
 	game._unhandled_input(_key(KEY_ESCAPE, true))
 	await process_frame
 	await process_frame

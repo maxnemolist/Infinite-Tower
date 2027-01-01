@@ -297,6 +297,8 @@ func _test_legacy_saves() -> void:
 	var manager = SaveManagerScript.new(TEST_PATH)
 	var saved: Dictionary = manager.load_game()
 	_check(manager.last_load_status == SaveManagerScript.LOAD_OK, "legacy: re-saved file is valid")
+	_check(int(saved.get("schema_version", 0)) == 3, "legacy: re-saved file schema 3")
+	_check(saved.has("exploration") and saved.has("narrative") and saved.has("presentation"), "legacy: re-saved file has v3 sections")
 	_check(saved.has("missions") and ((saved["missions"] as Dictionary).get("progress", {}) as Dictionary).is_empty(), "legacy: re-saved file stores default missions")
 
 func _test_battle_progress() -> void:
