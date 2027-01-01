@@ -20,12 +20,23 @@ signal encounter_requested(payload: Dictionary)
 signal reward_requested(reward_ref: String, context: Dictionary)
 # Этап 7a: взаимодействие с точкой пространственного хаба (объект с hub_location_id).
 signal hub_location_requested(location_id: String, context: Dictionary)
+# Этап N1: отзыв отряда из экспедиции (кнопка наблюдателя/клавиша R).
+signal withdraw_requested
 
 const PixelScale = preload("res://scripts/presentation/world/pixel_scale.gd")
 const ExplorationService = preload("res://scripts/domain/exploration/exploration_service.gd")
+const ExpeditionDirector = preload("res://scripts/domain/exploration/expedition_director.gd")
 const PlayerController = preload("res://scripts/presentation/world/player_controller.gd")
 const WorldTouchControls = preload("res://scripts/presentation/ui/world_touch_controls.gd")
+const ExpeditionHud = preload("res://scripts/presentation/ui/expedition_hud.gd")
 const UiTheme = preload("res://scripts/presentation/ui/ui_theme.gd")
+
+const CONTROL_MODE_OBSERVER := "observer"
+const CONTROL_MODE_MANUAL := "manual"
+const OBSERVER_FIXED_DT := 1.0 / 60.0
+const OBSERVER_MAX_STEPS_PER_FRAME := 12
+const OBSERVER_SPEEDS := [1.0, 2.0, 4.0]
+const OBSERVER_DIALOGUE_SECONDS := 0.9
 
 const BACKDROP_COLOR := Color("070b12")
 const HUD_MARGIN := 16.0
@@ -50,6 +61,17 @@ var dialogue_panel: PanelContainer
 var dialogue_label: Label
 var back_button: Button
 var touch_controls: WorldTouchControls
+# Этап N1: наблюдатель/автономная экспедиция (observer по умолчанию; manual — debug/legacy).
+var observer_hud: ExpeditionHud
+var control_mode := CONTROL_MODE_OBSERVER
+var director = null
+var observer_paused := false
+var observer_speed_multiplier := 1.0
+var _observer_accum := 0.0
+var _observer_dialogue_timer := 0.0
+var _control_mode_explicit := false
+var _observer_status_cache := ""
+var _observer_room_id := ""
 
 var service = null
 var controller = null
@@ -174,6 +196,14 @@ func _build_ui() -> void:
 	add_child(touch_controls)
 	touch_controls.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
+	# Этап N1: HUD наблюдателя (пауза/скорость/приоритет/отзыв); в manual скрыт.
+	observer_hud = ExpeditionHud.new()
+	add_child(observer_hud)
+	observer_hud.pause_pressed.connect(func() -> void: toggle_observer_pause())
+	observer_hud.speed_pressed.connect(func() -> void: cycle_observer_speed())
+	observer_hud.priority_pressed.connect(func() -> void: cycle_priority())
+	observer_hud.withdraw_pressed.connect(func() -> void: withdraw_expedition())
+
 func _on_resized() -> void:
 	_layout()
 
@@ -219,9 +249,23 @@ func enable_touch_controls(enabled: bool) -> void:
 func _sync_touch_controls_visibility() -> void:
 	if touch_controls == null:
 		return
-	touch_controls.visible = touch_controls.is_touch_enabled() and not _paused
-	if _paused:
+	var manual_mode := control_mode == CONTROL_MODE_MANUAL
+	touch_controls.visible = touch_controls.is_touch_enabled() and not _paused and manual_mode
+	if _paused or not manual_mode:
 		touch_controls.reset_state()
+	_sync_observer_hud()
+
+## Видимость/раскладка HUD наблюдателя: только в observer-режиме и не на паузе
+## (бой/панель/диалог скрывают HUD, после закрытия — снова виден).
+func _sync_observer_hud() -> void:
+	if observer_hud == null:
+		return
+	var dialogue_open := dialogue_panel != null and dialogue_panel.visible
+	var show := is_open() and control_mode == CONTROL_MODE_OBSERVER and not _paused and not dialogue_open
+	observer_hud.visible = show
+	if show:
+		observer_hud.layout(size)
+		_update_observer_hud(true)
 
 func touch_enabled() -> bool:
 	return touch_controls.is_touch_enabled()
@@ -263,7 +307,21 @@ func resume_after_battle(notice_text: String) -> void:
 	room_label.text = String(room.get("title", ""))
 	_hide_dialogue()
 	_refresh_prompt()
+	if director != null:
+		director.notify_world_changed("battle_resumed")
+		_observer_accum = 0.0
+		_update_observer_hud(true)
 	append_notice(notice_text)
+
+## Этап N1: итог боя из мира для ИИ экспедиции (поражение -> встреча не
+## повторяется автоматически; победа -> пересчёт целей).
+func notify_battle_outcome(result: Dictionary) -> void:
+	if director == null:
+		return
+	var encounter_id := String(result.get("encounter_id", "")).strip_edges()
+	var victory := bool(result.get("victory", false))
+	director.notify_battle_outcome(encounter_id, victory)
+	_update_observer_hud(true)
 
 func current_world_id() -> String:
 	return _world_id
@@ -271,6 +329,14 @@ func current_world_id() -> String:
 func open_world(context: Dictionary) -> bool:
 	last_error = ""
 	_paused = false
+	_observer_accum = 0.0
+	_observer_dialogue_timer = 0.0
+	observer_paused = false
+	observer_speed_multiplier = 1.0
+	# Этап N1: режим мира — observer (по умолчанию) или manual (debug/legacy).
+	if not _control_mode_explicit:
+		var requested_mode := String(context.get("control_mode", CONTROL_MODE_OBSERVER)).strip_edges()
+		control_mode = CONTROL_MODE_MANUAL if requested_mode == CONTROL_MODE_MANUAL else CONTROL_MODE_OBSERVER
 	var model: Dictionary = context.get("model", {}) if typeof(context.get("model", {})) == TYPE_DICTIONARY else {}
 	if model.is_empty():
 		last_error = "world_model_unavailable"
@@ -329,6 +395,7 @@ func open_world(context: Dictionary) -> bool:
 		input_adapter.reset_world_state()
 		input_adapter.set_world_active(true)
 	touch_controls.reset_state()
+	_setup_director(context)
 	if back_button != null:
 		back_button.disabled = false
 	_sync_touch_controls_visibility()
@@ -348,8 +415,10 @@ func open_world(context: Dictionary) -> bool:
 	visible = true
 	set_process(true)
 	_enter_current_room(true)
+	_observer_room_id = service.current_room_id()
 	_update_hud()
 	_layout()
+	_update_observer_hud(true)
 	_publish("world_opened", {"world_id": _world_id})
 	world_opened.emit(_world_id)
 	return true
@@ -375,6 +444,7 @@ func close_world() -> void:
 	world_scene = null
 	controller = null
 	service = null
+	director = null
 	world_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	dialogue_panel.visible = false
 	dialogue_label.text = ""
@@ -385,6 +455,15 @@ func close_world() -> void:
 	_last_room_ref = ""
 	_last_spawn_id = ""
 	_last_blocked_exit = ""
+	_control_mode_explicit = false
+	observer_paused = false
+	observer_speed_multiplier = 1.0
+	_observer_accum = 0.0
+	_observer_dialogue_timer = 0.0
+	_observer_status_cache = ""
+	_observer_room_id = ""
+	if observer_hud != null:
+		observer_hud.visible = false
 	if not closing_id.is_empty():
 		_publish("world_closed", {"world_id": closing_id})
 		world_closed.emit(closing_id)
@@ -393,9 +472,270 @@ func close_world() -> void:
 func _process(delta: float) -> void:
 	if _paused or service == null or controller == null:
 		return
-	var result: Dictionary = controller.update(delta)
-	handle_move_result(result)
-	_refresh_prompt()
+	if not is_observer_mode():
+		var result: Dictionary = controller.update(delta)
+		handle_move_result(result)
+		_refresh_prompt()
+		return
+	_process_observer(delta)
+
+# --- Этап N1: наблюдатель/автономная экспедиция ------------------------------------
+
+func is_observer_mode() -> bool:
+	return control_mode == CONTROL_MODE_OBSERVER
+
+## Переключение режима управления миром. manual — только debug/legacy (старые
+## тесты/отладка); в обычной игре ручного управления нет.
+func set_control_mode(mode: String) -> bool:
+	if mode != CONTROL_MODE_OBSERVER and mode != CONTROL_MODE_MANUAL:
+		return false
+	control_mode = mode
+	_control_mode_explicit = true
+	touch_controls.reset_state()
+	if input_adapter != null:
+		input_adapter.reset_world_state()
+	_observer_accum = 0.0
+	_sync_touch_controls_visibility()
+	_update_hud()
+	_layout()
+	return true
+
+func enable_manual_control(enabled: bool) -> void:
+	set_control_mode(CONTROL_MODE_MANUAL if enabled else CONTROL_MODE_OBSERVER)
+
+func _setup_director(context: Dictionary) -> void:
+	director = ExpeditionDirector.new()
+	var options := {
+		"priority": "explore_all",
+		"hero_id": String(context.get("hero_id", "")),
+		"hero_name": String(context.get("hero_name", "Герой")),
+		"life": context.get("hero_life", {}),
+	}
+	var raw_expedition: Variant = context.get("expedition", {})
+	if typeof(raw_expedition) == TYPE_DICTIONARY:
+		for raw_key in (raw_expedition as Dictionary).keys():
+			var key := String(raw_key)
+			if key == "personality":
+				options["personality"] = (raw_expedition as Dictionary)[raw_key]
+			elif key == "priority":
+				options["priority"] = String((raw_expedition as Dictionary)[raw_key])
+			elif key == "goal_room_id":
+				options["goal_room_id"] = String((raw_expedition as Dictionary)[raw_key])
+			elif key == "retreat_floor_ref":
+				options["retreat_floor_ref"] = String((raw_expedition as Dictionary)[raw_key])
+			elif key == "max_ticks":
+				options["max_ticks"] = int((raw_expedition as Dictionary)[raw_key])
+	director.configure(service, options)
+	observer_paused = false
+	observer_speed_multiplier = 1.0
+	_observer_accum = 0.0
+	_observer_dialogue_timer = 0.0
+	_observer_status_cache = ""
+	_observer_room_id = service.current_room_id() if service != null else ""
+
+func observer_speed() -> float:
+	return observer_speed_multiplier
+
+func is_observer_paused() -> bool:
+	return observer_paused
+
+func current_priority() -> String:
+	return String(director.priority) if director != null else "explore_all"
+
+func observer_status_text() -> String:
+	if director != null:
+		return director.decision_summary()
+	return observer_hud.status_text() if observer_hud != null else ""
+
+func toggle_observer_pause() -> bool:
+	if not is_observer_mode():
+		return false
+	observer_paused = not observer_paused
+	_sync_observer_hud()
+	return observer_paused
+
+func set_observer_speed(speed: float) -> bool:
+	if not OBSERVER_SPEEDS.has(speed):
+		return false
+	observer_speed_multiplier = speed
+	_update_observer_hud(true)
+	return true
+
+func cycle_observer_speed() -> float:
+	var index := OBSERVER_SPEEDS.find(observer_speed_multiplier)
+	observer_speed_multiplier = float(OBSERVER_SPEEDS[(index + 1) % OBSERVER_SPEEDS.size()]) if index >= 0 else 1.0
+	_update_observer_hud(true)
+	_publish("expedition_speed_changed", {"speed": observer_speed_multiplier})
+	return observer_speed_multiplier
+
+func set_priority(priority_value: String) -> bool:
+	if director == null:
+		return false
+	var changed: bool = bool(director.set_priority(priority_value))
+	if changed:
+		_drain_director_events()
+		_observer_accum = 0.0
+		_update_observer_hud(true)
+	return changed
+
+func cycle_priority() -> String:
+	if director == null:
+		return "explore_all"
+	var value: String = director.cycle_priority()
+	_drain_director_events()
+	_observer_accum = 0.0
+	_update_observer_hud(true)
+	return value
+
+## Отзыв отряда командиром: экспедиция завершается, контроллер возвращает отряд
+## в хаб (сигнал withdraw_requested -> game.gd), сохранение не теряется.
+func withdraw_expedition() -> bool:
+	if not is_open() or director == null:
+		return false
+	if director.current_status() == "withdrawn":
+		return true
+	director.mark_withdrawn("commander_recall")
+	_drain_director_events()
+	_sync_observer_hud()
+	_publish("expedition_withdrawn", {"world_id": _world_id, "reason": "commander_recall"})
+	withdraw_requested.emit()
+	return true
+
+## Диалог/панель останавливают экспедицию; после закрытия — продолжение.
+func dialogue_active() -> bool:
+	return dialogue_panel != null and dialogue_panel.visible
+
+func close_dialogue() -> void:
+	if dialogue_panel == null or not dialogue_panel.visible:
+		return
+	_hide_dialogue()
+	_observer_dialogue_timer = 0.0
+	if director != null and is_observer_mode():
+		director.notify_world_changed("dialogue_closed")
+
+func _process_observer(delta: float) -> void:
+	if director == null:
+		return
+	if dialogue_panel != null and dialogue_panel.visible:
+		_observer_dialogue_timer -= delta
+		if _observer_dialogue_timer <= 0.0:
+			close_dialogue()
+		return
+	if observer_paused or director.current_status() != "active":
+		return
+	_observer_accum += delta * observer_speed_multiplier
+	var steps := 0
+	while _observer_accum >= OBSERVER_FIXED_DT and steps < OBSERVER_MAX_STEPS_PER_FRAME:
+		if _paused or observer_paused or dialogue_panel.visible or director == null or director.current_status() != "active":
+			break
+		_observer_accum -= OBSERVER_FIXED_DT
+		steps += 1
+		_observer_step()
+		if not is_open():
+			return
+	if _observer_accum > OBSERVER_FIXED_DT * 4.0:
+		# Не копим долг симуляции после длинных кадров/пауз.
+		_observer_accum = OBSERVER_FIXED_DT * 4.0
+
+func _observer_step() -> void:
+	if director == null or service == null:
+		return
+	var service_before = service
+	var result: Dictionary = director.tick()
+	# tick() возвращает очередь событий в result.events (очередь директора уже
+	# опустошена); события смены приоритета/отказов приходят через drain_events().
+	_publish_director_events(result.get("events", []) as Array)
+	_drain_director_events()
+	var step_result: Variant = result.get("step_result", {})
+	if typeof(step_result) == TYPE_DICTIONARY and not (step_result as Dictionary).is_empty():
+		handle_move_result(step_result as Dictionary)
+		if not is_open() or service != service_before:
+			return
+		_observer_after_step(step_result as Dictionary)
+	var interaction_raw: Variant = result.get("interaction", {})
+	if typeof(interaction_raw) == TYPE_DICTIONARY and not (interaction_raw as Dictionary).is_empty():
+		_on_interaction(interaction_raw as Dictionary)
+	if not is_open() or service != service_before:
+		return
+	var room_id_now := String(service.current_room_id())
+	if room_id_now != _observer_room_id:
+		_observer_room_id = room_id_now
+	_update_observer_hud(false)
+
+func _observer_after_step(step_result: Dictionary) -> void:
+	if service == null or world_scene == null:
+		return
+	var transition: Variant = step_result.get("transition", {})
+	var new_room_ref := String(service.current_room_ref())
+	if typeof(transition) == TYPE_DICTIONARY and bool((transition as Dictionary).get("ok", false)) and not bool((transition as Dictionary).get("requires_load", false)):
+		if new_room_ref != _last_room_ref:
+			_on_room_changed(service.current_room_model(), String((transition as Dictionary).get("spawn_id", "")))
+			_observer_room_id = service.current_room_id()
+	else:
+		world_scene.set_player_state(service.position(), bool(step_result.get("moved", false)), service.facing())
+	# Камера следует за лидером (WorldScene.set_player_state синхронизирует Camera2D).
+
+func _publish_director_events(events: Array) -> void:
+	for raw_event in events:
+		if typeof(raw_event) != TYPE_DICTIONARY:
+			continue
+		var event: Dictionary = raw_event
+		var event_name := String(event.get("event", ""))
+		var payload: Variant = event.get("payload", {})
+		if event_name.is_empty() or typeof(payload) != TYPE_DICTIONARY:
+			continue
+		_publish(event_name, payload as Dictionary)
+
+func _drain_director_events() -> void:
+	if director == null:
+		return
+	for raw_event in director.drain_events():
+		if typeof(raw_event) != TYPE_DICTIONARY:
+			continue
+		var event: Dictionary = raw_event
+		var event_name := String(event.get("event", ""))
+		var payload: Variant = event.get("payload", {})
+		if event_name.is_empty() or typeof(payload) != TYPE_DICTIONARY:
+			continue
+		_publish(event_name, payload as Dictionary)
+
+func _update_observer_hud(force: bool = false) -> void:
+	if observer_hud == null or director == null:
+		return
+	var summary: String = String(director.decision_summary())
+	if not force and summary == _observer_status_cache:
+		return
+	_observer_status_cache = summary
+	observer_hud.set_status(summary)
+	observer_hud.set_speed(observer_speed_multiplier)
+	observer_hud.set_priority_title(director.priority_title())
+	observer_hud.set_paused(observer_paused)
+	observer_hud.set_withdraw_enabled(_world_id != "camp_foothold" and director.current_status() != "withdrawn")
+
+func _handle_observer_key(event: InputEvent) -> bool:
+	var key_event: InputEventKey = event as InputEventKey
+	if key_event.ctrl_pressed or key_event.alt_pressed or key_event.meta_pressed:
+		return false
+	var keycode := key_event.physical_keycode
+	if keycode == KEY_NONE:
+		keycode = key_event.keycode
+	if key_event.pressed and not key_event.echo:
+		match keycode:
+			KEY_SPACE, KEY_P:
+				toggle_observer_pause()
+				return true
+			KEY_F:
+				cycle_observer_speed()
+				return true
+			KEY_G:
+				cycle_priority()
+				return true
+			KEY_R:
+				withdraw_expedition()
+				return true
+	if input_adapter != null:
+		return input_adapter.handle_world_key_event(event)
+	return false
 
 ## Обработка результата шага домена: переход на другую локацию (requires_load),
 ## триггеры (встречи/ловушки/сюжет) и заблокированный проход (blocked_message).
@@ -495,6 +835,9 @@ func apply_flags(flags: Array) -> void:
 		return
 	for raw_flag in flags:
 		service.set_flag(String(raw_flag))
+	if director != null:
+		director.notify_world_changed("flags_applied")
+		_update_observer_hud(false)
 
 func current_service():
 	return service
@@ -509,6 +852,9 @@ func set_layout_override(physical_size: Vector2) -> void:
 ## (или объектов в радиусе нет) — реплика актёра в панели мира.
 func request_action() -> Dictionary:
 	if _paused or service == null or controller == null:
+		return {}
+	if is_observer_mode():
+		# В observer-режиме ручного действия нет: героями управляет ИИ.
 		return {}
 	var actor := _actor_talk_candidate()
 	if not actor.is_empty():
@@ -576,6 +922,12 @@ func show_hub_day_bubbles(events: Variant) -> int:
 func handle_input_event(event: InputEvent) -> bool:
 	if not is_open() or _paused:
 		return false
+	if is_observer_mode():
+		if event is InputEventKey:
+			return _handle_observer_key(event)
+		# Касания в observer-режиме получают только кнопки HUD (через GUI);
+		# джойстик скрыт, свободные касания в мир не транслируются.
+		return false
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
 		if touch_controls.is_touch_enabled():
 			return touch_controls.handle_touch_event(event)
@@ -612,6 +964,8 @@ func _on_room_changed(room_model: Dictionary, spawn_id: String = "") -> void:
 	room_label.text = String(room_model.get("title", ""))
 	_hide_dialogue()
 	_refresh_prompt()
+	_observer_room_id = service.current_room_id()
+	_update_observer_hud(true)
 	_publish("world_room_entered", {
 		"room_ref": service.current_room_ref(),
 		"room_id": service.current_room_id(),
@@ -695,11 +1049,18 @@ func _on_interaction(result: Dictionary) -> void:
 func show_dialogue(text: String) -> void:
 	dialogue_label.text = text
 	dialogue_panel.visible = not text.strip_edges().is_empty()
+	if is_observer_mode() and dialogue_panel.visible:
+		# Диалог/панель ставит экспедицию на паузу и автоматически закрывается.
+		_observer_dialogue_timer = OBSERVER_DIALOGUE_SECONDS
 	_layout_dialogue()
+	if observer_hud != null and is_observer_mode():
+		_sync_observer_hud()
 
 func _hide_dialogue() -> void:
 	dialogue_panel.visible = false
 	dialogue_label.text = ""
+	if observer_hud != null and is_open() and is_observer_mode():
+		_sync_observer_hud()
 
 func dialogue_text() -> String:
 	return dialogue_label.text if dialogue_panel.visible else ""
@@ -707,6 +1068,13 @@ func dialogue_text() -> String:
 func _update_hud() -> void:
 	if hint_label == null:
 		return
+	if is_observer_mode():
+		# HUD наблюдателя занимает нижнюю зону; ручная подсказка скрыта.
+		hint_label.visible = false
+		hint_label.text = "Наблюдатель: Space/P — пауза · F — скорость · G — приоритет · R — отозвать · Esc — назад"
+		_update_observer_hud(true)
+		return
+	hint_label.visible = true
 	if touch_controls != null and touch_controls.is_touch_enabled():
 		hint_label.text = "Джойстик слева — движение · кнопка справа — действие"
 	else:
@@ -772,6 +1140,8 @@ func _layout() -> void:
 	prompt_label.position = Vector2(HUD_MARGIN, screen_size.y - 54.0)
 	prompt_label.size = Vector2(hint_width, 24.0)
 	touch_controls.layout(screen_size)
+	if observer_hud != null:
+		observer_hud.layout(screen_size)
 	_layout_dialogue()
 
 func _layout_dialogue() -> void:

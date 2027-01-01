@@ -97,6 +97,10 @@ func current_room_model() -> Dictionary:
 	var rooms: Dictionary = _model.get("rooms", {})
 	return rooms.get(_room_id, {}) if typeof(rooms) == TYPE_DICTIONARY else {}
 
+## Модель локации (только чтение; используется навигацией/ИИ экспедиции, этап N1).
+func location_model() -> Dictionary:
+	return _model
+
 func position() -> Vector2:
 	return _position
 
@@ -122,6 +126,16 @@ func visited_rooms() -> Array:
 
 func object_states() -> Dictionary:
 	return _object_states.duplicate(true)
+
+## Число взаимодействий с объектом без копирования снимка (этап N1, read-only).
+func object_interaction_count(persistence_id: String) -> int:
+	var key := persistence_id.strip_edges()
+	if key.is_empty():
+		return 0
+	var entry: Variant = _object_states.get(key, null)
+	if typeof(entry) != TYPE_DICTIONARY:
+		return 0
+	return maxi(0, int((entry as Dictionary).get("interactions", 0)))
 
 func interaction_counts() -> Dictionary:
 	return _interaction_counts.duplicate(true)
