@@ -958,7 +958,7 @@ func get_resident_view(citizen_id: String) -> Dictionary:
 	var train_reason := _train_class_block_reason(resident, index, professions_index)
 	# Этап H1: в игре с авторским ростером обучение жителя в процедурного героя
 	# недоступно (решение владельца — без случайных героев в основном ростере).
-	if _has_authored_roster_hero() and not is_guild_locked():
+	if _has_authored_roster_hero() and not is_guild_locked() and train_reason.is_empty():
 		train_reason = "authored_roster_only"
 	var train_cost := get_combat_train_cost()
 	var raw_talent: Variant = resident.get("talent", {})
@@ -1028,15 +1028,16 @@ func get_master_promote_cost() -> int:
 	var base_cost := maxi(0, int(progression.get("promote_cost_gold", 60)))
 	return civilian_service.discounted_cost(base_cost, get_training_discount_percent())
 
-# Есть ли в ростере (отряд/резерв) авторский герой (этап H1): для таких игр
+# Есть ли в ростере (отряд/резерв) герой авторского нового старта (этап H1:
+# content_source "authored" или аварийный "authored_fallback"): для таких игр
 # процедурная генерация в ростер (train_resident_class) заблокирована до
-# решения владельца; legacy-сейвы без authored-героев работают как раньше.
+# решения владельца; legacy-сейвы без таких героев работают как раньше.
 func _has_authored_roster_hero() -> bool:
 	for hero in heroes:
-		if String(hero.get("content_source", "")) == "authored":
+		if String(hero.get("content_source", "")).begins_with("authored"):
 			return true
 	for hero in reserve:
-		if String(hero.get("content_source", "")) == "authored":
+		if String(hero.get("content_source", "")).begins_with("authored"):
 			return true
 	return false
 
@@ -3710,6 +3711,9 @@ func _create_starting_party() -> void:
 		starter_hero = SaveApplier.make_hero("hero_00000001", "Путник", "Воин", 100, 12, 5)
 		starter_hero["rarity"] = "N"
 		starter_hero["life"] = _life_model.default_life()
+		# Маркер нового авторского старта (не процедурная генерация): сохраняет
+		# запрет генерации в ростер (train_resident_class) до решения владельца.
+		starter_hero["content_source"] = "authored_fallback"
 	heroes.append(starter_hero)
 	starter_seed = used_seed
 	solo_start = true

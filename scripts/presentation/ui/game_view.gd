@@ -613,11 +613,13 @@ func _refresh_showcase() -> void:
 		return
 	var raw_view: Variant = authored_views.get(last_selected_hero_id, null)
 	if typeof(raw_view) == TYPE_DICTIONARY:
-		# Не перезапускаем анимацию, если витрина уже показывает этого героя
-		# (обновление UI/выбор другого героя не должны сбрасывать воспроизведение).
-		if hero_showcase.has_hero() and hero_showcase.current_hero_id() == last_selected_hero_id:
+		# Не перезапускаем анимацию, если витрина уже показывает этого же героя
+		# с теми же данными (обновление UI/выбор не сбрасывают воспроизведение);
+		# при изменении view-модели (например, hot-reload контента) — обновляем.
+		var view: Dictionary = raw_view
+		if hero_showcase.has_hero() and hero_showcase.current_hero_id() == last_selected_hero_id and hero_showcase.view_signature() == HeroShowcase.view_signature_of(view):
 			return
-		hero_showcase.show_hero(raw_view as Dictionary)
+		hero_showcase.show_hero(view)
 	else:
 		if not hero_showcase.has_hero() and hero_showcase.empty_label_visible():
 			return

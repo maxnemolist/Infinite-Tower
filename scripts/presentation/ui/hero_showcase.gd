@@ -166,9 +166,11 @@ func show_hero(view: Dictionary) -> void:
 	_rebuild_animation_buttons()
 	var animations := available_animations()
 	if animations.has("idle"):
-		play("idle")
+		if not play("idle"):
+			_clear_sprite()
 	elif not animations.is_empty():
-		play(animations[0])
+		if not play(animations[0]):
+			_clear_sprite()
 	else:
 		_clear_sprite()
 
@@ -267,6 +269,32 @@ func current_animation() -> String:
 
 func current_hero_id() -> String:
 	return String(_view.get("hero_id", ""))
+
+## Короткая подпись view-модели (для решения о перерисовке витрины без
+## перезапуска анимации, если данные героя не изменились).
+func view_signature() -> String:
+	return view_signature_of(_view)
+
+static func view_signature_of(view: Dictionary) -> String:
+	if not bool(view.get("available", false)):
+		return ""
+	var raw_identity: Variant = view.get("identity", {})
+	var signature := "%s|%s|%s" % [String(view.get("hero_id", "")), String(view.get("name", "")), String(view.get("title", ""))]
+	if typeof(raw_identity) == TYPE_DICTIONARY:
+		for key in ["icon", "card", "full_art"]:
+			signature += "|%s" % String((raw_identity as Dictionary).get(key, ""))
+	var raw_animations: Variant = view.get("animations", null)
+	if typeof(raw_animations) == TYPE_DICTIONARY:
+		for raw_name in (raw_animations as Dictionary).keys():
+			var entry: Variant = (raw_animations as Dictionary)[raw_name]
+			if typeof(entry) != TYPE_DICTIONARY:
+				continue
+			var frames_count := 0
+			var raw_frames: Variant = (entry as Dictionary).get("frames", [])
+			if typeof(raw_frames) == TYPE_ARRAY:
+				frames_count = (raw_frames as Array).size()
+			signature += "|%s:%d:%d:%s" % [String(raw_name), int((entry as Dictionary).get("fps", 0)), frames_count, str(bool((entry as Dictionary).get("loop", false)))]
+	return signature
 
 func current_frame() -> int:
 	return _frame_index

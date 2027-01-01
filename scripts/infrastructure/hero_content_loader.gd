@@ -880,6 +880,32 @@ func _validate_asset_tree(hero_dir: String, hero_id: String, hero_file: String, 
 	for file_name in _list_dir_files(sprites_dir):
 		if String(file_name).ends_with(".png"):
 			errors.append(_ae("orphan_asset", hero_id, sprites_dir.path_join(String(file_name)), "assets.sprites_dir", "PNG в корне sprites/: %s (кадры должны лежать в sprites/<анимация>/NNN.png)" % String(file_name), ""))
+	# Корень героя: только hero.json (+ .import-файлы игнорируются).
+	for file_name in _list_dir_files(hero_dir):
+		if String(file_name) != "hero.json" and not String(file_name).ends_with(".import"):
+			errors.append(_ae("orphan_asset", hero_id, hero_dir.path_join(String(file_name)), "assets", "Лишний файл в папке героя: %s (стандарт: hero.json, identity/, sprites/, animations/, audio/, dialogue/)" % String(file_name), ""))
+	# animations/: только animations.json.
+	var animations_dir := hero_dir.path_join("animations")
+	for file_name in _list_dir_files(animations_dir):
+		if String(file_name) != "animations.json" and not String(file_name).ends_with(".import"):
+			errors.append(_ae("orphan_asset", hero_id, animations_dir.path_join(String(file_name)), "assets.animations", "Лишний файл в animations/: %s (стандарт: animations.json)" % String(file_name), ""))
+	for raw_sub in _list_dir_subdirs(animations_dir):
+		errors.append(_ae("orphan_asset", hero_id, animations_dir.path_join(String(raw_sub)), "assets.animations", "Лишний каталог в animations/: %s" % String(raw_sub), ""))
+	# audio/: только каталоги voice/ и effects/.
+	var audio_dir := hero_dir.path_join("audio")
+	for raw_sub in _list_dir_subdirs(audio_dir):
+		if String(raw_sub) != "voice" and String(raw_sub) != "effects":
+			errors.append(_ae("orphan_asset", hero_id, audio_dir.path_join(String(raw_sub)), "assets.audio", "Лишний каталог в audio/: %s (стандарт: voice/, effects/)" % String(raw_sub), ""))
+	for file_name in _list_dir_files(audio_dir):
+		if not String(file_name).ends_with(".import"):
+			errors.append(_ae("orphan_asset", hero_id, audio_dir.path_join(String(file_name)), "assets.audio", "Лишний файл в корне audio/: %s (аудио — в audio/voice/ или audio/effects/)" % String(file_name), ""))
+	# dialogue/: только introduction.json и personal_story.json.
+	var dialogue_dir := hero_dir.path_join("dialogue")
+	for file_name in _list_dir_files(dialogue_dir):
+		if String(file_name) != "introduction.json" and String(file_name) != "personal_story.json" and not String(file_name).ends_with(".import"):
+			errors.append(_ae("orphan_asset", hero_id, dialogue_dir.path_join(String(file_name)), "assets.dialogue", "Лишний файл в dialogue/: %s (стандарт: introduction.json, personal_story.json)" % String(file_name), ""))
+	for raw_sub in _list_dir_subdirs(dialogue_dir):
+		errors.append(_ae("orphan_asset", hero_id, dialogue_dir.path_join(String(raw_sub)), "assets.dialogue", "Лишний каталог в dialogue/: %s" % String(raw_sub), ""))
 
 func _list_dir_subdirs(path: String) -> Array[String]:
 	var result: Array[String] = []

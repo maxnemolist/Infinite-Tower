@@ -532,6 +532,15 @@ func _test_validation_kind_orphans_and_paths() -> void:
 	errors = _fixture_hero_errors()
 	_check(_has_code(errors, "orphan_asset"), "assets: extra identity PNG rejected (%s)" % _codes_summary(errors))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_BASE + "/heroes/magnus/identity/extra.png"))
+	# лишний файл в корне героя / animations
+	_write_text("heroes/magnus/readme.txt", "x")
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "orphan_asset"), "assets: extra root file rejected (%s)" % _codes_summary(errors))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_BASE + "/heroes/magnus/readme.txt"))
+	_write_text("heroes/magnus/animations/extra.json", "{}")
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "orphan_asset"), "assets: extra animations file rejected (%s)" % _codes_summary(errors))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_BASE + "/heroes/magnus/animations/extra.json"))
 	# безопасность путей view-модели: небезопасные пути не попадают в view
 	var entity := _read_json("heroes/magnus/hero.json")
 	entity["assets"]["identity"]["portrait"] = "../escape.png"
@@ -634,6 +643,17 @@ func _test_train_resident_guard() -> void:
 	var legacy_result: Dictionary = legacy.train_resident_class("civ_missing")
 	_check(String(legacy_result.get("reason", "")) == "resident_not_found", "train guard: legacy session not blocked by authored guard (%s)" % String(legacy_result.get("reason", "")))
 	_remove_tree(TEST_DIR + "/legacy_train.json")
+	# Fallback-старт новой игры (каталоги недоступны) тоже считается авторским
+	# новым стартом и не должен открывать генерацию в ростер.
+	var fallback_session = GameSession.new("", MemorySaveRepository.new())
+	fallback_session.new_game_seed = 777
+	fallback_session._rpg_loader = FailingCatalogLoader.new()
+	fallback_session.load_or_create()
+	fallback_session.floor_number = 6
+	_check(String(fallback_session.heroes[0].get("content_source", "")) == "authored_fallback", "train guard: fallback starter marked authored_fallback")
+	_check(not fallback_session.is_guild_locked(), "train guard: fallback session unlocked at floor 6")
+	var fallback_result: Dictionary = fallback_session.train_resident_class("civ_missing")
+	_check(String(fallback_result.get("reason", "")) == "authored_roster_only", "train guard: fallback authored start blocks procedural hero (%s)" % String(fallback_result.get("reason", "")))
 
 func _test_registry_validator_integration() -> void:
 	var registry = ContentRegistry.new()

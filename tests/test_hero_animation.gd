@@ -267,13 +267,23 @@ func _test_large_delta_and_invalid_frames(view: Dictionary) -> void:
 	_check(showcase.is_finished() and showcase.current_frame() == 4, "large delta: non-loop finishes at last frame")
 	_check((fixture["finished"] as Array) == ["attack"], "large delta: single animation_finished (%s)" % str(fixture["finished"]))
 	_check((fixture["events"] as Array) == ["attack:hit@2"], "large delta: hit event once (%s)" % str(fixture["events"]))
-	showcase.free()
-	# Повреждённый view (frames=null) не роняет витрину.
+	# Повреждённый view (frames=null) не роняет витрину и не оставляет спрайт
+	# предыдущего героя (в т.ч. на уже использованной витрине).
 	var broken: Dictionary = view.duplicate(true)
 	broken["animations"]["idle"]["frames"] = null
+	showcase.show_hero(broken)
+	_check(showcase.sprite_texture() == null, "broken view: stale sprite cleared when idle frames invalid")
+	_check(showcase.is_playing() == false, "broken view: no playback with frames=null")
 	var broken_fixture := _new_showcase(broken)
 	var broken_showcase = broken_fixture["showcase"]
 	_check(not broken_showcase.play("idle"), "broken view: play with frames=null returns false")
 	broken_showcase.advance(1.0)
 	_check(not broken_showcase.is_playing() or broken_showcase.current_animation() != "idle", "broken view: idle does not play with frames=null")
+	_check(broken_showcase.sprite_texture() == null, "broken view: sprite stays empty")
 	broken_showcase.free()
+	showcase.show_hero(view)
+	_check(showcase.view_signature() == HeroShowcase.view_signature_of(view), "view signature: matches same view")
+	var changed: Dictionary = view.duplicate(true)
+	changed["title"] = "Другой титул"
+	_check(showcase.view_signature() != HeroShowcase.view_signature_of(changed), "view signature: changes when view model changes")
+	showcase.free()
