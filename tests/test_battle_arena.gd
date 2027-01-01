@@ -192,13 +192,13 @@ func _test_sprites_and_background() -> void:
 		var img: Image = ProceduralArt.battle_hero_sprite(String(spec["id"]), String(spec["class"]), String(spec["rarity"]))
 		_check(img.get_size() == Vector2i(96, 128), "sprite: %s is 96x128" % String(spec["id"]))
 		hero_hashes[_sha256_bytes(img.get_data())] = true
-	_check(hero_hashes.size() == 9, "sprite: all 9 content hero battle sprites unique")
+	_check(hero_hashes.size() == 15, "sprite: all 15 content hero battle sprites unique")
 	# Классы различаются силуэтом.
 	var class_hashes: Dictionary = {}
-	for kind in ["Воин", "Лучник", "Маг", "Поддержка", "Страж", "Неизвестный"]:
+	for kind in ["Воин", "Лучник", "Маг", "Поддержка", "Страж", "Алхимик", "Кровавый охотник", "Шаман", "Воевода", "Звездочёт", "Магус", "Неизвестный"]:
 		var img: Image = ProceduralArt.battle_hero_sprite("probe", kind, "R")
 		class_hashes[_sha256_bytes(img.get_data())] = true
-	_check(class_hashes.size() == 6, "sprite: six class battle silhouettes distinct")
+	_check(class_hashes.size() == 12, "sprite: twelve class battle silhouettes distinct")
 	# Враги.
 	var enemy_hashes: Dictionary = {}
 	for spec in ProceduralArt.ENEMY_SPECS:
@@ -263,7 +263,7 @@ func _test_asset_library_battle() -> void:
 		if texture != null:
 			var expected: Image = ProceduralArt.battle_hero_sprite(hero_id, String(spec["class"]), String(spec["rarity"]))
 			_check(_battle_images_equal(texture.get_image(), expected), "library: battle hero %s matches generator (disk PNG)" % hero_id)
-	_check(library.disk_load_count() == 9 and library.fallback_count() == 0, "library: 9 battle heroes loaded from disk")
+	_check(library.disk_load_count() == 15 and library.fallback_count() == 0, "library: 15 battle heroes loaded from disk")
 	var first: Texture2D = library.battle_hero_texture("h001", "Воин", "R")
 	_check(is_same(first, library.battle_hero_texture("h001", "Воин", "R")), "library: battle hero cached")
 	_check(is_same(first, library.battle_hero_texture(" H001 ", "Воин", "R")), "library: battle hero key normalized")
@@ -273,13 +273,13 @@ func _test_asset_library_battle() -> void:
 		_check(texture != null and texture.get_size() == Vector2(96, 128), "library: battle enemy %s 96x128" % enemy_name)
 		if texture != null:
 			_check(_battle_images_equal(texture.get_image(), ProceduralArt.battle_enemy_sprite(enemy_name)), "library: battle enemy %s matches generator" % enemy_name)
-	_check(library.disk_load_count() == 12 and library.fallback_count() == 0, "library: 3 battle enemies loaded from disk")
+	_check(library.disk_load_count() == 18 and library.fallback_count() == 0, "library: 3 battle enemies loaded from disk")
 	var arena_bg: Texture2D = library.arena_background()
 	_check(arena_bg != null and arena_bg.get_size() == Vector2(720, 240), "library: arena background 720x240")
 	if arena_bg != null:
 		_check(arena_bg.get_image().get_data() == ProceduralArt.arena_background().get_data(), "library: arena background matches generator")
 	_check(is_same(arena_bg, library.arena_background()), "library: arena background cached")
-	_check(library.disk_load_count() == 13 and library.fallback_count() == 0, "library: 13 battle assets loaded from disk")
+	_check(library.disk_load_count() == 19 and library.fallback_count() == 0, "library: 19 battle assets loaded from disk")
 	# Fallback.
 	var unknown_hero: Texture2D = library.battle_hero_texture("x_unknown", "Маг", "SR")
 	_check(unknown_hero != null and unknown_hero.get_size() == Vector2(96, 128), "library: unknown battle hero fallback 96x128")

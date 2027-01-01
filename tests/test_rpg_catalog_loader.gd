@@ -186,10 +186,10 @@ func _test_real_catalogs() -> void:
 	_check((data["abilities"] as Array).size() == 6, "real: 6 abilities")
 	_check((data["skills"] as Array).size() == 18, "real: 18 skills")
 	_check((data["races"] as Array).size() == 87, "real: 87 races")
-	_check((data["classes"] as Array).size() == 21, "real: 21 classes")
-	_check((data["subclasses"] as Array).size() == 121, "real: 121 subclasses")
+	_check((data["classes"] as Array).size() == 36, "real: 36 classes (5 base + 16 dnd.su + 15 homebrew)")
+	_check((data["subclasses"] as Array).size() == 241, "real: 241 subclasses (3 base + 118 dnd.su + 120 homebrew)")
 	_check((data["backgrounds"] as Array).size() == 86, "real: 86 backgrounds")
-	_check((data["class_abilities"] as Array).size() == 10, "real: 10 class abilities")
+	_check((data["class_abilities"] as Array).size() == 22, "real: 22 class abilities (10 base + 12 homebrew)")
 	_check((data["spells"] as Array).size() == 528, "real: 528 spells")
 	_check((data["items"] as Array).size() == 929, "real: 929 items")
 	_check((data["monsters"] as Array).size() == 2675, "real: 2675 monsters")
@@ -322,6 +322,35 @@ func _test_real_catalogs() -> void:
 		_check(not classes["class_archer"].has("spellcasting_ability"), "class archer: no casting")
 	if classes.has("class_guardian"):
 		_check(String(classes["class_guardian"]["hit_die"]) == "1d10", "class guardian: hit die")
+	# Homebrew-классы dnd.su (этап 39): 15 классов, 6 играбельных, таблицы
+	# умений по уровням, источник и теги.
+	var homebrew_classes := []
+	var homebrew_subclasses := 0
+	for class_entry in data["classes"]:
+		var class_tags: Array = class_entry.get("tags", [])
+		if class_tags.has("homebrew"):
+			homebrew_classes.append(class_entry)
+			_check(class_tags.has("dndsu"), "homebrew class %s: dndsu tag" % String(class_entry["id"]))
+			_check((class_entry["feature_table"] as Array).size() == 20, "homebrew class %s: feature table 20 levels" % String(class_entry["id"]))
+			_check(String(class_entry.get("source_url", "")).begins_with("https://dnd.su/homebrew/class/"), "homebrew class %s: source_url" % String(class_entry["id"]))
+	for subclass_entry in data["subclasses"]:
+		if (subclass_entry.get("tags", []) as Array).has("homebrew"):
+			homebrew_subclasses += 1
+			_check((subclass_entry.get("tags", []) as Array).has("dndsu"), "homebrew subclass %s: dndsu tag" % String(subclass_entry["id"]))
+			_check(String(subclass_entry.get("source_url", "")).begins_with("https://dnd.su/homebrew/class/"), "homebrew subclass %s: source_url" % String(subclass_entry["id"]))
+	_check(homebrew_classes.size() == 15, "homebrew: 15 classes")
+	_check(homebrew_subclasses == 120, "homebrew: 120 subclasses")
+	for playable_id in ["class_alchemist", "class_blood_hunter", "class_shaman", "class_warlord", "class_stargazer", "class_magus"]:
+		_check(classes.has(playable_id), "homebrew playable class %s present" % playable_id)
+		if classes.has(playable_id):
+			_check((classes[playable_id]["ability_ids"] as Array).size() >= 1, "homebrew playable %s: abilities" % playable_id)
+	if classes.has("class_shaman"):
+		_check(String(classes["class_shaman"].get("spellcasting_ability", "")) == "WIS" and (classes["class_shaman"]["spell_ids"] as Array).size() >= 4, "homebrew shaman: WIS spells")
+	if classes.has("class_magus"):
+		_check(String(classes["class_magus"].get("spellcasting_ability", "")) == "INT" and (classes["class_magus"]["spell_ids"] as Array).size() >= 4, "homebrew magus: INT spells")
+	if classes.has("class_the_lingering_soul"):
+		_check((classes["class_the_lingering_soul"]["saving_throws"] as Array) == ["CON"], "homebrew lingering soul: one saving throw from source")
+		_check((classes["class_the_lingering_soul"]["proficiencies"] as Array).is_empty(), "homebrew lingering soul: empty proficiencies from source")
 
 	var abilities_by_id := {}
 	for ability_entry in data["class_abilities"]:
@@ -493,7 +522,7 @@ func _test_manifest_content() -> void:
 	_check(not String(manifest["content_version"]).is_empty(), "manifest: content_version present")
 	_check(String(manifest["generated_by"]).begins_with("tools/dndsu_import.py"), "manifest: generated_by")
 	var sources: Array = manifest["sources"]
-	_check(sources.size() == 3, "manifest: three sources")
+	_check(sources.size() == 4, "manifest: four sources (DND_Master_AI, RealmAI, dnd.su, dnd.su homebrew)")
 	_check(String(sources[0]["name"]) == "DND_Master_AI", "manifest: source DND_Master_AI")
 	_check(String(sources[0]["repository"]).begins_with("https://"), "manifest: DND_Master_AI repository URL")
 	_check(not String(sources[0]["rights"]).is_empty(), "manifest: DND_Master_AI rights note")
@@ -514,6 +543,10 @@ func _test_manifest_content() -> void:
 	_check(String(sources[2]["repository"]) == "https://dnd.su", "manifest: dnd.su repository")
 	_check(not String(sources[2]["rights"]).is_empty(), "manifest: dnd.su rights note")
 	_check(String(sources[2]["commit"]).begins_with("snapshot-"), "manifest: dnd.su snapshot pin")
+	_check(String(sources[3]["name"]) == "dnd.su homebrew", "manifest: source dnd.su homebrew")
+	_check(String(sources[3]["repository"]) == "https://dnd.su/homebrew/class/", "manifest: dnd.su homebrew repository")
+	_check(not String(sources[3]["rights"]).is_empty(), "manifest: dnd.su homebrew rights note")
+	_check(String(sources[3]["commit"]).begins_with("snapshot-"), "manifest: dnd.su homebrew snapshot pin")
 	_check((manifest["catalogs"] as Array).size() == CATALOGS.size(), "manifest: all catalog files listed")
 	var listed := {}
 	for entry in manifest["catalogs"]:
@@ -555,7 +588,7 @@ func _test_cross_references_and_semantics() -> void:
 		subclass_ids.append(String(subclass["id"]))
 		for ability_id in subclass["ability_ids"]:
 			_check(ability_ids.has(String(ability_id)), "semantics: subclass %s ability %s exists" % [String(subclass["id"]), String(ability_id)])
-	_check(subclass_ids.size() == 121, "semantics: 121 subclasses")
+	_check(subclass_ids.size() == 241, "semantics: 241 subclasses")
 	_check((data["feats"] as Array).size() == 105, "semantics: 105 feats")
 	for feat in data["feats"]:
 		_check(String(feat["id"]).begins_with("feat_"), "semantics: feat %s id prefix" % String(feat["id"]))
@@ -956,6 +989,53 @@ func _test_catalog_negative_cases() -> void:
 	_fixture_catalog("class id without prefix", "classes", func(root: Dictionary) -> void:
 		(root["entries"] as Array)[0]["id"] = "warrior"
 	)
+	_fixture_catalog("homebrew class three saving throws", "classes", func(root: Dictionary) -> void:
+		for entry in (root["entries"] as Array):
+			if String((entry as Dictionary).get("id", "")) == "class_alchemist":
+				(entry as Dictionary)["saving_throws"] = ["STR", "DEX", "CON"]
+	)
+	_fixture_catalog("homebrew class bad feature table level", "classes", func(root: Dictionary) -> void:
+		for entry in (root["entries"] as Array):
+			if String((entry as Dictionary).get("id", "")) == "class_alchemist":
+				((entry as Dictionary)["feature_table"] as Array)[0]["level"] = 0
+	)
+	_fixture_catalog("homebrew class duplicate feature level", "classes", func(root: Dictionary) -> void:
+		for entry in (root["entries"] as Array):
+			if String((entry as Dictionary).get("id", "")) == "class_alchemist":
+				((entry as Dictionary)["feature_table"] as Array)[1]["level"] = 1
+	)
+	_fixture_catalog("homebrew class feature table unordered", "classes", func(root: Dictionary) -> void:
+		for entry in (root["entries"] as Array):
+			if String((entry as Dictionary).get("id", "")) == "class_alchemist":
+				var table: Array = (entry as Dictionary)["feature_table"]
+				var first: Variant = table[0]
+				table[0] = table[1]
+				table[1] = first
+	)
+	_fixture_catalog("homebrew class feature non-string", "classes", func(root: Dictionary) -> void:
+		for entry in (root["entries"] as Array):
+			if String((entry as Dictionary).get("id", "")) == "class_alchemist":
+				((entry as Dictionary)["feature_table"] as Array)[0]["features"] = [42]
+	)
+	_fixture_catalog("class starting equipment empty", "classes", func(root: Dictionary) -> void:
+		for entry in (root["entries"] as Array):
+			if String((entry as Dictionary).get("id", "")) == "class_alchemist":
+				(entry as Dictionary)["starting_equipment"] = ""
+	)
+	_fixture_catalog("class source url empty", "classes", func(root: Dictionary) -> void:
+		for entry in (root["entries"] as Array):
+			if String((entry as Dictionary).get("id", "")) == "class_alchemist":
+				(entry as Dictionary)["source_url"] = ""
+	)
+	_fixture_catalog("class ability self damage too large", "class_abilities", func(root: Dictionary) -> void:
+		((root["entries"] as Array)[0]["effects"] as Array).append({"type": "self_damage", "amount": 51})
+	)
+	_fixture_catalog("class ability self damage zero", "class_abilities", func(root: Dictionary) -> void:
+		((root["entries"] as Array)[0]["effects"] as Array).append({"type": "self_damage", "amount": 0})
+	)
+	_fixture_catalog("condition self damage forbidden", "conditions", func(root: Dictionary) -> void:
+		(root["entries"] as Array)[0]["effects"] = [{"type": "self_damage", "amount": 3}]
+	)
 
 	_fixture_catalog("subclass unknown class", "subclasses", func(root: Dictionary) -> void:
 		(root["entries"] as Array)[0]["class_id"] = "class_missing"
@@ -1226,6 +1306,37 @@ func _test_new_race_effect_fixtures() -> void:
 	)
 
 func _test_positive_custom_fixtures() -> void:
+	var homebrew_data := _fixture_catalog_valid("homebrew one saving throw and empty proficiencies", "classes", func(root: Dictionary) -> void:
+		for entry in (root["entries"] as Array):
+			if String((entry as Dictionary).get("id", "")) == "class_alchemist":
+				(entry as Dictionary)["saving_throws"] = ["CON"]
+				(entry as Dictionary)["proficiencies"] = []
+				(entry as Dictionary)["feature_table"] = [{"level": 1, "features": ["Бомбы"]}]
+				(entry as Dictionary)["starting_equipment"] = "Посох"
+				(entry as Dictionary)["source_url"] = "https://dnd.su/homebrew/class/395-alchemist/"
+	)
+	if not homebrew_data.is_empty():
+		var hb_classes := {}
+		for class_entry in homebrew_data["classes"]:
+			hb_classes[String(class_entry["id"])] = class_entry
+		if hb_classes.has("class_alchemist"):
+			var hb_entry: Dictionary = hb_classes["class_alchemist"]
+			_check((hb_entry["saving_throws"] as Array) == ["CON"], "valid homebrew fixture: one saving throw allowed")
+			_check((hb_entry["proficiencies"] as Array).is_empty(), "valid homebrew fixture: empty proficiencies allowed")
+			_check((hb_entry["feature_table"] as Array).size() == 1, "valid homebrew fixture: feature table normalized")
+			_check(String(hb_entry.get("starting_equipment", "")) == "Посох", "valid homebrew fixture: starting equipment normalized")
+			_check(String(hb_entry.get("source_url", "")) == "https://dnd.su/homebrew/class/395-alchemist/", "valid homebrew fixture: source_url normalized")
+	var self_damage_data := _fixture_catalog_valid("class ability self damage valid", "class_abilities", func(root: Dictionary) -> void:
+		var first: Dictionary = (root["entries"] as Array)[0]
+		(first["effects"] as Array).append({"type": "self_damage", "amount": 4})
+	)
+	if not self_damage_data.is_empty():
+		var first_ability: Dictionary = (self_damage_data["class_abilities"] as Array)[0]
+		var found_self_damage := false
+		for effect in (first_ability["effects"] as Array):
+			if String((effect as Dictionary).get("type", "")) == "self_damage":
+				found_self_damage = int((effect as Dictionary).get("amount", 0)) == 4
+		_check(found_self_damage, "valid self_damage fixture: normalized")
 	var condition_data := _fixture_catalog_valid("condition_apply within conditions", "conditions", func(root: Dictionary) -> void:
 		(root["entries"] as Array)[0]["effects"] = [{"type": "condition_apply", "value": "condition_frightened"}]
 	)

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "content_version": "2.0.0",
+  "content_version": "2.1.0",
   "generated_by": "tools/dndsu_import.py (base: tools/dnd_convert.py)",
   "sources": [
     {
@@ -33,6 +33,12 @@
       "repository": "https://dnd.su",
       "rights": "Owner decision 2026-12-31: the owner explicitly authorized taking all information from https://dnd.su as a reference source for the project. Official reference pages were imported offline by tools/dndsu_import.py and adapted into the INFINITE TOWER catalog schema; descriptions are abridged reference excerpts up to 700-1500 characters; not a runtime dependency; third-party rights/attribution remain with their respective holders.",
       "commit": "snapshot-2026-12-31"
+    },
+    {
+      "name": "dnd.su homebrew",
+      "repository": "https://dnd.su/homebrew/class/",
+      "rights": "Owner decision 2026-12-31: https://dnd.su is allowed as a reference source. Homebrew class pages (/homebrew/class/..., 15 classes and their subclasses) were imported offline by tools/dndsu_import.py with polite sequential crawling (>=1s pause, cache outside the repository) and adapted into the INFINITE TOWER catalog schema; descriptions are short reference excerpts; not a runtime dependency; third-party rights/attribution remain with their respective holders (homebrew authors are credited on the source pages).",
+      "commit": "snapshot-2026-12-31"
     }
   ],
   "catalogs": [
@@ -61,15 +67,15 @@
       "catalog": "classes",
       "file": "classes.json",
       "schema_version": 1,
-      "entry_count": 21,
-      "sha256": "a89f0b522c118b45cf539cc8e92e37f1d10f619a7c7e6427ed81ea6857faef11"
+      "entry_count": 36,
+      "sha256": "b13a5d2d3924c0b41f808e0a6fb6152768241bff8fd55ebb13165efc85424391"
     },
     {
       "catalog": "subclasses",
       "file": "subclasses.json",
       "schema_version": 1,
-      "entry_count": 121,
-      "sha256": "0c35464428439928e3b9c22ce535bdd6bf87a7f329dbf33fd6cfafbf3067c716"
+      "entry_count": 241,
+      "sha256": "ef6ac8f76a516ecda2b2debf7c79884908b041dddbb808162534c0dc2ed1bbae"
     },
     {
       "catalog": "backgrounds",
@@ -82,8 +88,8 @@
       "catalog": "class_abilities",
       "file": "class_abilities.json",
       "schema_version": 1,
-      "entry_count": 10,
-      "sha256": "86b9d4575ea96d4a740e920f785f71371d3ff313eba6c695018469468c896b8d"
+      "entry_count": 22,
+      "sha256": "af50737db203af126ff2faa430c1d6ccc9dbb96d18b34ea97fe3d209a9d2d889"
     },
     {
       "catalog": "spells",
@@ -125,7 +131,7 @@
       "file": "progression.json",
       "schema_version": 1,
       "entry_count": 20,
-      "sha256": "37db108540ab5ad933bb8cbf10ef3fc386086579509e2e39b78a4710be12365d"
+      "sha256": "5d50cfc17d690ddd32fba4f1b0af9e40a909f77b9e8813fc4f54cb05790e32a4"
     }
   ]
 }

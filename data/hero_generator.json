@@ -27,7 +27,13 @@
     "class_archer",
     "class_mage",
     "class_support",
-    "class_guardian"
+    "class_guardian",
+    "class_alchemist",
+    "class_blood_hunter",
+    "class_shaman",
+    "class_warlord",
+    "class_stargazer",
+    "class_magus"
   ],
   "race_ids": [
     "race_human",
@@ -207,7 +213,13 @@
     "Сьюзен",
     "Каспиан",
     "Алиса",
-    "Дороти"
+    "Дороти",
+    "Сольвей",
+    "Роган",
+    "Тайра",
+    "Годвин",
+    "Астерия",
+    "Ксандр"
   ],
   "personality": {
     "bios": [
@@ -543,6 +555,276 @@
         "ability_lay_on_hands"
       ],
       "ability_pick": 1
+    },
+    "class_alchemist": {
+      "base_hp": 92,
+      "base_attack": 21,
+      "base_defense": 4,
+      "ability_priority": [
+        "INT",
+        "DEX",
+        "CON",
+        "WIS",
+        "CHA",
+        "STR"
+      ],
+      "weapon_pool": [
+        "item_dagger",
+        "item_quarterstaff",
+        "item_mace",
+        "item_scout_bow",
+        "item_handaxe"
+      ],
+      "armor_pool": [
+        "item_leather_armor",
+        "item_studded_leather"
+      ],
+      "trinket_pool": [
+        "item_scout_lantern",
+        "item_backpack",
+        "item_rope",
+        "item_bedroll",
+        "item_rations"
+      ],
+      "spell_pool": [],
+      "guaranteed_spells": [],
+      "spell_pick": 0,
+      "ability_pool": [
+        "ability_alchemist_acid_bomb",
+        "ability_alchemist_healing_salve"
+      ],
+      "ability_pick": 2
+    },
+    "class_blood_hunter": {
+      "base_hp": 122,
+      "base_attack": 23,
+      "base_defense": 6,
+      "ability_priority": [
+        "DEX",
+        "INT",
+        "CON",
+        "STR",
+        "WIS",
+        "CHA"
+      ],
+      "weapon_pool": [
+        "item_guard_blade",
+        "item_shortsword",
+        "item_rapier",
+        "item_warhammer",
+        "item_scout_bow",
+        "item_handaxe"
+      ],
+      "armor_pool": [
+        "item_leather_armor",
+        "item_studded_leather",
+        "item_half_plate"
+      ],
+      "trinket_pool": [
+        "item_scout_lantern",
+        "item_backpack",
+        "item_rope",
+        "item_bedroll",
+        "item_rations"
+      ],
+      "spell_pool": [],
+      "guaranteed_spells": [],
+      "spell_pick": 0,
+      "ability_pool": [
+        "ability_blood_hunter_crimson_rite",
+        "ability_blood_hunter_blood_curse"
+      ],
+      "ability_pick": 2
+    },
+    "class_shaman": {
+      "base_hp": 96,
+      "base_attack": 18,
+      "base_defense": 5,
+      "ability_priority": [
+        "WIS",
+        "CHA",
+        "CON",
+        "DEX",
+        "INT",
+        "STR"
+      ],
+      "weapon_pool": [
+        "item_mace",
+        "item_quarterstaff",
+        "item_dagger",
+        "item_spear"
+      ],
+      "armor_pool": [
+        "item_leather_armor",
+        "item_studded_leather",
+        "item_guard_shield"
+      ],
+      "trinket_pool": [
+        "item_scout_lantern",
+        "item_backpack",
+        "item_rope",
+        "item_bedroll",
+        "item_rations"
+      ],
+      "spell_pool": [
+        "spell_sacred_flame",
+        "spell_frostbite",
+        "spell_cure_wounds",
+        "spell_entangle",
+        "spell_thunderwave",
+        "spell_ray_of_frost"
+      ],
+      "guaranteed_spells": [
+        "spell_sacred_flame",
+        "spell_frostbite"
+      ],
+      "spell_pick": 4,
+      "ability_pool": [
+        "ability_shaman_healing_totem",
+        "ability_shaman_spirit_ward"
+      ],
+      "ability_pick": 2
+    },
+    "class_warlord": {
+      "base_hp": 112,
+      "base_attack": 21,
+      "base_defense": 6,
+      "ability_priority": [
+        "CHA",
+        "STR",
+        "CON",
+        "WIS",
+        "DEX",
+        "INT"
+      ],
+      "weapon_pool": [
+        "item_guard_blade",
+        "item_shortsword",
+        "item_rapier",
+        "item_spear",
+        "item_warhammer"
+      ],
+      "armor_pool": [
+        "item_leather_armor",
+        "item_studded_leather",
+        "item_half_plate",
+        "item_guard_shield"
+      ],
+      "trinket_pool": [
+        "item_scout_lantern",
+        "item_backpack",
+        "item_rope",
+        "item_bedroll",
+        "item_rations"
+      ],
+      "spell_pool": [],
+      "guaranteed_spells": [],
+      "spell_pick": 0,
+      "ability_pool": [
+        "ability_warlord_command_strike",
+        "ability_warlord_tactical_stance"
+      ],
+      "ability_pick": 2
+    },
+    "class_stargazer": {
+      "base_hp": 90,
+      "base_attack": 20,
+      "base_defense": 4,
+      "ability_priority": [
+        "WIS",
+        "CHA",
+        "INT",
+        "DEX",
+        "CON",
+        "STR"
+      ],
+      "weapon_pool": [
+        "item_dagger",
+        "item_quarterstaff",
+        "item_mace",
+        "item_scout_bow"
+      ],
+      "armor_pool": [
+        "item_leather_armor",
+        "item_studded_leather"
+      ],
+      "trinket_pool": [
+        "item_scout_lantern",
+        "item_backpack",
+        "item_rope",
+        "item_bedroll",
+        "item_rations"
+      ],
+      "spell_pool": [
+        "spell_ray_of_frost",
+        "spell_shield",
+        "spell_frostbite",
+        "spell_magic_missile",
+        "spell_guiding_bolt",
+        "spell_sacred_flame"
+      ],
+      "guaranteed_spells": [
+        "spell_ray_of_frost",
+        "spell_shield"
+      ],
+      "spell_pick": 4,
+      "ability_pool": [
+        "ability_stargazer_fate_seal",
+        "ability_stargazer_astral_ward"
+      ],
+      "ability_pick": 2
+    },
+    "class_magus": {
+      "base_hp": 110,
+      "base_attack": 24,
+      "base_defense": 6,
+      "ability_priority": [
+        "INT",
+        "DEX",
+        "CON",
+        "STR",
+        "WIS",
+        "CHA"
+      ],
+      "weapon_pool": [
+        "item_guard_blade",
+        "item_shortsword",
+        "item_rapier",
+        "item_greatsword",
+        "item_warhammer",
+        "item_longbow",
+        "item_spear"
+      ],
+      "armor_pool": [
+        "item_leather_armor",
+        "item_studded_leather",
+        "item_half_plate"
+      ],
+      "trinket_pool": [
+        "item_scout_lantern",
+        "item_backpack",
+        "item_rope",
+        "item_bedroll",
+        "item_rations"
+      ],
+      "spell_pool": [
+        "spell_ray_of_frost",
+        "spell_shocking_grasp",
+        "spell_frostbite",
+        "spell_magic_missile",
+        "spell_shield",
+        "spell_thunderwave"
+      ],
+      "guaranteed_spells": [
+        "spell_ray_of_frost",
+        "spell_shocking_grasp"
+      ],
+      "spell_pick": 4,
+      "ability_pool": [
+        "ability_magus_arcane_strike",
+        "ability_magus_runic_ward"
+      ],
+      "ability_pick": 2
     }
   }
 }

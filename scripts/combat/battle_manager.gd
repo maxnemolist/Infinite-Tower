@@ -278,7 +278,7 @@ func _process_round() -> void:
 		var ability_id := ""
 		if String(ability_decision.get("action", "")) == "ability":
 			ability_id = String(ability_decision.get("ability_id", ""))
-		var ability_is_heal := HEAL_ABILITY_IDS.has(ability_id)
+		var ability_is_heal := _ability_is_heal(hero, ability_id)
 		var spell_action := String(spell_decision.get("action", ""))
 		var spell_category := String(spell_decision.get("category", ""))
 		# Порядок за ход: лечащая способность → лечащее заклинание → расходник →
@@ -295,9 +295,17 @@ func _process_round() -> void:
 			result = _process_rpg_consumable(hero, consumable_decision)
 		if result != 2:
 			if String(ability_decision.get("action", "")) == "ability" and not ability_is_heal:
-				result = _process_rpg_ability(hero, ability_decision)
-			elif spell_action == "spell" and (spell_category == "damage" or spell_category == "buff" or spell_category == "control"):
-				result = _process_rpg_spell(hero, spell_decision)
+				var ability_result := _process_rpg_ability(hero, ability_decision)
+				if ability_result == 2:
+					result = 2
+				elif ability_result == 1:
+					result = 1
+				# ability_result == 0 (например, способность не сработала) —
+				# действие ещё доступно, пробуем заклинание/обычную атаку.
+			if result != 2 and spell_action == "spell" and (spell_category == "damage" or spell_category == "buff" or spell_category == "control"):
+				var spell_result := _process_rpg_spell(hero, spell_decision)
+				if spell_result == 2:
+					result = 2
 		var attack_consumed := result == 2
 		living_enemies = _living(enemies)
 		if living_enemies.is_empty():
@@ -611,7 +619,10 @@ func _choose_ability_decision(hero: Dictionary) -> Dictionary:
 	var state: Variant = hero.get("rpg_abilities", {})
 	if typeof(state) != TYPE_DICTIONARY or (state as Dictionary).is_empty():
 		return {}
-	return decision_service.choose_rpg_ability(hero, party, enemies, {"abilities": state})
+	return decision_service.choose_rpg_ability(hero, party, enemies, {
+		"abilities": state,
+		"conditions_enabled": rpg_conditions_enabled,
+	})
 
 func _choose_consumable_decision(hero: Dictionary) -> Dictionary:
 	if not rpg_consumables_enabled or not hero.has("rpg_consumables"):
@@ -993,6 +1004,17 @@ func get_rpg_consumable_usage() -> Dictionary:
 ## Возвращает код результата: 0 — не применено, 1 — применено без расхода
 ## действия (доп. атака «Рывка действия», лечение с не-action активацией),
 ## 2 — действие израсходовано (обычная атака в этом раунде пропускается).
+## Обработка активной способности героя. Возвращает код результата:
+## 0 — не применено, 1 — применено без расхода действия (bonus/free),
+## 2 — действие израсходовано (action).
+## Семантика по эффектам каталога (этап 39 — обобщение для homebrew-классов):
+## - `action_grant` (`extra_action`): дополнительная атака (как «Рывок действия»);
+## - `heal`: лечение по кубику (Второе дыхание/Молитва/Возложение рук/мази/тотемы);
+## - `damage_bonus`: атакующая способность («база обычной атаки + кубик» по
+##   выбранной цели, как атакующие заклинания); при `self_damage` герой сначала
+##   платит HP (не ниже 1 HP — цена не убивает);
+## - `condition_apply`: наложение состояния из каталога `conditions`: на врага
+##   (attack_advantage/attack_disadvantage) или на себя (defense_bonus).
 func _process_rpg_ability(hero: Dictionary, decision: Dictionary) -> int:
 	if not rpg_abilities_enabled or not hero.has("rpg_abilities"):
 		return 0
@@ -1013,56 +1035,239 @@ func _process_rpg_ability(hero: Dictionary, decision: Dictionary) -> int:
 	var ability_name := String(ability.get("name", ability_id))
 	var reason := String(decision.get("reason", ""))
 	var explanation := String(decision.get("explanation", ""))
-	if ability_id == "ability_action_surge":
+	var activation := String(ability.get("activation", "action"))
+	var result_code := 2 if activation == "action" else 1
+	var effects := _ability_effects(ability)
+	# 1) Дополнительное действие (Рывок действия / Приказ: удар).
+	if _effects_contain_type(effects, "action_grant"):
+		var grant_value := _first_effect_string(effects, "action_grant", "value")
+		if grant_value == "extra_action":
+			ability["uses_remaining"] = int(ability["uses_remaining"]) - 1
+			battle_event.emit({
+				"type": "ability_used",
+				"ability_id": ability_id,
+				"ability_name": ability_name,
+				"actor": String(hero.get("name", "")),
+				"target": "",
+				"heal": 0,
+				"hp": int(hero.get("hp", 0)),
+				"uses_remaining": int(ability["uses_remaining"]),
+				"decision_reason": reason,
+				"explanation": explanation
+			})
+			var living_enemies := _living(enemies)
+			if living_enemies.is_empty():
+				return 0
+			var extra_decision: Dictionary = decision_service.choose_attack_target(hero, party, enemies, {"focus_order": focus_order})
+			var extra_target: Dictionary = _find_living_enemy_by_id(enemies, String(extra_decision.get("target_id", "")))
+			if extra_target.is_empty():
+				extra_target = living_enemies[0]
+			_perform_hero_attack(hero, extra_target, extra_decision)
+			return 1
+	# 2) Лечащие способности по эффекту `heal` из каталога.
+	if _effects_contain_type(effects, "heal"):
+		var heal_amount: int = rpg_service.heal_roll(ability, rng)
+		if heal_amount <= 0:
+			return 0
+		heal_amount += _passive_heal_bonus(hero)
+		var hp_before := int(hero.get("hp", 0))
+		var max_hp := maxi(1, int(hero.get("max_hp", hp_before)))
+		var hp_after := mini(max_hp, hp_before + heal_amount)
+		var actual_heal := hp_after - hp_before
+		if actual_heal <= 0:
+			return 0
+		ability["uses_remaining"] = int(ability["uses_remaining"]) - 1
+		hero["hp"] = hp_after
+		battle_event.emit({
+			"type": "ability_used",
+			"ability_id": ability_id,
+			"ability_name": ability_name,
+			"actor": String(hero.get("name", "")),
+			"target": String(hero.get("name", "")),
+			"heal": actual_heal,
+			"hp": hp_after,
+			"uses_remaining": int(ability["uses_remaining"]),
+			"decision_reason": reason,
+			"explanation": explanation
+		})
+		return 2 if activation == "action" else 1
+	# 3) Атакующая способность (`damage_bonus` + опционально `self_damage`).
+	var damage_dice := _first_effect_string(effects, "damage_bonus", "value")
+	if not damage_dice.is_empty():
+		var living_enemies := _living(enemies)
+		if living_enemies.is_empty():
+			return 0
+		var dice_roll: int = rpg_service.roll_dice(damage_dice, rng)
+		if dice_roll <= 0:
+			return 0
+		var target_decision: Dictionary = decision_service.choose_attack_target(hero, party, enemies, {"focus_order": focus_order})
+		var target: Dictionary = _find_living_enemy_by_id(enemies, String(target_decision.get("target_id", "")))
+		if target.is_empty():
+			target = living_enemies[0]
+		var self_cost := _first_effect_int(effects, "self_damage", "amount")
+		var actual_self_damage := 0
+		var hp_before := int(hero.get("hp", 0))
+		if self_cost > 0 and hp_before > 1:
+			actual_self_damage = mini(self_cost, hp_before - 1)
+			hero["hp"] = hp_before - actual_self_damage
+		var base_damage := maxi(1, int(hero.get("attack", 0)) - _effective_defense(target) + rng.randi_range(-hero_damage_spread, hero_damage_spread))
+		var total_damage := base_damage + dice_roll
+		target["hp"] = maxi(0, int(target.get("hp", 0)) - total_damage)
 		ability["uses_remaining"] = int(ability["uses_remaining"]) - 1
 		battle_event.emit({
 			"type": "ability_used",
 			"ability_id": ability_id,
 			"ability_name": ability_name,
 			"actor": String(hero.get("name", "")),
-			"target": "",
+			"target": String(target.get("name", "")),
+			"target_id": String(target.get("id", "")),
+			"damage": total_damage,
+			"target_hp": int(target.get("hp", 0)),
+			"self_damage": actual_self_damage,
 			"heal": 0,
 			"hp": int(hero.get("hp", 0)),
 			"uses_remaining": int(ability["uses_remaining"]),
 			"decision_reason": reason,
 			"explanation": explanation
 		})
-		var living_enemies := _living(enemies)
-		if living_enemies.is_empty():
+		if int(target.get("hp", 0)) == 0:
+			battle_event.emit({
+				"type": "enemy_defeated",
+				"target": String(target.get("name", "")),
+				"target_id": String(target.get("id", "")),
+			})
+		return result_code
+	# 4) Наложение состояния (`condition_apply`): на себя (бафф защиты) или на
+	# врага (дебафф: преимущество/помеха).
+	if _effects_contain_type(effects, "condition_apply"):
+		if not rpg_conditions_enabled:
 			return 0
-		var extra_decision: Dictionary = decision_service.choose_attack_target(hero, party, enemies, {"focus_order": focus_order})
-		var extra_target: Dictionary = _find_living_enemy_by_id(enemies, String(extra_decision.get("target_id", "")))
-		if extra_target.is_empty():
-			extra_target = living_enemies[0]
-		_perform_hero_attack(hero, extra_target, extra_decision)
-		return 1
-	# Остальные поддерживаемые способности — лечение по эффекту `heal` из каталога
-	# (Второе дыхание 1d10, Молитва восстановления 1d4, Возложение рук 1d8).
-	var heal_amount: int = rpg_service.heal_roll(ability, rng)
-	if heal_amount <= 0:
+		var condition_target := String(ability.get("condition_target", ""))
+		var raw_conditions: Variant = ability.get("conditions", [])
+		if typeof(raw_conditions) != TYPE_ARRAY or (raw_conditions as Array).is_empty():
+			return 0
+		var conditions_list: Array = raw_conditions
+		var raw_condition_ids: Variant = ability.get("condition_ids", [])
+		var condition_ids: Array = raw_condition_ids if typeof(raw_condition_ids) == TYPE_ARRAY else []
+		var first_condition_id := ""
+		var first_condition_name := ""
+		if not conditions_list.is_empty() and typeof(conditions_list[0]) == TYPE_DICTIONARY:
+			first_condition_id = String((conditions_list[0] as Dictionary).get("id", ""))
+			first_condition_name = String((conditions_list[0] as Dictionary).get("name", first_condition_id))
+		if condition_target == "self":
+			var active: Dictionary = _conditions_of(hero)
+			var all_active := true
+			for condition_id_value in condition_ids:
+				if not active.has(String(condition_id_value)):
+					all_active = false
+					break
+			if all_active:
+				return 0
+			ability["uses_remaining"] = int(ability["uses_remaining"]) - 1
+			for condition in conditions_list:
+				if typeof(condition) == TYPE_DICTIONARY:
+					_apply_condition(hero, condition, ability_id)
+			battle_event.emit({
+				"type": "ability_used",
+				"ability_id": ability_id,
+				"ability_name": ability_name,
+				"actor": String(hero.get("name", "")),
+				"target": String(hero.get("name", "")),
+				"condition_id": first_condition_id,
+				"condition_name": first_condition_name,
+				"heal": 0,
+				"hp": int(hero.get("hp", 0)),
+				"uses_remaining": int(ability["uses_remaining"]),
+				"decision_reason": reason,
+				"explanation": explanation
+			})
+			return result_code
+		if condition_target == "enemy":
+			var target := _condition_ability_target(enemies, condition_ids)
+			if target.is_empty():
+				return 0
+			ability["uses_remaining"] = int(ability["uses_remaining"]) - 1
+			for condition in conditions_list:
+				if typeof(condition) == TYPE_DICTIONARY:
+					_apply_condition(target, condition, ability_id)
+			battle_event.emit({
+				"type": "ability_used",
+				"ability_id": ability_id,
+				"ability_name": ability_name,
+				"actor": String(hero.get("name", "")),
+				"target": String(target.get("name", "")),
+				"target_id": String(target.get("id", "")),
+				"condition_id": first_condition_id,
+				"condition_name": first_condition_name,
+				"damage": 0,
+				"target_hp": int(target.get("hp", 0)),
+				"heal": 0,
+				"hp": int(hero.get("hp", 0)),
+				"uses_remaining": int(ability["uses_remaining"]),
+				"decision_reason": reason,
+				"explanation": explanation
+			})
+			return result_code
 		return 0
-	heal_amount += _passive_heal_bonus(hero)
-	var hp_before := int(hero.get("hp", 0))
-	var max_hp := maxi(1, int(hero.get("max_hp", hp_before)))
-	var hp_after := mini(max_hp, hp_before + heal_amount)
-	var actual_heal := hp_after - hp_before
-	if actual_heal <= 0:
-		return 0
-	ability["uses_remaining"] = int(ability["uses_remaining"]) - 1
-	hero["hp"] = hp_after
-	battle_event.emit({
-		"type": "ability_used",
-		"ability_id": ability_id,
-		"ability_name": ability_name,
-		"actor": String(hero.get("name", "")),
-		"target": String(hero.get("name", "")),
-		"heal": actual_heal,
-		"hp": hp_after,
-		"uses_remaining": int(ability["uses_remaining"]),
-		"decision_reason": reason,
-		"explanation": explanation
-	})
-	return 2 if String(ability.get("activation", "")) == "action" else 1
+	return 0
+
+func _ability_is_heal(hero: Dictionary, ability_id: String) -> bool:
+	if ability_id.is_empty() or not hero.has("rpg_abilities"):
+		return false
+	var abilities_value: Variant = hero.get("rpg_abilities", {})
+	if typeof(abilities_value) != TYPE_DICTIONARY or not (abilities_value as Dictionary).has(ability_id):
+		return false
+	var ability_value: Variant = (abilities_value as Dictionary)[ability_id]
+	if typeof(ability_value) != TYPE_DICTIONARY:
+		return false
+	return _effects_contain_type(_ability_effects(ability_value as Dictionary), "heal")
+
+func _ability_effects(ability: Dictionary) -> Array:
+	var raw: Variant = ability.get("effects", [])
+	if typeof(raw) != TYPE_ARRAY:
+		return []
+	return raw as Array
+
+func _effects_contain_type(effects: Array, effect_type: String) -> bool:
+	for effect in effects:
+		if typeof(effect) == TYPE_DICTIONARY and String((effect as Dictionary).get("type", "")) == effect_type:
+			return true
+	return false
+
+func _first_effect_string(effects: Array, effect_type: String, key: String) -> String:
+	for effect in effects:
+		if typeof(effect) == TYPE_DICTIONARY and String((effect as Dictionary).get("type", "")) == effect_type:
+			var value: Variant = (effect as Dictionary).get(key, "")
+			if typeof(value) == TYPE_STRING:
+				return String(value).strip_edges()
+	return ""
+
+func _first_effect_int(effects: Array, effect_type: String, key: String) -> int:
+	for effect in effects:
+		if typeof(effect) == TYPE_DICTIONARY and String((effect as Dictionary).get("type", "")) == effect_type:
+			var value: Variant = (effect as Dictionary).get(key, 0)
+			if typeof(value) == TYPE_INT:
+				return int(value)
+			if typeof(value) == TYPE_FLOAT and is_finite(float(value)) and float(value) == floor(float(value)):
+				return int(value)
+	return 0
+
+func _condition_ability_target(enemies: Array[Dictionary], condition_ids: Array) -> Dictionary:
+	var living := _living(enemies)
+	if living.is_empty():
+		return {}
+	if condition_ids.is_empty():
+		return living[0]
+	for enemy in living:
+		var active: Dictionary = _conditions_of(enemy)
+		var has_all := true
+		for condition_value in condition_ids:
+			if not active.has(String(condition_value)):
+				has_all = false
+				break
+		if not has_all:
+			return enemy
+	return {}
 
 # Проверка попадания d20 (правило `rpg_attack_rolls_enabled`, этап 24):
 # натуральная 1 — промах, натуральная 20 — попадание; иначе попадание при
@@ -1244,7 +1449,12 @@ func _condition_defense_bonus(unit: Dictionary) -> int:
 # Защита с учётом состояний (`defense_bonus`), используется в проверке
 # попадания и расчёте урона (аналогично бонусу экипировки и завесы).
 func _effective_defense(unit: Dictionary) -> int:
-	return int(unit.get("defense", 0)) + _condition_defense_bonus(unit)
+	# Пассивные способности защиты (этап 39: homebrew defense_bonus) учитываются
+	# в эффективной защите героя; у врагов rpg_passives нет.
+	var passive_bonus := 0
+	if unit.has("rpg_passives"):
+		passive_bonus = maxi(0, rpg_service.passive_amount(_passive_state_of(unit), "defense_bonus"))
+	return int(unit.get("defense", 0)) + _condition_defense_bonus(unit) + passive_bonus
 
 # Есть ли у атакующих преимущество против этого юнита (`attack_advantage`).
 func _condition_attack_advantage(unit: Dictionary) -> bool:

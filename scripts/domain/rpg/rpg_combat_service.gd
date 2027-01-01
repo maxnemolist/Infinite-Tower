@@ -60,13 +60,27 @@ const SUPPORTED_ABILITY_IDS := [
 	"ability_action_surge",
 	"ability_mending_prayer",
 	"ability_lay_on_hands",
-	"ability_arcane_recovery"
+	"ability_arcane_recovery",
+	# Homebrew-классы (этап 39): активные сигнатурные способности.
+	"ability_alchemist_acid_bomb",
+	"ability_alchemist_healing_salve",
+	"ability_blood_hunter_crimson_rite",
+	"ability_blood_hunter_blood_curse",
+	"ability_shaman_healing_totem",
+	"ability_shaman_spirit_ward",
+	"ability_warlord_command_strike",
+	"ability_stargazer_fate_seal",
+	"ability_stargazer_astral_ward",
+	"ability_magus_arcane_strike",
 ]
 const PASSIVE_ABILITY_IDS := [
 	"ability_colossus_slayer",
 	"ability_hearth_ward",
 	"ability_extra_attack",
-	"ability_improved_critical"
+	"ability_improved_critical",
+	# Homebrew-классы (этап 39): пассивные сигнатурные способности.
+	"ability_warlord_tactical_stance",
+	"ability_magus_runic_ward",
 ]
 
 var _profile_model = RpgProfileModel.new()
@@ -585,7 +599,7 @@ func _collect_abilities(hero: Variant, catalogs: Dictionary, supported_ids: Arra
 		for effect in (raw_effects as Array):
 			if typeof(effect) == TYPE_DICTIONARY:
 				effects.append((effect as Dictionary).duplicate(true))
-		state[ability_id] = {
+		var state_entry := {
 			"id": ability_id,
 			"name": String(entry.get("name", ability_id)),
 			"activation": activation,
@@ -593,7 +607,62 @@ func _collect_abilities(hero: Variant, catalogs: Dictionary, supported_ids: Arra
 			"uses_remaining": uses_per_rest,
 			"effects": effects
 		}
+		# Нормализация condition_apply (этап 39): состояние из каталога conditions
+		# + цель (self — defense_bonus без attack_*; enemy — attack_advantage/
+		# attack_disadvantage). Невалидная ссылка → способность не подключается.
+		var conditions_catalog := _index_catalog(catalogs, "conditions")
+		var normalized_conditions: Array = []
+		var condition_ids: Array = []
+		var condition_target := ""
+		var invalid_condition := false
+		for effect in effects:
+			if typeof(effect) != TYPE_DICTIONARY:
+				continue
+			var effect_dict: Dictionary = effect
+			if String(effect_dict.get("type", "")) != "condition_apply":
+				continue
+			var condition_id := String(effect_dict.get("value", "")).strip_edges()
+			var condition_entry := _spell_condition_entry(condition_id, conditions_catalog)
+			if condition_entry.is_empty() or condition_ids.has(condition_id):
+				invalid_condition = true
+				break
+			var condition_kind := condition_target_kind(condition_entry)
+			if condition_kind.is_empty():
+				invalid_condition = true
+				break
+			if condition_target.is_empty():
+				condition_target = condition_kind
+			elif condition_target != condition_kind:
+				invalid_condition = true
+				break
+			condition_ids.append(condition_id)
+			normalized_conditions.append(condition_entry)
+		if invalid_condition:
+			continue
+		if not normalized_conditions.is_empty():
+			state_entry["conditions"] = normalized_conditions
+			state_entry["condition_ids"] = condition_ids
+			state_entry["condition_target"] = condition_target
+		state[ability_id] = state_entry
 	return state
+
+
+## Цель набора состояний способности: "self" — бафф защиты (defense_bonus без
+## attack_*), "enemy" — дебафф цели (attack_advantage/attack_disadvantage),
+## смешанные/справочные без боевого эффекта — "".
+func condition_target_kind(condition_entry: Dictionary) -> String:
+	var defense_bonus := int(condition_entry.get("defense_bonus", 0))
+	var attack_advantage := bool(condition_entry.get("attack_advantage", false))
+	var attack_disadvantage := bool(condition_entry.get("attack_disadvantage", false))
+	var has_attack: bool = attack_advantage or attack_disadvantage
+	# Смешанное состояние (и защита, и влияние на атаки) не подключается.
+	if has_attack and defense_bonus != 0:
+		return ""
+	if has_attack:
+		return "enemy"
+	if defense_bonus != 0:
+		return "self"
+	return ""
 
 ## Сумма целочисленных `amount` эффектов заданного типа по всем пассивным
 ## способностям героя (например, `extra_attack` → 1, `heal_bonus` → 2).

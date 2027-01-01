@@ -18,7 +18,7 @@
 
 | Файл | Слой | Назначение |
 |---|---|---|
-| `data/hero_generator.json` | data | Data-driven конфигурация: редкости и веса, бонусы редкости, 5 классов, 7 народов, 10 предысторий, стандартный массив характеристик, шаблоны классов (базовые статы, приоритет характеристик, пулы оружия/брони/безделушек/заклинаний/способностей, число выборов), слоговые пулы имён, запрещённые имена, шаблоны внешности/биографий/целей, предмет и количество стартовых настоев |
+| `data/hero_generator.json` | data | Data-driven конфигурация: редкости и веса, бонусы редкости, 11 классов (5 базовых + 6 хоумбрю-классов dnd.su: алхимик, кровавый охотник, шаман, воевода, звездочёт, магус), 7 народов, 10 предысторий, стандартный массив характеристик, шаблоны классов (базовые статы, приоритет характеристик, пулы оружия/брони/безделушек/заклинаний/способностей, число выборов), слоговые пулы имён, запрещённые имена, шаблоны внешности/биографий/целей, предмет и количество стартовых настоев |
 | `scripts/infrastructure/hero_generator_config_loader.gd` | Infrastructure | `HeroGeneratorConfigLoader`: строгая загрузка/валидация `data/hero_generator.json` (`schema_version: 1`, неизвестные/отсутствующие поля, slug-идентификаторы, диапазоны, уникальность, ссылки на классы/шаблоны); ошибка → `{}` + `last_error` |
 | `scripts/domain/heroes/hero_generator.gd` | Domain | `HeroGenerator`: детерминированная генерация героя от seed, проверка ссылок конфигурации по каталогам `data/rpg/*`, финальная валидация `RpgProfileModel`/`CharacterLifeModel`, резервный `generate_fallback(seed)` (герой без `rpg`, если каталоги/конфиг недоступны), `validate_hero(hero, catalogs)` |
 | `tests/test_hero_generator.gd` | tests | 164 проверки: загрузчик конфигурации (валидный файл + 23 негативных случая, включая пустые пулы, `guaranteed_spells > spell_pick`, `ability_pick > pool`), 250 seed на валидность/детерминизм/разнообразие/отсутствие фиксированных id и имён, неизменность входа, негативные входы (включая оружие/броню вне владений класса и глубокую проверку конфигурации), `validate_hero`, fallback (включая сохранение через `SaveManager`), сохранение через `SaveManager`, процедурные портрет/спрайт |
@@ -30,7 +30,7 @@
 - `schema_version` — `1`;
 - `rarity_weights` — веса редкостей, только `N` и `R` (в данных 55/45), `weight` 1..100000;
 - `rarity_bonuses` — бонусы `hp`/`attack`/`defense` для `N` и `R` (в данных `N` 0/0/0, `R` +10/+2/0);
-- `class_ids` — 5 играбельных базовых архетипов: `class_warrior` (Воин), `class_archer` (Лучник), `class_mage` (Маг), `class_support` (Поддержка), `class_guardian` (Страж) — это оригинальные классы среза `data/rpg/classes.json`, покрывающие роли «фронтовой боец / дальний бой / маг / поддержка / защитник»;
+- `class_ids` — 11 играбельных классов: 5 базовых (`class_warrior`, `class_archer`, `class_mage`, `class_support`, `class_guardian`) и 6 хоумбрю-классов dnd.su (`class_alchemist`, `class_blood_hunter`, `class_shaman`, `class_warlord`, `class_stargazer`, `class_magus`) из `data/rpg/classes.json` (этап 39; см. `docs/HOMEBREW_CLASSES.md`);
 - `race_ids` — 7 оригинальных народов (`race_human`, `race_elf`, `race_dwarf`, `race_halfling`, `race_half_orc`, `race_gnome`, `race_tiefling`) с бонусами характеристик, скоростью, размером, языками и чертами из `data/rpg/races.json`;
 - `background_ids` — 10 оригинальных предысторий (`background_veteran_guard` … `background_entertainer`) с навыками из `data/rpg/backgrounds.json`;
 - `standard_array` — `[15, 14, 13, 12, 10, 8]` (перестановка при генерации), `primary_ability_count` — 2 (две главные характеристики класса получают старшие значения);
@@ -44,8 +44,8 @@
   - `base_hp`/`base_attack`/`base_defense` (базовые боевые характеристики до бонусов редкости и экипировки; в бою `BattleManager` добавляет бонусы экипировки через `RpgEquipmentService`);
   - `ability_priority` — порядок 6 характеристик (2 главные + 4 случайные из остатка стандартного массива);
   - `weapon_pool` (только предметы `weapon`), `armor_pool` (только `armor`/`shield`; у Мага пуст — без брони), `trinket_pool` (обязателен);
-  - `spell_pool`, `guaranteed_spells`, `spell_pick` (0..12) — только заклинания класса из `spell_ids` уровня 0 или 1; у не-кастеров пулы пусты;
-  - `ability_pool`, `ability_pick` (0..8) — только способности класса с `min_level <= 1`.
+  - `spell_pool`, `guaranteed_spells`, `spell_pick` (0..12) — только заклинания класса из `spell_ids` уровня 0 или 1; у не-кастеров пулы пусты; у хоумбрю-кастеров (шаман WIS, звездочёт WIS, магус INT) — 6 заклинаний в пуле, `spell_pick` 4;
+  - `ability_pool`, `ability_pick` (0..8) — только способности класса с `min_level <= 1`; у 6 хоумбрю-классов по 2 сигнатурные способности и `ability_pick: 2` (обе выдаются герою).
 
 ## 4. Алгоритм генерации
 
@@ -92,7 +92,7 @@
 
 ## 6. Тесты и гарантии
 
-`tests/test_hero_generator.gd` (164 проверки) и `tests/test_solo_start.gd` (420 проверок) проверяют:
+`tests/test_hero_generator.gd` (176 проверок; этап 39: 11 классов, 6 хоумбрю-классов, 2 способности у хоумбрю-героев) и `tests/test_solo_start.gd` (432 проверки), а также `tests/test_homebrew_classes.gd` (1573 проверки; 240 seed по 6 хоумбрю-классам, бой/способности/заклинания, призыв, сохранение) проверяют:
 
 - 250 seed: 100% героев проходят `HeroGenerator.validate_hero`, `RpgProfileModel.validate`, `CharacterLifeModel.validate`;
 - разнообразие: все 5 классов, ≥ 5 народов, ≥ 6 предысторий, обе редкости, ≥ 150 различных имён, ≥ 5 видов оружия, ≥ 3 триггеров целей, вариативная внешность;
@@ -104,3 +104,8 @@
 - fallback-путь: `HeroGenerator.generate_fallback` валиден для `CharacterLifeModel`/`SaveManager`, сохраняется и загружается без `rpg`; `GameSession.load_or_create` при недоступных каталогах/конфигурации создаёт одного валидного fallback-героя и сохраняет solo-состояние; при недоступных правилах боя используется `BattleRulesLoader.fallback_rules()`, совпадающий с `data/battle_rules.json`;
 - сохранение: `SaveManager.save_game` принимает сгенерированного героя (id, name, class, rarity, rpg, life, generation_seed, appearance) и fallback-героя без `rpg`; повреждённые `rpg`, редкость вне N/R/SR/SSR, отрицательный/нецелый `generation_seed`, невалидная внешность отклоняются;
 - визуал: `ProceduralArt.hero_portrait` (96×96) и `battle_hero_sprite` (96×128) детерминированно строятся для произвольного `hero_<hex>` по классу/редкости.
+
+
+## 7. Хоумбрю-классы dnd.su (этап 39)
+
+В `class_ids` и `class_templates` добавлены 6 играбельных хоумбрю-классов (алхимик, кровавый охотник, шаман, воевода, звездочёт, магус); каждый получает обе сигнатурные способности (`ability_pick: 2`), кастеры — 4 известных заклинания уровня 0–1 из адаптированного списка класса. Валидность на 250 seed всех 11 классов — `tests/test_hero_generator.gd`, 240 seed по хоумбрю-классам — `tests/test_homebrew_classes.gd`; детали, способности и адаптации — `docs/HOMEBREW_CLASSES.md`.

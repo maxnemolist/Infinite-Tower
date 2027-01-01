@@ -103,12 +103,13 @@ func _test_real_content() -> void:
 		var duplicate_gold: Dictionary = banner.get("duplicate_gold", {})
 		_check(int(duplicate_gold.get("N", -1)) == 10 and int(duplicate_gold.get("R", -1)) == 25 and int(duplicate_gold.get("SR", -1)) == 75 and int(duplicate_gold.get("SSR", -1)) == 250, "real: duplicate gold by rarity")
 		var pool: Array = banner.get("pool", [])
-		_check(pool.size() == 9, "real: nine pool entries")
+		_check(pool.size() == 15, "real: fifteen pool entries (9 base + 6 homebrew)")
 		var pool_ids := {}
 		for entry in pool:
 			pool_ids[String((entry as Dictionary).get("hero_id", ""))] = true
-		_check(pool_ids.has("g101") and pool_ids.has("g102") and pool_ids.has("g103") and pool_ids.has("g104"), "real: new heroes are in pool")
-		_check(pool_ids.has("h001") and pool_ids.has("h005"), "real: existing heroes are in pool")
+		for hero_id in ["g101", "g102", "g103", "g104", "g105", "g106", "g107", "g108", "g109", "g110"]:
+			_check(pool_ids.has(hero_id), "real: hero %s is in pool" % hero_id)
+		_check(pool_ids.has("h001") and pool_ids.has("h002") and pool_ids.has("h003") and pool_ids.has("h004") and pool_ids.has("h005"), "real: existing heroes are in pool")
 		var civilian: Dictionary = banners[1]
 		_check(String(civilian.get("id", "")) == "banner_foothold_call", "real: civilian banner id")
 		_check(String(civilian.get("category", "")) == "civilian", "real: civilian banner category")
@@ -132,14 +133,28 @@ func _test_real_content() -> void:
 		var professions: Dictionary = content.get("professions", {})
 		_check(professions.size() == 6, "real: professions index loaded")
 	var heroes: Dictionary = content.get("heroes", {})
-	_check(heroes.size() == 9, "real: nine hero templates (5 base + 4 gacha)")
-	for hero_id in ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"]:
+	_check(heroes.size() == 15, "real: fifteen hero templates (5 base + 10 gacha)")
+	for hero_id in ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104", "g105", "g106", "g107", "g108", "g109", "g110"]:
 		_check(heroes.has(hero_id), "real: template %s present" % hero_id)
 	if heroes.has("g104"):
 		var ssr: Dictionary = heroes["g104"]
 		_check(String(ssr.get("rarity", "")) == "SSR" and String(ssr.get("name", "")) == "Вейла", "real: SSR template normalized")
 		_check(typeof(ssr.get("life", null)) == TYPE_DICTIONARY and typeof(ssr.get("rpg", null)) == TYPE_DICTIONARY, "real: template has life and rpg")
 		_check((ssr.get("life", {}) as Dictionary).has("memories") and (ssr.get("life", {}) as Dictionary).has("relationships"), "real: template life normalized with defaults")
+	if heroes.has("g110"):
+		var hb_ssr: Dictionary = heroes["g110"]
+		_check(String(hb_ssr.get("rarity", "")) == "SSR" and String(hb_ssr.get("class", "")) == "Магус", "real: homebrew SSR template normalized")
+		_check(String(((hb_ssr.get("rpg", {}) as Dictionary).get("class_id", ""))) == "class_magus", "real: homebrew template rpg class id")
+	var homebrew_heroes := {
+		"g105": "class_alchemist", "g106": "class_blood_hunter", "g107": "class_shaman",
+		"g108": "class_warlord", "g109": "class_stargazer", "g110": "class_magus",
+	}
+	for hero_id in homebrew_heroes.keys():
+		if heroes.has(hero_id):
+			var hb_hero: Dictionary = heroes[hero_id]
+			var hb_rpg: Dictionary = hb_hero.get("rpg", {})
+			_check(String(hb_rpg.get("class_id", "")) == String(homebrew_heroes[hero_id]), "real: %s homebrew class id" % hero_id)
+			_check(not (hb_rpg.get("abilities", []) as Array).is_empty(), "real: %s homebrew abilities present" % hero_id)
 
 func _test_missing_and_invalid_files() -> void:
 	var loader = GachaContentLoader.new()

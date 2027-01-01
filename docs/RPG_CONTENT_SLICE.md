@@ -198,3 +198,18 @@ python tools/dnd_convert.py --source <DND_Master_AI> --check
 - `tests/test_dndsu_import.gd` (106 проверок): полнота состава, инварианты каталогов, выборки механик всех разделов, боевой тест `spell_shield`, интеграция с `RpgCombatService`/`CharacterDecisionService`/`RpgProfileModel`.
 
 **Проверки:** `dndsu_import.py --no-network --check` — exit 0 (14 файлов); 44 набора тестов — **11374 passed, 0 failed**, все exit 0; headless-сцена (обычная и 800×450) — exit 0; `--import` — exit 0. Независимый read-only аудит выполнен, findings исправлены (см. `docs/DEVELOPMENT_LOG.md`, этап 7.33).
+
+
+## 10. Этап 39 — импорт хоумбрю-классов dnd.su
+
+**Источник:** раздел `/homebrew/class/` (15 классов, 120 подклассов), владелец разрешил использовать dnd.su (2026-12-31). Обход вежливый: последовательная загрузка с паузой ≥1 с (`Cache.get_many_polite`), понятный `User-Agent`, HTML-кэш вне репозитория, без изображений/шрифтов; `--no-network`/`--check` работают по кэшу.
+
+**Инструмент (`tools/dndsu_import.py`):** добавлены `discover_homebrew_class_paths`, `parse_homebrew_classes`, `parse_homebrew_subclasses`, `parse_feature_table`, `parse_homebrew_equipment`, `parse_homebrew_proficiencies`, `_homebrew_class_id`; `Cache` получил паузу между одиночными сетевыми запросами. Новые поля классов: `starting_equipment` (строка), `feature_table` (20 уровней `{level, features[]}`), `source_url`; подклассов — `source_url`. Теги хоумбрю-записей — `dndsu` + `homebrew`; описания — краткие оригинальные/выдержки без дисклеймеров.
+
+**Играбельные 6 классов (`HOMEBREW_PLAYABLE`):** алхимик, кровавый охотник, шаман, воевода, звездочёт, магус — в `classes.json` им проставлены `ability_ids` (12 новых способностей в `class_abilities.json`, `min_level: 1`, allowlist эффектов, включая новый `self_damage` только для `class_abilities`) и для кастеров `spellcasting_ability` + `spell_ids` уровня 0–1 (`spells.json`). Прогрессия ячеек новых кастеров: шаман — `half`, звездочёт — `full`, магус — `half` (адаптация под списки 0–1 уровня и отсутствие upcast; см. `docs/HOMEBREW_CLASSES.md` §4).
+
+**Состав после этапа 39:** `classes.json` 36 (5 базовых + 16 официальных + 15 хоумбрю), `subclasses.json` 241 (3 + 118 + 120), `class_abilities.json` 22 (10 + 12), `progression.json` 20 уровней (+ ячейки `class_shaman`/`class_stargazer`/`class_magus`), `manifest.json` — 4 источника (`DND_Master_AI`, `RealmAI Engine`, `dnd.su`, `dnd.su homebrew`), `content_version` 2.1.0; остальные каталоги без изменений; прежние 21 класс и 121 подкласс/их id сохранены.
+
+**Загрузчик:** необязательные `starting_equipment`/`feature_table`/`source_url` у классов и `source_url` у подклассов; для `homebrew`-классов допустимы 1–2 спасброска и пустые `proficiencies` (источник: «Неупокоенная душа»); `self_damage` (`amount` 1..50) допустим только в `class_abilities`.
+
+**Проверки:** `dndsu_import.py --no-network --check` — exit 0; Python-тесты фикстур и каталогов `tests/python/test_dndsu_import_homebrew.py` (13 тестов); Godot `tests/test_homebrew_classes.gd` (1573 проверки), обновлены `test_rpg_catalog_loader.gd` (4246), `test_dndsu_import.gd` (132), `test_hero_generator.gd` (176). Полный состав и адаптации — `docs/HOMEBREW_CLASSES.md`.

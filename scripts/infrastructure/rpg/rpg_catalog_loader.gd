@@ -121,6 +121,7 @@ const EFFECT_FIELDS := {
 	"flight": ["type", "amount", "note"],
 	"cantrip": ["type", "value", "note"],
 	"rule_note": ["type", "note"],
+	"self_damage": ["type", "amount", "note"],
 }
 const REF_EFFECT_CATALOGS := {
 	"skill_proficiency": "skills",
@@ -136,6 +137,9 @@ const CONDITION_ONLY_EFFECTS := ["attack_advantage", "attack_disadvantage"]
 const RACE_ONLY_EFFECTS := [
 	"reroll_nat1", "movement_through_larger", "relentless_endurance", "savage_attacks", "flight", "cantrip",
 ]
+# Эффект этапа 39 (homebrew): цена способности здоровьем — допустим только в
+# `class_abilities` (исполняется BattleManager при активной способности).
+const CLASS_ABILITY_ONLY_EFFECTS := ["self_damage"]
 
 var last_error := ""
 
@@ -927,6 +931,7 @@ func _validate_classes(root: Dictionary, id_sets: Dictionary) -> Variant:
 		var fields := [
 			"id", "name", "description", "hit_die", "saving_throws", "skill_choices",
 			"proficiencies", "spell_ids", "ability_ids", "spellcasting_ability", "adaptation", "tags",
+			"starting_equipment", "feature_table", "source_url",
 		]
 		var required := ["id", "name", "description", "hit_die", "saving_throws", "skill_choices", "proficiencies", "spell_ids", "ability_ids"]
 		if not _check_keys(entry, fields, required, entry_label):
@@ -937,13 +942,30 @@ func _validate_classes(root: Dictionary, id_sets: Dictionary) -> Variant:
 			return _fail_list("%s: name и description должны быть непустыми строками" % entry_label)
 		if not _is_nonempty_string(entry["hit_die"]) or not _is_hit_die(String(entry["hit_die"])):
 			return _fail_list("%s.hit_die должен быть вида 1d6/1d8/1d10/1d12" % entry_label)
-		var saving_throws := _validate_ref_array_exact(entry["saving_throws"], entry_label + ".saving_throws", id_sets.get("abilities", {}), 2)
+		var tags := _optional_tags(entry, entry_label)
 		if not last_error.is_empty():
 			return []
+		# Homebrew-классы dnd.su (тег homebrew): у части классов источник задаёт
+		# только 1 спасбросок (Неупокоенная душа — Телосложение) и пустые владения.
+		# Для них допускается 1..2 спасброска и пустой proficiencies; базовые и
+		# официальные классы dndsu остаются строгими (ровно 2 спасброска, >=1 владение).
+		var is_homebrew: bool = tags.has("homebrew")
+		var saving_throws: Array = []
+		if is_homebrew:
+			saving_throws = _validate_ref_array(entry["saving_throws"], entry_label + ".saving_throws", id_sets.get("abilities", {}), false)
+			if not last_error.is_empty():
+				return []
+			if saving_throws.size() < 1 or saving_throws.size() > 2:
+				return _fail_list("%s.saving_throws: у homebrew-класса должно быть 1..2 спасброска" % entry_label)
+		else:
+			saving_throws = _validate_ref_array_exact(entry["saving_throws"], entry_label + ".saving_throws", id_sets.get("abilities", {}), 2)
+			if not last_error.is_empty():
+				return []
 		var skill_choices := _validate_skill_choices(entry["skill_choices"], entry_label + ".skill_choices", id_sets.get("skills", {}))
 		if not last_error.is_empty():
 			return []
-		var proficiencies := _validate_string_set(entry["proficiencies"], entry_label + ".proficiencies", [], 1)
+		var min_proficiencies: int = 0 if is_homebrew else 1
+		var proficiencies := _validate_string_set(entry["proficiencies"], entry_label + ".proficiencies", [], min_proficiencies)
 		if not last_error.is_empty():
 			return []
 		var spell_ids := _validate_ref_array(entry["spell_ids"], entry_label + ".spell_ids", id_sets.get("spells", {}), true)
@@ -953,9 +975,6 @@ func _validate_classes(root: Dictionary, id_sets: Dictionary) -> Variant:
 		# способности могут быть не описаны как отдельные исполняемые записи —
 		# пустой список допустим только для них; базовые записи среза остаются
 		# строгими (ability_ids не пуст).
-		var tags := _optional_tags(entry, entry_label)
-		if not last_error.is_empty():
-			return []
 		var allow_empty_abilities: bool = tags.has("dndsu")
 		var ability_ids := _validate_ref_array(entry["ability_ids"], entry_label + ".ability_ids", id_sets.get("class_abilities", {}), allow_empty_abilities)
 		if not last_error.is_empty():
@@ -971,6 +990,21 @@ func _validate_classes(root: Dictionary, id_sets: Dictionary) -> Variant:
 		var adaptation := _optional_adaptation(entry, entry_label)
 		if not last_error.is_empty():
 			return []
+		var starting_equipment := ""
+		if entry.has("starting_equipment"):
+			if not _is_nonempty_string(entry["starting_equipment"]):
+				return _fail_list("%s.starting_equipment должен быть непустой строкой" % entry_label)
+			starting_equipment = String(entry["starting_equipment"]).strip_edges()
+		var feature_table: Array = []
+		if entry.has("feature_table"):
+			feature_table = _validate_feature_table(entry["feature_table"], entry_label + ".feature_table")
+			if not last_error.is_empty():
+				return []
+		var source_url := ""
+		if entry.has("source_url"):
+			if not _is_nonempty_string(entry["source_url"]):
+				return _fail_list("%s.source_url должен быть непустой строкой" % entry_label)
+			source_url = String(entry["source_url"]).strip_edges()
 		var normalized := {
 			"id": String(entry["id"]).strip_edges(),
 			"name": String(entry["name"]).strip_edges(),
@@ -988,6 +1022,12 @@ func _validate_classes(root: Dictionary, id_sets: Dictionary) -> Variant:
 			normalized["adaptation"] = adaptation
 		if entry.has("tags"):
 			normalized["tags"] = tags
+		if entry.has("starting_equipment"):
+			normalized["starting_equipment"] = starting_equipment
+		if entry.has("feature_table"):
+			normalized["feature_table"] = feature_table
+		if entry.has("source_url"):
+			normalized["source_url"] = source_url
 		result.append(normalized)
 	return result
 
@@ -1006,7 +1046,7 @@ func _validate_subclasses(root: Dictionary, id_sets: Dictionary) -> Variant:
 		var entry := _entry_dict(raw_entries[index], entry_label)
 		if not last_error.is_empty():
 			return []
-		var fields := ["id", "name", "description", "class_id", "ability_ids", "tags"]
+		var fields := ["id", "name", "description", "class_id", "ability_ids", "tags", "source_url"]
 		var required := ["id", "name", "description", "class_id", "ability_ids"]
 		if not _check_keys(entry, fields, required, entry_label):
 			return []
@@ -1027,6 +1067,11 @@ func _validate_subclasses(root: Dictionary, id_sets: Dictionary) -> Variant:
 			return []
 		if ability_ids.size() > 32:
 			return _fail_list("%s.ability_ids: не больше 32 способностей" % entry_label)
+		var source_url := ""
+		if entry.has("source_url"):
+			if not _is_nonempty_string(entry["source_url"]):
+				return _fail_list("%s.source_url должен быть непустой строкой" % entry_label)
+			source_url = String(entry["source_url"]).strip_edges()
 		var normalized := {
 			"id": String(entry["id"]).strip_edges(),
 			"name": String(entry["name"]).strip_edges(),
@@ -1036,6 +1081,8 @@ func _validate_subclasses(root: Dictionary, id_sets: Dictionary) -> Variant:
 		}
 		if entry.has("tags"):
 			normalized["tags"] = tags
+		if entry.has("source_url"):
+			normalized["source_url"] = source_url
 		result.append(normalized)
 	return result
 
@@ -1370,6 +1417,9 @@ func _validate_effects(raw: Variant, label: String, id_sets: Dictionary, allow_e
 		if RACE_ONLY_EFFECTS.has(effect_type) and not label.begins_with("races."):
 			_fail("%s: эффект %s допустим только в каталоге races" % [effect_label, effect_type])
 			return []
+		if CLASS_ABILITY_ONLY_EFFECTS.has(effect_type) and not label.begins_with("class_abilities."):
+			_fail("%s: эффект %s допустим только в каталоге class_abilities" % [effect_label, effect_type])
+			return []
 		var allowed_fields: Array = EFFECT_FIELDS[effect_type]
 		if not _check_keys(effect, allowed_fields, ["type"], effect_label):
 			return []
@@ -1461,6 +1511,9 @@ func _validate_effects(raw: Variant, label: String, id_sets: Dictionary, allow_e
 					_fail("%s.note должен быть непустой строкой" % effect_label)
 					return []
 				normalized["note"] = String(effect["note"]).strip_edges()
+			"self_damage":
+				if not _require_int(effect.get("amount"), effect_label + ".amount", 1, 50, normalized, true):
+					return []
 		if effect.has("note"):
 			if not _is_nonempty_string(effect["note"]):
 				_fail("%s.note должен быть непустой строкой" % effect_label)
@@ -1519,6 +1572,59 @@ func _validate_ability_scores(raw: Variant, label: String, minimum: int, maximum
 		if scores.has(ability_id):
 			normalized[ability_id] = int(scores[ability_id])
 	return normalized
+
+
+func _validate_feature_table(raw: Variant, label: String) -> Array:
+	# Таблица умений класса по уровням (homebrew-классы dnd.su):
+	# [{level: 1..20, features: [непустые строки]}], уровни уникальны и возрастают.
+	if typeof(raw) != TYPE_ARRAY:
+		_fail("%s должен быть массивом" % label)
+		return []
+	var array: Array = raw
+	if array.is_empty() or array.size() > 20:
+		_fail("%s должен содержать от 1 до 20 уровней" % label)
+		return []
+	var result: Array = []
+	var seen := {}
+	var previous_level := 0
+	for index in range(array.size()):
+		var item_label := "%s[%d]" % [label, index]
+		var raw_item: Variant = array[index]
+		if typeof(raw_item) != TYPE_DICTIONARY:
+			_fail("%s должен быть объектом" % item_label)
+			return []
+		var item: Dictionary = raw_item
+		var item_fields := ["level", "features"]
+		if not _check_keys(item, item_fields, item_fields, item_label):
+			return []
+		if not _is_integral_number(item["level"]) or int(item["level"]) < 1 or int(item["level"]) > 20:
+			_fail("%s.level должен быть целым от 1 до 20" % item_label)
+			return []
+		var level := int(item["level"])
+		if seen.has(level):
+			_fail("%s: дублирующийся уровень %d" % [item_label, level])
+			return []
+		if level <= previous_level:
+			_fail("%s: уровни должны возрастать" % item_label)
+			return []
+		seen[level] = true
+		previous_level = level
+		var raw_features: Variant = item["features"]
+		if typeof(raw_features) != TYPE_ARRAY:
+			_fail("%s.features должен быть массивом" % item_label)
+			return []
+		var features: Array = []
+		for feature_index in range((raw_features as Array).size()):
+			var feature_value: Variant = (raw_features as Array)[feature_index]
+			if not _is_nonempty_string(feature_value):
+				_fail("%s.features[%d] должен быть непустой строкой" % [item_label, feature_index])
+				return []
+			features.append(String(feature_value).strip_edges())
+		if features.size() > 12:
+			_fail("%s.features: не больше 12 умений на уровне" % item_label)
+			return []
+		result.append({"level": level, "features": features})
+	return result
 
 
 func _validate_skill_choices(raw: Variant, label: String, skill_ids: Dictionary) -> Dictionary:

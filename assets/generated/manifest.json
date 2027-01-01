@@ -2,7 +2,7 @@
   "schema_version": 1,
   "generator": "tools/build_placeholder_assets.gd",
   "note": "Original procedural placeholder art. Regenerate with tools/build_placeholder_assets.gd; runtime falls back to ProceduralArt if a file is missing.",
-  "asset_count": 92,
+  "asset_count": 104,
   "assets": [
     {
       "path": "res://assets/generated/arena/arena_background.png",
@@ -67,6 +67,54 @@
       "height": 128,
       "sha256": "b6eedc0bec90dc1811492556caf1bfebd2e67435027ea58035457a01d3a2b15a",
       "pixel_sha256": "3fd50a68b1615d79d5e1e014a37674869dad6a4aedefc5bd38f70cfed531fa12"
+    },
+    {
+      "path": "res://assets/generated/arena/heroes/g105.png",
+      "kind": "battle_hero",
+      "width": 96,
+      "height": 128,
+      "sha256": "ee5e4df14b98d5d52452fda73dac6d1f3b5cdfdf8bea1972e0d86bcd93e0c09f",
+      "pixel_sha256": "de0b19a5d9077c00a39ac86f7d8778a5c17d5f5a114fd7c59cf71143bde8bf4f"
+    },
+    {
+      "path": "res://assets/generated/arena/heroes/g106.png",
+      "kind": "battle_hero",
+      "width": 96,
+      "height": 128,
+      "sha256": "186b372e52ddc7bcf8abe2989b1c60e7900b97f34c509f4047e8d01b6f90222b",
+      "pixel_sha256": "b7f384150c05fdc16a6e88d7763b4cdb4d367572c1f94fe595557928397c17b3"
+    },
+    {
+      "path": "res://assets/generated/arena/heroes/g107.png",
+      "kind": "battle_hero",
+      "width": 96,
+      "height": 128,
+      "sha256": "08e2b2333698c71aa3ba6048fddfaec5ab29466e73d964fd50bbda38bdcd086c",
+      "pixel_sha256": "cceea331816cc2a3691b161c1820b27ab6660ca2c378b9daef1461e72680d3d7"
+    },
+    {
+      "path": "res://assets/generated/arena/heroes/g108.png",
+      "kind": "battle_hero",
+      "width": 96,
+      "height": 128,
+      "sha256": "3fa4ff7b0920bfd5a98fdc6b9ca3985084bcd770c80f13b5a1a6b16c1e152069",
+      "pixel_sha256": "f88a67c980a319c50a16b50229916697da923f7cc91cc3fed79278557ce06645"
+    },
+    {
+      "path": "res://assets/generated/arena/heroes/g109.png",
+      "kind": "battle_hero",
+      "width": 96,
+      "height": 128,
+      "sha256": "2c2be6ed69b8699c29e4ab1ab25a7faba6c6cee4a3da4a3087927681602c8ffa",
+      "pixel_sha256": "5382b3c7d06d37339b98b677dbe0ed8329a034f35f9af143d5dce10aaaf83e21"
+    },
+    {
+      "path": "res://assets/generated/arena/heroes/g110.png",
+      "kind": "battle_hero",
+      "width": 96,
+      "height": 128,
+      "sha256": "c3863ac1b44faf3d3c1453e2b61a67cb36633ff528f202bcb0f2ac5e567ec205",
+      "pixel_sha256": "2c7ab2a2275e3e1be878b2095815c3bd52028dab49275d11c084e7e1bbce7454"
     },
     {
       "path": "res://assets/generated/arena/heroes/h001.png",
@@ -699,6 +747,54 @@
       "height": 96,
       "sha256": "e0ddd118b9eab2a2c188d9c46dfb7ba4b26c7cfc1134fff75c9f9bf5ee8cb0c4",
       "pixel_sha256": "84abd232c7b6f780a4ccbd6511b949da5134c812f06e69e29b22a19fbd77252f"
+    },
+    {
+      "path": "res://assets/generated/portraits/heroes/g105.png",
+      "kind": "hero",
+      "width": 96,
+      "height": 96,
+      "sha256": "fb9d4b2f4277306f516c478f6825ef08ba0acfed638ac99bf6db8ce9d63de1ef",
+      "pixel_sha256": "5375de7364b93fe676a5758df51d6d6f06e91f482990a663a48695fd55cf2b60"
+    },
+    {
+      "path": "res://assets/generated/portraits/heroes/g106.png",
+      "kind": "hero",
+      "width": 96,
+      "height": 96,
+      "sha256": "fc52a5790af7213c87e025b2e4785e55dd98e7ccde745dae453ce12d9e775bf4",
+      "pixel_sha256": "17b9eed7874ae708ba930ff5ac40df83f989747933599c08073a89331a0a07a2"
+    },
+    {
+      "path": "res://assets/generated/portraits/heroes/g107.png",
+      "kind": "hero",
+      "width": 96,
+      "height": 96,
+      "sha256": "4456914464ab111c258cfae6f3a2bd11166ae1f40d5f3e88f784954c818f0505",
+      "pixel_sha256": "1e1d9a4853bbe7752c88a2726f0939de20bebb1c86df776ae8c5592b61a7c1a9"
+    },
+    {
+      "path": "res://assets/generated/portraits/heroes/g108.png",
+      "kind": "hero",
+      "width": 96,
+      "height": 96,
+      "sha256": "7dbdd4774a066cef123252226ccd3645a10a9a836e1bf00e421eedc26e4eb49d",
+      "pixel_sha256": "a6c63675ee3d52f01ff049a612207bcf91eb4a49a58f445eeb5804c07e876839"
+    },
+    {
+      "path": "res://assets/generated/portraits/heroes/g109.png",
+      "kind": "hero",
+      "width": 96,
+      "height": 96,
+      "sha256": "6923fe79fdc636910a076dba55374538f432fffac154d601666413c7bd70168d",
+      "pixel_sha256": "02c4f45840c575aaf6b211919d4fe3755a1c3a2ae37c97be6c14fbef80ffde8c"
+    },
+    {
+      "path": "res://assets/generated/portraits/heroes/g110.png",
+      "kind": "hero",
+      "width": 96,
+      "height": 96,
+      "sha256": "d95b7bbc02f14815906fdfc51c29c418f906a824de01a0bce404dcf5f711f65d",
+      "pixel_sha256": "d78102565ae3ca3ccd2f001ccfd074be3d448a41a59ee6325f1c686d146ba3a7"
     },
     {
       "path": "res://assets/generated/portraits/heroes/h001.png",

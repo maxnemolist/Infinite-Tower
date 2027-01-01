@@ -56,7 +56,21 @@ func choose_rpg_ability(actor: Dictionary, _allies: Array[Dictionary], enemies: 
 			}
 	var heal_threshold := clampf(float(context.get("heal_threshold", DEFAULT_HEAL_THRESHOLD)), 0.0, 1.0)
 	if hp < max_hp and hp_ratio <= heal_threshold:
+		var heal_ids: Array = []
 		for heal_id in HEAL_ABILITY_IDS:
+			heal_ids.append(heal_id)
+		# Обобщённые лечащие способности (homebrew-классы этапа 39): после
+		# именных id в детерминированном порядке; базовые герои не затронуты.
+		var extra_heal_ids: Array = []
+		for key in abilities.keys():
+			var candidate_id := String(key)
+			if heal_ids.has(candidate_id) or candidate_id == "ability_second_wind":
+				continue
+			if _ability_has_effect(abilities, candidate_id, "heal"):
+				extra_heal_ids.append(candidate_id)
+		extra_heal_ids.sort()
+		heal_ids.append_array(extra_heal_ids)
+		for heal_id in heal_ids:
 			var heal_ability: Variant = abilities.get(heal_id, null)
 			if typeof(heal_ability) != TYPE_DICTIONARY:
 				continue
@@ -86,7 +100,169 @@ func choose_rpg_ability(actor: Dictionary, _allies: Array[Dictionary], enemies: 
 			"explanation": "Есть живые противники и запас сил — дополнительная атака.",
 			"score": 80.0
 		}
+	var generic_choice := _choose_generic_ability(actor_id, actor, abilities, enemies, hp_ratio, bool(context.get("conditions_enabled", true)))
+	if not generic_choice.is_empty():
+		return generic_choice
 	return empty_result
+
+## Обобщённый выбор сигнатурных способностей homebrew-классов (этап 39):
+## контроль врага (condition_apply на enemy) → бафф защиты (self) → доп. атака
+## (action_grant extra_action) → атакующая способность (damage_bonus, с учётом
+## цены self_damage). Именные ветки базовых классов выше не меняются.
+## При `conditions_enabled=false` способности с `condition_apply` пропускаются
+## (герой выбирает атакующую/доп.-атаку, а не «застревает» на несрабатывающей).
+func _choose_generic_ability(actor_id: String, actor: Dictionary, abilities: Dictionary, enemies: Array[Dictionary], hp_ratio: float, conditions_enabled: bool = true) -> Dictionary:
+	var ability_ids: Array = []
+	for key in abilities.keys():
+		ability_ids.append(String(key))
+	ability_ids.sort()
+	var enemy_control_id := ""
+	var self_buff_id := ""
+	var extra_action_id := ""
+	var attack_id := ""
+	for ability_id in ability_ids:
+		if ability_id in ["ability_second_wind", "ability_action_surge", "ability_arcane_recovery"] or HEAL_ABILITY_IDS.has(ability_id):
+			continue
+		var ability_value: Variant = abilities.get(ability_id, null)
+		if typeof(ability_value) != TYPE_DICTIONARY:
+			continue
+		var ability: Dictionary = ability_value
+		if int(ability.get("uses_remaining", 0)) <= 0:
+			continue
+		var activation := String(ability.get("activation", "action"))
+		if activation == "passive" or activation == "rest":
+			continue
+		if _ability_has_effect(abilities, ability_id, "heal"):
+			continue
+		var condition_target := String(ability.get("condition_target", ""))
+		if not conditions_enabled and not condition_target.is_empty():
+			continue
+		if condition_target == "enemy" and enemy_control_id.is_empty():
+			if _enemy_lacks_ability_conditions(enemies, ability):
+				enemy_control_id = ability_id
+			continue
+		if condition_target == "self" and self_buff_id.is_empty():
+			if not _has_active_spell_conditions(actor, ability):
+				self_buff_id = ability_id
+			continue
+		if condition_target.is_empty() and extra_action_id.is_empty():
+			if _ability_effect_value(abilities, ability_id, "action_grant") == "extra_action":
+				extra_action_id = ability_id
+				continue
+		if condition_target.is_empty() and attack_id.is_empty():
+			if _ability_has_effect(abilities, ability_id, "damage_bonus"):
+				var self_cost := _ability_self_damage(abilities, ability_id)
+				var hp := int(actor.get("hp", 0))
+				if self_cost > 0 and (hp <= self_cost or hp_ratio <= 0.25):
+					continue
+				attack_id = ability_id
+	if not enemy_control_id.is_empty():
+		var control_entry: Dictionary = abilities[enemy_control_id]
+		var control_name := String(control_entry.get("name", enemy_control_id))
+		return {
+			"action": "ability",
+			"actor_id": actor_id,
+			"ability_id": enemy_control_id,
+			"ability_name": control_name,
+			"category": "control",
+			"reason": "ability_control",
+			"explanation": "Живая цель ещё не под действием способности — «%s»." % control_name,
+			"score": 82.0
+		}
+	if not self_buff_id.is_empty():
+		var buff_entry: Dictionary = abilities[self_buff_id]
+		var buff_name := String(buff_entry.get("name", self_buff_id))
+		return {
+			"action": "ability",
+			"actor_id": actor_id,
+			"ability_id": self_buff_id,
+			"ability_name": buff_name,
+			"category": "buff",
+			"reason": "ability_buff",
+			"explanation": "Защитное состояние не активно — способность «%s»." % buff_name,
+			"score": 78.0
+		}
+	if not extra_action_id.is_empty():
+		var extra_entry: Dictionary = abilities[extra_action_id]
+		var extra_name := String(extra_entry.get("name", extra_action_id))
+		return {
+			"action": "ability",
+			"actor_id": actor_id,
+			"ability_id": extra_action_id,
+			"ability_name": extra_name,
+			"category": "extra_action",
+			"reason": "press_advantage",
+			"explanation": "Есть живые противники и запас сил — способность «%s»." % extra_name,
+			"score": 76.0
+		}
+	if not attack_id.is_empty():
+		var attack_entry: Dictionary = abilities[attack_id]
+		var attack_name := String(attack_entry.get("name", attack_id))
+		return {
+			"action": "ability",
+			"actor_id": actor_id,
+			"ability_id": attack_id,
+			"ability_name": attack_name,
+			"category": "attack",
+			"reason": "ability_attack",
+			"explanation": "Есть живые противники — способность «%s»." % attack_name,
+			"score": 74.0
+		}
+	return {}
+
+func _ability_effect_values(abilities: Dictionary, ability_id: String, effect_type: String) -> Array:
+	var result: Array = []
+	var ability_value: Variant = abilities.get(ability_id, null)
+	if typeof(ability_value) != TYPE_DICTIONARY:
+		return result
+	var raw_effects: Variant = (ability_value as Dictionary).get("effects", [])
+	if typeof(raw_effects) != TYPE_ARRAY:
+		return result
+	for effect in (raw_effects as Array):
+		if typeof(effect) == TYPE_DICTIONARY and String((effect as Dictionary).get("type", "")) == effect_type:
+			result.append(effect)
+	return result
+
+func _ability_has_effect(abilities: Dictionary, ability_id: String, effect_type: String) -> bool:
+	return not _ability_effect_values(abilities, ability_id, effect_type).is_empty()
+
+func _ability_effect_value(abilities: Dictionary, ability_id: String, effect_type: String) -> String:
+	var effects := _ability_effect_values(abilities, ability_id, effect_type)
+	if effects.is_empty():
+		return ""
+	return String((effects[0] as Dictionary).get("value", ""))
+
+func _ability_self_damage(abilities: Dictionary, ability_id: String) -> int:
+	var effects := _ability_effect_values(abilities, ability_id, "self_damage")
+	if effects.is_empty():
+		return 0
+	var amount_value: Variant = (effects[0] as Dictionary).get("amount", 0)
+	if typeof(amount_value) == TYPE_INT:
+		return maxi(0, int(amount_value))
+	if typeof(amount_value) == TYPE_FLOAT and is_finite(float(amount_value)) and float(amount_value) == floor(float(amount_value)):
+		return maxi(0, int(amount_value))
+	return 0
+
+func _enemy_lacks_ability_conditions(enemies: Array[Dictionary], ability: Dictionary) -> bool:
+	var raw_ids: Variant = ability.get("condition_ids", [])
+	if typeof(raw_ids) != TYPE_ARRAY or (raw_ids as Array).is_empty():
+		return false
+	for enemy in enemies:
+		if typeof(enemy) != TYPE_DICTIONARY:
+			continue
+		var enemy_dict: Dictionary = enemy
+		if int(enemy_dict.get("hp", 0)) <= 0 or not bool(enemy_dict.get("alive", true)):
+			continue
+		var active: Variant = enemy_dict.get("rpg_conditions", {})
+		var has_all := typeof(active) == TYPE_DICTIONARY
+		if has_all:
+			for condition_id in (raw_ids as Array):
+				if not (active as Dictionary).has(String(condition_id)):
+					has_all = false
+					break
+		if not has_all:
+			return true
+	return false
 
 func choose_rpg_consumable(actor: Dictionary, enemies: Array[Dictionary], context: Dictionary = {}) -> Dictionary:
 	var actor_id := String(actor.get("id", ""))

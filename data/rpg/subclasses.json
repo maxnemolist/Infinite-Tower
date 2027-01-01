@@ -1220,6 +1220,1446 @@
       "tags": [
         "dndsu"
       ]
+    },
+    {
+      "id": "subclass_blood_hunter_orden_prizrachnyh_ubijts",
+      "name": "Орден призрачных убийц",
+      "description": "Хоумбрю-подкласс класса «Кровавый охотник» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_blood_hunter",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/195-blood-hunter/#orden_prizrachnyh_ubijts",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_blood_hunter_orden_oskvernjonnyh_dush",
+      "name": "Орден осквернённых душ",
+      "description": "Хоумбрю-подкласс класса «Кровавый охотник» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_blood_hunter",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/195-blood-hunter/#orden_oskvernjonnyh_dush",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_blood_hunter_orden_mutantov",
+      "name": "Орден мутантов",
+      "description": "Хоумбрю-подкласс класса «Кровавый охотник» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_blood_hunter",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/195-blood-hunter/#orden_mutantov",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_blood_hunter_orden_likantropov",
+      "name": "Орден ликантропов",
+      "description": "Хоумбрю-подкласс класса «Кровавый охотник» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_blood_hunter",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/195-blood-hunter/#orden_likantropov",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_the_lingering_soul_zov_poltergejsta",
+      "name": "Зов полтергейста",
+      "description": "Хоумбрю-подкласс класса «Неупокоенная душа» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_the_lingering_soul",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/202-the-lingering-soul/#zov_poltergejsta",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_the_lingering_soul_zov_prizraka",
+      "name": "Зов призрака",
+      "description": "Хоумбрю-подкласс класса «Неупокоенная душа» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_the_lingering_soul",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/202-the-lingering-soul/#zov_prizraka",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_the_lingering_soul_zov_duhovnogo_zaschitnika",
+      "name": "Зов духовного защитника",
+      "description": "Хоумбрю-подкласс класса «Неупокоенная душа» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_the_lingering_soul",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/202-the-lingering-soul/#zov_duhovnogo_zaschitnika",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_mystic_orden_avatara",
+      "name": "Орден Аватара",
+      "description": "Хоумбрю-подкласс класса «Мистик» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_mystic",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/208-mystic/#orden_avatara",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_mystic_orden_bessmertnyh",
+      "name": "Орден Бессмертных",
+      "description": "Хоумбрю-подкласс класса «Мистик» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_mystic",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/208-mystic/#orden_bessmertnyh",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_mystic_orden_vu_dzen",
+      "name": "Орден Ву Дзень",
+      "description": "Хоумбрю-подкласс класса «Мистик» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_mystic",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/208-mystic/#orden_vu_dzen",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_mystic_orden_duhovnogo_lezviya",
+      "name": "Орден духовного лезвия",
+      "description": "Хоумбрю-подкласс класса «Мистик» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_mystic",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/208-mystic/#orden_duhovnogo_lezviya",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_mystic_orden_probuzhdjonnyh",
+      "name": "Орден Пробуждённых",
+      "description": "Хоумбрю-подкласс класса «Мистик» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_mystic",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/208-mystic/#orden_probuzhdjonnyh",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_mystic_orden_strannikov",
+      "name": "Орден Странников",
+      "description": "Хоумбрю-подкласс класса «Мистик» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_mystic",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/208-mystic/#orden_strannikov",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_magus_orden_demiurgov",
+      "name": "Орден Демиургов",
+      "description": "Хоумбрю-подкласс класса «Магус» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_magus",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/277-magus/#orden_demiurgov",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_magus_orden_misticheskih_luchnikov",
+      "name": "Орден Мистических лучников",
+      "description": "Хоумбрю-подкласс класса «Магус» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_magus",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/277-magus/#orden_misticheskih_luchnikov",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_magus_orden_tantsorov_klinka",
+      "name": "Орден Танцоров Клинка",
+      "description": "Хоумбрю-подкласс класса «Магус» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_magus",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/277-magus/#orden_tantsorov_klinka",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_magus_orden_zatmeniya",
+      "name": "Орден Затмения",
+      "description": "Хоумбрю-подкласс класса «Магус» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_magus",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/277-magus/#orden_zatmeniya",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_magus_orden_cheshui",
+      "name": "Орден Чешуи",
+      "description": "Хоумбрю-подкласс класса «Магус» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_magus",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/277-magus/#orden_cheshui",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_magus_orden_strazhej",
+      "name": "Орден Стражей",
+      "description": "Хоумбрю-подкласс класса «Магус» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_magus",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/277-magus/#orden_strazhej",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_magus_orden_charobortsev",
+      "name": "Орден Чароборцев",
+      "description": "Хоумбрю-подкласс класса «Магус» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_magus",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/277-magus/#orden_charobortsev",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_fighter_champion",
+      "name": "Витязь",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Воин» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_fighter",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/382-alternate-fighter/#martial-archetype.champion",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_fighter_captain",
+      "name": "Капитан",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Воин» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_fighter",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/382-alternate-fighter/#martial-archetype.captain",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_fighter_master_at_arms",
+      "name": "Мастер боя",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Воин» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_fighter",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/382-alternate-fighter/#martial-archetype.master-at-arms",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_fighter_arcane_knight",
+      "name": "Мистический рыцарь",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Воин» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_fighter",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/382-alternate-fighter/#martial-archetype.arcane-knight",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_fighter_ronin",
+      "name": "Ронин",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Воин» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_fighter",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/382-alternate-fighter/#archetype.Ronin",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_fighter_knight_errant",
+      "name": "Странствующий рыцарь",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Воин» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_fighter",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/382-alternate-fighter/#archetype.knight-Errant",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_fighter_marksman",
+      "name": "Стрелок",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Воин» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_fighter",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/382-alternate-fighter/#martial-archtype.marksman",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_shaman_curse_binder",
+      "name": "Связующий проклятия",
+      "description": "Хоумбрю-подкласс класса «Шаман» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_shaman",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/389-shaman/#spirituality.curse-binder",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_shaman_spirit_warrior",
+      "name": "Воин духа",
+      "description": "Хоумбрю-подкласс класса «Шаман» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_shaman",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/389-shaman/#spirituality.spirit-warrior",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_shaman_witch_doctor",
+      "name": "Знахарь",
+      "description": "Хоумбрю-подкласс класса «Шаман» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_shaman",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/389-shaman/#spirituality.witch-doctor",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_shaman_wild_heart",
+      "name": "Дикое сердце",
+      "description": "Хоумбрю-подкласс класса «Шаман» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_shaman",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/389-shaman/#spirituality.wild-heart",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_monk_wu_jen",
+      "name": "Путь Ву Чжень",
+      "description": "Хоумбрю-подкласс класса «Альтернативный монах» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_monk",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/391-alternate-monk/#tradition.wu-jen",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_monk_reaper",
+      "name": "Путь потрошителя",
+      "description": "Хоумбрю-подкласс класса «Альтернативный монах» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_monk",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/391-alternate-monk/#tradition.reaper",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_monk_drunken_fist",
+      "name": "Путь пьяного кулака",
+      "description": "Хоумбрю-подкласс класса «Альтернативный монах» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_monk",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/391-alternate-monk/#tradition.drunken-fist",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_monk_open_hand",
+      "name": "Путь открытой ладони",
+      "description": "Хоумбрю-подкласс класса «Альтернативный монах» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_monk",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/391-alternate-monk/#tradition.open-hand",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_monk_radiance",
+      "name": "Путь света",
+      "description": "Хоумбрю-подкласс класса «Альтернативный монах» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_monk",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/391-alternate-monk/#tradition.radiance",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_monk_shadow_arts",
+      "name": "Путь тени",
+      "description": "Хоумбрю-подкласс класса «Альтернативный монах» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_monk",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/391-alternate-monk/#tradition.shadow-arts",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_monk_wuxia",
+      "name": "Путь уся",
+      "description": "Хоумбрю-подкласс класса «Альтернативный монах» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_monk",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/391-alternate-monk/#tradition.wuxia",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alchemist_amorist",
+      "name": "Аморист",
+      "description": "Хоумбрю-подкласс класса «Алхимик» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alchemist",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/395-alchemist/#amorist",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alchemist_apotekarij",
+      "name": "Апотекарий",
+      "description": "Хоумбрю-подкласс класса «Алхимик» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alchemist",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/395-alchemist/#apotekarij",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alchemist_bezumnyj_bombometatel",
+      "name": "Безумный бомбометатель",
+      "description": "Хоумбрю-подкласс класса «Алхимик» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alchemist",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/395-alchemist/#bezumnyj_bombometatel",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alchemist_dinamo_inzhener",
+      "name": "Динамо-инженер",
+      "description": "Хоумбрю-подкласс класса «Алхимик» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alchemist",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/395-alchemist/#dinamo_inzhener",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alchemist_issledovatel",
+      "name": "Исследователь",
+      "description": "Хоумбрю-подкласс класса «Алхимик» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alchemist",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/395-alchemist/#issledovatel",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alchemist_ksenohimik",
+      "name": "Ксенохимик",
+      "description": "Хоумбрю-подкласс класса «Алхимик» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alchemist",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/395-alchemist/#ksenohimik",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alchemist_master_yadov",
+      "name": "Мастер ядов",
+      "description": "Хоумбрю-подкласс класса «Алхимик» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alchemist",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/395-alchemist/#master_yadov",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alchemist_miksolog",
+      "name": "Миксолог",
+      "description": "Хоумбрю-подкласс класса «Алхимик» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alchemist",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/395-alchemist/#miksolog",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alchemist_mutagenetik",
+      "name": "Мутагенетик",
+      "description": "Хоумбрю-подкласс класса «Алхимик» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alchemist",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/395-alchemist/#mutagenetik",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alchemist_razvodchik_slizi",
+      "name": "Разводчик слизи",
+      "description": "Хоумбрю-подкласс класса «Алхимик» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alchemist",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/395-alchemist/#razvodchik_slizi",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alchemist_strelok",
+      "name": "Стрелок",
+      "description": "Хоумбрю-подкласс класса «Алхимик» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alchemist",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/395-alchemist/#strelok",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_savant_archaeologist",
+      "name": "Археолог",
+      "description": "Хоумбрю-подкласс класса «Савант» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_savant",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/401-savant/#discipline.archaeologist",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_savant_physician",
+      "name": "Врач",
+      "description": "Хоумбрю-подкласс класса «Савант» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_savant",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/401-savant/#discipline.physician",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_savant_naturalist",
+      "name": "Натуралист",
+      "description": "Хоумбрю-подкласс класса «Савант» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_savant",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/401-savant/#discipline.naturalist",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_savant_investigator",
+      "name": "Следователь",
+      "description": "Хоумбрю-подкласс класса «Савант» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_savant",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/401-savant/#discipline.investigator",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_savant_tactician",
+      "name": "Тактик",
+      "description": "Хоумбрю-подкласс класса «Савант» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_savant",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/401-savant/#discipline.tactician",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_savant_culinarian",
+      "name": "Кулинар",
+      "description": "Хоумбрю-подкласс класса «Савант» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_savant",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/401-savant/#discipline.culinarian",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_savant_orator",
+      "name": "Оратор",
+      "description": "Хоумбрю-подкласс класса «Савант» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_savant",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/401-savant/#discipline.orator",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_savant_philosopher",
+      "name": "Философ",
+      "description": "Хоумбрю-подкласс класса «Савант» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_savant",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/401-savant/#discipline.philosopher",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_savant_rune_scribe",
+      "name": "Рунописец",
+      "description": "Хоумбрю-подкласс класса «Савант» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_savant",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/401-savant/#discipline.rune-scribe",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_warlord_schemes",
+      "name": "Академия интриг",
+      "description": "Хоумбрю-подкласс класса «Воевода» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_warlord",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/403-warlord/#academy.schemes",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_warlord_chivalry",
+      "name": "Академия кавалерии",
+      "description": "Хоумбрю-подкласс класса «Воевода» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_warlord",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/403-warlord/#academy.chivalry",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_warlord_claws",
+      "name": "Академия когтей",
+      "description": "Хоумбрю-подкласс класса «Воевода» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_warlord",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/403-warlord/#academy.claws",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_warlord_navigators",
+      "name": "Академия мореплавателей",
+      "description": "Хоумбрю-подкласс класса «Воевода» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_warlord",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/403-warlord/#academy.navigators",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_warlord_counsel",
+      "name": "Академия наставничества",
+      "description": "Хоумбрю-подкласс класса «Воевода» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_warlord",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/403-warlord/#academy.counsel",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_warlord_gallantry",
+      "name": "Академия отваги",
+      "description": "Хоумбрю-подкласс класса «Воевода» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_warlord",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/403-warlord/#academy.gallantry",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_warlord_zeal",
+      "name": "Академия поклонения",
+      "description": "Хоумбрю-подкласс класса «Воевода» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_warlord",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/403-warlord/#academy.zeal",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_warlord_order",
+      "name": "Академия порядка",
+      "description": "Хоумбрю-подкласс класса «Воевода» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_warlord",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/403-warlord/#academy.order",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_warlord_ferocity",
+      "name": "Академия свирепости",
+      "description": "Хоумбрю-подкласс класса «Воевода» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_warlord",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/403-warlord/#academy.ferocity",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_warlord_liberty",
+      "name": "Академия свободы",
+      "description": "Хоумбрю-подкласс класса «Воевода» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_warlord",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/403-warlord/#academy.liberty",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_warlord_dread",
+      "name": "Академия страха",
+      "description": "Хоумбрю-подкласс класса «Воевода» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_warlord",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/403-warlord/#academy.dread",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_warlord_tactics",
+      "name": "Академия тактики",
+      "description": "Хоумбрю-подкласс класса «Воевода» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_warlord",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/403-warlord/#academy.tactics",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_runekeeper_dethek",
+      "name": "Детек",
+      "description": "Хоумбрю-подкласс класса «Хранитель рун» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_runekeeper",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/419-runekeeper/#dialect.dethek",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_runekeeper_jotun",
+      "name": "Йотунский",
+      "description": "Хоумбрю-подкласс класса «Хранитель рун» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_runekeeper",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/419-runekeeper/#dialect.jotun",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_runekeeper_iokharic",
+      "name": "Йохарический",
+      "description": "Хоумбрю-подкласс класса «Хранитель рун» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_runekeeper",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/419-runekeeper/#dialect.iokharic",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_runekeeper_fiendish",
+      "name": "Инфернальный",
+      "description": "Хоумбрю-подкласс класса «Хранитель рун» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_runekeeper",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/419-runekeeper/#dialect.fiendish",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_runekeeper_supernal",
+      "name": "Небесный",
+      "description": "Хоумбрю-подкласс класса «Хранитель рун» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_runekeeper",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/419-runekeeper/#dialect.supernal",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_runekeeper_ghukliak",
+      "name": "Гхукляк",
+      "description": "Хоумбрю-подкласс класса «Хранитель рун» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_runekeeper",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/419-runekeeper/#dialect.ghukliak",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_jaeger_absolute",
+      "name": "Орден Абсолюта",
+      "description": "Хоумбрю-подкласс класса «Егерь» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_jaeger",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/472-jaeger/#JAEGER.Absolute",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_jaeger_heretic",
+      "name": "Орден Еретиков",
+      "description": "Хоумбрю-подкласс класса «Егерь» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_jaeger",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/472-jaeger/#JAEGER.Heretic",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_jaeger_marauder",
+      "name": "Орден Мародёров",
+      "description": "Хоумбрю-подкласс класса «Егерь» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_jaeger",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/472-jaeger/#JAEGER.Marauder",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_jaeger_salvation",
+      "name": "Орден Спасения",
+      "description": "Хоумбрю-подкласс класса «Егерь» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_jaeger",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/472-jaeger/#JAEGER.Salvation",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_jaeger_sanguine",
+      "name": "Багровый Орден",
+      "description": "Хоумбрю-подкласс класса «Егерь» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_jaeger",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/472-jaeger/#JAEGER.Sanguine",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_stargazer_water",
+      "name": "Трин воды",
+      "description": "Хоумбрю-подкласс класса «Звездочёт» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_stargazer",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/565-stargazer/#trine.water",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_stargazer_air",
+      "name": "Трин воздуха",
+      "description": "Хоумбрю-подкласс класса «Звездочёт» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_stargazer",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/565-stargazer/#trine.air",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_stargazer_earth",
+      "name": "Трин земли",
+      "description": "Хоумбрю-подкласс класса «Звездочёт» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_stargazer",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/565-stargazer/#trine.earth",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_stargazer_fire",
+      "name": "Трин огня",
+      "description": "Хоумбрю-подкласс класса «Звездочёт» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_stargazer",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/565-stargazer/#trine.fire",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_barbarian_berserker",
+      "name": "Путь берсерка",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Варвар» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_barbarian",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/853-alternate-barbarian/#primal-path.berserker",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_barbarian_packleader",
+      "name": "Путь вожака стаи",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Варвар» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_barbarian",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/853-alternate-barbarian/#primal-path.packleader",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_barbarian_deep",
+      "name": "Путь глубин",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Варвар» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_barbarian",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/853-alternate-barbarian/#primal-path.deep",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_barbarian_reaver",
+      "name": "Путь головореза",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Варвар» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_barbarian",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/853-alternate-barbarian/#primal-path.reaver",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_barbarian_beast_heart",
+      "name": "Путь звериного сердца",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Варвар» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_barbarian",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/853-alternate-barbarian/#primal-path.beast-heart",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_barbarian_favored",
+      "name": "Путь избранника",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Варвар» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_barbarian",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/853-alternate-barbarian/#primal-path.favored",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_barbarian_blood_iron",
+      "name": "Путь крови и стали",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Варвар» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_barbarian",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/853-alternate-barbarian/#primal-path.blood-iron",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_barbarian_brute",
+      "name": "Путь кулаков",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Варвар» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_barbarian",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/853-alternate-barbarian/#primal-path.brute",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_barbarian_mutant",
+      "name": "Путь мутанта",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Варвар» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_barbarian",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/853-alternate-barbarian/#primal-path.mutant",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_barbarian_lycan",
+      "name": "Путь оборотня",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Варвар» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_barbarian",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/853-alternate-barbarian/#primal-path.lycan",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_barbarian_inferno",
+      "name": "Путь пекла",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Варвар» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_barbarian",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/853-alternate-barbarian/#primal-path.inferno",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_barbarian_champion",
+      "name": "Путь поборника",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Варвар» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_barbarian",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/853-alternate-barbarian/#primal-path.champion",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_barbarian_ancestors",
+      "name": "Путь предков",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Варвар» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_barbarian",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/853-alternate-barbarian/#primal-path.ancestors",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_barbarian_zealot",
+      "name": "Путь ревнителя",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Варвар» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_barbarian",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/853-alternate-barbarian/#primal-path.zealot",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_barbarian_elemental_chaos",
+      "name": "Путь стихийного хаоса",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Варвар» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_barbarian",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/853-alternate-barbarian/#primal-path.elemental-chaos",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_barbarian_titan",
+      "name": "Путь титана",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Варвар» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_barbarian",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/853-alternate-barbarian/#primal-path.titan",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_barbarian_sorcery",
+      "name": "Путь чародейства",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Варвар» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_barbarian",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/853-alternate-barbarian/#primal-path.sorcery",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_rogue_acrobat",
+      "name": "Акробат",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Плут» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_rogue",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/857-alternate-rogue/#archetype.acrobat",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_rogue_burglar",
+      "name": "Вор",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Плут» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_rogue",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/857-alternate-rogue/#archetype.burglar",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_rogue_ruffian",
+      "name": "Громила",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Плут» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_rogue",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/857-alternate-rogue/#archetype.ruffian",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_rogue_gambler",
+      "name": "Игрок",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Плут» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_rogue",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/857-alternate-rogue/#archetype.gambler",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_rogue_seeker",
+      "name": "Искатель",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Плут» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_rogue",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/857-alternate-rogue/#archetype.seeker",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_rogue_avenger",
+      "name": "Каратель",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Плут» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_rogue",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/857-alternate-rogue/#archetype.avenger",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_rogue_bloodknife",
+      "name": "Кровавый клинок",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Плут» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_rogue",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/857-alternate-rogue/#archetype.bloodknife",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_rogue_mastermind",
+      "name": "Манипулятор",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Плут» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_rogue",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/857-alternate-rogue/#archetype.mastermind",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_rogue_arcane_trickster",
+      "name": "Мистический ловкач",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Плут» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_rogue",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/857-alternate-rogue/#archetype.arcane-trickster",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_rogue_investigator",
+      "name": "Сыщик",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Плут» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_rogue",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/857-alternate-rogue/#archetype.investigator",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_rogue_assassin",
+      "name": "Убийца",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Плут» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_rogue",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/857-alternate-rogue/#archetype.assassin",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_rogue_phantom",
+      "name": "Фантом",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Плут» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_rogue",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/857-alternate-rogue/#archetype.phantom",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_rogue_skinchanger",
+      "name": "Перевертень",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Плут» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_rogue",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/857-alternate-rogue/#archetype.skinchanger",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_rogue_saboteur",
+      "name": "Подрывник",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Плут» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_rogue",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/857-alternate-rogue/#archetype.saboteur",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_rogue_psiknife",
+      "name": "Пси-клинок",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Плут» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_rogue",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/857-alternate-rogue/#archetype.psiknife",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_rogue_scout",
+      "name": "Разведчик",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Плут» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_rogue",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/857-alternate-rogue/#archetype.scout",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_rogue_swashbuckler",
+      "name": "Фехтовальщик",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Плут» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_rogue",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/857-alternate-rogue/#archetype.swashbuckler",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
+    },
+    {
+      "id": "subclass_alternate_rogue_surgeon",
+      "name": "Хирург",
+      "description": "Хоумбрю-подкласс класса «Альтернативный Плут» (dnd.su, раздел «Классы Homebrew»).",
+      "class_id": "class_alternate_rogue",
+      "ability_ids": [],
+      "source_url": "https://dnd.su/homebrew/class/857-alternate-rogue/#archetype.surgeon",
+      "tags": [
+        "dndsu",
+        "homebrew"
+      ]
     }
   ]
 }

@@ -11,8 +11,8 @@ const SaveManagerScript = preload("res://scripts/core/save_manager.gd")
 const TEST_DIR := "user://hero_generator_tests"
 const TEST_SAVE_PATH := "user://hero_generator_tests/generated_starter.json"
 const SEED_COUNT := 250
-const FIXED_ROSTER_IDS := ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"]
-const FIXED_ROSTER_NAMES := ["Рейн", "Лира", "Элвин", "Мира", "Бран", "Тим", "Кай", "Ная", "Вейла"]
+const FIXED_ROSTER_IDS := ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104", "g105", "g106", "g107", "g108", "g109", "g110"]
+const FIXED_ROSTER_NAMES := ["Рейн", "Лира", "Элвин", "Мира", "Бран", "Тим", "Кай", "Ная", "Вейла", "Сольвей", "Роган", "Тайра", "Годвин", "Астерия", "Ксандр"]
 
 var _passed := 0
 var _failed := 0
@@ -90,9 +90,11 @@ func _test_config_loader() -> void:
 	_check(weights.size() == 2, "config: two rarity weights (N/R)")
 	_check(String((weights[0] as Dictionary).get("rarity", "")) == "N" and String((weights[1] as Dictionary).get("rarity", "")) == "R", "config: rarities N and R only")
 	var class_ids: Array = config.get("class_ids", [])
-	_check(class_ids.size() == 5, "config: five playable base classes")
+	_check(class_ids.size() == 11, "config: five base + six homebrew playable classes")
 	for class_id in ["class_warrior", "class_archer", "class_mage", "class_support", "class_guardian"]:
 		_check(class_ids.has(class_id), "config: class %s listed" % class_id)
+	for class_id in ["class_alchemist", "class_blood_hunter", "class_shaman", "class_warlord", "class_stargazer", "class_magus"]:
+		_check(class_ids.has(class_id), "config: homebrew class %s listed" % class_id)
 	_check((config.get("race_ids", []) as Array).size() == 7, "config: seven core races")
 	_check((config.get("background_ids", []) as Array).size() == 10, "config: ten original backgrounds")
 	var array: Array = config.get("standard_array", [])
@@ -275,7 +277,7 @@ func _test_generation_validity_and_diversity() -> void:
 		# Класс/народ/предыстория/редкость
 		if not class_by_name.has(hero_class):
 			all_schema_ok = false
-			printerr("FAIL: seed %d class %s not playable base" % [seed_value, hero_class])
+			printerr("FAIL: seed %d class %s not in playable catalog" % [seed_value, hero_class])
 		classes_seen[hero_class] = true
 		if not config_races.has(String(rpg.get("race_id", ""))) or not races_index.has(String(rpg.get("race_id", ""))):
 			all_schema_ok = false
@@ -365,18 +367,21 @@ func _test_generation_validity_and_diversity() -> void:
 			if spell_level > 1:
 				all_schema_ok = false
 				printerr("FAIL: seed %d spell %s level %d > 1" % [seed_value, String(spell_id), spell_level])
-		if String(class_entry.get("id", "")) == "class_mage" or String(class_entry.get("id", "")) == "class_support":
+		if class_entry.has("spellcasting_ability"):
 			if spells.size() < 3:
 				all_schema_ok = false
 				printerr("FAIL: seed %d caster has fewer than 3 spells" % seed_value)
 		elif not spells.is_empty():
 			all_schema_ok = false
 			printerr("FAIL: seed %d non-caster has spells" % seed_value)
-		# Способности
+		# Способности: число равно ability_pick шаблона класса (1 у базовых, 2 у
+		# homebrew-классов этапа 39), все min_level <= 1 и принадлежат классу.
 		var abilities: Array = rpg.get("abilities", [])
-		if abilities.size() != 1:
+		var template_for_class: Dictionary = (_config["class_templates"] as Dictionary).get(String(class_entry.get("id", "")), {})
+		var expected_ability_count := int(template_for_class.get("ability_pick", 1))
+		if abilities.size() != expected_ability_count:
 			all_schema_ok = false
-			printerr("FAIL: seed %d expected exactly one level-1 ability" % seed_value)
+			printerr("FAIL: seed %d expected %d level-1 abilities (got %d)" % [seed_value, expected_ability_count, abilities.size()])
 		for ability_id in abilities:
 			if not class_entry.get("ability_ids", []).has(String(ability_id)) or not abilities_index.has(String(ability_id)):
 				all_schema_ok = false
@@ -465,8 +470,8 @@ func _test_generation_validity_and_diversity() -> void:
 	_check(all_valid, "seeds %d..%d: 100%% heroes generated and valid" % [1, SEED_COUNT])
 	_check(all_schema_ok, "seeds %d..%d: schema/content invariants hold for every hero" % [1, SEED_COUNT])
 	_check(ids.size() == SEED_COUNT, "diversity: all %d generated ids unique (got %d)" % [SEED_COUNT, ids.size()])
-	_check(classes_seen.size() == 5, "diversity: all five classes occur (got %d)" % classes_seen.size())
-	for class_display in ["Воин", "Лучник", "Маг", "Поддержка", "Страж"]:
+	_check(classes_seen.size() == 11, "diversity: all eleven classes occur (got %d)" % classes_seen.size())
+	for class_display in ["Воин", "Лучник", "Маг", "Поддержка", "Страж", "Алхимик", "Кровавый охотник", "Шаман", "Воевода", "Звездочёт", "Магус"]:
 		_check(classes_seen.has(class_display), "diversity: class %s occurs" % class_display)
 	_check(races_seen.size() >= 5, "diversity: at least five different races occur (got %d)" % races_seen.size())
 	_check(backgrounds_seen.size() >= 6, "diversity: at least six different backgrounds occur (got %d)" % backgrounds_seen.size())
