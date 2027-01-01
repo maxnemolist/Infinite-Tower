@@ -15,6 +15,7 @@ func _init() -> void:
 
 func _run_tests() -> void:
 	_test_unknown_event()
+	_test_event_id_idempotency()
 	_test_battle_victory()
 	_test_battle_defeat_and_clamping()
 	_test_commander_events()
@@ -52,6 +53,50 @@ func _test_unknown_event() -> void:
 	_check(String(result["reason"]) == "unknown_event", "unknown: reason")
 	_check(int(hero["life"]["state"]["mood"]) == 50, "unknown: state unchanged")
 	_check((hero["life"]["memories"] as Array).is_empty(), "unknown: no memory")
+
+func _test_event_id_idempotency() -> void:
+	# TD-35 (этап 1): повторное применение того же event_id не меняет состояние.
+	var service = CharacterLifeService.new()
+	var hero := _make_hero("h001")
+	var first: Dictionary = service.apply_event(hero, {"type": "battle_victory", "event_id": "evt-1", "participants": ["h002"], "game_time": 2})
+	_check(bool(first["applied"]), "event_id: first application applied")
+	var mood_after := int(hero["life"]["state"]["mood"])
+	var memories_after := (hero["life"]["memories"] as Array).size()
+	var second: Dictionary = service.apply_event(hero, {"type": "battle_victory", "event_id": "evt-1", "participants": ["h002"], "game_time": 2})
+	_check(not bool(second["applied"]) and String(second["reason"]) == "duplicate_event", "event_id: duplicate rejected with reason")
+	_check(bool(second.get("duplicate", false)) and not bool(second["memory_added"]) and not bool(second["relationship_applied"]), "event_id: duplicate result flags")
+	_check(int(hero["life"]["state"]["mood"]) == mood_after and (hero["life"]["memories"] as Array).size() == memories_after, "event_id: duplicate leaves state and memory unchanged")
+	_check(service.has_applied_event("h001", "evt-1") and not service.has_applied_event("h002", "evt-1"), "event_id: ledger is per hero")
+	var other_hero := _make_hero("h002")
+	var other_result: Dictionary = service.apply_event(other_hero, {"type": "battle_victory", "event_id": "evt-1", "participants": ["h001"], "game_time": 2})
+	_check(bool(other_result["applied"]), "event_id: same id applies to another hero")
+	var next_event: Dictionary = service.apply_event(hero, {"type": "rest", "event_id": "evt-2", "game_time": 3})
+	_check(bool(next_event["applied"]), "event_id: different id applies")
+	# Обратная совместимость: без event_id события применяются как раньше.
+	var repeat_hero := _make_hero("h003")
+	_check(bool(service.apply_event(repeat_hero, {"type": "rest"}).get("applied", false)), "event_id: legacy event first apply")
+	_check(bool(service.apply_event(repeat_hero, {"type": "rest"}).get("applied", false)), "event_id: legacy event repeats without id")
+	# Пустой/нестроковый event_id не включают дедупликацию.
+	_check(bool(service.apply_event(repeat_hero, {"type": "rest", "event_id": "  "}).get("applied", false)), "event_id: blank id ignored")
+	_check(bool(service.apply_event(repeat_hero, {"type": "rest", "event_id": 42}).get("applied", false)), "event_id: non-string id ignored")
+	# Неуспешное применение (неизвестное событие) не фиксирует event_id.
+	var unknown: Dictionary = service.apply_event(hero, {"type": "unknown", "event_id": "evt-unknown"})
+	_check(not bool(unknown["applied"]) and not service.has_applied_event("h001", "evt-unknown"), "event_id: failed apply not recorded")
+	_check(bool(service.apply_event(hero, {"type": "rest", "event_id": "evt-unknown"}).get("applied", false)), "event_id: id still usable after failed apply")
+	service.reset_event_ledger()
+	_check(not service.has_applied_event("h001", "evt-1"), "event_id: ledger reset clears records")
+	_check(bool(service.apply_event(hero, {"type": "battle_victory", "event_id": "evt-1"}).get("applied", false)), "event_id: applies again after reset")
+	# Журнал ограничен на героя (вытесняется самая старая запись).
+	var capped_service = CharacterLifeService.new()
+	var capped_hero := _make_hero("h100")
+	for index in range(CharacterLifeService.MAX_EVENT_IDS_PER_HERO + 4):
+		capped_service.apply_event(capped_hero, {"type": "rest", "event_id": "cap-%d" % index})
+	_check(not capped_service.has_applied_event("h100", "cap-0") and not capped_service.has_applied_event("h100", "cap-3"), "event_id: oldest ledger entries evicted at cap")
+	_check(capped_service.has_applied_event("h100", "cap-4"), "event_id: entry after evicted window kept at cap")
+	_check(capped_service.has_applied_event("h100", "cap-%d" % (CharacterLifeService.MAX_EVENT_IDS_PER_HERO + 3)), "event_id: newest entry kept at cap")
+	# Граница слоя: сервис остаётся чистым доменом (без I/O/сейвов/сессии).
+	var source := FileAccess.get_file_as_string("res://scripts/domain/character/character_life_service.gd")
+	_check(not source.contains("FileAccess") and not source.contains("DirAccess") and not source.contains("SaveManager") and not source.contains("GameSession"), "event_id: service stays pure domain")
 
 func _test_battle_victory() -> void:
 	var hero := _make_hero()

@@ -42,16 +42,29 @@ const EVENT_EFFECTS := {
 }
 
 var model := CharacterLifeModel.new()
+# TD-35 (этап 1): идемпотентность apply_event по необязательному `event_id`.
+# Учёт ведётся в памяти сервиса (hero_id -> {event_id: true}) и НЕ попадает в
+# сейв v2 (JSON сейва не меняется, старые сохранения читаются без поля).
+# Журнал ограничен MAX_EVENT_IDS_PER_HERO на героя (вытесняется самая старая
+# запись), сбрасывается при загрузке/новой игре сессии (вызывает application) и
+# вручную (`reset_event_ledger`). Персистентный журнал — в схеме v3 (этап 3).
+const MAX_EVENT_IDS_PER_HERO := 256
+var _applied_event_ids: Dictionary = {}
 
-# Applies a named life event once. The contract is at-most-once at the application layer:
-# repeating the same event applies its effects again (event_id deduplication is future work).
-# Activity events (training/study/social/explore) are routine guild activities; significant
-# group events (shared_training with participant_id) additionally shift relationships and memory.
+# Applies a named life event. If the event carries a non-empty string `event_id`,
+# the same event_id is applied at most once per hero for this service instance
+# (repeated call returns applied=false, reason="duplicate_event"); events without
+# event_id keep the legacy behavior (applied every call). Activity events
+# (training/study/social/explore) are routine guild activities; significant group
+# events (shared_training with participant_id) additionally shift relationships and memory.
 func apply_event(hero: Dictionary, event: Dictionary) -> Dictionary:
 	var event_type := String(event.get("type", ""))
 	if not EVENT_EFFECTS.has(event_type):
 		return {"applied": false, "type": event_type, "reason": "unknown_event", "state_changes": {}, "memory_added": false, "relationship_applied": false, "goals_progressed": [], "goals_completed": []}
 	var hero_id := String(hero.get("id", ""))
+	var event_id := _event_id_of(event)
+	if not event_id.is_empty() and has_applied_event(hero_id, event_id):
+		return {"applied": false, "type": event_type, "reason": "duplicate_event", "duplicate": true, "state_changes": {}, "memory_added": false, "relationship_applied": false, "goals_progressed": [], "goals_completed": []}
 	var effect: Dictionary = EVENT_EFFECTS[event_type]
 	var life: Dictionary = _copy_life(hero)
 	var state_effect: Dictionary = effect.get("state", {})
@@ -111,6 +124,8 @@ func apply_event(hero: Dictionary, event: Dictionary) -> Dictionary:
 	if not bool(validation["ok"]):
 		return {"applied": false, "type": event_type, "reason": String(validation["error"]), "state_changes": {}, "memory_added": false, "relationship_applied": false, "goals_progressed": [], "goals_completed": []}
 	hero["life"] = validation["life"]
+	if not event_id.is_empty():
+		_mark_event_applied(hero_id, event_id)
 	return {
 		"applied": true,
 		"type": event_type,
@@ -121,6 +136,41 @@ func apply_event(hero: Dictionary, event: Dictionary) -> Dictionary:
 		"goals_progressed": goal_result["progressed"],
 		"goals_completed": goal_result["completed"]
 	}
+
+## Идемпотентность (TD-35): применён ли event_id к герою в этом сервисе.
+func has_applied_event(hero_id: String, event_id: String) -> bool:
+	var normalized_hero := hero_id.strip_edges()
+	var normalized_event := event_id.strip_edges()
+	if normalized_hero.is_empty() or normalized_event.is_empty():
+		return false
+	var applied: Variant = _applied_event_ids.get(normalized_hero, null)
+	return typeof(applied) == TYPE_DICTIONARY and (applied as Dictionary).has(normalized_event)
+
+## Сброс in-memory журнала применённых событий (новая сессия/тесты).
+func reset_event_ledger() -> void:
+	_applied_event_ids.clear()
+
+func _event_id_of(event: Dictionary) -> String:
+	var raw: Variant = event.get("event_id", null)
+	if typeof(raw) != TYPE_STRING:
+		return ""
+	return String(raw).strip_edges()
+
+func _mark_event_applied(hero_id: String, event_id: String) -> void:
+	var normalized_hero := hero_id.strip_edges()
+	var normalized_event := event_id.strip_edges()
+	if normalized_hero.is_empty() or normalized_event.is_empty():
+		return
+	var applied: Variant = _applied_event_ids.get(normalized_hero, null)
+	if typeof(applied) != TYPE_DICTIONARY:
+		applied = {}
+		_applied_event_ids[normalized_hero] = applied
+	var applied_map: Dictionary = applied
+	if not applied_map.has(normalized_event) and applied_map.size() >= MAX_EVENT_IDS_PER_HERO:
+		var keys: Array = applied_map.keys()
+		if not keys.is_empty():
+			applied_map.erase(keys[0])
+	applied_map[normalized_event] = true
 
 func add_goal(hero: Dictionary, goal: Dictionary) -> bool:
 	var hero_id := String(hero.get("id", ""))

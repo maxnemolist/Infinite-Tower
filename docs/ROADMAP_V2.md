@@ -48,7 +48,7 @@
 - **Критерии приёмки:** документы созданы/обновлены; ссылки на файлы существуют; нет противоречий CONCEPT_V2/ROADMAP_V2/ARCHITECTURE/CONTENT_ARCHITECTURE/TECHNICAL_SPEC/TECHNICAL_DEBT/DECISIONS; `git diff --stat` — только `docs/*`, `README.md` (и `state/*`, `knowledge/*` в ITDS); код/данные/тесты не изменены; базовая линия 51/20568 зафиксирована; независимый аудит документов выполнен, findings исправлены; PR открыт, не слит.
 - **Оценка:** 1–2 PD (документы). **Факт выполнения:** см. `docs/DEVELOPMENT_LOG.md` (этап 0).
 
-### Этап 1. Декомпозиция и фундамент — P0 — 6–10 PD
+### Этап 1. Декомпозиция и фундамент — P0 — **выполнено в этапе 44 (PR #55, ITDS-59)**
 
 - **Цель:** подготовить каркас для мира/контента/детерминизма, не меняя поведения игры.
 - **Задачи:**
@@ -68,6 +68,14 @@
   - тесты: `test_content_registry.gd`, `test_seed_policy.gd`, `test_event_bus.gd` (или объединённые), `test_save_applier.gd`.
 - **Риски:** хрупкие проверки исходного текста (`test_hub_life.gd` ищет `"HubEventsLoader"` в `game_session.gd`, `test_hub_lobby.gd` — в `game.gd`); порядок `_ready`; **40+ preload-ссылок** на пути `scripts/infrastructure/hero_content_loader.gd` (44 файла, из них 30 тестов) и `scripts/core/save_manager.gd` (34 файла, 20 в tests) — файлы не переименовывать/не перемещать без шима или синхронного обновления всех путей; `.uid`/`--import` для новых файлов. Митигация — осознанное обновление теста/путей в том же PR, сохранение семантики границ.
 - **Изменяет:** TD-61; начало TD-54 (каркас).
+- **Факт выполнения (этап 44, 2027-01-01; подробно — `docs/DEVELOPMENT_LOG.md`):**
+  - `scripts/infrastructure/content/content_registry.gd` + `legacy_content_adapter.gd` (10 legacy-загрузчиков, обобщённый API §7.2, структурированные ошибки, события) и `content/manifest.json` (0.1.0, legacy-пак); `GameSession` без файлового I/O/путей данных, фасад-делегаты и прокси-совместимость; `tests/test_content_registry.gd` (193).
+  - `scripts/application/event_bus.gd`, `screen_stack.gd`, `world_host.gd` (каркасы без подключения к рантайму; `main.tscn` не менялся); `tests/test_event_bus.gd` (49), `tests/test_screen_stack_world_host.gd` (90).
+  - `scripts/application/save_applier.gd` (`build_snapshot`/`apply_loaded`/`build_load_notice`/`make_hero`, миграции legacy `life`/`rpg`, нормализация состояний) + эталон `tests/fixtures/save/v2_state_reference.json` (снят до рефакторинга); `tests/test_save_applier.gd` (79); JSON v2 идентичен прежнему.
+  - `scripts/infrastructure/seed_policy.gd`; `battle_seed=0` больше не вызывает `randomize()` (`game.gd` → `session.derive_battle_seed()`; `BattleManager._init(0)` → `DEFAULT_BATTLE_SEED`); `world_seed` выводится из `starter_seed` (явное поле — в v3); gacha seed при 0 детерминирован; `tests/test_seed_policy.gd` (62).
+  - TD-35: идемпотентность `CharacterLifeService.apply_event` по `event_id` (in-memory, сейв v2 не менялся; `test_character_life_service.gd` 218).
+  - `game.gd`: удалён неиспользуемый `battle_rules_loader`; `SaveManager` перенос в `infrastructure` **отложен** (34 preload-ссылки; этап 3 / отдельный PR — TD-61).
+  - Все 51 существующих набора зелёные без изменения ожиданий; `--import` exit 0; headless-сцена (обычная, 800×450, 1280×720, 1920×1080) exit 0 без WARNING/ERROR; `--check-only` изменённых/новых скриптов exit 0; независимый read-only аудит diff выполнен, findings исправлены/задокументированы; новая базовая линия тестов — в `docs/DEVELOPMENT_LOG.md` (этап 44).
 
 ### Этап 2. Мир и исследование — P0 — 20–28 PD
 
