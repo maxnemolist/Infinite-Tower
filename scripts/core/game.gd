@@ -1924,6 +1924,10 @@ func start_world_encounter(payload: Dictionary) -> Dictionary:
 			if not failed_id.is_empty():
 				service.mark_encounter_failed(failed_id)
 				_sync_world_state()
+				# Этап N1: неудачный запуск встречи не должен вызывать повторные
+				# попытки ИИ (директор помечает встречу как проваленную и обходит зону).
+				if view.world_screen != null and view.world_screen.has_method("notify_battle_outcome"):
+					view.world_screen.notify_battle_outcome({"encounter_id": failed_id, "victory": false})
 		return {"ok": false, "request": {}, "message": first_error}
 	var request: Dictionary = request_result.get("request", {})
 	var request_enemies: Array = request.get("enemies", []) if typeof(request.get("enemies", null)) == TYPE_ARRAY else []

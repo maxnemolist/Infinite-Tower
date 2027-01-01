@@ -125,7 +125,6 @@ func _force_world_battle_victory(game) -> Dictionary:
 ## вертикальном срезе — принудительная победа), диалоги закрываются.
 func _run_autonomous(game, ws, max_steps: int = MAX_STEPS) -> Dictionary:
 	var battle_requests: Array = []
-	var interactions: Array = []
 	var steps := 0
 	while steps < max_steps:
 		if not ws.is_open() or ws.current_world_id() != "floor_001":
@@ -144,8 +143,6 @@ func _run_autonomous(game, ws, max_steps: int = MAX_STEPS) -> Dictionary:
 			break
 		steps += 1
 		ws._observer_step()
-		var interaction: Dictionary = {}
-		# Сохраняем факт взаимодействия из последнего решения (лог для проверок).
 		if ws.dialogue_active():
 			ws.close_dialogue()
 	return {"battle_requests": battle_requests, "steps": steps}
@@ -162,6 +159,7 @@ func _test_explore_main_flow() -> void:
 	var game = spawned["game"]
 	var ws = game.view.world_screen
 	var intents: Array = []
+	var gold_start: int = int(game.session.gold)
 	game.session.event_bus.subscribe("intent_decided", func(payload: Dictionary) -> void: intents.append(payload))
 	var opened: bool = await _open_floor_via_gate(game)
 	_check(opened, "main: camp hub -> gate -> floor_001")
@@ -169,8 +167,12 @@ func _test_explore_main_flow() -> void:
 		await _free_game(spawned)
 		return
 	_check(ws.is_observer_mode() and ws.director != null, "main: floor_001 opened in observer mode (no manual control)")
-	_check(intents.size() >= 1, "main: intent_decided published while observing (%d)" % intents.size())
 	var run = await _run_autonomous(game, ws)
+	_check(intents.size() >= 5, "main: intent_decided published while observing (%d)" % intents.size())
+	if intents.size() >= 1:
+		var first_payload: Dictionary = intents[0]
+		var first_decision: Dictionary = first_payload.get("decision", {})
+		_check(String(first_payload.get("summary", "")) != "" and String(first_decision.get("reason", "")) != "" and typeof(first_decision.get("score_factors", null)) == TYPE_DICTIONARY, "main: first intent explainable with factors")
 	_check(ws.director.current_status() == "completed" and ws.director.status_reason() == "floor_explored", "main: AI completed floor exploration (%s/%s, steps %d)" % [ws.director.current_status(), ws.director.status_reason(), int(run["steps"])])
 	var service = ws.service
 	var visited: Array = service.visited_rooms()
@@ -236,7 +238,7 @@ func _test_explore_main_flow() -> void:
 	var chest_state_after: Dictionary = ws2.service.object_states().get("floors/floor_001/objects/object_chest_archive", {})
 	_check(int(chest_state_after.get("interactions", 0)) == 1, "reload: used chest not re-opened (%s)" % str(chest_state_after))
 	_check(int(game2.session.gold) == gold_after_load, "reload: rewards not duplicated (%d == %d)" % [int(game2.session.gold), gold_after_load])
-	_check(int(game.session.gold) >= gold_before_reload - 20, "main: rewards granted during expedition (gold %d)" % gold_before_reload)
+	_check(gold_before_reload > gold_start, "main: exploration granted gold rewards (%d -> %d)" % [gold_start, gold_before_reload])
 	await _free_game(spawned2)
 	await _free_game(spawned)
 
@@ -307,6 +309,8 @@ func _test_withdraw_flow() -> void:
 		await _free_game(spawned)
 		return
 	# Немного автономного продвижения (герой успевает взаимодействовать/двигаться).
+	var start_positions: Vector2 = ws.service.position()
+	var start_states: int = ws.service.object_states().size()
 	for i in range(500):
 		if ws.dialogue_active():
 			ws.close_dialogue()
@@ -317,7 +321,7 @@ func _test_withdraw_flow() -> void:
 		ws._observer_step()
 		if ws.director == null or ws.director.current_status() != "active":
 			break
-	var moved: bool = ws.service.position() != Vector2(240, 312) or ws.service.object_states().size() > 0
+	var moved: bool = ws.service.position() != start_positions or ws.service.object_states().size() > start_states
 	_check(moved, "withdraw: AI made progress before recall")
 	ws.observer_hud.withdraw_button.pressed.emit()
 	await process_frame

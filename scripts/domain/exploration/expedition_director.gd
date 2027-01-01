@@ -86,7 +86,6 @@ var _failed_encounters: Dictionary = {}
 var _active_order := ""
 var _order_trap_boost := false
 var _order_encounter_boost := false
-var _scores_cache: Dictionary = {}
 
 ## Извлекает черты/ценности/состояние из Character Life (hero.life) в плоский
 ## профиль [0..100]. Отсутствующие поля заменяются значениями по умолчанию.
@@ -163,7 +162,6 @@ func configure(exploration_service, options: Dictionary = {}) -> void:
 	_active_order = ""
 	_order_trap_boost = false
 	_order_encounter_boost = false
-	_scores_cache = {}
 
 # --- Публичные запросы/управление -------------------------------------------------
 
@@ -228,6 +226,7 @@ func issue_order(order_id: String) -> Dictionary:
 		if caution < 30.0 and duty < 45.0:
 			var refusal := _refuse_order(normalized, "not_worth_it", "Герой считает обезвреживание ловушек лишней тратой времени (осторожность %d, долг %d)." % [int(caution), int(duty)])
 			return refusal
+		_reset_order_boosts()
 		_active_order = normalized
 		_order_trap_boost = true
 		_invalidate("order")
@@ -239,6 +238,7 @@ func issue_order(order_id: String) -> Dictionary:
 		return _refuse_order(normalized, "exhausted", "Герой слишком утомлён для боя (усталость %d)." % int(fatigue))
 	if courage < 35.0 and caution > 65.0:
 		return _refuse_order(normalized, "afraid", "Герой не решается идти в бой: смелость %d, осторожность %d." % [int(courage), int(caution)])
+	_reset_order_boosts()
 	_active_order = normalized
 	_order_encounter_boost = true
 	_invalidate("order")
@@ -256,10 +256,13 @@ func _refuse_order(order_id: String, reason: String, explanation: String) -> Dic
 	return result
 
 func clear_order() -> void:
+	_reset_order_boosts()
+	_invalidate("order_cleared")
+
+func _reset_order_boosts() -> void:
 	_active_order = ""
 	_order_trap_boost = false
 	_order_encounter_boost = false
-	_invalidate("order_cleared")
 
 ## Отзыв отряда командиром (кнопка наблюдателя): экспедиция завершается.
 func mark_withdrawn(reason: String = "commander_recall") -> void:
@@ -362,7 +365,8 @@ func tick() -> Dictionary:
 			out["interaction"] = interaction
 			out["ok"] = true
 			_handle_interaction_result(interaction)
-			_emit_intent_if_changed()
+			out["status"] = _status
+			out["reason"] = _status_reason
 			out["decision"] = _decision.duplicate(true)
 			out["summary"] = decision_summary()
 			out["events"] = drain_events()
@@ -384,18 +388,9 @@ func tick() -> Dictionary:
 		_path_index += 1
 	if _path_index >= _path.size():
 		if decision_kind == "interact":
-			# Прибыли к цели пути: если рядом другой свежий объект (перехват
-			# ближайшего), взаимодействуем с ним; иначе цель недостижима.
-			var near_candidate: Dictionary = service.interactable_in_range()
-			if not near_candidate.is_empty() and _candidate_is_fresh(room, String(near_candidate.get("target_id", ""))):
-				var near_interaction: Dictionary = service.interact()
-				out["interaction"] = near_interaction
-				out["ok"] = true
-				_handle_interaction_result(near_interaction)
-				out["decision"] = _decision.duplicate(true)
-				out["summary"] = decision_summary()
-				out["events"] = drain_events()
-				return out
+			# Прибыли к цели пути, но выбранный объект вне радиуса перехвата —
+			# цель недостижима (не подменяем её другим объектом вопреки фильтрам
+			# приоритета и объяснимости решения).
 			_unreachable[String(_decision.get("key", ""))] = true
 		elif decision_kind == "trigger" or decision_kind == "exit":
 			# Дошли до цели пути, но действие не завершилось (например, выход не
@@ -459,11 +454,9 @@ func _handle_interaction_result(interaction: Dictionary) -> void:
 	if not ok:
 		if not target_id.is_empty():
 			_blocked_targets[target_id] = true
-			for key in _decision.keys():
-				pass
-			var pkey := String(_decision.get("persistence_id", ""))
-			if not pkey.is_empty():
-				_blocked_targets[pkey] = true
+		var pkey := String(_decision.get("persistence_id", ""))
+		if not pkey.is_empty():
+			_blocked_targets[pkey] = true
 	_unreachable.erase(String(_decision.get("key", "")))
 	if priority == PRIORITY_GOAL and ok:
 		var goal_flag := _goal_completion_flag()
@@ -492,9 +485,6 @@ func _mark_decision_unreachable(_reason: String) -> void:
 	var key := String(_decision.get("key", ""))
 	if not key.is_empty():
 		_unreachable[key] = true
-	_clear_unreachable()
-	if not key.is_empty():
-		_unreachable[key] = true
 	_invalidate("unreachable")
 
 func _build_path_for_decision(room: Dictionary) -> void:
@@ -504,6 +494,8 @@ func _build_path_for_decision(room: Dictionary) -> void:
 	if _decision.is_empty():
 		return
 	var blocked := _avoidance_rects(room)
+	if priority == PRIORITY_AVOID and String(_decision.get("item_type", "")) == "trap":
+		blocked = _avoidance_rects(room, false)
 	var goal_type := String(_decision.get("goal_type", ""))
 	if goal_type == "point":
 		var target_pos: Vector2 = _decision.get("goal_position", Vector2.ZERO)
@@ -521,15 +513,13 @@ func _set_status(new_status: String, reason: String) -> void:
 	_decision_dirty = true
 	_emit("expedition_status_changed", {"hero_id": hero_id, "status": _status, "reason": _status_reason})
 
-func _invalidate(reason: String) -> void:
+func _invalidate(_reason: String = "") -> void:
 	if _decision_dirty and _decision.is_empty():
 		return
 	_decision_dirty = true
 	_path = []
 	_path_index = 0
 	_stuck_ticks = 0
-	if not reason.is_empty():
-		pass
 
 func _reset_progress_memory() -> void:
 	_clear_unreachable()
@@ -543,9 +533,6 @@ func _clear_unreachable() -> void:
 
 func _emit(event_name: String, payload: Dictionary) -> void:
 	_events.append({"event": event_name, "payload": payload.duplicate(true)})
-
-func _emit_intent_if_changed() -> void:
-	pass
 
 # --- Принятие решений --------------------------------------------------------------
 
@@ -655,6 +642,7 @@ func _decide() -> void:
 			var candidate := {
 				"kind": "interact",
 				"key": "interact|%s" % String(item.get("persistence_id", item.get("id", ""))),
+				"item_type": String(item.get("type", "")),
 				"score": float(scored.get("score", 0.0)),
 				"reason": String(scored.get("reason", "explore_default")),
 				"explanation": String(scored.get("explanation", "")),
@@ -681,6 +669,8 @@ func _decide() -> void:
 		var encounter_id := _ref_id(encounter_ref)
 		if encounter_id.is_empty() or _encounter_cleared(encounter_id) or _failed_encounters.has(encounter_id):
 			continue
+		if _blocked_targets.has("trigger|%s" % encounter_id) or not _trigger_active(trigger):
+			continue
 		if avoid_mode or not _should_consider_trigger(interest_mode):
 			continue
 		var trigger_rect: Rect2 = trigger.get("rect", Rect2()) if typeof(trigger.get("rect", Rect2())) == TYPE_RECT2 else Rect2()
@@ -694,6 +684,8 @@ func _decide() -> void:
 			trigger_reason = "goal_encounter"
 		if _order_encounter_boost:
 			trigger_score += 40.0
+			if trigger_reason != "goal_encounter":
+				trigger_reason = "order_engage"
 		var encounter_title := String((_encounter_model(encounter_id).get("title", encounter_id)))
 		var trigger_candidate := {
 			"kind": "trigger",
@@ -720,17 +712,18 @@ func _decide() -> void:
 		# Нужные для цели флаги считаются ожидаемыми только если их ещё нет.
 		if not flags.has(String(raw_flag)):
 			pass
-	# Сортировка: счёт по убыванию, затем ключ по возрастанию (детерминизм).
+	# Сортировка: счёт по убыванию (округление до 0.001 для транзитивности),
+	# затем ключ по возрастанию (детерминизм).
 	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		var diff := float(a.get("score", 0.0)) - float(b.get("score", 0.0))
-		if absf(diff) > 1e-9:
-			return diff > 0.0
+		var score_a := snappedf(float(a.get("score", 0.0)), 0.001)
+		var score_b := snappedf(float(b.get("score", 0.0)), 0.001)
+		if absf(score_a - score_b) > 1e-9:
+			return score_a > score_b
 		return String(a.get("key", "")) < String(b.get("key", ""))
 	)
 	var scores_view := {}
 	for cand in candidates:
 		scores_view[String(cand.get("key", ""))] = snappedf(float(cand.get("score", 0.0)), 0.01)
-	_scores_cache = scores_view
 	# Приоритет локальным действиям (объекты/триггеры) в текущей комнате;
 	# переходы в другие комнаты — только если локальных целей нет/недостижимы.
 	var ordered: Array = []
@@ -749,7 +742,10 @@ func _decide() -> void:
 				_unreachable[String(cand2.get("key", ""))] = true
 			continue
 		_decision = cand2.duplicate(true)
+		# scores — итоговые оценки всех кандидатов (key -> score); score_factors —
+		# вклад личности/состояния/приоритета/приказа в выбранное решение.
 		_decision["scores"] = scores_view
+		_decision["score_factors"] = (cand2.get("scores", {}) as Dictionary).duplicate(true)
 		_decision["priority"] = priority
 		_decision["hero_id"] = hero_id
 		_decision["hero_name"] = hero_name
@@ -767,27 +763,15 @@ func _decide() -> void:
 	# Ничего не выбрано — завершение или объяснимая остановка.
 	_finish_without_candidates(rooms, current_room_id, goal_room, goal_object, flags, locked_flags)
 
-func _candidate_is_fresh(room: Dictionary, target_id: String) -> bool:
-	if target_id.is_empty():
-		return false
-	for group in ["objects", "npcs"]:
-		var raw_items: Variant = room.get(group, [])
-		if typeof(raw_items) != TYPE_ARRAY:
-			continue
-		for raw_item in (raw_items as Array):
-			if typeof(raw_item) != TYPE_DICTIONARY:
-				continue
-			var item: Dictionary = raw_item
-			if String(item.get("id", "")) != target_id:
-				continue
-			var availability := _item_availability(item, service.flags())
-			return bool(availability.get("ok", false))
-	return false
-
 func _path_for_candidate(cand: Dictionary, room: Dictionary, blocked_rects: Array) -> Array:
 	if String(cand.get("kind", "")) == "interact":
 		var target_pos: Vector2 = cand.get("goal_position", Vector2.ZERO)
-		return Nav.find_path_to_point(room, service.position(), target_pos, INTERACT_GOAL_RADIUS, blocked_rects)
+		var rects := blocked_rects
+		if priority == PRIORITY_AVOID and String(cand.get("item_type", "")) == "trap":
+			# Ловушка внутри собственной триггерной зоны: разрешаем подход к ней
+			# (обезвреживание), но по-прежнему избегаем зон встреч.
+			rects = _avoidance_rects(room, false)
+		return Nav.find_path_to_point(room, service.position(), target_pos, INTERACT_GOAL_RADIUS, rects)
 	var rect: Rect2 = cand.get("goal_rect", Rect2())
 	return Nav.find_path_to_rect(room, service.position(), rect, blocked_rects)
 
@@ -893,9 +877,10 @@ func _decide_retreat(room: Dictionary, rooms: Dictionary, flags: Dictionary, blo
 		_set_status(STATUS_BLOCKED, "no_retreat_exit")
 		return
 	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		var diff := float(a.get("score", 0.0)) - float(b.get("score", 0.0))
-		if absf(diff) > 1e-9:
-			return diff > 0.0
+		var score_a := snappedf(float(a.get("score", 0.0)), 0.001)
+		var score_b := snappedf(float(b.get("score", 0.0)), 0.001)
+		if absf(score_a - score_b) > 1e-9:
+			return score_a > score_b
 		return String(a.get("key", "")) < String(b.get("key", ""))
 	)
 	var scores_view := {}
@@ -908,6 +893,7 @@ func _decide_retreat(room: Dictionary, rooms: Dictionary, flags: Dictionary, blo
 			continue
 		_decision = cand.duplicate(true)
 		_decision["scores"] = scores_view
+		_decision["score_factors"] = {}
 		_decision["priority"] = priority
 		_decision["hero_id"] = hero_id
 		_decision["hero_name"] = hero_name
@@ -927,6 +913,8 @@ func _collect_exit_candidates(room: Dictionary, rooms: Dictionary, current_room_
 		var requires: Array = exit.get("requires_flags", []) if typeof(exit.get("requires_flags", [])) == TYPE_ARRAY else []
 		var to_room_id := String(exit.get("to_room_id", ""))
 		var to_floor_ref := String(exit.get("to_floor_ref", ""))
+		if _blocked_targets.has("exit|%s" % String(exit.get("id", ""))):
+			continue
 		if not _requires_met(requires, flags):
 			for raw_flag in requires:
 				blocked_flags[String(raw_flag)] = true
@@ -1183,7 +1171,7 @@ func _score_item(item: Dictionary, goal_object: Dictionary, needed_goal_flags: D
 		score += 60.0
 		reasons.append(["order_disarm_traps", 60.0])
 		scores["order_disarm_traps"] = 60.0
-	if _order_encounter_boost and is_goal:
+	if _order_encounter_boost and String(interaction.get("starts_encounter_ref", "")).strip_edges() != "":
 		score += 40.0
 		reasons.append(["order_engage", 40.0])
 		scores["order_engage"] = 40.0
@@ -1277,7 +1265,8 @@ func _resolve_goal_room(rooms: Dictionary) -> String:
 					entry_score = 2
 					break
 			if entry_score == 0:
-				var inter: Dictionary = item.get("interaction", {}) if typeof(item.get("interaction", null)) == TYPE_DICTIONARY else {}
+				var inter_raw: Variant = item.get("interaction", {})
+				var inter: Dictionary = inter_raw if typeof(inter_raw) == TYPE_DICTIONARY else {}
 				if String(inter.get("reward_ref", "")).strip_edges() != "" and String(item.get("id", "")).contains("seal"):
 					entry_score = 1
 			if entry_score > best_score:
@@ -1350,6 +1339,8 @@ func _is_same_item(a: Dictionary, b: Dictionary) -> bool:
 func _is_used(persistence_id: String) -> bool:
 	if service == null or persistence_id.is_empty():
 		return false
+	if service.has_method("object_interaction_count"):
+		return int(service.object_interaction_count(persistence_id)) > 0
 	var states: Dictionary = service.object_states()
 	if not states.has(persistence_id):
 		return false
@@ -1428,21 +1419,32 @@ func _trigger_active(trigger: Dictionary) -> bool:
 
 const AVOID_RECT_MARGIN := Nav.ARRIVE_EPS + 1.0
 
-func _avoidance_rects(room: Dictionary) -> Array:
-	if priority != PRIORITY_AVOID:
+func _avoidance_rects(room: Dictionary, include_traps: bool = true) -> Array:
+	var avoid_mode := priority == PRIORITY_AVOID
+	if not avoid_mode and _failed_encounters.is_empty():
 		return []
 	var rects: Array = []
 	for raw_trigger in (room.get("triggers", []) as Array):
 		if typeof(raw_trigger) != TYPE_DICTIONARY:
 			continue
 		var trigger: Dictionary = raw_trigger
+		var kind := String(trigger.get("kind", ""))
+		if kind != "encounter" and kind != "trap":
+			continue
 		if not _trigger_active(trigger):
 			continue
-		if String(trigger.get("kind", "")) == "encounter" or String(trigger.get("kind", "")) == "trap":
-			var rect: Rect2 = trigger.get("rect") as Rect2
+		var encounter_id := _ref_id(String(trigger.get("ref", "")))
+		if kind == "encounter":
+			# Проваленная встреча: обходим её зону при любом приоритете, чтобы
+			# поражение не приводило к автоматическому повторному бою.
+			if _failed_encounters.has(encounter_id):
+				rects.append((trigger.get("rect") as Rect2).grow(AVOID_RECT_MARGIN))
+			elif avoid_mode:
+				rects.append((trigger.get("rect") as Rect2).grow(AVOID_RECT_MARGIN))
+		elif avoid_mode and include_traps:
 			# Зазор: достижение waypoint допускает отклонение ARRIVE_EPS, а
 			# срабатывание триггера проверяется точным пересечением коллайдера.
-			rects.append(rect.grow(AVOID_RECT_MARGIN))
+			rects.append((trigger.get("rect") as Rect2).grow(AVOID_RECT_MARGIN))
 	return rects
 
 ## Флаги, необходимые для доступа к оставшимся сокровищам (цепочка requires
@@ -1588,9 +1590,9 @@ func _room_pending_encounters(room: Dictionary) -> int:
 		if String(trigger.get("kind", "")) != "encounter":
 			continue
 		var enc_id := _ref_id(String(trigger.get("ref", "")))
-		if enc_id.is_empty() or _encounter_cleared(enc_id) or _failed_encounters.has(enc_id):
+		if enc_id.is_empty() or _failed_encounters.has(enc_id):
 			continue
-		if service.trigger_states().has(String(trigger.get("id", ""))):
+		if not _trigger_active(trigger):
 			continue
 		count += 1
 	return count

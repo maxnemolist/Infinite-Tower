@@ -204,12 +204,14 @@ func _test_wide_observer_flow() -> void:
 	# 6) Диалог/панель/бой ставят экспедицию на паузу, после закрытия — продолжение.
 	ws.show_dialogue("Проверка паузы")
 	_check(ws.dialogue_active(), "wide: dialogue shown")
+	_check(not ws.observer_hud.visible, "wide: HUD hidden while dialogue pauses expedition")
 	var dialogue_ticks: int = ws.director.ticks()
 	ws._observer_accum = 0.0
 	ws._process(0.2)
 	_check(ws.director.ticks() == dialogue_ticks, "wide: dialogue pauses expedition")
 	ws.close_dialogue()
 	_check(not ws.dialogue_active(), "wide: dialogue closed")
+	_check(ws.observer_hud.visible, "wide: HUD visible again after dialogue closed")
 	ws._observer_accum = 0.0
 	ws._process(0.05)
 	_check(ws.director.ticks() > dialogue_ticks, "wide: expedition resumes after dialogue closed")
@@ -254,6 +256,14 @@ func _test_compact_touch_hud() -> void:
 		_check(button.size.y >= 48.0, "compact: HUD button height >= 48 (%s: %.1f)" % [button.text, button.size.y])
 		_check(button.position.x >= 0.0 and button.position.x + button.size.x <= 800.0 + 0.1, "compact: HUD button inside width (%s x=%.1f w=%.1f)" % [button.text, button.position.x, button.size.x])
 		_check(button.position.y >= 0.0 and button.position.y + button.size.y <= 450.0 + 0.1, "compact: HUD button inside height (%s y=%.1f h=%.1f)" % [button.text, button.position.y, button.size.y])
+	# Двухстрочная адаптивная раскладка HUD на узкой ширине (480x360): кнопки
+	# не выходят за экран, приоритет переносится на вторую строку.
+	ws.observer_hud.layout(Vector2(480.0, 360.0))
+	_check(hud.priority_button.position.y > hud.pause_button.position.y, "compact: narrow HUD wraps priority to second row")
+	for button in [hud.pause_button, hud.speed_button, hud.priority_button, hud.withdraw_button]:
+		_check(button.position.x >= 0.0 and button.position.x + button.size.x <= 480.0 + 0.1, "compact: narrow HUD button inside width (%s x=%.1f w=%.1f)" % [button.text, button.position.x, button.size.x])
+		_check(button.position.y + button.size.y <= 360.0 + 0.1, "compact: narrow HUD button inside height (%s y=%.1f h=%.1f)" % [button.text, button.position.y, button.size.y])
+	ws.observer_hud.layout(ws.size)
 	# Кнопки работают как тач-управление наблюдателя.
 	var ticks_before: int = ws.director.ticks()
 	hud.pause_button.pressed.emit()

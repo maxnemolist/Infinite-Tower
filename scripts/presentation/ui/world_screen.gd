@@ -260,7 +260,8 @@ func _sync_touch_controls_visibility() -> void:
 func _sync_observer_hud() -> void:
 	if observer_hud == null:
 		return
-	var show := is_open() and control_mode == CONTROL_MODE_OBSERVER and not _paused
+	var dialogue_open := dialogue_panel != null and dialogue_panel.visible
+	var show := is_open() and control_mode == CONTROL_MODE_OBSERVER and not _paused and not dialogue_open
 	observer_hud.visible = show
 	if show:
 		observer_hud.layout(size)
@@ -1052,10 +1053,14 @@ func show_dialogue(text: String) -> void:
 		# Диалог/панель ставит экспедицию на паузу и автоматически закрывается.
 		_observer_dialogue_timer = OBSERVER_DIALOGUE_SECONDS
 	_layout_dialogue()
+	if observer_hud != null and is_observer_mode():
+		_sync_observer_hud()
 
 func _hide_dialogue() -> void:
 	dialogue_panel.visible = false
 	dialogue_label.text = ""
+	if observer_hud != null and is_open() and is_observer_mode():
+		_sync_observer_hud()
 
 func dialogue_text() -> String:
 	return dialogue_label.text if dialogue_panel.visible else ""

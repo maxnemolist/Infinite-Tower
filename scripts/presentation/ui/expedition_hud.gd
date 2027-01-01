@@ -131,6 +131,8 @@ func _layout_for(available_size: Vector2) -> void:
 func _place(button: Button, position: Vector2, width: float) -> void:
 	if button == null:
 		return
+	# Сначала минимум (не шире выделенной ширины), затем размер — иначе Button
+	# может зажать старый минимум и выйти за границу на узком экране.
+	button.custom_minimum_size = Vector2(minf(width, button.custom_minimum_size.x), ROW_HEIGHT)
 	button.position = position
 	button.size = Vector2(width, ROW_HEIGHT)
-	button.custom_minimum_size = Vector2(minf(width, button.custom_minimum_size.x), ROW_HEIGHT)

@@ -26,6 +26,7 @@ func _run() -> void:
 	_test_personality_same_class_differs()
 	_test_orders_and_refusals()
 	_test_termination_and_no_reinteraction()
+	_test_defeat_avoidance_and_skip_trigger()
 	print("\nExpedition AI tests: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -236,11 +237,14 @@ func _test_priorities_change_behavior() -> void:
 	_check(not avoid_encounter, "avoid_combat: no encounter trigger reached")
 	_check(not avoid_service.encounter_states().has("encounter_training_hall") or not bool((avoid_service.encounter_states().get("encounter_training_hall", {}) as Dictionary).get("cleared", false)), "avoid_combat: training encounter stays uncleared")
 	_check(avoid_interactions > 0, "avoid_combat: still interacts with safe objects (%d in %d ticks, status %s/%s)" % [avoid_interactions, avoid_ticks, avoid_director.current_status(), avoid_director.status_reason()])
+	_check(avoid_service.has_flag("trap_training_disarmed"), "avoid_combat: trap inside its own trigger zone is still disarmed (flags %s)" % str(avoid_service.flags().keys()))
 	# Приоритет можно менять на лету.
 	_check(avoid_director.set_priority("explore_all"), "priorities: set_priority accepted")
 	_check(avoid_director.priority == "explore_all", "priorities: priority changed")
 	_check(not avoid_director.set_priority("unknown_mode") and avoid_director.priority == "explore_all", "priorities: unknown priority rejected")
-	_check(avoid_director.cycle_priority() == "seek_treasure", "priorities: cycle explore_all -> seek_treasure (%s)" % avoid_director.cycle_priority())
+	var cycled: String = avoid_director.cycle_priority()
+	_check(cycled == "seek_treasure", "priorities: cycle explore_all -> seek_treasure (%s)" % cycled)
+	_check(avoid_director.priority == "seek_treasure", "priorities: priority field updated after cycle (%s)" % avoid_director.priority)
 
 # --- 3) Одинаковый класс/роль, разная личность — разные решения ---------------------
 
@@ -369,6 +373,25 @@ func _test_orders_and_refusals() -> void:
 	_check(String(director.current_decision().get("reason", "")) == "order_disarm_traps", "orders: decision reason mentions order (%s)" % String(director.current_decision().get("reason", "")))
 	var magnus_engage: Dictionary = director.issue_order("engage_encounter")
 	_check(bool(magnus_engage.get("accepted", false)), "orders: Magnus accepts engage_encounter")
+	# Новый приказ сбрасывает буст предыдущего: без объектов-встреч снова сундук.
+	director.tick()
+	_check(String(director.current_decision().get("target_id", "")) == "chest_b", "orders: engage_encounter resets disarm_traps boost (%s)" % String(director.current_decision().get("target_id", "")))
+	# Эффект engage_encounter: бустит объект-встречу (starts_encounter_ref), а не печать.
+	var encounter_model := _make_synthetic_model([
+		_synthetic_object("chest_enc", "chest", "open", Vector2(240.0, 88.0), ["flag_chest_enc"], "floors/floor_test/rewards/chest_enc"),
+		_synthetic_object("object_meet", "interactable", "inspect", Vector2(176.0, 184.0), ["flag_meet"]),
+	])
+	((encounter_model["rooms"] as Dictionary)["room_test"] as Dictionary)["objects"][1]["interaction"]["starts_encounter_ref"] = "floors/floor_test/encounters/enc_test"
+	var encounter_service = _new_service(encounter_model)
+	var encounter_director = Director.new()
+	encounter_director.configure(encounter_service, {"hero_id": "h001", "personality": magnus})
+	encounter_director.tick()
+	_check(String(encounter_director.current_decision().get("target_id", "")) == "chest_enc", "orders: before engage picks chest over encounter object (%s)" % String(encounter_director.current_decision().get("target_id", "")))
+	var engage_order: Dictionary = encounter_director.issue_order("engage_encounter")
+	_check(bool(engage_order.get("accepted", false)), "orders: engage_encounter accepted for encounter room")
+	encounter_director.tick()
+	_check(String(encounter_director.current_decision().get("target_id", "")) == "object_meet", "orders: engage_encounter boosts encounter object (%s)" % String(encounter_director.current_decision().get("target_id", "")))
+	_check(String(encounter_director.current_decision().get("reason", "")) == "order_engage", "orders: engage decision reason order_engage (%s)" % String(encounter_director.current_decision().get("reason", "")))
 	# Отказ 1: боязливый и осторожный герой отказывается идти в бой (объяснимо).
 	var timid_service = _new_service(model)
 	var timid = Director.new()
@@ -465,4 +488,71 @@ func _test_termination_and_no_reinteraction() -> void:
 		var decision: Dictionary = payload.get("decision", {})
 		_check(String(decision.get("reason", "")) != "" and String(decision.get("explanation", "")) != "" and typeof(decision.get("scores", null)) == TYPE_DICTIONARY, "events: intent_decided carries reason/explanation/scores")
 		_check(String(payload.get("summary", "")) != "" and String(payload.get("hero_id", "")) == "h001", "events: intent_decided carries summary/hero")
+		var factors: Variant = decision.get("score_factors", null)
+		_check(typeof(factors) == TYPE_DICTIONARY and (factors as Dictionary).has("base"), "events: decision keeps score factors (%s)" % str(factors))
+		var score_map: Dictionary = decision.get("scores", {})
+		_check(score_map.has(String(decision.get("key", ""))), "events: scores maps candidate key to total score")
 	_check(not explain_director.decision_summary().is_empty(), "events: decision_summary non-empty (%s)" % explain_director.decision_summary())
+
+
+# --- 6) Поражение не вызывает автоповтор встречи; skip_if_flags-триггер не выбирается --
+
+func _test_defeat_avoidance_and_skip_trigger() -> void:
+	var model := _load_model('floor_001')
+	_check(not model.is_empty(), 'defeat: floor_001 model loads')
+	if not model.is_empty():
+		var service = _new_service(model)
+		service.enter_room('room_training_hall', 'spawn_from_corridors')
+		var director = Director.new()
+		director.configure(service, {'priority': 'explore_all', 'hero_id': 'h001', 'personality': MAGNUS_LIKE})
+		director.notify_battle_outcome('encounter_training_hall', false)
+		var encounter_again := false
+		var interactions := 0
+		var ticks := 0
+		for i in range(5000):
+			var r: Dictionary = director.tick()
+			ticks += 1
+			var step: Dictionary = r.get('step_result', {})
+			var enc: Variant = step.get('encounter_requested', {})
+			if typeof(enc) == TYPE_DICTIONARY and not (enc as Dictionary).is_empty():
+				# Другие встречи (патруль/хранитель) допустимы; проваленная
+				# encounter_training_hall не должна запускаться снова.
+				if String((enc as Dictionary).get('encounter_id', '')) == 'encounter_training_hall':
+					encounter_again = true
+					break
+			if not (r.get('interaction', {}) as Dictionary).is_empty():
+				interactions += 1
+			if director.current_status() != Director.STATUS_ACTIVE:
+				break
+		_check(not encounter_again, 'defeat: failed encounter is not retriggered by walking (%d ticks)' % ticks)
+		_check(not service.trigger_states().has('trigger_training_encounter'), 'defeat: failed encounter trigger not fired again')
+		_check(director.current_status() != Director.STATUS_ACTIVE, 'defeat: director finishes in non-active status (%s/%s)' % [director.current_status(), director.status_reason()])
+		_check(interactions >= 1, 'defeat: AI still interacts with safe objects around failed zone (%d)' % interactions)
+	# skip_if_flags: триггер встречи пропускается, ИИ не зацикливается.
+	var room := {
+		'id': 'room_skip', 'ref': 'floors/floor_test/rooms/room_skip', 'title': 'Skip',
+		'bounds_px': Rect2(0.0, 0.0, 320.0, 240.0), 'solids': [],
+		'spawns': {'start': Vector2(96.0, 120.0)},
+		'objects': [_synthetic_object('chest_skip', 'chest', 'open', Vector2(200.0, 120.0), ['flag_chest_skip'], 'floors/floor_test/rewards/chest_skip')],
+		'npcs': [],
+		'exits': [],
+		'triggers': [{'id': 'trigger_skip', 'kind': 'encounter', 'rect': Rect2(120.0, 80.0, 80.0, 80.0), 'ref': 'floors/floor_test/encounters/enc_skip', 'once': true, 'skip_if_flags': ['skip_flag'], 'grants_flags': [], 'message': ''}],
+	}
+	var skip_model := {'floor_id': 'floor_test', 'location_ref': 'floors/floor_test', 'entry': {'room_id': 'room_skip', 'spawn_id': 'start'}, 'rooms': {'room_skip': room}, 'room_order': ['room_skip']}
+	var skip_service = _new_service(skip_model)
+	skip_service.set_flag('skip_flag')
+	var skip_director = Director.new()
+	skip_director.configure(skip_service, {'priority': 'explore_all', 'hero_id': 'h001', 'personality': MAGNUS_LIKE})
+	var skip_encounter := false
+	var skip_ticks := 0
+	for i in range(2000):
+		var r2: Dictionary = skip_director.tick()
+		skip_ticks += 1
+		var enc2: Variant = (r2.get('step_result', {}) as Dictionary).get('encounter_requested', {})
+		if typeof(enc2) == TYPE_DICTIONARY and not (enc2 as Dictionary).is_empty():
+			skip_encounter = true
+		if skip_director.current_status() != Director.STATUS_ACTIVE:
+			break
+	_check(not skip_encounter, 'skip_if_flags: skipped trigger never fires')
+	_check(skip_director.current_status() == Director.STATUS_COMPLETED and skip_director.status_reason() == 'floor_explored', 'skip_if_flags: completes without hanging (%s/%s, ticks %d)' % [skip_director.current_status(), skip_director.status_reason(), skip_ticks])
+	_check(skip_service.has_flag('opened_chest_skip') or skip_service.object_states().has('floors/floor_test/objects/chest_skip'), 'skip_if_flags: chest interacted')
