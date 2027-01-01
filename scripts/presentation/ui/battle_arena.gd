@@ -100,7 +100,21 @@ func set_assets(library: AssetLibrary) -> void:
 			String(hero.get("rarity", ""))
 		)
 	for enemy in _enemies:
-		enemy["sprite"] = assets.battle_enemy_texture(String(enemy.get("name", "")))
+		enemy["sprite"] = _enemy_texture(enemy)
+
+## Текстура врага: для существ контента (creature_id/sprite_path из EncounterRequest)
+## — оригинальный PNG `content/creatures/<id>/sprites/idle.png` через
+## `AssetLibrary.texture_from_path`; иначе (legacy-враги по battle_rules) — прежний
+## `battle_enemy_texture(name)` (готовый PNG/процедурный fallback по имени).
+func _enemy_texture(enemy: Dictionary) -> Texture2D:
+	if assets == null:
+		return null
+	var sprite_path := String(enemy.get("sprite_path", "")).strip_edges()
+	if not sprite_path.is_empty():
+		var creature_texture := assets.texture_from_path(sprite_path)
+		if creature_texture != null:
+			return creature_texture
+	return assets.battle_enemy_texture(String(enemy.get("name", "")))
 
 func _process(delta: float) -> void:
 	if paused or not is_visible_in_tree() or not is_finite(delta) or delta <= 0.0:
@@ -211,7 +225,7 @@ func set_roster(heroes: Array, enemies: Array, floor_number: int = 1) -> void:
 			String(hero.get("rarity", ""))
 		)
 	for enemy in _enemies:
-		enemy["sprite"] = assets.battle_enemy_texture(String(enemy.get("name", "")))
+		enemy["sprite"] = _enemy_texture(enemy)
 	queue_redraw()
 
 ## Мягкая синхронизация HP/живости без сброса эффектов и без новых VFX.
@@ -290,15 +304,18 @@ func play_event(event: Dictionary) -> Dictionary:
 ## `completed_floor` — фактически пройденный этаж (если > 0): после победы
 ## `_floor` уже указывает на следующий этаж, а подзаголовок должен называть
 ## завершённый.
-func show_result(victory: bool, completed_floor: int = 0) -> void:
+func show_result(victory: bool, completed_floor: int = 0, subtitle_override: String = "") -> void:
 	_remove_persistent_banners()
 	var floor_for_subtitle := completed_floor if completed_floor > 0 else _floor
+	var subtitle_override_text := subtitle_override.strip_edges()
 	if victory:
 		_status = "victory"
-		_add_banner("ПОБЕДА", "Этаж %d пройден" % floor_for_subtitle, COLOR_GOLD, 0.0, true)
+		var victory_subtitle := subtitle_override_text if not subtitle_override_text.is_empty() else "Этаж %d пройден" % floor_for_subtitle
+		_add_banner("ПОБЕДА", victory_subtitle, COLOR_GOLD, 0.0, true)
 	else:
 		_status = "defeat"
-		_add_banner("ПОРАЖЕНИЕ", "Отряд отступает", COLOR_DANGER, 0.0, true)
+		var defeat_subtitle := subtitle_override_text if not subtitle_override_text.is_empty() else "Отряд отступает"
+		_add_banner("ПОРАЖЕНИЕ", defeat_subtitle, COLOR_DANGER, 0.0, true)
 	_last_summary = {"type": "battle_finished", "victory": victory, "effect": "banner"}
 	_event_count += 1
 	queue_redraw()
@@ -459,6 +476,10 @@ func _normalize_units(source: Array, kind: String) -> Array[Dictionary]:
 			"name": unit_name,
 			"class": _safe_text(item.get("class", ""), ""),
 			"rarity": _safe_text(item.get("rarity", ""), ""),
+			"creature_id": _safe_text(item.get("creature_id", ""), ""),
+			"variant": _safe_text(item.get("variant", ""), ""),
+			"level": maxi(0, _safe_int(item.get("level", 0), 0)),
+			"sprite_path": _safe_text(item.get("sprite_path", ""), ""),
 			"hp": hp,
 			"max_hp": max_hp,
 			"alive": alive,
@@ -480,12 +501,14 @@ func _signature(heroes: Array[Dictionary], enemies: Array[Dictionary], floor_num
 	for side in [heroes, enemies]:
 		var side_parts: Array[String] = []
 		for unit in side:
-			side_parts.append("%s|%s|%s|%s|%s" % [
+			side_parts.append("%s|%s|%s|%s|%s|%s|%s" % [
 				String(unit.get("kind", "")),
 				String(unit.get("id", "")),
 				String(unit.get("name", "")),
 				String(unit.get("class", "")),
 				String(unit.get("rarity", "")),
+				String(unit.get("creature_id", "")),
+				String(unit.get("variant", "")),
 			])
 		parts.append(",".join(side_parts))
 	return "||".join(parts)
@@ -520,6 +543,9 @@ func _public_units(source: Array[Dictionary]) -> Array:
 			"name": String(unit.get("name", "")),
 			"class": String(unit.get("class", "")),
 			"rarity": String(unit.get("rarity", "")),
+			"creature_id": String(unit.get("creature_id", "")),
+			"variant": String(unit.get("variant", "")),
+			"level": int(unit.get("level", 0)),
 			"hp": int(unit.get("hp", 0)),
 			"max_hp": int(unit.get("max_hp", 1)),
 			"alive": bool(unit.get("alive", false)),
@@ -552,9 +578,10 @@ func _unit_animating(unit: Dictionary) -> bool:
 
 func _play_hero_attack(event: Dictionary) -> Dictionary:
 	var actor_name := _safe_text(event.get("actor", ""), "")
+	var actor_id := _safe_text(event.get("actor_id", ""), "")
 	var target_name := _safe_text(event.get("target", ""), "")
 	var target_id := _safe_text(event.get("target_id", ""), "")
-	var actor_idx := _find_unit(_heroes, actor_name, "")
+	var actor_idx := _find_unit(_heroes, actor_name, actor_id)
 	var target_idx := _find_unit(_enemies, target_name, target_id)
 	var miss := _safe_bool(event.get("miss", false), false)
 	var critical := _safe_bool(event.get("critical", false), false)
@@ -667,7 +694,8 @@ func _play_hero_defeated(event: Dictionary) -> Dictionary:
 
 func _play_ability_used(event: Dictionary) -> Dictionary:
 	var actor_name := _safe_text(event.get("actor", ""), "")
-	var idx := _find_unit(_heroes, actor_name, "")
+	var actor_id := _safe_text(event.get("actor_id", ""), "")
+	var idx := _find_unit(_heroes, actor_name, actor_id)
 	var heal := maxi(0, _safe_int(event.get("heal", 0), 0))
 	var slot_restored := maxi(0, _safe_int(event.get("slot_restored", 0), 0))
 	var ability_name := _safe_text(event.get("ability_name", ""), "Способность")
@@ -690,7 +718,8 @@ func _play_ability_used(event: Dictionary) -> Dictionary:
 
 func _play_spell_cast(event: Dictionary) -> Dictionary:
 	var actor_name := _safe_text(event.get("actor", ""), "")
-	var actor_idx := _find_unit(_heroes, actor_name, "")
+	var actor_id := _safe_text(event.get("actor_id", ""), "")
+	var actor_idx := _find_unit(_heroes, actor_name, actor_id)
 	var category := _safe_text(event.get("category", ""), "")
 	var spell_id := _safe_text(event.get("spell_id", ""), "")
 	var spell_name := _safe_text(event.get("spell_name", ""), "Заклинание")
@@ -749,7 +778,8 @@ func _play_spell_cast(event: Dictionary) -> Dictionary:
 
 func _play_consumable_used(event: Dictionary) -> Dictionary:
 	var actor_name := _safe_text(event.get("actor", ""), "")
-	var idx := _find_unit(_heroes, actor_name, "")
+	var actor_id := _safe_text(event.get("actor_id", ""), "")
+	var idx := _find_unit(_heroes, actor_name, actor_id)
 	var heal := maxi(0, _safe_int(event.get("heal", 0), 0))
 	if idx >= 0:
 		var unit: Dictionary = _heroes[idx]
@@ -1021,8 +1051,22 @@ func _draw_units() -> void:
 		if cast_t > 0.0:
 			var cast_progress := 1.0 - cast_t / CAST_TIME
 			draw_scale = 1.0 + 0.05 * sin(cast_progress * PI)
+		# Пропорции текстуры сохраняются (существа контента 48×48 не сплющиваются
+		# под 96×128): вписываем в слот по меньшей стороне, низ по ступням.
+		var draw_w := sprite_size.x
+		var draw_h := sprite_size.y
+		var tex_size := texture.get_size()
+		if tex_size.x > 0.0 and tex_size.y > 0.0:
+			var tex_aspect := tex_size.x / tex_size.y
+			var box_aspect := sprite_size.x / sprite_size.y
+			if tex_aspect > box_aspect:
+				draw_w = sprite_size.x
+				draw_h = draw_w / tex_aspect
+			else:
+				draw_h = sprite_size.y
+				draw_w = draw_h * tex_aspect
 		draw_set_transform(feet, tilt, Vector2(draw_scale, draw_scale))
-		draw_texture_rect(texture, Rect2(-sprite_size.x * 0.5, -sprite_size.y, sprite_size.x, sprite_size.y), false, modulate)
+		draw_texture_rect(texture, Rect2(-draw_w * 0.5, -draw_h, draw_w, draw_h), false, modulate)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 ## Минимальное расстояние между центрами соседей того же ряда (px) — чтобы

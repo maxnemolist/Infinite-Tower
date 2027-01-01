@@ -1087,11 +1087,12 @@ func _validate_exploration_encounters(raw: Variant) -> Dictionary:
 			return {"ok": false, "error": "exploration.encounters.%s должен быть объектом" % ref, "encounters": {}}
 		var entry: Dictionary = raw_entry
 		for entry_key in entry.keys():
-			if typeof(entry_key) != TYPE_STRING or not ["triggered", "cleared", "trigger_ref"].has(String(entry_key)):
+			if typeof(entry_key) != TYPE_STRING or not ["triggered", "cleared", "trigger_ref", "attempts"].has(String(entry_key)):
 				return {"ok": false, "error": "exploration.encounters.%s: неизвестное поле %s" % [ref, String(entry_key)], "encounters": {}}
 		var triggered := false
 		var cleared := false
 		var trigger_ref := ""
+		var attempts := 0
 		if entry.has("triggered"):
 			if typeof(entry["triggered"]) != TYPE_BOOL:
 				return {"ok": false, "error": "exploration.encounters.%s.triggered должен быть bool" % ref, "encounters": {}}
@@ -1106,7 +1107,17 @@ func _validate_exploration_encounters(raw: Variant) -> Dictionary:
 			trigger_ref = String(entry["trigger_ref"]).strip_edges()
 			if trigger_ref.length() > MAX_REF_LENGTH:
 				return {"ok": false, "error": "exploration.encounters.%s.trigger_ref: слишком длинная строка" % ref, "encounters": {}}
-		result[ref] = {"triggered": triggered, "cleared": cleared, "trigger_ref": trigger_ref}
+		if entry.has("attempts"):
+			# Этап 4: счётчик попыток встречи (аддитивное поле v3; retry меняет seed).
+			if typeof(entry["attempts"]) == TYPE_BOOL or not SaveMigrations.is_integral_int32(entry["attempts"]):
+				return {"ok": false, "error": "exploration.encounters.%s.attempts должен быть целым числом" % ref, "encounters": {}}
+			attempts = int(entry["attempts"])
+			if attempts < 0 or attempts > 1000000:
+				return {"ok": false, "error": "exploration.encounters.%s.attempts вне допустимого диапазона" % ref, "encounters": {}}
+		var normalized_entry := {"triggered": triggered, "cleared": cleared, "trigger_ref": trigger_ref}
+		if attempts > 0:
+			normalized_entry["attempts"] = attempts
+		result[ref] = normalized_entry
 	return {"ok": true, "error": "", "encounters": result}
 
 func _validate_world_items(raw: Variant) -> Dictionary:

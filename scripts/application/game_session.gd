@@ -3,7 +3,9 @@ extends RefCounted
 const AuthoredHeroAdapter = preload("res://scripts/infrastructure/content/authored_hero_adapter.gd")
 const FloorContentAdapter = preload("res://scripts/infrastructure/content/floor_content_adapter.gd")
 const CreatureContentAdapter = preload("res://scripts/infrastructure/content/creature_content_adapter.gd")
+const BattleOutcomeApplier = preload("res://scripts/application/battle_outcome_applier.gd")
 const BattleResultService = preload("res://scripts/application/battle_result_service.gd")
+const EncounterBuilder = preload("res://scripts/domain/combat/encounter_builder.gd")
 const CharacterInitiativeService = preload("res://scripts/domain/character/character_initiative_service.gd")
 const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
 const CharacterLifeService = preload("res://scripts/domain/character/character_life_service.gd")
@@ -118,9 +120,18 @@ var _authored_view_cache: Dictionary = {}
 var _world_reward_claims: Dictionary = {}
 var _world_encounter_clears: Dictionary = {}
 var world_items: Dictionary = {}
+# Этап 4: идемпотентность применения EncounterResult в рамках сессии (request_id →
+# true). Сбрасывается при load_or_create; персистентное состояние исхода —
+# encounters_done/flags/reward_claims/encounters в exploration (v3).
+var _encounter_results_applied: Dictionary = {}
+var encounter_builder := EncounterBuilder.new()
+var battle_outcome_applier := BattleOutcomeApplier.new()
 # Кэш нормализованных моделей этажей в рамках сессии (этап 2B: не перечитывать
 # JSON/PNG на каждую награду/встречу); сбрасывается в load_or_create.
 var _world_model_cache: Dictionary = {}
+# Кэш нормализованных моделей существ на сессию (этап 4: EncounterBuilder не
+# перечитывает creature.json/PNG на каждый триггер встречи); сбрасывается в load_or_create.
+var _creature_model_cache: Dictionary = {}
 # Явный world_seed (этап 1, директива V2): выводится детерминированно из
 # сохранённого starter_seed (schema v2 хранит starter_seed; в v3 — отдельное поле).
 # Все производные seed (бой/призыв) считаются из него, без randomize() по умолчанию.
@@ -370,6 +381,8 @@ func load_or_create() -> void:
 	_world_encounter_clears.clear()
 	world_items.clear()
 	_world_model_cache.clear()
+	_creature_model_cache.clear()
+	_encounter_results_applied.clear()
 	# Сброс ленивого кэша контента, который прежний load_or_create сбрасывал
 	# (rpg_catalogs и guild_activities не сбрасывались — семантика сохранена).
 	for kind in ["gacha", "missions", "hub", "hub_events", "professions", "hero_generator_config", "battle_rules", "hero_content"]:
@@ -4182,13 +4195,25 @@ func capture_exploration(snapshot: Dictionary, floor_id: String, leader_hero_id:
 	exploration_state["objects"] = objects_section
 	var triggers_section: Dictionary = exploration_state["triggers"] if typeof(exploration_state["triggers"]) == TYPE_DICTIONARY else {}
 	var snapshot_triggers: Variant = snapshot.get("triggers", {})
+	# Синхронизация триггеров этапа: снятые в домене (например, освобождённый
+	# триггер встречи после поражения) удаляются из секции, активные — пишутся.
+	var triggers_prefix := "%s/triggers/" % floor_ref
+	var snapshot_true := {}
 	if typeof(snapshot_triggers) == TYPE_DICTIONARY:
 		for raw_trigger_id in (snapshot_triggers as Dictionary).keys():
 			if typeof((snapshot_triggers as Dictionary)[raw_trigger_id]) != TYPE_BOOL or not bool((snapshot_triggers as Dictionary)[raw_trigger_id]):
 				continue
 			var trigger_id := String(raw_trigger_id).strip_edges()
 			if not trigger_id.is_empty():
-				triggers_section["%s/triggers/%s" % [floor_ref, trigger_id]] = true
+				snapshot_true[trigger_id] = true
+	for existing_key in triggers_section.keys():
+		var key_text := String(existing_key)
+		if key_text.begins_with(triggers_prefix):
+			var existing_id := key_text.substr(triggers_prefix.length())
+			if not snapshot_true.has(existing_id):
+				triggers_section.erase(existing_key)
+	for raw_trigger_id in snapshot_true.keys():
+		triggers_section["%s%s" % [triggers_prefix, String(raw_trigger_id)]] = true
 	exploration_state["triggers"] = triggers_section
 	var encounters_section_capture: Dictionary = exploration_state["encounters"] if typeof(exploration_state["encounters"]) == TYPE_DICTIONARY else {}
 	var snapshot_encounters: Variant = snapshot.get("encounters", {})
@@ -4207,11 +4232,21 @@ func capture_exploration(snapshot: Dictionary, floor_id: String, leader_hero_id:
 				previous_enc = (encounters_section_capture[enc_ref] as Dictionary).duplicate(true)
 			var session_cleared := _world_encounter_clears.has(enc_ref)
 			var cleared_value := bool(enc_entry.get("cleared", false)) or bool(previous_enc.get("cleared", false)) or session_cleared
-			var triggered_value := bool(enc_entry.get("triggered", false)) or bool(previous_enc.get("triggered", false)) or cleared_value
+			# Незавершённая встреча не должна сохранять stale triggered=true
+			# (иначе после загрузки одноразовый триггер навсегда блокирует повтор).
+			var triggered_value := cleared_value if cleared_value else bool(enc_entry.get("triggered", false))
 			var trigger_ref_value := String(enc_entry.get("trigger_ref", "")).strip_edges()
 			if trigger_ref_value.is_empty():
 				trigger_ref_value = String(previous_enc.get("trigger_ref", "")).strip_edges()
-			encounters_section_capture[enc_ref] = {"triggered": triggered_value, "cleared": cleared_value, "trigger_ref": trigger_ref_value}
+			var captured_entry := {"triggered": triggered_value, "cleared": cleared_value, "trigger_ref": trigger_ref_value}
+			# Этап 4: счётчик попыток (аддитивное поле v3) сохраняется при
+			# синхронизации снимка домена, чтобы retry после поражения менял seed.
+			var attempts_value := maxi(0, int(previous_enc.get("attempts", 0)))
+			if enc_entry.has("attempts"):
+				attempts_value = maxi(attempts_value, maxi(0, int(enc_entry.get("attempts", 0))))
+			if attempts_value > 0:
+				captured_entry["attempts"] = attempts_value
+			encounters_section_capture[enc_ref] = captured_entry
 	exploration_state["encounters"] = encounters_section_capture
 	var discovered_section: Dictionary = exploration_state["discovered"] if typeof(exploration_state["discovered"]) == TYPE_DICTIONARY else {}
 	var snapshot_discovered: Variant = snapshot.get("discovered", {})
@@ -4228,7 +4263,13 @@ func capture_exploration(snapshot: Dictionary, floor_id: String, leader_hero_id:
 
 ## Загружает нормализованную модель существа (CreatureContentLoader). {ok, errors, model}.
 func load_creature_model(creature_id: String) -> Dictionary:
-	return creature_content_adapter.load_creature(content_registry, creature_id)
+	var key := creature_id.strip_edges()
+	if not key.is_empty() and _creature_model_cache.has(key):
+		return {"ok": true, "errors": [], "model": (_creature_model_cache[key] as Dictionary).duplicate(true)}
+	var result: Dictionary = creature_content_adapter.load_creature(content_registry, key)
+	if bool(result.get("ok", false)) and typeof(result.get("model", null)) == TYPE_DICTIONARY:
+		_creature_model_cache[key] = (result.get("model", {}) as Dictionary).duplicate(true)
+	return result
 
 ## Id существ, доступных в контенте (отсортировано).
 func get_creature_ids() -> PackedStringArray:
@@ -4429,11 +4470,15 @@ func complete_world_encounter(encounter_ref: String) -> Dictionary:
 	var previous_encounter := {}
 	if typeof(encounter_section.get(normalized, null)) == TYPE_DICTIONARY:
 		previous_encounter = encounter_section[normalized]
-	encounter_section[normalized] = {
+	var completed_entry := {
 		"triggered": true,
 		"cleared": true,
 		"trigger_ref": String(previous_encounter.get("trigger_ref", "")).strip_edges()
 	}
+	var previous_attempts := maxi(0, int(previous_encounter.get("attempts", 0)))
+	if previous_attempts > 0:
+		completed_entry["attempts"] = previous_attempts
+	encounter_section[normalized] = completed_entry
 	exploration_state["encounters"] = encounter_section
 	_refresh_exploration_ledger_state()
 	var message := "Встреча пройдена: %s." % String(encounter.get("title", String(parsed["id"])))
@@ -4476,3 +4521,261 @@ func get_world_reward_claims() -> Dictionary:
 
 func get_world_encounter_clears() -> Dictionary:
 	return _world_encounter_clears.duplicate(true)
+
+# --- Встречи и бой из мира (этап 4) -----------------------------------------------
+
+func get_world_seed() -> int:
+	return world_seed
+
+## Счётчик попыток встречи (0 — ещё не запускалась/не завершалась). Хранится в
+## exploration.encounters[ref].attempts (аддитивное поле схемы v3).
+func get_encounter_attempts(encounter_ref: String) -> int:
+	var normalized := encounter_ref.strip_edges()
+	if normalized.is_empty() or typeof(exploration_state) != TYPE_DICTIONARY:
+		return 0
+	var raw_section: Variant = exploration_state.get("encounters", {})
+	if typeof(raw_section) != TYPE_DICTIONARY:
+		return 0
+	var raw_entry: Variant = (raw_section as Dictionary).get(normalized, null)
+	if typeof(raw_entry) != TYPE_DICTIONARY:
+		return 0
+	return maxi(0, int((raw_entry as Dictionary).get("attempts", 0)))
+
+## Фиксирует завершение попытки встречи: attempts = max(prev, attempt); победа —
+## cleared=true/triggered=true, поражение — cleared=false/triggered=false (встреча
+## доступна для повтора). Возвращает запись encounters[ref].
+func record_encounter_attempt(encounter_ref: String, attempt: int, cleared: bool, trigger_ref: String = "") -> Dictionary:
+	var normalized := encounter_ref.strip_edges()
+	if normalized.is_empty():
+		return {}
+	if typeof(exploration_state) != TYPE_DICTIONARY or (exploration_state as Dictionary).is_empty():
+		exploration_state = SaveMigrations.default_exploration_state()
+	var raw_section: Variant = exploration_state.get("encounters", {})
+	var section: Dictionary = (raw_section as Dictionary).duplicate(true) if typeof(raw_section) == TYPE_DICTIONARY else {}
+	var entry: Dictionary = {}
+	if typeof(section.get(normalized, null)) == TYPE_DICTIONARY:
+		entry = (section[normalized] as Dictionary).duplicate(true)
+	var previous_attempts := maxi(0, int(entry.get("attempts", 0)))
+	entry["attempts"] = maxi(previous_attempts, maxi(1, attempt))
+	if cleared:
+		entry["triggered"] = true
+		entry["cleared"] = true
+	else:
+		entry["triggered"] = false
+		entry["cleared"] = false
+	var previous_trigger_ref := String(entry.get("trigger_ref", "")).strip_edges()
+	var trigger_text := trigger_ref.strip_edges()
+	if trigger_text.is_empty():
+		trigger_text = previous_trigger_ref
+	entry["trigger_ref"] = trigger_text
+	section[normalized] = entry
+	exploration_state["encounters"] = section
+	_refresh_exploration_ledger_state()
+	return entry.duplicate(true)
+
+## Добавляет флаги мира в exploration.flags (идемпотентно). Возвращает список
+## реально добавленных (нормализованных) флагов.
+func add_world_flags(flags: Array) -> Array:
+	if typeof(exploration_state) != TYPE_DICTIONARY or (exploration_state as Dictionary).is_empty():
+		exploration_state = SaveMigrations.default_exploration_state()
+	var raw_flags: Variant = exploration_state.get("flags", {})
+	var section: Dictionary = (raw_flags as Dictionary).duplicate(true) if typeof(raw_flags) == TYPE_DICTIONARY else {}
+	var added: Array = []
+	for raw_flag in flags:
+		var flag_text := String(raw_flag).strip_edges()
+		if flag_text.is_empty():
+			continue
+		if not bool(section.get(flag_text, false)):
+			added.append(flag_text)
+		section[flag_text] = true
+	exploration_state["flags"] = section
+	return added
+
+## Строит EncounterRequest из контента встречи + content/creatures (EncounterBuilder).
+## options: room_ref, trigger_id, source, position/context, attempt (иначе
+## attempts+1), seed (явный override), modifiers, flags. Возвращает
+## {ok, request, errors:[{code, message}]}; неизвестные ссылки — безопасная ошибка.
+func build_encounter_request(encounter_ref: String, options: Dictionary = {}) -> Dictionary:
+	var normalized_ref := encounter_ref.strip_edges()
+	var parsed := _parse_floor_sub_ref(normalized_ref, "encounters")
+	if parsed.is_empty():
+		return {"ok": false, "request": {}, "errors": [{"code": "bad_encounter_ref", "message": "Некорректная ссылка встречи."}]}
+	var floor_id := String(parsed["floor_id"])
+	var encounter_id := String(parsed["id"])
+	var model_result: Dictionary = load_world_model(floor_id)
+	if not bool(model_result.get("ok", false)):
+		return {"ok": false, "request": {}, "errors": [{"code": "model_unavailable", "message": _first_model_error(model_result)}]}
+	var model: Dictionary = model_result.get("model", {}) if typeof(model_result.get("model", null)) == TYPE_DICTIONARY else {}
+	var encounters: Dictionary = model.get("encounters", {}) if typeof(model.get("encounters", null)) == TYPE_DICTIONARY else {}
+	var encounter_model: Dictionary = encounters.get(encounter_id, {}) if typeof(encounters.get(encounter_id, null)) == TYPE_DICTIONARY else {}
+	if encounter_model.is_empty():
+		return {"ok": false, "request": {}, "errors": [{"code": "unknown_encounter", "message": "Встреча не найдена в этаже."}]}
+	var creature_ids: Array = []
+	var raw_waves: Variant = encounter_model.get("waves", [])
+	if typeof(raw_waves) == TYPE_ARRAY:
+		for raw_wave in (raw_waves as Array):
+			if typeof(raw_wave) != TYPE_DICTIONARY:
+				continue
+			var raw_entries: Variant = (raw_wave as Dictionary).get("entries", [])
+			if typeof(raw_entries) != TYPE_ARRAY:
+				continue
+			for raw_entry in (raw_entries as Array):
+				if typeof(raw_entry) != TYPE_DICTIONARY:
+					continue
+				var creature_ref := String((raw_entry as Dictionary).get("creature_ref", "")).strip_edges()
+				var creature_id := creature_ref.get_file()
+				if not creature_id.is_empty() and not creature_ids.has(creature_id):
+					creature_ids.append(creature_id)
+	var creature_models: Dictionary = {}
+	var load_errors: Array = []
+	for creature_id in creature_ids:
+		var loaded: Dictionary = load_creature_model(String(creature_id))
+		if bool(loaded.get("ok", false)) and typeof(loaded.get("model", null)) == TYPE_DICTIONARY:
+			creature_models[String(creature_id)] = loaded.get("model", {})
+		else:
+			load_errors.append({"code": "creature_unavailable", "message": "Существо '%s' недоступно в контенте." % String(creature_id)})
+	if not load_errors.is_empty():
+		return {"ok": false, "request": {}, "errors": load_errors}
+	var party_ids: Array = []
+	for hero in heroes:
+		var hero_id := String(hero.get("id", "")).strip_edges()
+		if not hero_id.is_empty():
+			party_ids.append(hero_id)
+	var attempt := maxi(1, int(options.get("attempt", get_encounter_attempts(normalized_ref) + 1)))
+	var builder_options := {
+		"encounter_ref": normalized_ref,
+		"encounter_id": encounter_id,
+		"floor_id": floor_id,
+		"location_ref": "floors/%s" % floor_id,
+		"room_ref": String(options.get("room_ref", "")).strip_edges(),
+		"trigger_id": String(options.get("trigger_id", "")).strip_edges(),
+		"source": String(options.get("source", "trigger")).strip_edges(),
+		"party": party_ids,
+		"leader_id": String(party_ids[0]) if not party_ids.is_empty() else "",
+		"world_seed": world_seed,
+		"attempt": attempt,
+		"guild_day": guild_time,
+		"title": String(options.get("title", encounter_model.get("title", ""))),
+		"modifiers": options.get("modifiers", {}),
+		"flags": options.get("flags", {}),
+		"context": options.get("context", {"floor": floor_id, "guild_day": guild_time}),
+	}
+	if options.has("seed") and int(options.get("seed", 0)) > 0:
+		builder_options["seed"] = int(options.get("seed", 0))
+	else:
+		# Seed встречи считается в application через SeedPolicy (domain-билдер
+		# получает готовое значение и не зависит от infrastructure).
+		var seed_salt := String(encounter_model.get("seed_salt", "")).strip_edges()
+		builder_options["seed"] = SeedPolicy.encounter_seed_for(world_seed, normalized_ref, seed_salt, attempt)
+	return encounter_builder.build_request(encounter_model, creature_models, builder_options)
+
+## Применяет EncounterResult (победа/поражение) через BattleOutcomeApplier.
+func apply_encounter_result(result: Variant) -> Dictionary:
+	return battle_outcome_applier.apply(self, result)
+
+func is_encounter_result_applied(result_id: String) -> bool:
+	return _encounter_results_applied.has(result_id.strip_edges())
+
+func mark_encounter_result_applied(result_id: String) -> void:
+	var normalized := result_id.strip_edges()
+	if not normalized.is_empty():
+		_encounter_results_applied[normalized] = true
+
+## Начисляет опыт отряду за победу во встрече (RpgProgressionService, тот же путь,
+## что apply_battle_result). Возвращает {xp_reward, xp_events, xp_applied,
+## level_ups, xp_skipped}.
+func apply_encounter_xp(xp_amount: int) -> Dictionary:
+	var result := {
+		"xp_reward": maxi(0, xp_amount),
+		"xp_events": [],
+		"xp_applied": 0,
+		"level_ups": 0,
+		"xp_skipped": false
+	}
+	if xp_amount <= 0:
+		return result
+	var catalogs := _get_rpg_catalogs()
+	if catalogs.is_empty():
+		push_warning("Encounter progression skipped: RPG catalogs unavailable (%s)" % _rpg_catalogs_error)
+		result["xp_skipped"] = true
+		return result
+	for hero in heroes:
+		var xp_event: Dictionary = rpg_progression_service.apply_xp(hero, xp_amount, catalogs)
+		(result["xp_events"] as Array).append(xp_event)
+		if bool(xp_event.get("ok", false)):
+			result["xp_applied"] = int(result["xp_applied"]) + 1
+			result["level_ups"] = int(result["level_ups"]) + int(xp_event.get("levels_gained", 0))
+		else:
+			push_warning("Encounter progression skipped for %s: %s" % [String(hero.get("id", "")), String(xp_event.get("error", ""))])
+	return result
+
+## Прогресс заданий от победы/поражения во встрече (тот же MissionService, что
+## apply_battle_result): победа → событие battle_victory, поражение — no-op.
+func apply_encounter_mission_event(victory: bool, floor_number_value: int = 1) -> Dictionary:
+	if victory:
+		return _apply_mission_event({"type": "battle_victory", "floor": maxi(1, floor_number_value)})
+	return _mission_noop_result("battle_defeat")
+
+## События Character Life для отряда от встречи (event_id — TD-35 идемпотентность;
+## при размере отряда > 1 герой получает базовое отношение к напарнику по кругу).
+## Возвращает {applied, duplicates, failed, goals_progressed, goals_completed,
+## memories_added}.
+func apply_encounter_life_event(event_type: String, event_id: String, encounter_context: String, participants: Array = []) -> Dictionary:
+	var summary := {
+		"applied": 0,
+		"duplicates": 0,
+		"failed": 0,
+		"goals_progressed": 0,
+		"goals_completed": 0,
+		"memories_added": 0
+	}
+	var party_ids: Array = []
+	for hero in heroes:
+		var hero_id := String(hero.get("id", "")).strip_edges()
+		if not hero_id.is_empty():
+			party_ids.append(hero_id)
+	var all_participants: Array = []
+	for raw_id in participants:
+		var text := String(raw_id).strip_edges()
+		if not text.is_empty() and not all_participants.has(text):
+			all_participants.append(text)
+	for raw_id in party_ids:
+		if not all_participants.has(raw_id):
+			all_participants.append(raw_id)
+	for index in range(heroes.size()):
+		var hero: Dictionary = heroes[index]
+		var hero_id := String(hero.get("id", "")).strip_edges()
+		var event := {
+			"type": event_type,
+			"event_id": event_id,
+			"context": encounter_context,
+			"participants": all_participants.duplicate(),
+			"game_time": maxi(0, guild_time)
+		}
+		if party_ids.size() > 1:
+			var participant_index := (index + 1) % party_ids.size()
+			if participant_index == index:
+				participant_index = (index + 1) % party_ids.size()
+			var partner_id := String(party_ids[participant_index])
+			if partner_id != hero_id:
+				event["participant_id"] = partner_id
+		var life_result: Dictionary = character_life_service.apply_event(hero, event)
+		if bool(life_result.get("applied", false)):
+			summary["applied"] = int(summary["applied"]) + 1
+			summary["goals_progressed"] = int(summary["goals_progressed"]) + (life_result.get("goals_progressed", []) as Array).size()
+			summary["goals_completed"] = int(summary["goals_completed"]) + (life_result.get("goals_completed", []) as Array).size()
+			if bool(life_result.get("memory_added", false)):
+				summary["memories_added"] = int(summary["memories_added"]) + 1
+		elif String(life_result.get("reason", "")) == "duplicate_event":
+			summary["duplicates"] = int(summary["duplicates"]) + 1
+		else:
+			summary["failed"] = int(summary["failed"]) + 1
+	return summary
+
+## Списывает расходники, потраченные в бою (тот же путь, что apply_battle_result).
+func apply_encounter_consumables(consumable_usage: Dictionary) -> Dictionary:
+	var spent: Array = _apply_rpg_consumable_usage(consumable_usage)
+	var total := 0
+	for spent_entry in spent:
+		total += int((spent_entry as Dictionary).get("quantity", 0))
+	return {"consumables_spent": spent, "consumables_spent_total": total}

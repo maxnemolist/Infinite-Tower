@@ -391,6 +391,27 @@ func _step_and_handle(game, dx: float, dy: float, dt: float) -> Dictionary:
 	ws.handle_move_result(result)
 	return result
 
+## Этап 4: принудительно завершает бой из мира (победа/поражение) без ожидания
+## тиков, подтверждает возврат в мир и возвращает сводку последствий.
+func _force_world_battle_result(game, victory: bool) -> Dictionary:
+	if game.battle == null or not game.battle_running:
+		return {}
+	if victory:
+		for enemy in game.battle.enemies:
+			enemy["hp"] = 0
+			enemy["alive"] = false
+	else:
+		for hero in game.battle.party:
+			hero["hp"] = 0
+			hero["alive"] = false
+	game.battle._check_end()
+	await process_frame
+	await process_frame
+	var outcome: Dictionary = game.continue_world_after_battle()
+	await process_frame
+	await process_frame
+	return outcome
+
 func _test_wide_ui_flow() -> void:
 	var spawned: Dictionary = await _spawn_game(Vector2i(1280, 720), WIDE_SAVE)
 	var game = spawned["game"]
@@ -464,14 +485,29 @@ func _test_wide_ui_flow() -> void:
 	_step_and_handle(game, 1.0, 0.0, 0.05)
 	await process_frame
 	_check(not _has_event(events, "world_trap_triggered", "trigger_id", "trigger_trap_corridor"), "wide: disarmed trap does not trigger")
-	# Патруль в коридорах: заглушка-встреча + encounter_requested.
+	# Патруль в коридорах (этап 4): триггер → EncounterRequest → бой существ
+	# контента (2× ruin_sentinel/patrol) → победа → возврат в мир с наградой.
 	await _teleport_room(game, "room_ruined_corridors", Vector2(396, 150), "right")
 	var patrol_result: Dictionary = _step_and_handle(game, 1.0, 0.0, 0.05)
 	await process_frame
 	_check(not (patrol_result.get("encounter_requested", {}) as Dictionary).is_empty(), "wide: patrol trigger fired")
 	_check(_has_event(events, "encounter_requested", "encounter_id", "encounter_patrol_corridors"), "wide: encounter_requested published")
 	_check(encounter_payloads.size() >= 1 and String((encounter_payloads[encounter_payloads.size() - 1] as Dictionary).get("title", "")) == "Патруль стражей", "wide: encounter payload title")
-	_check(ws.dialogue_text().contains("Патруль стражей") and ws.dialogue_text().contains("этапе 4"), "wide: encounter stub message (%s)" % ws.dialogue_text())
+	_check(game.battle_running and game.is_world_battle_active(), "wide: patrol encounter starts world battle")
+	_check(game.screen_stack.current_id() == "battle", "wide: battle screen on top (%s)" % game.screen_stack.current_id())
+	_check(ws.is_paused() and not ws.visible, "wide: world paused/hidden during battle")
+	_check(game.battle != null and game.battle.enemies.size() == 2, "wide: patrol roster has 2 enemies")
+	if game.battle != null and game.battle.enemies.size() == 2:
+		_check(String(game.battle.enemies[0].get("creature_id", "")) == "ruin_sentinel" and String(game.battle.enemies[0].get("variant", "")) == "patrol", "wide: patrol enemy identity from content")
+		_check(String(game.battle.enemies[0].get("sprite_path", "")).ends_with("content/creatures/ruin_sentinel/sprites/idle.png"), "wide: patrol enemy sprite path from content")
+	var patrol_outcome: Dictionary = await _force_world_battle_result(game, true)
+	_check(bool(patrol_outcome.get("ok", false)) and String(patrol_outcome.get("outcome", "")) == "victory", "wide: patrol victory applied")
+	_check(not game.is_world_battle_active() and not game.battle_running and game.screen_stack.current_id() == "world", "wide: returned to world after victory")
+	_check(ws.is_open() and not ws.is_paused() and ws.visible, "wide: world resumed on same screen")
+	_check(ws.service.has_flag("cleared_patrol_corridors"), "wide: patrol victory flag applied to domain")
+	_check(bool((ws.service.encounter_states().get("encounter_patrol_corridors", {}) as Dictionary).get("cleared", false)), "wide: patrol encounter cleared in domain")
+	_check(ws.dialogue_text().contains("Победа") and ws.dialogue_text().contains("Патруль стражей"), "wide: victory/reward notice in world (%s)" % ws.dialogue_text())
+	_check(game.session.world_encounter_cleared("floors/floor_001/encounters/encounter_patrol_corridors"), "wide: session encounter ledger cleared")
 	# Головоломка через UI: Учебный зал (малый механизм) -> мост (рычаг).
 	await _teleport_room(game, "room_training_hall", Vector2(208, 140), "up")
 	await process_frame
@@ -563,14 +599,14 @@ func _test_wide_ui_flow() -> void:
 	_step_and_handle(game, 1.0, 0.0, 0.05)
 	await process_frame
 	_check(_has_event(events, "encounter_requested", "encounter_id", "encounter_ruin_keeper"), "wide: keeper encounter_requested")
-	_check(ws.dialogue_text().contains("Хранитель руин") and ws.dialogue_text().contains("этапе 4"), "wide: keeper stub message (%s)" % ws.dialogue_text())
+	_check(game.battle_running and game.is_world_battle_active(), "wide: keeper encounter starts world battle")
+	_check(game.battle != null and game.battle.enemies.size() == 1 and String(game.battle.enemies[0].get("creature_id", "")) == "ruin_keeper" and String(game.battle.enemies[0].get("variant", "")) == "keeper", "wide: keeper roster from content")
 	var gold_before_keeper: int = game.gold
-	var keeper_result: Dictionary = game.complete_world_encounter("floors/floor_001/encounters/encounter_ruin_keeper")
-	await process_frame
-	await process_frame
-	_check(bool(keeper_result.get("ok", false)) and bool(keeper_result.get("floor_cleared", false)), "wide: keeper completion API")
+	var keeper_result: Dictionary = await _force_world_battle_result(game, true)
+	_check(bool(keeper_result.get("ok", false)) and bool(keeper_result.get("floor_cleared", false)), "wide: keeper victory outcome applied")
 	_check(game.gold == gold_before_keeper + 80, "wide: keeper reward gold +80")
 	_check(ws.service.has_flag("guardian_defeated"), "wide: guardian_defeated flag applied to domain")
+	_check(ws.service.has_flag("floor_cleared"), "wide: floor_cleared flag applied to domain")
 	_check(bool((ws.service.encounter_states().get("encounter_ruin_keeper", {}) as Dictionary).get("cleared", false)), "wide: domain encounter marked cleared")
 	_check(ws.dialogue_text().contains("Этаж пройден"), "wide: completion message shown (%s)" % ws.dialogue_text())
 	var keeper_again: Dictionary = game.complete_world_encounter("floors/floor_001/encounters/encounter_ruin_keeper")

@@ -162,6 +162,25 @@ func mark_encounter_triggered(encounter_id: String, trigger_ref: String = "") ->
 	_encounter_states[normalized] = entry
 	return true
 
+## Поражение/отступление во встрече (этап 4): встреча остаётся доступной для повтора.
+## Сбрасывает triggered/cleared и освобождает зону/объект-триггер, чтобы игрок мог
+## запустить бой снова (без постоянной потери героев и без потери прогресса).
+func mark_encounter_failed(encounter_id: String) -> bool:
+	var normalized := encounter_id.strip_edges()
+	if normalized.is_empty():
+		return false
+	var entry: Dictionary = {}
+	if typeof(_encounter_states.get(normalized, null)) == TYPE_DICTIONARY:
+		entry = (_encounter_states[normalized] as Dictionary).duplicate(true)
+	var trigger_ref := String(entry.get("trigger_ref", "")).strip_edges()
+	entry["triggered"] = false
+	entry["cleared"] = false
+	if not trigger_ref.is_empty():
+		entry["trigger_ref"] = trigger_ref
+		_triggered_triggers.erase(trigger_ref)
+	_encounter_states[normalized] = entry
+	return true
+
 ## Снимок состояния исследования (форма секции exploration для Save v3, этап 3).
 func snapshot_state() -> Dictionary:
 	var objects_snapshot := {}
@@ -256,9 +275,16 @@ func restore_persisted_state(state: Dictionary, npc_states: Dictionary = {}) -> 
 			if typeof(raw_encounter_entry) != TYPE_DICTIONARY:
 				continue
 			var encounter_entry: Dictionary = raw_encounter_entry
+			var cleared_flag := bool(encounter_entry.get("cleared", false))
+			# Незавершённая встреча (cleared=false) всегда возвращается в
+			# состояние «не запущена» — даже если в сейве остался stale
+			# triggered=true (сохранение до/во время боя, старый v3-сейв).
+			var triggered_flag := cleared_flag
+			if cleared_flag and encounter_entry.has("triggered"):
+				triggered_flag = bool(encounter_entry.get("triggered", true))
 			var state_entry := {
-				"triggered": bool(encounter_entry.get("triggered", false)),
-				"cleared": bool(encounter_entry.get("cleared", false))
+				"triggered": triggered_flag,
+				"cleared": cleared_flag
 			}
 			var trigger_ref := String(encounter_entry.get("trigger_ref", "")).strip_edges()
 			if not trigger_ref.is_empty():
@@ -322,6 +348,44 @@ func restore_persisted_state(state: Dictionary, npc_states: Dictionary = {}) -> 
 			_interaction_counts[npc_persistence_id] = count
 			_object_states[npc_persistence_id] = {"state": "used", "interactions": count}
 			restored["npcs"] = int(restored["npcs"]) + 1
+	# Нормализация незавершённых встреч и их триггеров (этап 4): очищенная
+	# встреча остаётся cleared; незавершённая (cleared=false) получает
+	# triggered=false, а её зона/объект-триггер освобождается — иначе «одноразовый»
+	# триггер навсегда блокировал бы повтор после загрузки.
+	for raw_enc_id in _encounter_states.keys():
+		var enc_key := String(raw_enc_id)
+		if typeof(_encounter_states.get(enc_key, null)) != TYPE_DICTIONARY:
+			continue
+		var enc_entry: Dictionary = _encounter_states[enc_key]
+		if bool(enc_entry.get("cleared", false)):
+			enc_entry["triggered"] = true
+			continue
+		enc_entry["triggered"] = false
+		var ref_text := String(enc_entry.get("trigger_ref", "")).strip_edges()
+		if not ref_text.is_empty():
+			_triggered_triggers.erase(ref_text)
+	var rooms_dict: Variant = _model.get("rooms", {})
+	if typeof(rooms_dict) == TYPE_DICTIONARY:
+		for raw_room in (rooms_dict as Dictionary).values():
+			if typeof(raw_room) != TYPE_DICTIONARY:
+				continue
+			var raw_room_triggers: Variant = (raw_room as Dictionary).get("triggers", [])
+			if typeof(raw_room_triggers) != TYPE_ARRAY:
+				continue
+			for raw_trigger in (raw_room_triggers as Array):
+				if typeof(raw_trigger) != TYPE_DICTIONARY:
+					continue
+				var trigger_dict: Dictionary = raw_trigger
+				if String(trigger_dict.get("kind", "")) != "encounter":
+					continue
+				var trigger_id_text := String(trigger_dict.get("id", "")).strip_edges()
+				var trigger_enc_id := _ref_id(String(trigger_dict.get("ref", "")))
+				if trigger_id_text.is_empty() or trigger_enc_id.is_empty():
+					continue
+				var trigger_enc_state: Variant = _encounter_states.get(trigger_enc_id, null)
+				var trigger_cleared := typeof(trigger_enc_state) == TYPE_DICTIONARY and bool((trigger_enc_state as Dictionary).get("cleared", false))
+				if not trigger_cleared:
+					_triggered_triggers.erase(trigger_id_text)
 	return {"ok": true, "reason": "", "restored": restored}
 
 ## Вход в комнату и постановка на точку спавна. Пустой spawn_id — первый спавн комнаты.

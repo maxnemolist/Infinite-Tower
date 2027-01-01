@@ -31,6 +31,12 @@ var floor_number := 1
 var paused := false
 var active := false
 var elapsed := 0.0
+# Этап 4: счётчик раундов/времени боя для EncounterResult (детерминированно от
+# входных delta, без системных часов) и признак явного roster врагов из контента.
+var rounds_played := 0
+var total_elapsed := 0.0
+var initial_seed := 0
+var explicit_enemy_roster := false
 var turn_interval := DEFAULT_TURN_INTERVAL
 var max_advance_delta := MAX_ADVANCE_DELTA
 var max_rounds_per_advance := MAX_ROUNDS_PER_ADVANCE
@@ -63,11 +69,20 @@ func _init(seed_value: int = 0) -> void:
 	# задаёт воспроизводимую последовательность как раньше.
 	if seed_value != 0:
 		rng.seed = seed_value
+		initial_seed = seed_value
 	else:
 		rng.seed = SeedPolicy.DEFAULT_BATTLE_SEED
+		initial_seed = SeedPolicy.DEFAULT_BATTLE_SEED
 
-func setup(source_party: Array[Dictionary], source_floor: int, source_rules: Dictionary = {}, source_rpg_catalogs: Dictionary = {}) -> void:
+## setup — обратно-совместимое расширение этапа 4: необязательный `enemy_roster`
+## (массив записей EncounterBuilder/EncounterRequest: id/creature_id/variant/name/
+## hp/attack/defense/...). Пустой roster — прежний тиковый путь с врагами по
+## battle_rules (legacy «Начать бой» и старые тесты не меняются).
+func setup(source_party: Array[Dictionary], source_floor: int, source_rules: Dictionary = {}, source_rpg_catalogs: Dictionary = {}, enemy_roster: Array = []) -> void:
 	_reset_state()
+	rounds_played = 0
+	total_elapsed = 0.0
+	explicit_enemy_roster = false
 	rpg_consumable_usage.clear()
 	rpg_warding_active.clear()
 	floor_number = maxi(1, source_floor)
@@ -86,6 +101,19 @@ func setup(source_party: Array[Dictionary], source_floor: int, source_rules: Dic
 		hero_copy.erase("rpg_conditions")
 		party.append(hero_copy)
 	enemies.clear()
+	if not enemy_roster.is_empty():
+		# Явный roster (даже если все записи оказались некорректными) не должен
+		# молча подменяться legacy-врагами по battle_rules.
+		explicit_enemy_roster = true
+		_build_enemies_from_roster(enemy_roster)
+	for hero in party:
+		hero["alive"] = int(hero.get("hp", 0)) > 0
+	if explicit_enemy_roster:
+		_init_rpg_equipment_state()
+		_init_rpg_ability_state()
+		_init_rpg_consumable_state()
+		_init_rpg_spell_state()
+		return
 	var enemy_names := _rule_names()
 	# Сольные этажи 1..solo_floor_limit: пока отряд состоит из одного героя,
 	# враги масштабируются по отдельным data-driven параметрам (слабее
@@ -133,6 +161,48 @@ func setup(source_party: Array[Dictionary], source_floor: int, source_rules: Dic
 	_init_rpg_ability_state()
 	_init_rpg_consumable_state()
 	_init_rpg_spell_state()
+
+## Сборка врагов из явного roster (EncounterBuilder/EncounterRequest): сохраняет
+## идентичность контента (enemy_id, creature_id, variant, level, abilities,
+## tactical_preferences, behavior, sprite_path), чтобы события боя и EncounterResult
+## несли её, а не только отображаемое имя. Некорректные записи пропускаются.
+func _build_enemies_from_roster(enemy_roster: Array) -> void:
+	for index in range(enemy_roster.size()):
+		var raw: Variant = enemy_roster[index]
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var source: Dictionary = raw
+		var enemy_id := String(source.get("id", source.get("enemy_id", ""))).strip_edges()
+		if enemy_id.is_empty():
+			enemy_id = "e%d" % enemies.size()
+		var max_hp := maxi(1, int(source.get("max_hp", source.get("hp", 1))))
+		var hp := clampi(int(source.get("hp", max_hp)), 0, max_hp)
+		var enemy := {
+			"id": enemy_id,
+			"enemy_id": enemy_id,
+			"name": String(source.get("name", "Противник")),
+			"creature_id": String(source.get("creature_id", "")).strip_edges(),
+			"variant": String(source.get("variant", "")).strip_edges(),
+			"creature_ref": String(source.get("creature_ref", "")).strip_edges(),
+			"creature_name": String(source.get("creature_name", "")),
+			"level": maxi(1, int(source.get("level", 1))),
+			"hp": hp,
+			"max_hp": max_hp,
+			"attack": maxi(0, int(source.get("attack", 1))),
+			"defense": maxi(0, int(source.get("defense", 0))),
+			"speed": maxi(0, int(source.get("speed", 0))),
+			"is_elite": bool(source.get("is_elite", false)),
+			"is_boss": bool(source.get("is_boss", false)),
+			"flags": (source.get("flags", []) as Array).duplicate() if typeof(source.get("flags", [])) == TYPE_ARRAY else [],
+			"abilities": (source.get("abilities", []) as Array).duplicate(true) if typeof(source.get("abilities", [])) == TYPE_ARRAY else [],
+			"tactical_preferences": (source.get("tactical_preferences", {}) as Dictionary).duplicate(true) if typeof(source.get("tactical_preferences", {})) == TYPE_DICTIONARY else {},
+			"behavior": (source.get("behavior", {}) as Dictionary).duplicate(true) if typeof(source.get("behavior", {})) == TYPE_DICTIONARY else {},
+			"sprite_path": String(source.get("sprite_path", "")).strip_edges(),
+			"wave_index": int(source.get("wave_index", 0)),
+		}
+		enemies.append(enemy)
+		if enemies.size() >= 24:
+			break
 
 func _init_rpg_equipment_state() -> void:
 	for hero in party:
@@ -239,7 +309,9 @@ func start() -> void:
 func advance(delta: float) -> void:
 	if not active or paused or finished:
 		return
-	elapsed += clampf(delta, 0.0, max_advance_delta)
+	var clamped_delta := clampf(delta, 0.0, max_advance_delta)
+	elapsed += clamped_delta
+	total_elapsed += clamped_delta
 	var rounds := 0
 	while elapsed >= turn_interval and rounds < max_rounds_per_advance:
 		elapsed -= turn_interval
@@ -259,6 +331,7 @@ func _reset_state() -> void:
 	focus_order = false
 
 func _process_round() -> void:
+	rounds_played += 1
 	var living_enemies := _living(enemies)
 	if living_enemies.is_empty():
 		return
@@ -351,7 +424,7 @@ func _process_round() -> void:
 			_consume_attack_advantage(target)
 			if not _attack_roll_hits(int(enemy.attack), target_defense, enemy_attack_roll):
 				# Промах без завесы — реакция не срабатывает и ячейка не тратится.
-				battle_event.emit(_enemy_attack_event_fields({
+				battle_event.emit(_enemy_attack_event_fields(_with_enemy_identity({
 					"type": "enemy_attack",
 					"actor": String(enemy.name),
 					"actor_id": String(enemy.get("id", "")),
@@ -360,13 +433,13 @@ func _process_round() -> void:
 					"damage": 0,
 					"target_hp": int(target.hp),
 					"miss": true
-				}, enemy_attack_roll, enemy_attack_rolls, enemy_attack_mode))
+				}, enemy, "actor"), enemy_attack_roll, enemy_attack_rolls, enemy_attack_mode))
 				continue
 			# Атака попала бы без завесы — реакция срабатывает (если есть завеса и
 			# ячейка), затем попадание проверяется уже с бонусом к защите (порог и урон).
 			warding_bonus = _rpg_warding_veil_bonus(target, enemy, true)
 			if not _attack_roll_hits(int(enemy.attack), target_defense + warding_bonus, enemy_attack_roll):
-				battle_event.emit(_enemy_attack_event_fields({
+				battle_event.emit(_enemy_attack_event_fields(_with_enemy_identity({
 					"type": "enemy_attack",
 					"actor": String(enemy.name),
 					"actor_id": String(enemy.get("id", "")),
@@ -375,7 +448,7 @@ func _process_round() -> void:
 					"damage": 0,
 					"target_hp": int(target.hp),
 					"miss": true
-				}, enemy_attack_roll, enemy_attack_rolls, enemy_attack_mode))
+				}, enemy, "actor"), enemy_attack_roll, enemy_attack_rolls, enemy_attack_mode))
 				continue
 		else:
 			warding_bonus = _rpg_warding_veil_bonus(target, enemy)
@@ -383,17 +456,17 @@ func _process_round() -> void:
 		target.hp = maxi(0, int(target.hp) - damage)
 		if int(target.hp) == 0:
 			target.alive = false
-			var defeat_event := _enemy_attack_event_fields({
+			var defeat_event := _enemy_attack_event_fields(_with_enemy_identity({
 				"type": "hero_defeated",
 				"actor": String(enemy.name),
 				"actor_id": String(enemy.get("id", "")),
 				"target": String(target.name),
 				"target_id": String(target.get("id", "")),
 				"damage": damage
-			}, enemy_attack_roll, enemy_attack_rolls, enemy_attack_mode)
+			}, enemy, "actor"), enemy_attack_roll, enemy_attack_rolls, enemy_attack_mode)
 			battle_event.emit(defeat_event)
 		else:
-			var enemy_attack_event := _enemy_attack_event_fields({
+			var enemy_attack_event := _enemy_attack_event_fields(_with_enemy_identity({
 				"type": "enemy_attack",
 				"actor": String(enemy.name),
 				"actor_id": String(enemy.get("id", "")),
@@ -401,7 +474,7 @@ func _process_round() -> void:
 				"target_id": String(target.get("id", "")),
 				"damage": damage,
 				"target_hp": int(target.hp)
-			}, enemy_attack_roll, enemy_attack_rolls, enemy_attack_mode)
+			}, enemy, "actor"), enemy_attack_roll, enemy_attack_rolls, enemy_attack_mode)
 			battle_event.emit(enemy_attack_event)
 	_tick_conditions()
 
@@ -453,6 +526,7 @@ func _rpg_warding_veil_bonus(target: Dictionary, enemy: Dictionary, force_trigge
 		"spell_level": spell_level,
 		"category": "defense",
 		"actor": actor_name,
+		"actor_id": String(target.get("id", "")),
 		"target": actor_name,
 		"damage": 0,
 		"target_hp": 0,
@@ -595,6 +669,7 @@ func _process_rpg_arcane_recovery(hero: Dictionary) -> void:
 		"ability_id": "ability_arcane_recovery",
 		"ability_name": String(ability.get("name", "Магическое восстановление")),
 		"actor": actor_name,
+		"actor_id": String(hero.get("id", "")),
 		"target": actor_name,
 		"heal": 0,
 		"hp": int(hero.get("hp", 0)),
@@ -717,6 +792,7 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 			"spell_level": spell_level,
 			"category": "buff",
 			"actor": actor_name,
+			"actor_id": String(hero.get("id", "")),
 			"target": actor_name,
 			"heal": 0,
 			"hp": int(hero.get("hp", 0)),
@@ -755,6 +831,7 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 			"spell_level": spell_level,
 			"category": "heal",
 			"actor": actor_name,
+			"actor_id": String(hero.get("id", "")),
 			"target": actor_name,
 			"heal": actual_heal,
 			"hp": hp_after,
@@ -795,13 +872,14 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 		var control_save := {}
 		if control_use_saves:
 			control_save = _roll_spell_save(control_target, control_save_ability, control_save_dc)
-		var control_event := {
+		var control_event := _with_enemy_identity({
 			"type": "spell_cast",
 			"spell_id": spell_id,
 			"spell_name": spell_name,
 			"spell_level": spell_level,
 			"category": "control",
 			"actor": actor_name,
+			"actor_id": String(hero.get("id", "")),
 			"target": String(control_target.get("name", "")),
 			"target_id": String(control_target.get("id", "")),
 			"damage": 0,
@@ -812,7 +890,7 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 			"slot_remaining": control_slot_remaining,
 			"decision_reason": reason,
 			"explanation": explanation
-		}
+		}, control_target, "target")
 		if not control_save.is_empty():
 			control_event["save_ability"] = control_save_ability
 			control_event["save_roll"] = int(control_save["roll"])
@@ -869,13 +947,14 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 			if bool(save_result.get("saved", false)):
 				damage = maxi(1, damage / 2)
 		target["hp"] = maxi(0, int(target["hp"]) - damage)
-		var spell_event := {
+		var spell_event := _with_enemy_identity({
 			"type": "spell_cast",
 			"spell_id": spell_id,
 			"spell_name": spell_name,
 			"spell_level": spell_level,
 			"category": "damage",
 			"actor": actor_name,
+			"actor_id": String(hero.get("id", "")),
 			"target": String(target.get("name", "")),
 			"target_id": String(target.get("id", "")),
 			"damage": damage,
@@ -886,7 +965,7 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 			"slot_remaining": slot_remaining,
 			"decision_reason": reason,
 			"explanation": explanation
-		}
+		}, target, "target")
 		if not save_result.is_empty():
 			spell_event["save_ability"] = save_ability
 			spell_event["save_roll"] = int(save_result["roll"])
@@ -896,11 +975,7 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 			spell_event["saved"] = bool(save_result["saved"])
 		battle_event.emit(spell_event)
 		if int(target["hp"]) == 0:
-			battle_event.emit({
-				"type": "enemy_defeated",
-				"target": String(target.get("name", "")),
-				"target_id": String(target.get("id", "")),
-			})
+			battle_event.emit(_enemy_defeated_event(target))
 		else:
 			# Состояние на цель («Наведённая цель» и дебаффы вроде «Отравления»):
 			# только по выжившей цели и только если она не преуспела в спасброске.
@@ -981,6 +1056,7 @@ func _process_rpg_consumable(hero: Dictionary, decision: Dictionary) -> int:
 		"item_id": item_id,
 		"item_name": String(item.get("name", item_id)),
 		"actor": String(hero.get("name", "")),
+		"actor_id": String(hero.get("id", "")),
 		"target": String(hero.get("name", "")),
 		"heal": actual_heal,
 		"hp": hp_after,
@@ -1052,6 +1128,7 @@ func _process_rpg_ability(hero: Dictionary, decision: Dictionary) -> int:
 				"ability_id": ability_id,
 				"ability_name": ability_name,
 				"actor": String(hero.get("name", "")),
+				"actor_id": String(hero.get("id", "")),
 				"target": "",
 				"heal": 0,
 				"hp": int(hero.get("hp", 0)),
@@ -1087,6 +1164,7 @@ func _process_rpg_ability(hero: Dictionary, decision: Dictionary) -> int:
 			"ability_id": ability_id,
 			"ability_name": ability_name,
 			"actor": String(hero.get("name", "")),
+			"actor_id": String(hero.get("id", "")),
 			"target": String(hero.get("name", "")),
 			"heal": actual_heal,
 			"hp": hp_after,
@@ -1118,11 +1196,12 @@ func _process_rpg_ability(hero: Dictionary, decision: Dictionary) -> int:
 		var total_damage := base_damage + dice_roll
 		target["hp"] = maxi(0, int(target.get("hp", 0)) - total_damage)
 		ability["uses_remaining"] = int(ability["uses_remaining"]) - 1
-		battle_event.emit({
+		battle_event.emit(_with_enemy_identity({
 			"type": "ability_used",
 			"ability_id": ability_id,
 			"ability_name": ability_name,
 			"actor": String(hero.get("name", "")),
+			"actor_id": String(hero.get("id", "")),
 			"target": String(target.get("name", "")),
 			"target_id": String(target.get("id", "")),
 			"damage": total_damage,
@@ -1133,13 +1212,9 @@ func _process_rpg_ability(hero: Dictionary, decision: Dictionary) -> int:
 			"uses_remaining": int(ability["uses_remaining"]),
 			"decision_reason": reason,
 			"explanation": explanation
-		})
+		}, target, "target"))
 		if int(target.get("hp", 0)) == 0:
-			battle_event.emit({
-				"type": "enemy_defeated",
-				"target": String(target.get("name", "")),
-				"target_id": String(target.get("id", "")),
-			})
+			battle_event.emit(_enemy_defeated_event(target))
 		return result_code
 	# 4) Наложение состояния (`condition_apply`): на себя (бафф защиты) или на
 	# врага (дебафф: преимущество/помеха).
@@ -1176,6 +1251,7 @@ func _process_rpg_ability(hero: Dictionary, decision: Dictionary) -> int:
 				"ability_id": ability_id,
 				"ability_name": ability_name,
 				"actor": String(hero.get("name", "")),
+				"actor_id": String(hero.get("id", "")),
 				"target": String(hero.get("name", "")),
 				"condition_id": first_condition_id,
 				"condition_name": first_condition_name,
@@ -1194,11 +1270,12 @@ func _process_rpg_ability(hero: Dictionary, decision: Dictionary) -> int:
 			for condition in conditions_list:
 				if typeof(condition) == TYPE_DICTIONARY:
 					_apply_condition(target, condition, ability_id)
-			battle_event.emit({
+			battle_event.emit(_with_enemy_identity({
 				"type": "ability_used",
 				"ability_id": ability_id,
 				"ability_name": ability_name,
 				"actor": String(hero.get("name", "")),
+				"actor_id": String(hero.get("id", "")),
 				"target": String(target.get("name", "")),
 				"target_id": String(target.get("id", "")),
 				"condition_id": first_condition_id,
@@ -1210,7 +1287,7 @@ func _process_rpg_ability(hero: Dictionary, decision: Dictionary) -> int:
 				"uses_remaining": int(ability["uses_remaining"]),
 				"decision_reason": reason,
 				"explanation": explanation
-			})
+			}, target, "target"))
 			return result_code
 		return 0
 	return 0
@@ -1340,7 +1417,7 @@ func _apply_condition(unit: Dictionary, condition: Dictionary, source: String = 
 	var conditions: Dictionary = _conditions_of(unit)
 	conditions[condition_id] = entry
 	unit["rpg_conditions"] = conditions
-	battle_event.emit({
+	battle_event.emit(_with_enemy_identity({
 		"type": "condition_applied",
 		"condition_id": condition_id,
 		"condition_name": String(entry["name"]),
@@ -1348,7 +1425,7 @@ func _apply_condition(unit: Dictionary, condition: Dictionary, source: String = 
 		"target_id": String(unit.get("id", "")),
 		"source": source,
 		"duration_rounds": duration_rounds
-	})
+	}, unit, "target"))
 
 # Снимает состояние с юнита (ключ — исходный ключ словаря `rpg_conditions`,
 # включая нестроковый у малформленной записи); при `emit_expired` эмитит
@@ -1368,14 +1445,14 @@ func _remove_condition(unit: Dictionary, condition_id: Variant, emit_expired: bo
 	conditions.erase(condition_id)
 	unit["rpg_conditions"] = conditions
 	if emit_expired:
-		battle_event.emit({
+		battle_event.emit(_with_enemy_identity({
 			"type": "condition_expired",
 			"condition_id": event_condition_id,
 			"condition_name": condition_name,
 			"target": String(unit.get("name", "")),
 			"target_id": String(unit.get("id", "")),
 			"reason": reason
-		})
+		}, unit, "target"))
 
 # Расходует преимущество атакующих против цели («Наведённая цель») после броска
 # атаки по ней — независимо от попадания (как `_consume_helped` в источнике).
@@ -1508,6 +1585,35 @@ func _spell_condition_list(spell: Dictionary, target_kind: String) -> Array:
 	return raw as Array
 
 # Добавляет к событию вражеской атаки поля броска d20 при включённом правиле.
+## Добавляет к событию идентичность существа из контента (creature_id/variant),
+## если юнит — враг из явного roster (этап 4). Префикс "actor"/"target" отличает
+## сторону события; для legacy-врагов без creature_id поля не добавляются.
+func _with_enemy_identity(event: Dictionary, unit: Dictionary, prefix: String) -> Dictionary:
+	var creature_id := String(unit.get("creature_id", "")).strip_edges()
+	var variant := String(unit.get("variant", "")).strip_edges()
+	if not creature_id.is_empty() or not variant.is_empty():
+		event["%s_creature_id" % prefix] = creature_id
+		event["%s_variant" % prefix] = variant
+	return event
+
+## Событие поражения врага: несёт enemy_id/creature_id/variant (не только name),
+## чтобы UI/EncounterResult сопоставляли существ по id даже при одинаковых именах.
+func _enemy_defeated_event(target: Dictionary) -> Dictionary:
+	var enemy_id := String(target.get("id", target.get("enemy_id", ""))).strip_edges()
+	var creature_id := String(target.get("creature_id", "")).strip_edges()
+	var variant := String(target.get("variant", "")).strip_edges()
+	var event := {
+		"type": "enemy_defeated",
+		"target": String(target.get("name", "")),
+		"target_id": enemy_id,
+		"enemy_id": enemy_id,
+		"creature_id": creature_id,
+		"variant": variant,
+		"target_creature_id": creature_id,
+		"target_variant": variant,
+	}
+	return event
+
 func _enemy_attack_event_fields(base: Dictionary, roll: int, rolls: Array, mode: String) -> Dictionary:
 	if rpg_attack_rolls_enabled:
 		base["attack_roll"] = roll
@@ -1532,9 +1638,10 @@ func _perform_hero_attack(hero: Dictionary, target: Dictionary, decision: Dictio
 		attack_mode = String(roll_result["mode"])
 		_consume_attack_advantage(target)
 		if not _attack_roll_hits(int(hero.attack), target_defense, attack_roll):
-			var miss_event := {
+			var miss_event := _with_enemy_identity({
 				"type": "hero_attack",
 				"actor": String(hero.name),
+				"actor_id": String(hero.get("id", "")),
 				"target": String(target.name),
 				"target_id": String(target.get("id", "")),
 				"damage": 0,
@@ -1544,7 +1651,7 @@ func _perform_hero_attack(hero: Dictionary, target: Dictionary, decision: Dictio
 				"attack_rolls": attack_rolls,
 				"decision_reason": String(decision.get("reason", "")),
 				"decision_score": float(decision.get("score", 0.0))
-			}
+			}, target, "target")
 			if not attack_mode.is_empty():
 				miss_event["attack_mode"] = attack_mode
 			battle_event.emit(miss_event)
@@ -1562,16 +1669,17 @@ func _perform_hero_attack(hero: Dictionary, target: Dictionary, decision: Dictio
 	if critical:
 		damage *= 2
 	target.hp = maxi(0, int(target.hp) - damage)
-	var attack_event := {
+	var attack_event := _with_enemy_identity({
 		"type": "hero_attack",
 		"actor": String(hero.name),
+		"actor_id": String(hero.get("id", "")),
 		"target": String(target.name),
 		"target_id": String(target.get("id", "")),
 		"damage": damage,
 		"target_hp": int(target.hp),
 		"decision_reason": String(decision.get("reason", "")),
 		"decision_score": float(decision.get("score", 0.0))
-	}
+	}, target, "target")
 	if rpg_attack_rolls_enabled:
 		attack_event["attack_roll"] = attack_roll
 		attack_event["attack_rolls"] = attack_rolls
@@ -1587,11 +1695,7 @@ func _perform_hero_attack(hero: Dictionary, target: Dictionary, decision: Dictio
 		attack_event["passive_id"] = "ability_colossus_slayer"
 	battle_event.emit(attack_event)
 	if int(target.hp) == 0:
-		battle_event.emit({
-			"type": "enemy_defeated",
-			"target": String(target.name),
-			"target_id": String(target.get("id", "")),
-		})
+		battle_event.emit(_enemy_defeated_event(target))
 
 # Порог критического удара d20: 20 по умолчанию, ниже при пассивке
 # ability_improved_critical (эффект critical_range из каталога). Принимаются

@@ -140,6 +140,26 @@ func _interact(game) -> void:
 	await process_frame
 	await process_frame
 
+## Этап 4: принудительное завершение боя из мира (победа/поражение) и возврат.
+func _force_world_battle_result(game, victory: bool) -> Dictionary:
+	if game.battle == null or not game.battle_running:
+		return {}
+	if victory:
+		for enemy in game.battle.enemies:
+			enemy["hp"] = 0
+			enemy["alive"] = false
+	else:
+		for hero in game.battle.party:
+			hero["hp"] = 0
+			hero["alive"] = false
+	game.battle._check_end()
+	await process_frame
+	await process_frame
+	var outcome: Dictionary = game.continue_world_after_battle()
+	await process_frame
+	await process_frame
+	return outcome
+
 # --- 1) E2E: floor_001 → сохранение → перезапуск → продолжение → лагерь ---------------
 
 func _test_e2e_floor_roundtrip_restart() -> void:
@@ -187,20 +207,27 @@ func _test_e2e_floor_roundtrip_restart() -> void:
 	_check(game.gold == gold_start + 35 + 15, "e2e: training chest grants +15 gold (%d)" % game.gold)
 	_check(game.session.get_world_items().has("blue_crystal"), "e2e: blue_crystal item granted")
 	_check(ws.service.has_flag("opened_chest_training"), "e2e: training chest flag set")
-	# Встреча Учебного зала: триггер + завершение (заглушка боя) + флаг/clear.
+	# Встреча Учебного зала (этап 4): триггер → бой существ контента
+	# (training_automaton/stone_guard + ruin_sentinel/patrol) → победа → возврат.
 	await _teleport_room(game, "room_training_hall", Vector2(200, 170), "right")
 	var enc_step: Dictionary = _step_and_handle(game, 1.0, 0.0, 0.05)
 	await process_frame
 	_check(not (enc_step.get("encounter_requested", {}) as Dictionary).is_empty(), "e2e: training encounter trigger fired")
-	var encounter_result: Dictionary = game.complete_world_encounter("floors/floor_001/encounters/encounter_training_hall")
-	await process_frame
-	await process_frame
-	_check(bool(encounter_result.get("ok", false)), "e2e: training encounter completes")
+	_check(game.battle_running and game.is_world_battle_active(), "e2e: training encounter starts world battle")
+	_check(game.battle != null and game.battle.enemies.size() == 2, "e2e: training battle roster size 2")
+	if game.battle != null and game.battle.enemies.size() == 2:
+		_check(String(game.battle.enemies[0].get("creature_id", "")) == "training_automaton" and String(game.battle.enemies[0].get("variant", "")) == "stone_guard", "e2e: training automaton identity")
+		_check(String(game.battle.enemies[1].get("creature_id", "")) == "ruin_sentinel", "e2e: training sentinel identity")
+	var encounter_result: Dictionary = await _force_world_battle_result(game, true)
+	_check(bool(encounter_result.get("ok", false)) and String(encounter_result.get("outcome", "")) == "victory", "e2e: training encounter completes")
+	_check(ws.is_open() and not ws.is_paused() and game.screen_stack.current_id() == "world", "e2e: returned to world after encounter battle")
 	_check(ws.service.has_flag("cleared_training_hall"), "e2e: encounter victory flag applied")
+	_check(int(encounter_result.get("xp_reward", 0)) > 0 and int(encounter_result.get("xp_applied", 0)) >= 1, "e2e: encounter grants XP")
 	var encounter_autosave := _read_json(PERSIST_SAVE)
 	var encounter_autosave_exploration: Dictionary = encounter_autosave.get("exploration", {})
 	_check((encounter_autosave_exploration.get("encounters_done", []) as Array).has("floors/floor_001/encounters/encounter_training_hall"), "e2e: encounter autosave persists encounters_done without crystal")
 	_check(bool((encounter_autosave_exploration.get("flags", {}) as Dictionary).get("cleared_training_hall", false)), "e2e: encounter autosave persists victory flag")
+	_check(int(((encounter_autosave_exploration.get("encounters", {}) as Dictionary).get("floors/floor_001/encounters/encounter_training_hall", {}) as Dictionary).get("attempts", 0)) == 1, "e2e: encounter attempts persisted")
 	# Механический мост: рычаг (нужен gear_alpha_on) → bridge_extended + награда пазла.
 	await _teleport_room(game, "room_mechanical_bridge", Vector2(160, 220), "up")
 	var gold_before_reward: int = game.gold

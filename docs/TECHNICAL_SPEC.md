@@ -140,3 +140,13 @@
 - Не подключать обязательные платные/облачные сервисы и LLM; не использовать чужие ассеты без лицензии; не копировать защищённый контент.
 - Не выдавать предполагаемое за реализованное; не считать тесты доказательством игрового опыта.
 - Прежние материалы прототипа (этапы 0–41) описаны в `docs/ROADMAP.md` и профильных документах и сохраняют силу как описание **реализованного прототипа**.
+
+## 15. Обновление этапа 4 директивы V2 (этап 50)
+
+- **Связка исследования и боя:** встреча в мире → `EncounterRequest` → бой существ контента существующим `BattleManager` (явный roster врагов, обратная совместимость legacy-пути) → `EncounterResult` (идентичность `creature_id`/`variant`/`enemy_id`, seed, раунды, выжившие) → `BattleOutcomeApplier` → возврат в ту же комнату/позицию (при поражении — точка входа комнаты) с сообщением о наградах. Детали — `docs/ENCOUNTER_COMBAT_LINK.md`.
+- **Последствия:** победа — награды встречи/этажа однократно (`reward_claims`/`world_items`), `on_victory.flags`, `floor_cleared`, XP/уровни (100 + 45×level по `battle_rules`), миссии `battle_victory`, Character Life `encounter_victory` (`event_id` TD-35), `attempts`; поражение — без наград и постоянной смерти/потери героев, Character Life `encounter_defeat`, встреча доступна для повтора (`attempt+1`, новый детерминированный seed). Хранитель руин — `guardian_defeated`/`floor_cleared`/`reward_guardian` («Печать Хранителя»), печать этажа — `floor_001_completed`/`reward_floor_clear`.
+- **Сохранение:** v3 без v4; аддитивное `exploration.encounters[ref].attempts` (0..1e6, валидируется `SaveManager`, старые сейвы валидны). После загрузки побеждённые встречи не триггерятся, поражение можно повторить.
+- **Детерминизм:** seed встречи = `SeedPolicy.encounter_seed_for(world_seed, encounter_ref, seed_salt, attempt)`; никакого `randomize()` в мире/бою.
+- **UI/контент:** арена использует оригинальные PNG существ (`content/creatures/<id>/sprites/idle.png`) с fallback по имени; паритет legacy-врагов (`ENEMY_SPECS`/`enemy_names`) сохранён; `BattleArena`/`GameView`/`WorldScreen` — Presentation, домен и application не зависят от UI.
+- **Проверки:** 74 набора тестов / 24 446 passed / 0 failed; `--import`, `validate_content --check`, инструменты ассетов `--check`, headless-сцена 4 разрешений — exit 0; GUI Windows — `preview_screenshots/s4_*.png` (не коммитятся); независимый read-only аудит diff.
+- **Следующий приоритет по прямому запросу владельца:** пространственное лобби/гильдия «Приют Подножия» (этап 7a, вид сверху), затем этап 5 (позиционный бой).
