@@ -21,7 +21,9 @@ const MAX_ROOM_TILES := 128
 const ALLOWED_FLOOR_KINDS := ["location", "tower_floor"]
 const ALLOWED_FLOOR_TYPES := ["camp", "town", "wild", "tower_floor", "ruins", "dungeon"]
 const ALLOWED_ROOM_KINDS := ["open", "room", "dungeon", "treasure", "puzzle", "story", "arena", "secret"]
-const ALLOWED_OBJECT_TYPES := ["door", "chest", "lever", "trap", "mechanism", "breakable", "interactable", "note", "campfire", "gate"]
+const ALLOWED_OBJECT_TYPES := ["door", "chest", "lever", "trap", "mechanism", "breakable", "interactable", "note", "campfire", "gate", "building"]
+# Этап 7a: пространственный хаб — радиус взаимодействия как у ExplorationService.
+const HUB_INTERACT_RANGE_PX := 40.0
 const ALLOWED_OBJECT_ACTIONS := ["open", "unlock", "activate", "pickup", "read", "break", "toggle", "inspect", "rest", "talk", "enter"]
 const ALLOWED_NPC_KINDS := ["npc", "hero", "ally", "creature_talk"]
 const ALLOWED_TRIGGER_KINDS := ["encounter", "story", "secret", "trap"]
@@ -320,6 +322,18 @@ func _load_floor_impl(registry, floor_id: String, entity: Dictionary, check_file
 					errors.append(_err("unknown_spawn", "floors", floor_id, _room_file(base_dir, floor_id, room_id), "exits.%s.to_spawn_id" % _text(exit, "id", ""), "Переход '%s' ведёт на несуществующий спавн '%s' входной комнаты локации '%s'" % [_text(exit, "id", ""), to_spawn_id, to_floor_ref], "Укажите spawn_id из entry_point.room_ref целевой локации"))
 			else:
 				errors.append(_err("bad_ref", "floors", floor_id, _room_file(base_dir, floor_id, room_id), "exits.%s" % _text(exit, "id", ""), "Переход '%s' не задаёт ни to_room_ref, ни to_floor_ref" % _text(exit, "id", ""), ""))
+	# Этап 7a: пространственный хаб — config.hub_coverage (bool, по умолчанию false):
+	# локация обязана представить каждую точку хаба (data/hub_locations.json) ровно
+	# одной точкой с hub_location_id, и каждая такая точка должна быть достижима.
+	var hub_coverage := false
+	if config.has("hub_coverage") and config.get("hub_coverage") != null:
+		if typeof(config.get("hub_coverage")) != TYPE_BOOL:
+			errors.append(_err("bad_type", "floors", floor_id, floor_file, "config.hub_coverage", "config.hub_coverage должен быть bool", ""))
+		else:
+			hub_coverage = bool(config.get("hub_coverage"))
+	var hub_locations := _collect_hub_locations(room_models, errors, floor_id, base_dir)
+	if hub_coverage or not hub_locations.is_empty():
+		_validate_hub_coverage(registry, floor_id, base_dir, floor_file, room_models, hub_locations, hub_coverage, errors, entry_room_ref, entry_spawn)
 	# links.exits: ссылки на комнаты и (если задано) существующие локации
 	var raw_links_exits: Variant = links.get("exits", [])
 	var seen_link_exit_ids := {}
@@ -423,6 +437,8 @@ func _load_floor_impl(registry, floor_id: String, entity: Dictionary, check_file
 		"npcs": npc_models,
 		"encounters": encounter_models,
 		"rewards": reward_models,
+		# Этап 7a: карта точек хаба — {hub_location_id: {object_id, room_id, room_ref, position}}.
+		"hub_locations": hub_locations,
 	}
 	return {"ok": true, "errors": [], "model": model}
 
@@ -453,6 +469,272 @@ func _cross_floor_spawn_exists(registry, base_dir: String, floor_ref: String, sp
 		if typeof(raw_spawn) == TYPE_DICTIONARY and String((raw_spawn as Dictionary).get("id", "")).strip_edges() == spawn_id:
 			return true
 	return false
+
+# --- Этап 7a: пространственный хаб (hub_location_id, покрытие, достижимость) ------------
+
+## Собирает карту точек хаба локации: `{hub_location_id: {object_id, room_id,
+## room_ref, position}}`. Дубликат hub_location_id — ошибка duplicate_hub_location.
+func _collect_hub_locations(room_models: Dictionary, errors: Array, floor_id: String, base_dir: String) -> Dictionary:
+	var result := {}
+	var seen := {}
+	for raw_room_id in room_models.keys():
+		var room_id := String(raw_room_id)
+		var room: Dictionary = room_models[raw_room_id]
+		var room_file := base_dir.path_join("floors").path_join(floor_id).path_join("rooms").path_join(room_id + ".json")
+		for raw_item in (room.get("objects", []) as Array):
+			if typeof(raw_item) != TYPE_DICTIONARY:
+				continue
+			var item: Dictionary = raw_item
+			var hub_id := String(item.get("hub_location_id", "")).strip_edges()
+			if hub_id.is_empty():
+				continue
+			if seen.has(hub_id):
+				errors.append(_err("duplicate_hub_location", "floors", floor_id, room_file, "objects", "Точка хаба '%s' представлена дважды (объекты '%s' и '%s')" % [hub_id, String(seen[hub_id]), String(item.get("id", ""))], "Каждая точка хаба — ровно один объект с hub_location_id"))
+				continue
+			seen[hub_id] = String(item.get("id", ""))
+			result[hub_id] = {
+				"object_id": String(item.get("id", "")),
+				"room_id": room_id,
+				"room_ref": String(room.get("ref", "")),
+				"position": item.get("position", Vector2.ZERO),
+			}
+	return result
+
+## Контент точек хаба для проверки покрытия: из ContentRegistry (legacy-вид `hub`,
+## загрузчик HubLoader → data/hub_locations.json; тесты могут подменить данные
+## через `set_legacy_data("hub", ...)`).
+func _hub_content_for_validation(registry) -> Dictionary:
+	if registry != null and registry.has_method("legacy_data"):
+		var legacy: Variant = registry.legacy_data("hub")
+		if typeof(legacy) == TYPE_DICTIONARY:
+			return legacy as Dictionary
+	return {}
+
+## Проверяет покрытие точек хаба (при config.hub_coverage) и достижимость каждой
+## точки/переходов (BFS по тайлам с коллайдером игрока 12×10). При
+## `require_full = false` (локация без config.hub_coverage, но с hub_location_id)
+## выполняется только проверка неизвестных id — полная достижимость отключена.
+func _validate_hub_coverage(registry, floor_id: String, base_dir: String, floor_file: String, room_models: Dictionary, hub_locations: Dictionary, require_full: bool, errors: Array, entry_room_ref: String, entry_spawn_id: String) -> void:
+	var hub_entity := _hub_content_for_validation(registry)
+	var known: Dictionary = {}
+	if not hub_entity.is_empty():
+		var raw_locations: Variant = hub_entity.get("locations", [])
+		if typeof(raw_locations) == TYPE_ARRAY:
+			for raw_loc in (raw_locations as Array):
+				if typeof(raw_loc) != TYPE_DICTIONARY:
+					continue
+				var loc_id := String((raw_loc as Dictionary).get("id", "")).strip_edges()
+				if not loc_id.is_empty():
+					known[loc_id] = true
+	if not known.is_empty():
+		for raw_hub_id in hub_locations.keys():
+			var hub_id := String(raw_hub_id)
+			if known.has(hub_id):
+				continue
+			var info: Dictionary = hub_locations[raw_hub_id]
+			var room_file := base_dir.path_join("floors").path_join(floor_id).path_join("rooms").path_join(String(info.get("room_id", "")) + ".json")
+			errors.append(_err("unknown_ref", "floors", floor_id, room_file, "hub_location_id", "Точка хаба '%s' отсутствует в data/hub_locations.json" % hub_id, "Используйте id из data/hub_locations.json"))
+	if not require_full:
+		return
+	if known.is_empty():
+		errors.append(_err("hub_unavailable", "floors", floor_id, floor_file, "config.hub_coverage", "Не удалось загрузить точки хаба (data/hub_locations.json) для проверки покрытия", "Проверьте data/hub_locations.json / legacy-вид hub"))
+	else:
+		for raw_loc_id in known.keys():
+			var loc_id := String(raw_loc_id)
+			if hub_locations.has(loc_id):
+				continue
+			errors.append(_err("hub_location_missing", "floors", floor_id, floor_file, "config.hub_coverage", "Точка хаба '%s' не представлена объектом с hub_location_id" % loc_id, "Добавьте объект с hub_location_id = '%s' в одну из комнат" % loc_id))
+	_validate_hub_reachability(floor_id, base_dir, room_models, hub_locations, entry_room_ref, entry_spawn_id, errors)
+
+## BFS-проверка достижимости хаба: BFS стартует от фактических точек прибытия
+## (entry_point для комнаты входа и to_spawn_id переходов из уже достижимых
+## комнат), а не от всех спавнов; проверяются достижимость зон всех переходов
+## без требований (включая to_floor_ref) и подход к каждой точке хаба (радиус
+## взаимодействия 40 px с учётом позиции игрока внутри свободных тайлов).
+func _validate_hub_reachability(floor_id: String, base_dir: String, room_models: Dictionary, hub_locations: Dictionary, entry_room_ref: String, entry_spawn_id: String, errors: Array) -> void:
+	var entry_room_id := _ref_id(entry_room_ref)
+	if entry_room_id.is_empty() or not room_models.has(entry_room_id):
+		return
+	var entry_room: Dictionary = room_models[entry_room_id]
+	var entry_spawns: Dictionary = entry_room.get("spawns", {})
+	var entry_spawn := entry_spawn_id.strip_edges()
+	if not entry_spawns.has(entry_spawn):
+		if entry_spawns.is_empty():
+			return
+		var spawn_keys: Array = entry_spawns.keys()
+		spawn_keys.sort()
+		entry_spawn = String(spawn_keys[0])
+	# seeds[room_id] = {spawn_id: true} — точки прибытия, из которых BFS строит достижимость.
+	var seeds := {entry_room_id: {entry_spawn: true}}
+	var cell_cache := {}
+	var exit_errors := {}
+	var queue: Array = [entry_room_id]
+	while not queue.is_empty():
+		var rid := String(queue.pop_front())
+		if not room_models.has(rid):
+			continue
+		var seed_ids: Dictionary = seeds.get(rid, {})
+		var room: Dictionary = room_models[rid]
+		var cells: Dictionary = _reachable_cells_for_room(room, seed_ids)
+		cell_cache[rid] = cells
+		var room_file := base_dir.path_join("floors").path_join(floor_id).path_join("rooms").path_join(rid + ".json")
+		for raw_exit in (room.get("exits", []) as Array):
+			if typeof(raw_exit) != TYPE_DICTIONARY:
+				continue
+			var exit: Dictionary = raw_exit
+			if not (exit.get("requires_flags", []) as Array).is_empty():
+				continue
+			var exit_id := String(exit.get("id", ""))
+			var exit_key := "%s|%s" % [rid, exit_id]
+			var exit_rect: Rect2 = exit.get("rect", Rect2())
+			var exit_reachable := _hub_area_reachable(cells, room, exit_rect)
+			if not exit_reachable:
+				if not exit_errors.has(exit_key):
+					exit_errors[exit_key] = true
+					errors.append(_err("exit_unreachable", "floors", floor_id, room_file, "exits.%s" % exit_id, "Переход '%s' недостижим из фактических точек прибытия комнаты '%s'" % [exit_id, rid], "Освободите проход к зоне перехода"))
+				continue
+			var target := String(exit.get("to_room_id", "")).strip_edges()
+			if target.is_empty() or not room_models.has(target):
+				# to_floor_ref: зона перехода проверена, целевая локация валидируется своей моделью.
+				continue
+			var to_spawn := String(exit.get("to_spawn_id", ""))
+			if not (room_models[target].get("spawns", {}) as Dictionary).has(to_spawn):
+				continue
+			if not seeds.has(target):
+				seeds[target] = {}
+			if not (seeds[target] as Dictionary).has(to_spawn):
+				(seeds[target] as Dictionary)[to_spawn] = true
+				queue.append(target)
+	for raw_hub_id in hub_locations.keys():
+		var hub_id := String(raw_hub_id)
+		var info: Dictionary = hub_locations[raw_hub_id]
+		var rid := String(info.get("room_id", ""))
+		var object_pos: Vector2 = info.get("position", Vector2.ZERO) as Vector2
+		var reachable := false
+		if cell_cache.has(rid):
+			reachable = _hub_object_reachable(cell_cache[rid] as Dictionary, room_models[rid], object_pos)
+		if reachable:
+			continue
+		var room_file := base_dir.path_join("floors").path_join(floor_id).path_join("rooms").path_join(rid + ".json")
+		errors.append(_err("hub_location_unreachable", "floors", floor_id, room_file, "objects", "Точка хаба '%s' (%s) недостижима для взаимодействия" % [hub_id, String(info.get("object_id", ""))], "Оставьте свободный подход в радиусе 40 px от объекта"))
+
+## Позиция ног в клетке: тайл-центр со сдвигом вниз, чтобы коллайдер 12×10
+## целиком помещался в один тайл (в т.ч. в верхнем ряду y=0).
+func _hub_cell_foot(cell: Vector2i) -> Vector2:
+	return Vector2(float(cell.x * TILE_SIZE) + TILE_SIZE * 0.5, float(cell.y * TILE_SIZE) + TILE_SIZE * 0.5 + 4.0)
+
+func _hub_player_rect_at(foot: Vector2) -> Rect2:
+	return Rect2(foot.x - PLAYER_HALF_WIDTH, foot.y - PLAYER_COLLIDER_HEIGHT, PLAYER_HALF_WIDTH * 2.0, PLAYER_COLLIDER_HEIGHT)
+
+func _hub_cell_player_rect(cell: Vector2i) -> Rect2:
+	return _hub_player_rect_at(_hub_cell_foot(cell))
+
+func _hub_position_walkable(foot: Vector2, solids: Array, bounds: Rect2) -> bool:
+	var rect := _hub_player_rect_at(foot)
+	if not bounds.encloses(rect):
+		return false
+	for raw_solid in solids:
+		if rect.intersects(raw_solid as Rect2):
+			return false
+	return true
+
+func _hub_cell_walkable(cell: Vector2i, solids: Array, bounds: Rect2) -> bool:
+	return _hub_position_walkable(_hub_cell_foot(cell), solids, bounds)
+
+## Достижима ли зона (прямоугольник) из набора достижимых клеток: игрок может
+## стоять в клетке или сместиться в её пределах на ±4 px (пока позиция свободна).
+func _hub_area_reachable(cells: Dictionary, room: Dictionary, area: Rect2) -> bool:
+	var solids: Array = room.get("solids", [])
+	var bounds: Rect2 = room.get("bounds_px", Rect2())
+	for raw_cell in cells.keys():
+		var cell: Vector2i = raw_cell
+		var foot := _hub_cell_foot(cell)
+		for offset in [Vector2.ZERO, Vector2(4.0, 0.0), Vector2(-4.0, 0.0), Vector2(0.0, 4.0), Vector2(0.0, -4.0)]:
+			var pos: Vector2 = foot + offset
+			if not _hub_position_walkable(pos, solids, bounds):
+				continue
+			if _hub_player_rect_at(pos).intersects(area):
+				return true
+	return false
+
+## Достижим ли объект для взаимодействия (расстояние ног до объекта ≤ 40 px).
+func _hub_object_reachable(cells: Dictionary, room: Dictionary, object_pos: Vector2) -> bool:
+	var solids: Array = room.get("solids", [])
+	var bounds: Rect2 = room.get("bounds_px", Rect2())
+	for raw_cell in cells.keys():
+		var cell: Vector2i = raw_cell
+		var foot := _hub_cell_foot(cell)
+		for offset in [Vector2.ZERO, Vector2(4.0, 0.0), Vector2(-4.0, 0.0), Vector2(0.0, 4.0), Vector2(0.0, -4.0)]:
+			var pos: Vector2 = foot + offset
+			if not _hub_position_walkable(pos, solids, bounds):
+				continue
+			if pos.distance_to(object_pos) <= HUB_INTERACT_RANGE_PX + 0.001:
+				return true
+	return false
+
+## Множество клеток комнаты, достижимых из указанных точек прибытия (seed_ids:
+## {spawn_id: true}; BFS по 4 соседям).
+func _reachable_cells_for_room(room: Dictionary, seed_ids: Dictionary) -> Dictionary:
+	var result := {}
+	var size: Dictionary = room.get("size", {})
+	var width := int(size.get("w", 0))
+	var height := int(size.get("h", 0))
+	if width <= 0 or height <= 0 or seed_ids.is_empty():
+		return result
+	var solids: Array = room.get("solids", [])
+	var bounds: Rect2 = room.get("bounds_px", Rect2())
+	var walkable := {}
+	for ty in range(height):
+		for tx in range(width):
+			var cell := Vector2i(tx, ty)
+			if _hub_cell_walkable(cell, solids, bounds):
+				walkable[cell] = true
+	var queue: Array = []
+	var spawns: Variant = room.get("spawns", {})
+	if typeof(spawns) == TYPE_DICTIONARY:
+		for raw_spawn_id in seed_ids.keys():
+			var spawn_value: Variant = (spawns as Dictionary).get(String(raw_spawn_id), null)
+			if typeof(spawn_value) != TYPE_VECTOR2:
+				continue
+			var spawn_pos: Vector2 = spawn_value
+			var cx := int(floor(spawn_pos.x / float(TILE_SIZE)))
+			var cy := int(floor(spawn_pos.y / float(TILE_SIZE)))
+			# Клетки вокруг спавна, достижимые из фактической позиции спавна
+			# (радиус 1 тайл; если у стены клеток нет — расширяем до 2 тайлов).
+			var seeded_here := 0
+			for radius in [1, 2]:
+				for oy in range(-radius, radius + 1):
+					for ox in range(-radius, radius + 1):
+						var cell := Vector2i(cx + ox, cy + oy)
+						if not walkable.has(cell) or result.has(cell):
+							continue
+						var foot := _hub_cell_foot(cell)
+						if foot.distance_to(spawn_pos) <= float(TILE_SIZE) * (1.5 if radius == 1 else 2.5) + 0.001 and _hub_visible_between(spawn_pos, foot, solids, bounds):
+							result[cell] = true
+							queue.append(cell)
+							seeded_here += 1
+				if seeded_here > 0:
+					break
+	var offsets := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+	while not queue.is_empty():
+		var current: Vector2i = queue.pop_front()
+		for offset in offsets:
+			var next: Vector2i = current + offset
+			if result.has(next) or not walkable.has(next):
+				continue
+			result[next] = true
+			queue.append(next)
+	return result
+
+## Свободен ли прямой отрезок между позициями ног (проверка 5 точек; для засева
+## клеток у спавна, чтобы не «перепрыгнуть» стену между спавном и клеткой).
+func _hub_visible_between(from_pos: Vector2, to_pos: Vector2, solids: Array, bounds: Rect2) -> bool:
+	for step in range(5):
+		var t := float(step) / 4.0
+		var pos := from_pos.lerp(to_pos, t)
+		if not _hub_position_walkable(pos, solids, bounds):
+			return false
+	return true
 
 func _creature_has_variant(base_dir: String, creature_ref: String, variant_id: String) -> bool:
 	var creature_read := _read_json(base_dir.path_join(creature_ref).path_join("creature.json"))
@@ -994,6 +1276,16 @@ func _build_object_model(base_dir: String, floor_id: String, object_id: String, 
 			errors.append(_err("bad_type", "floors", floor_id, def_file, "state", "state должен быть объектом", ""))
 		else:
 			state = raw.get("state") as Dictionary
+	# Этап 7a: привязка объекта к точке хаба data/hub_locations.json (опционально).
+	var hub_location_id := ""
+	if raw.has("hub_location_id") and raw.get("hub_location_id") != null:
+		if typeof(raw.get("hub_location_id")) != TYPE_STRING:
+			errors.append(_err("bad_type", "floors", floor_id, def_file, "hub_location_id", "hub_location_id должен быть строкой", "Формат: id точки из data/hub_locations.json (например, hub_tavern)"))
+		else:
+			hub_location_id = String(raw.get("hub_location_id")).strip_edges()
+			if not hub_location_id.is_empty() and not _is_slug(hub_location_id):
+				errors.append(_err("bad_id", "floors", floor_id, def_file, "hub_location_id", "Некорректный hub_location_id '%s'" % hub_location_id, "slug [a-z0-9_], до 64 символов"))
+				hub_location_id = ""
 	var model := {
 		"kind": "object",
 		"id": object_id,
@@ -1004,6 +1296,7 @@ func _build_object_model(base_dir: String, floor_id: String, object_id: String, 
 		"sprite_key": sprite_key,
 		"persistence_id": persistence_id,
 		"state_initial": _text(state, "initial", "ready"),
+		"hub_location_id": hub_location_id,
 		"interaction": interaction,
 	}
 	return model

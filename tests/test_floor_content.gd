@@ -101,8 +101,9 @@ func _test_real_content() -> void:
 	_check((env.get("tiles", {}) as Dictionary).has("grass") and (env.get("tiles", {}) as Dictionary).has("path") and (env.get("tiles", {}) as Dictionary).has("water"), "real env: core tiles present")
 	_check(env.get("sheet_path", "") == "res://content/environments/env_camp_foothold/tileset.png", "real env: sheet path resolved")
 	_check(env.get("sheet_size", Vector2i.ZERO) == Vector2i(128, 32), "real env: sheet 128x32 (8x2 tiles of 16)")
-	_check((env.get("sprites", {}) as Dictionary).size() == 10, "real env: 10 sprites registered")
-	for sprite_key in ["tree", "rock", "fence", "campfire", "tent", "gate", "notice_board", "signpost", "chest", "npc_gatekeeper"]:
+	# Этап 7a: 10 базовых спрайтов + 9 спрайтов пространственного хаба.
+	_check((env.get("sprites", {}) as Dictionary).size() == 19, "real env: 19 sprites registered")
+	for sprite_key in ["tree", "rock", "fence", "campfire", "tent", "gate", "notice_board", "signpost", "chest", "npc_gatekeeper", "summon_circle", "tavern", "merchant", "kitchen", "forge", "workshop", "infirmary", "lamp_post", "flag_pole"]:
 		_check((env.get("sprites", {}) as Dictionary).has(sprite_key), "real env: sprite %s registered" % sprite_key)
 	_check((env.get("palette", []) as Array).size() >= 10, "real env: palette colours present")
 	var floor_result: Dictionary = adapter.load_floor(registry, "camp_foothold")
@@ -111,7 +112,7 @@ func _test_real_content() -> void:
 	_check(model.get("floor_id", "") == "camp_foothold" and model.get("location_ref", "") == "floors/camp_foothold", "real camp: location ref")
 	_check(model.get("kind", "") == "location" and model.get("type", "") == "camp", "real camp: kind location / type camp")
 	_check(model.get("scene_path", "") == "res://scenes/world/camp_foothold.tscn", "real camp: scene path")
-	_check(model.get("room_order", []) == ["room_camp_center", "room_gate_path"], "real camp: two rooms in order")
+	_check(model.get("room_order", []) == ["room_camp_center", "room_gate_path", "room_tavern_market", "room_craft_row"], "real camp: four hub rooms in order (этап 7a)")
 	var rooms: Dictionary = model.get("rooms", {})
 	var center: Dictionary = rooms.get("room_camp_center", {})
 	var gate_path: Dictionary = rooms.get("room_gate_path", {})
@@ -128,13 +129,26 @@ func _test_real_content() -> void:
 	for item in (center.get("objects", []) as Array):
 		center_object_ids.append(String((item as Dictionary).get("id", "")))
 	center_object_ids.sort()
-	_check(center_object_ids == ["object_campfire", "object_notice_board", "object_signpost", "object_tent"], "real camp: center objects (%s)" % str(center_object_ids))
+	_check(center_object_ids == ["object_campfire", "object_notice_board", "object_signpost", "object_summon_circle", "object_tent"], "real camp: center objects (%s)" % str(center_object_ids))
 	var center_exits: Array = center.get("exits", [])
-	_check(center_exits.size() == 1, "real camp: one exit in center")
-	if center_exits.size() == 1:
+	_check(center_exits.size() == 3, "real camp: three exits in center (gate path, tavern, craft row)")
+	if center_exits.size() == 3:
 		var exit_north: Dictionary = center_exits[0]
 		_check(exit_north.get("id", "") == "exit_north" and exit_north.get("to_room_id", "") == "room_gate_path" and exit_north.get("to_spawn_id", "") == "spawn_from_camp", "real camp: exit_north -> gate_path/spawn_from_camp")
 		_check(exit_north.get("rect", Rect2()) == Rect2(336, 0, 64, 28), "real camp: exit_north rect")
+		var exit_west: Dictionary = center_exits[1]
+		_check(exit_west.get("id", "") == "exit_west" and exit_west.get("to_room_id", "") == "room_tavern_market" and exit_west.get("to_spawn_id", "") == "spawn_from_camp_center", "real camp: exit_west -> tavern_market")
+		var exit_east: Dictionary = center_exits[2]
+		_check(exit_east.get("id", "") == "exit_east" and exit_east.get("to_room_id", "") == "room_craft_row" and exit_east.get("to_spawn_id", "") == "spawn_from_camp_center", "real camp: exit_east -> craft_row")
+	# Этап 7a: карта точек хаба (10 точек, по одной на hub_location_id) и покрытие.
+	var hub_locations: Dictionary = model.get("hub_locations", {})
+	_check(hub_locations.size() == 10, "real camp: 10 hub locations mapped (%d)" % hub_locations.size())
+	_check(String((hub_locations.get("hub_summon_circle", {}) as Dictionary).get("object_id", "")) == "object_summon_circle", "real camp: hub_summon_circle -> object_summon_circle")
+	_check(String((hub_locations.get("hub_tavern", {}) as Dictionary).get("room_id", "")) == "room_tavern_market", "real camp: hub_tavern in tavern_market room")
+	_check(String((hub_locations.get("hub_forge", {}) as Dictionary).get("room_id", "")) == "room_craft_row", "real camp: hub_forge in craft_row room")
+	_check(String((hub_locations.get("hub_tower_gate", {}) as Dictionary).get("object_id", "")) == "object_gate", "real camp: hub_tower_gate -> object_gate")
+	_check(((model.get("rooms", {}) as Dictionary).get("room_craft_row", {}) as Dictionary).get("bounds_px", Rect2()).size == Vector2(768, 416), "real camp: craft row bounds 768x416 px")
+	_check(((model.get("rooms", {}) as Dictionary).get("room_tavern_market", {}) as Dictionary).get("bounds_px", Rect2()).size == Vector2(640, 384), "real camp: tavern market bounds 640x384 px")
 	var gate_object_ids: Array = []
 	for item in (gate_path.get("objects", []) as Array):
 		gate_object_ids.append(String((item as Dictionary).get("id", "")))

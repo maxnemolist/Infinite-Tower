@@ -6,6 +6,7 @@
   "description": "Походный шатёр с красной полосой — временный кров для героев.",
   "sprite_key": "tent",
   "persistence_id": "floors/camp_foothold/objects/object_tent",
+  "hub_location_id": "hub_barracks",
   "interaction": {
     "prompt": "Осмотреть шатёр",
     "action": "inspect",

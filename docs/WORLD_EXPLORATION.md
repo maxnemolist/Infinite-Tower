@@ -332,3 +332,45 @@ NPC: `npc_gatekeeper` — Бранн, «Смотритель у Врат», ра
 - **Сохранение v3:** новых версий схемы нет; `exploration.encounters[ref]` дополнено аддитивным `attempts` (int ≥ 0, валидируется `SaveManager`), `encounters_done`/`flags`/`reward_claims`/`world_items` — как в этапе 3.
 - **Тесты:** `test_encounter_contracts` (129), `test_battle_outcome` (138), `test_encounter_trigger` (122), `test_vertical_slice_flow` (76); осознанные обновления `test_floor_001_flow` (248: реальный бой вместо заглушки «этап 4»), `test_world_persistence` (175: бой Учебного зала + attempts), `test_save_v3_migration` (344: invalid/valid `attempts`). Полный прогон — **74 набора / 24 446 passed / 0 failed**.
 - **Ограничения:** позиционность/ИИ существ и приказы — этап 5/6; глубина памяти/целей — этап 6; ловушки без урона; retreat/aborted обрабатываются как поражение без потерь. Следующий приоритет по запросу владельца — пространственное лобби/гильдия «Приют Подножия» (этап 7a), затем этап 5. Подробности — `docs/ENCOUNTER_COMBAT_LINK.md`.
+
+---
+
+## 10. Этап 7a (этап 51, 2027-01-01) — пространственный хаб «Приют Подножия» (вид сверху)
+
+- **Локация:** `camp_foothold` расширен до 4 комнат: `room_camp_center` «Площадь Приюта»
+  (Костёр, Указатель, Шатёр отряда `hub_barracks`, Доска заказов `hub_mission_board`,
+  Круг Призыва `hub_summon_circle`; выходы `exit_north`/`exit_west`/`exit_east`),
+  `room_gate_path` (Врата `hub_tower_gate` → `floors/floor_001`, Бранн), новая
+  `room_tavern_market` «Таверна и лавка» (таверна `hub_tavern`, лавка `hub_merchant`),
+  новая `room_craft_row` «Ремесленный ряд» (кухня/кузница/мастерская/лазарет —
+  `hub_kitchen`/`hub_forge`/`hub_workshop`/`hub_infirmary`). 12 объектов (7 новых),
+  9 новых спрайтов окружения (всего 19), палитра лагеря без изменений;
+  `tools/build_world_assets.gd -- --check` — 45 файлов.
+- **Схема/валидатор:** у объектов необязательное поле `hub_location_id`
+  (`ALLOWED_OBJECT_TYPES` + `building`); `ExplorationService.interact()` возвращает
+  `hub_location_id` в результате; `config.hub_coverage: true` включает в
+  `FloorContentLoader` проверку покрытия всех 10 точек `data/hub_locations.json`
+  ровно по одному разу и достижимости (BFS по тайлам с коллайдером игрока 12×10:
+  точки в радиусе 40 px, переходы/комнаты) — коды `duplicate_hub_location`,
+  `hub_location_missing`, `unknown_ref`, `hub_location_unreachable`,
+  `exit_unreachable`, `hub_unavailable`, `bad_type`/`bad_id`.
+- **Взаимодействие:** `WorldScreen` публикует `world_hub_location_used`/сигнал
+  `hub_location_requested`; `game.gd._on_world_hub_location_requested` отмечает
+  посещение (`visit_hub_location`, `hub_state`, первый визит в журнал, тихое
+  сохранение) и открывает панель точки (legacy-диорама) поверх приостановленного
+  мира; кнопки панели — существующие команды. Врата не открывают панель — объект
+  выполняет `travel_to: floors/floor_001` (посещение фиксируется). Закрытие панели
+  возобновляет мир на той же позиции. «Хаб»/H/«В лагерь» открывают пространственный
+  хаб; legacy-диорама — `CMD_HUB_PANEL` (P).
+- **Актёры:** `WorldScene` размещает героев (кроме ведущего) и обывателей по
+  `schedule` у объектов своего `location_id` (детерминированные слоты, 24×32
+  спрайты nearest, idle/walk 2 кадра, патруль ±8 px, `advance_actors`), пузыри
+  `ActorBubbleLayer` (реплики/события дня, лимит 3, TTL 4.5 с), разговор с актёром
+  по «Действию» (`world_actor_talked`). После «Дня гильдии» расписание/актёры
+  обновляются; без граждан/работников актёров нет (fallback).
+- **Сохранение:** схема v3 без изменений — позиция/комната в `exploration`,
+  посещения/`last_location` в `hub`.
+- **Тесты:** новые `test_spatial_hub_content` (194), `test_spatial_hub_flow` (235),
+  `test_spatial_hub_actors` (73); осознанные правки `test_floor_content`,
+  `test_pixel_pipeline`, `test_world_scene`, `test_world_ui_flow`, `test_hub_lobby`.
+  Подробности — `docs/SPATIAL_HUB.md`, `docs/DEVELOPMENT_LOG.md` (этап 51).

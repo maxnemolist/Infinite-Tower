@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "object_tavern",
+  "type": "building",
+  "name": "Таверна «Тёплый Уголёк»",
+  "description": "Бревенчатый дом с тёплыми окнами, трубой и вывеской-кружкой. Очаг, горячий суп и разговоры до рассвета.",
+  "sprite_key": "tavern",
+  "persistence_id": "floors/camp_foothold/objects/object_tavern",
+  "hub_location_id": "hub_tavern",
+  "interaction": {
+    "prompt": "Войти в таверну «Тёплый Уголёк»",
+    "action": "rest",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["visited_tavern"] },
+    "lines": [
+      "Дверь таверны открывается с тёплым звоном колокольчика: пахнет супом и печёным хлебом.",
+      "Здесь можно прожить день в гильдии или дать герою отдых."
+    ],
+    "repeat_lines": [
+      "Очаг «Тёплого Уголька» всегда горит для своих."
+    ],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "ready" }
+}

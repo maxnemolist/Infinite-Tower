@@ -21,6 +21,10 @@ const CMD_PROMOTE_RESERVE := "promote_reserve"
 const CMD_DEMOTE_PARTY := "demote_party"
 const CMD_TOGGLE_HUB := "toggle_hub"
 const CMD_CLOSE_HUB := "close_hub"
+# Этап 7a: legacy-панель хаба (диорама HubLobby) как fallback; основная кнопка
+# «Хаб»/H открывает пространственный хаб (мир). Панель также открывается
+# взаимодействием с точкой хаба в мире; клавиша P — доступ из меню.
+const CMD_HUB_PANEL := "hub_panel"
 # Обыватели и ремесленники (этап 38): быстрые действия рабочей точки хаба
 # (назначить первого свободного жителя профессии / снять последнего
 # назначенного). Контекст точки — выбранная точка хаба; клавиши по умолчанию
@@ -67,6 +71,7 @@ const DEFAULT_KEY_BINDINGS := {
 	KEY_Q: CMD_DEMOTE_PARTY,
 	KEY_H: CMD_TOGGLE_HUB,
 	KEY_ESCAPE: CMD_CLOSE_HUB,
+	KEY_P: CMD_HUB_PANEL,
 	KEY_W: CMD_ENTER_WORLD
 }
 

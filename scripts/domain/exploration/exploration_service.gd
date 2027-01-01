@@ -729,6 +729,8 @@ func interact() -> Dictionary:
 		"target_kind": target_kind,
 		"persistence_id": persistence_id,
 		"prompt": String(interaction.get("prompt", "")),
+		# Этап 7a: привязка объекта к точке хаба (data/hub_locations.json); пусто у обычных объектов.
+		"hub_location_id": String(target.get("hub_location_id", "")).strip_edges(),
 		"lines": lines.duplicate(),
 		"first_time": first_time,
 		"grants": {"flags": granted, "reward_ref": reward_ref},

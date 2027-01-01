@@ -6,6 +6,7 @@
   "description": "Доска у тропы: записки искателей и предупреждения о Башне.",
   "sprite_key": "notice_board",
   "persistence_id": "floors/camp_foothold/objects/object_notice_board",
+  "hub_location_id": "hub_mission_board",
   "interaction": {
     "prompt": "Прочитать доску объявлений",
     "action": "read",

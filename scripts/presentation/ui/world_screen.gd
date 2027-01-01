@@ -18,6 +18,8 @@ signal travel_requested(floor_ref: String, spawn_id: String)
 signal save_requested
 signal encounter_requested(payload: Dictionary)
 signal reward_requested(reward_ref: String, context: Dictionary)
+# Этап 7a: взаимодействие с точкой пространственного хаба (объект с hub_location_id).
+signal hub_location_requested(location_id: String, context: Dictionary)
 
 const PixelScale = preload("res://scripts/presentation/world/pixel_scale.gd")
 const ExplorationService = preload("res://scripts/domain/exploration/exploration_service.gd")
@@ -64,6 +66,11 @@ var layout_override_physical_size := Vector2.ZERO
 var _location_name := ""
 var _last_prompt_text := ""
 var _paused := false
+# Этап 7a: актёры хаба по расписанию (payload {actors, phase, guild_time}).
+var hub_actors_payload: Dictionary = {"actors": [], "phase": "", "guild_time": 0}
+
+const ACTOR_TALK_RANGE := 36.0
+const ACTOR_TALK_PRIORITY_MARGIN := 8.0
 
 func _init() -> void:
 	visible = false
@@ -216,6 +223,9 @@ func set_world_paused(value: bool) -> void:
 		input_adapter.set_world_active(not value and is_open())
 		if value:
 			input_adapter.reset_world_state()
+	# Этап 7a: на паузе мира (панель точки/бой) актёры и пузыри не анимируются.
+	if world_scene != null and is_instance_valid(world_scene) and world_scene.has_method("set_actor_animation_enabled"):
+		world_scene.set_actor_animation_enabled(not value)
 
 func is_paused() -> bool:
 	return _paused
@@ -266,12 +276,16 @@ func open_world(context: Dictionary) -> bool:
 		new_scene.free()
 		last_error = "world_scene_invalid"
 		return false
+	# Этап 7a: payload актёров всегда соответствует открываемому миру (для не-хаб
+	# локаций/без актёров — пустой, чтобы не тянуть актёров прошлой локации).
+	hub_actors_payload = _normalize_actor_payload(context.get("hub_actors", {}))
 	new_scene.configure({
 		"model": model,
 		"assets": assets,
 		"hero_view": context.get("hero_view", {}),
 		"hero_id": String(context.get("hero_id", "")),
 		"hero_name": String(context.get("hero_name", "")),
+		"hub_actors": hub_actors_payload,
 	})
 	# Валидация и подготовка нового мира завершены — только теперь закрываем старый.
 	if is_open():
@@ -464,11 +478,72 @@ func set_layout_override(physical_size: Vector2) -> void:
 	_layout()
 
 ## Запрос действия (команда CMD_WORLD_ACTION / кнопка действия touch / тест).
+## Этап 7a: если рядом актёр (герой/обыватель) и он ближе объекта взаимодействия
+## (или объектов в радиусе нет) — реплика актёра в панели мира.
 func request_action() -> Dictionary:
 	if _paused or service == null or controller == null:
 		return {}
+	var actor := _actor_talk_candidate()
+	if not actor.is_empty():
+		if world_scene != null and world_scene.has_method("show_actor_bubble"):
+			world_scene.show_actor_bubble(String(actor.get("key", "")))
+		var speech: String = String(world_scene.actor_talk_text(String(actor.get("key", "")))) if world_scene != null and world_scene.has_method("actor_talk_text") else ""
+		if not speech.is_empty():
+			show_dialogue(speech)
+		if event_bus != null and event_bus.has_method("publish"):
+			event_bus.publish("world_actor_talked", {
+				"actor_key": String(actor.get("key", "")),
+				"actor_id": String(actor.get("id", "")),
+				"kind": String(actor.get("kind", "")),
+				"name": String(actor.get("name", "")),
+			})
+		return {"ok": true, "kind": "actor_talk", "actor": actor}
 	var result: Dictionary = controller.request_action()
 	return result
+
+## Этап 7a: актёр (герой/обыватель) для разговора по кнопке действия: ближайший
+## в радиусе, если объектов взаимодействия рядом нет или актёр заметно ближе.
+func _actor_talk_candidate() -> Dictionary:
+	if world_scene == null or not world_scene.has_method("nearest_actor") or service == null:
+		return {}
+	var position_now: Vector2 = service.position()
+	var actor: Dictionary = world_scene.nearest_actor(position_now, ACTOR_TALK_RANGE)
+	if actor.is_empty():
+		return {}
+	var target: Dictionary = service.interactable_in_range()
+	if target.is_empty():
+		return actor
+	var object_distance := float(target.get("distance", INF))
+	if float(actor.get("distance", INF)) + ACTOR_TALK_PRIORITY_MARGIN < object_distance:
+		return actor
+	return {}
+
+## Этап 7a: обновляет актёров хаба (расписание из сессии) без переоткрытия мира.
+func set_hub_actors(payload: Dictionary) -> bool:
+	hub_actors_payload = _normalize_actor_payload(payload)
+	if world_scene != null and world_scene.has_method("set_hub_actors"):
+		world_scene.set_hub_actors(hub_actors_payload)
+		_refresh_prompt()
+		return true
+	return false
+
+func _normalize_actor_payload(raw: Variant) -> Dictionary:
+	var actors: Array = []
+	if typeof(raw) == TYPE_DICTIONARY:
+		var source: Dictionary = raw
+		var raw_actors: Variant = source.get("actors", [])
+		if typeof(raw_actors) == TYPE_ARRAY:
+			for raw_actor in (raw_actors as Array):
+				if typeof(raw_actor) == TYPE_DICTIONARY:
+					actors.append((raw_actor as Dictionary).duplicate(true))
+		return {"actors": actors, "phase": String(source.get("phase", "")), "guild_time": int(source.get("guild_time", 0))}
+	return {"actors": [], "phase": "", "guild_time": 0}
+
+## Этап 7a: реплики событий «Дня гильдии» над актёрами мира; возвращает число показанных.
+func show_hub_day_bubbles(events: Variant) -> int:
+	if world_scene == null or not world_scene.has_method("show_day_bubbles"):
+		return 0
+	return int(world_scene.show_day_bubbles(events))
 
 ## Обработка ввода в мире: касания → touch-управление, клавиши → InputAdapter.
 func handle_input_event(event: InputEvent) -> bool:
@@ -565,6 +640,24 @@ func _on_interaction(result: Dictionary) -> void:
 	var encounter_raw: Variant = result.get("encounter_requested", {})
 	if typeof(encounter_raw) == TYPE_DICTIONARY and not (encounter_raw as Dictionary).is_empty():
 		_emit_encounter_requested(encounter_raw as Dictionary)
+	# Этап 7a: объект с hub_location_id — взаимодействие с точкой пространственного
+	# хаба (контроллер открывает панель точки/выполняет действие). Событие идёт до
+	# travel_to: Врата успевают отметить посещение перед переходом на этаж.
+	var hub_location_id := String(result.get("hub_location_id", "")).strip_edges()
+	if not hub_location_id.is_empty():
+		_publish("world_hub_location_used", {
+			"location_id": hub_location_id,
+			"object_id": String(result.get("target_id", "")),
+			"persistence_id": String(result.get("persistence_id", "")),
+			"target_ref": String(result.get("target_ref", "")),
+			"first_time": bool(result.get("first_time", false)),
+		})
+		hub_location_requested.emit(hub_location_id, {
+			"object_id": String(result.get("target_id", "")),
+			"persistence_id": String(result.get("persistence_id", "")),
+			"target_ref": String(result.get("target_ref", "")),
+			"first_time": bool(result.get("first_time", false)),
+		})
 	var travel_raw: Variant = result.get("travel_to", null)
 	if typeof(travel_raw) == TYPE_DICTIONARY:
 		var travel_floor := String((travel_raw as Dictionary).get("floor_ref", "")).strip_edges()
@@ -595,11 +688,15 @@ func _update_hud() -> void:
 func _refresh_prompt() -> void:
 	if service == null:
 		return
-	var candidate: Dictionary = service.interactable_in_range()
+	var action_hint := "Кнопка" if touch_controls.is_touch_enabled() else "E"
 	var text := ""
-	if not candidate.is_empty():
-		var action_hint := "Кнопка" if touch_controls.is_touch_enabled() else "E"
-		text = "%s — %s" % [action_hint, String(candidate.get("prompt", ""))]
+	var actor := _actor_talk_candidate()
+	if not actor.is_empty():
+		text = "%s — Поговорить: %s" % [action_hint, String(actor.get("name", "Житель"))]
+	else:
+		var candidate: Dictionary = service.interactable_in_range()
+		if not candidate.is_empty():
+			text = "%s — %s" % [action_hint, String(candidate.get("prompt", ""))]
 	if text != _last_prompt_text:
 		_last_prompt_text = text
 		prompt_label.text = text

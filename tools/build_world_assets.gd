@@ -13,6 +13,10 @@ extends SceneTree
 ##                 stone, stone_dark, water, water_deep, dark_grass, sand,
 ##                 wood, brick, moss_stone, leaves, path_dark, flowers
 ##   sprites/{tree,rock,fence,campfire,tent,gate,notice_board,signpost,chest,npc_gatekeeper}.png
+##   этап 7a (пространственный хаб): sprites/{summon_circle,tavern,merchant,kitchen,
+##                 forge,workshop,infirmary,lamp_post,flag_pole}.png — всего 19 спрайтов лагеря
+##   окружение Башни (env_tower_floor_001: тайлсет 8×4 + 21 спрайт) и 3 спрайта существ
+##   (content/creatures/*/sprites/idle.png); итог `-- --check` — 45 файлов.
 
 const ENV_DIR := "res://content/environments/env_camp_foothold"
 const TOWER_ENV_DIR := "res://content/environments/env_tower_floor_001"
@@ -107,6 +111,16 @@ func _build_outputs() -> Dictionary:
 		"signpost": _sprite_signpost,
 		"chest": _sprite_chest,
 		"npc_gatekeeper": _sprite_gatekeeper,
+		# Этап 7a: пространственный хаб «Приют Подножия» — здания/точки хаба и декор.
+		"summon_circle": _sprite_summon_circle,
+		"tavern": _sprite_tavern,
+		"merchant": _sprite_merchant,
+		"kitchen": _sprite_kitchen,
+		"forge": _sprite_forge,
+		"workshop": _sprite_workshop,
+		"infirmary": _sprite_infirmary,
+		"lamp_post": _sprite_lamp_post,
+		"flag_pole": _sprite_flag_pole,
 	}
 	for key in sprite_builders.keys():
 		var builder: Callable = sprite_builders[key]
@@ -541,6 +555,375 @@ func _sprite_gatekeeper() -> Image:
 	# Ноги.
 	_rect(img, 8, 28, 3, 2, C_CANVAS_SHADE)
 	_rect(img, 13, 28, 3, 2, C_CANVAS_SHADE)
+	return img
+
+# --- Этап 7a: спрайты пространственного хаба (пиксель-арт, палитра лагеря) ------------
+
+func _sprite_summon_circle() -> Image:
+	var img := _new_image(64, 48)
+	# Тень и каменное кольцо на земле.
+	for x in range(4, 60):
+		var r := minf(1.0, float(x - 4) / 6.0) * minf(1.0, float(60 - x) / 6.0)
+		for y in range(30, 43):
+			if r > 0.0 and (x + y) % 3 != 0:
+				img.set_pixel(x, y, Color(0.06, 0.09, 0.08, 0.35 * r))
+	_ring_ellipse(img, 32, 34, 26, 10, C_STONE_SHADE)
+	_ring_ellipse(img, 32, 34, 23, 8, C_STONE)
+	_ring_ellipse(img, 32, 34, 16, 5, C_RUNE)
+	_ring_ellipse(img, 32, 34, 11, 3, C_GOLD)
+	# Звезда-руна в центре кольца.
+	for i in range(4):
+		var dx := 10 if i % 2 == 0 else 0
+		var dy := 0 if i % 2 == 0 else 4
+		_px(img, 32 + dx, 34 + dy, C_FLAME_CORE)
+		_px(img, 32 - dx, 34 - dy, C_FLAME_CORE)
+		_px(img, 32 + dx, 34 - dy, C_RUNE)
+		_px(img, 32 - dx, 34 + dy, C_RUNE)
+	# Обелиск-фокус над кольцом.
+	_rect(img, 28, 8, 8, 22, C_OUTLINE)
+	_rect(img, 29, 9, 6, 20, C_GATE_STONE)
+	_rect(img, 30, 10, 2, 18, C_STONE_SHADE)
+	_rect(img, 29, 8, 6, 2, C_GATE_DARK)
+	for y in range(13, 26, 4):
+		_px(img, 32, y, C_RUNE)
+		_px(img, 31, y + 1, C_RUNE)
+		_px(img, 33, y + 1, C_RUNE)
+	_px(img, 32, 6, C_FLAME_CORE)
+	_px(img, 32, 5, C_RUNE)
+	_px(img, 31, 7, C_FLAME_MID)
+	_px(img, 33, 7, C_FLAME_MID)
+	# Рунические искры.
+	for i in range(6):
+		var sx := 12 + (i * 9) % 40
+		var sy := 26 - (i * 5) % 18
+		_px(img, sx, sy, C_RUNE if i % 2 == 0 else C_FLAME_CORE)
+	return img
+
+func _ring_ellipse(img: Image, cx: int, cy: int, rx: int, ry: int, color: Color) -> void:
+	# Контур эллипса (толщиной 1-2 px) для рунных колец/площадок.
+	for deg in range(0, 360, 2):
+		var rad := float(deg) * PI / 180.0
+		var x := cx + int(round(float(rx) * cos(rad)))
+		var y := cy + int(round(float(ry) * sin(rad)))
+		if x >= 0 and y >= 0 and x < img.get_width() and y < img.get_height():
+			_px(img, x, y, color)
+
+func _sprite_tavern() -> Image:
+	var img := _new_image(96, 80)
+	_rect(img, 6, 74, 84, 5, Color(0.06, 0.09, 0.08, 0.45))
+	# Каменный фундамент и бревенчатые стены.
+	_rect(img, 14, 40, 68, 36, C_OUTLINE)
+	_rect(img, 16, 42, 64, 32, C_WOOD)
+	for x in range(18, 80, 6):
+		_rect(img, x, 42, 1, 32, C_WOOD_DARK)
+	_rect(img, 16, 66, 64, 8, C_STONE_SHADE)
+	_rect(img, 16, 66, 64, 1, C_STONE)
+	# Двускатная крыша.
+	for y in range(8, 42):
+		var half := 8 + int(round(float(y - 8) * 36.0 / 34.0))
+		_line(img, 48 - half, y, 48 + half, y, C_TENT_RED if (y % 6) < 4 else C_BRICK)
+		_px(img, 48 - half, y, C_OUTLINE)
+		_px(img, 48 + half, y, C_OUTLINE)
+	_line(img, 10, 42, 86, 42, C_OUTLINE)
+	_rect(img, 40, 4, 16, 5, C_GATE_DARK)
+	_rect(img, 40, 6, 16, 3, C_STONE_SHADE)
+	# Труба и дым.
+	_rect(img, 68, 2, 8, 14, C_OUTLINE)
+	_rect(img, 69, 3, 6, 13, C_STONE_SHADE)
+	_rect(img, 69, 3, 2, 13, C_STONE)
+	for i in range(4):
+		_px(img, 72 + (i % 2), i * 2 + 1, Color(C_CANVAS_SHADE.r, C_CANVAS_SHADE.g, C_CANVAS_SHADE.b, 0.5))
+	# Тёплые окна.
+	for wx in [22, 64]:
+		_rect(img, wx, 48, 12, 12, C_OUTLINE)
+		_rect(img, wx + 1, 49, 10, 10, C_FLAME_MID)
+		_rect(img, wx + 2, 50, 8, 5, C_FLAME_CORE)
+		_rect(img, wx + 6, 49, 1, 10, C_WOOD_DARK)
+		_rect(img, wx + 1, 54, 10, 1, C_WOOD_DARK)
+		_rect(img, wx - 1, 60, 14, 2, C_WOOD_DARK)
+	# Дверь с тёплым светом и вывеска-кружка.
+	_rect(img, 40, 50, 16, 22, C_OUTLINE)
+	_rect(img, 41, 51, 14, 21, C_WOOD_DARK)
+	_rect(img, 43, 53, 10, 19, C_PATH_DARK)
+	_px(img, 51, 61, C_GOLD)
+	_rect(img, 58, 44, 2, 10, C_OUTLINE)
+	_rect(img, 56, 52, 12, 10, C_OUTLINE)
+	_rect(img, 57, 53, 10, 8, C_GOLD)
+	_rect(img, 59, 55, 6, 4, C_FLAME_CORE)
+	_rect(img, 68, 54, 3, 5, C_OUTLINE)
+	_rect(img, 68, 55, 2, 3, C_FLAME_CORE)
+	# Фонарь у входа.
+	_rect(img, 32, 56, 3, 10, C_OUTLINE)
+	_rect(img, 32, 57, 3, 3, C_FLAME_MID)
+	_px(img, 33, 58, C_FLAME_CORE)
+	return img
+
+func _sprite_merchant() -> Image:
+	var img := _new_image(80, 64)
+	_rect(img, 4, 59, 72, 4, Color(0.06, 0.09, 0.08, 0.45))
+	# Столбы навеса.
+	for px_x in [8, 68]:
+		_rect(img, px_x, 18, 4, 42, C_OUTLINE)
+		_rect(img, px_x + 1, 19, 2, 40, C_WOOD_DARK)
+	# Полосатый навес.
+	for y in range(4, 20):
+		var half := 22 + int(round(float(y) / 2.0))
+		for x in range(40 - half, 40 + half):
+			var stripe := int((x + 80) / 7) % 2 == 0
+			var color := C_TENT_RED if stripe else C_CANVAS
+			if y < 6 or y == 19 or x == 40 - half or x == 40 + half - 1:
+				color = C_OUTLINE
+			_px(img, x, y, color)
+	# Прилавок и ящики.
+	_rect(img, 12, 40, 56, 16, C_OUTLINE)
+	_rect(img, 13, 41, 54, 6, C_WOOD_LIGHT)
+	_rect(img, 13, 47, 54, 8, C_WOOD)
+	for x in range(17, 66, 9):
+		_rect(img, x, 49, 1, 5, C_WOOD_DARK)
+	# Товары на прилавке: склянки и кошель.
+	for bx in [18, 28, 44, 54]:
+		var color := C_TENT_RED if bx % 4 == 0 else C_RUNE
+		_rect(img, bx, 33, 5, 8, C_OUTLINE)
+		_rect(img, bx + 1, 34, 3, 6, color)
+		_rect(img, bx + 1, 32, 3, 2, C_CANVAS_SHADE)
+	_rect(img, 36, 36, 6, 5, C_GOLD)
+	_rect(img, 37, 35, 4, 2, C_FLAME_CORE)
+	# Вывеска-«медный гвоздь» и фонарь.
+	_rect(img, 62, 16, 2, 10, C_OUTLINE)
+	_rect(img, 58, 26, 12, 6, C_OUTLINE)
+	_rect(img, 59, 27, 10, 4, C_GOLD)
+	_rect(img, 64, 28, 1, 3, C_STONE_DARK)
+	_rect(img, 6, 30, 2, 12, C_OUTLINE)
+	_rect(img, 5, 28, 4, 4, C_FLAME_MID)
+	_px(img, 6, 29, C_FLAME_CORE)
+	# Корзины/мешки у прилавка.
+	_disc(img, 70, 54, 6, C_OUTLINE)
+	_disc(img, 70, 54, 5, C_CANVAS_SHADE)
+	_disc(img, 68, 52, 2, C_CANVAS)
+	_disc(img, 14, 56, 5, C_OUTLINE)
+	_disc(img, 14, 56, 4, C_WOOD_LIGHT)
+	return img
+
+func _sprite_kitchen() -> Image:
+	var img := _new_image(80, 64)
+	_rect(img, 4, 59, 72, 4, Color(0.06, 0.09, 0.08, 0.45))
+	# Навес-полотно на столбах.
+	for px_x in [8, 68]:
+		_rect(img, px_x, 16, 4, 44, C_OUTLINE)
+		_rect(img, px_x + 1, 17, 2, 42, C_WOOD_DARK)
+	for y in range(2, 18):
+		var half := 26 - y / 3
+		for x in range(40 - half, 40 + half):
+			var color := C_CANVAS if (x / 8 + y / 6) % 2 == 0 else C_CANVAS_SHADE
+			if y < 4 or y == 17 or x == 40 - half or x == 40 + half - 1:
+				color = C_OUTLINE
+			_px(img, x, y, color)
+	# Котёл на треноге и огонь под ним.
+	_rect(img, 28, 30, 3, 26, C_OUTLINE)
+	_rect(img, 49, 30, 3, 26, C_OUTLINE)
+	_line(img, 20, 30, 60, 30, C_OUTLINE, 2)
+	_disc(img, 40, 36, 13, C_OUTLINE)
+	_disc(img, 40, 36, 11, C_STONE_DARK)
+	_disc(img, 40, 33, 10, C_STONE_SHADE)
+	_disc(img, 40, 31, 9, C_STONE)
+	_rect(img, 30, 28, 20, 3, C_GATE_DARK)
+	_disc(img, 40, 33, 6, C_BRICK)
+	_disc(img, 37, 30, 2, C_FLAME_MID)
+	_disc(img, 43, 31, 2, C_FLAME_CORE)
+	_disc(img, 40, 55, 7, C_FLAME_OUT)
+	_disc(img, 40, 56, 4, C_FLAME_MID)
+	_disc(img, 40, 57, 2, C_FLAME_CORE)
+	# Пар над котлом.
+	for i in range(5):
+		_px(img, 36 + (i * 3) % 10, 12 - i * 2, Color(C_CANVAS.r, C_CANVAS.g, C_CANVAS.b, 0.55))
+		_px(img, 38 + (i * 5) % 8, 10 - i * 2, Color(C_CANVAS.r, C_CANVAS.g, C_CANVAS.b, 0.35))
+	# Стол с мисками и половник.
+	_rect(img, 56, 46, 20, 4, C_OUTLINE)
+	_rect(img, 57, 47, 18, 2, C_WOOD_LIGHT)
+	_rect(img, 58, 50, 2, 10, C_OUTLINE)
+	_rect(img, 71, 50, 2, 10, C_OUTLINE)
+	_disc(img, 61, 44, 3, C_OUTLINE)
+	_disc(img, 61, 44, 2, C_PAPER)
+	_disc(img, 69, 44, 3, C_OUTLINE)
+	_disc(img, 69, 44, 2, C_PAPER)
+	_line(img, 64, 44, 68, 34, C_WOOD_DARK, 1)
+	# Мешок с овощами.
+	_disc(img, 14, 55, 5, C_OUTLINE)
+	_disc(img, 14, 55, 4, C_CANVAS_SHADE)
+	_disc(img, 12, 53, 2, C_LEAF_LIGHT)
+	_disc(img, 16, 54, 2, C_FLAME_OUT)
+	return img
+
+func _sprite_forge() -> Image:
+	var img := _new_image(96, 80)
+	_rect(img, 4, 74, 88, 5, Color(0.06, 0.09, 0.08, 0.45))
+	# Каменная кузница с трубой.
+	_rect(img, 10, 24, 56, 50, C_OUTLINE)
+	_rect(img, 12, 26, 52, 46, C_STONE_SHADE)
+	for row in range(0, 5):
+		for col in range(0, 5):
+			if col % 2 == row % 2:
+				_rect(img, 14 + col * 10, 28 + row * 9, 8, 7, C_STONE)
+			else:
+				_rect(img, 14 + col * 10, 28 + row * 9, 8, 7, C_BRICK)
+	# Труба и дым.
+	_rect(img, 44, 2, 14, 26, C_OUTLINE)
+	_rect(img, 46, 4, 10, 22, C_GATE_STONE)
+	_rect(img, 48, 4, 3, 22, C_STONE_SHADE)
+	for i in range(4):
+		_disc(img, 50 + i, 4 - i, 3 + i / 2, Color(C_STONE_SHADE.r, C_STONE_SHADE.g, C_STONE_SHADE.b, 0.35))
+	# Горн: пылающее устье.
+	_rect(img, 18, 44, 28, 26, C_OUTLINE)
+	_rect(img, 20, 46, 24, 22, C_GATE_DARK)
+	_disc(img, 32, 58, 11, C_FLAME_OUT)
+	_disc(img, 32, 59, 8, C_FLAME_MID)
+	_disc(img, 32, 60, 5, C_FLAME_CORE)
+	_rect(img, 14, 42, 36, 4, C_STONE_DARK)
+	# Козырёк-крыша.
+	for y in range(20, 26):
+		_line(img, 6 + (26 - y), y, 70 - (26 - y), y, C_GATE_STONE)
+	_line(img, 6, 26, 70, 26, C_OUTLINE)
+	# Наковальня на пне и молот.
+	_rect(img, 70, 58, 16, 12, C_OUTLINE)
+	_rect(img, 71, 59, 14, 10, C_WOOD_DARK)
+	_rect(img, 66, 50, 24, 6, C_OUTLINE)
+	_rect(img, 67, 51, 22, 4, C_STONE_DARK)
+	_rect(img, 84, 50, 8, 5, C_OUTLINE)
+	_rect(img, 85, 51, 6, 3, C_STONE_SHADE)
+	_line(img, 72, 47, 78, 40, C_WOOD, 2)
+	_rect(img, 76, 36, 7, 5, C_OUTLINE)
+	_rect(img, 77, 37, 5, 3, C_STONE)
+	# Стойка с заготовками у входа.
+	_rect(img, 70, 30, 2, 20, C_OUTLINE)
+	_line(img, 58, 34, 70, 34, C_OUTLINE, 1)
+	_rect(img, 60, 35, 2, 8, C_STONE_SHADE)
+	_rect(img, 65, 35, 2, 6, C_STONE)
+	_px(img, 66, 34, C_FLAME_CORE)
+	return img
+
+func _sprite_workshop() -> Image:
+	var img := _new_image(80, 64)
+	_rect(img, 4, 59, 72, 4, Color(0.06, 0.09, 0.08, 0.45))
+	# Односкатный навес на столбах.
+	for px_x in [6, 70]:
+		_rect(img, px_x, 14, 4, 46, C_OUTLINE)
+		_rect(img, px_x + 1, 15, 2, 44, C_WOOD_DARK)
+	for x in range(2, 78):
+		var top := 6 + int(round(float(x - 2) * 8.0 / 76.0))
+		for y in range(top, top + 6):
+			var color := C_WOOD_LIGHT if y == top else (C_WOOD if y < top + 5 else C_WOOD_DARK)
+			if x == 2 or x == 77 or y == top:
+				color = C_OUTLINE
+			_px(img, x, y, color)
+	# Верстак.
+	_rect(img, 10, 40, 48, 6, C_OUTLINE)
+	_rect(img, 11, 41, 46, 4, C_WOOD_LIGHT)
+	_rect(img, 12, 46, 4, 14, C_OUTLINE)
+	_rect(img, 13, 47, 2, 12, C_WOOD_DARK)
+	_rect(img, 52, 46, 4, 14, C_OUTLINE)
+	_rect(img, 53, 47, 2, 12, C_WOOD_DARK)
+	_rect(img, 20, 47, 28, 3, C_OUTLINE)
+	# Инструменты: пила, рубанок, доска.
+	_line(img, 18, 38, 36, 38, C_STONE_SHADE, 2)
+	_rect(img, 36, 36, 8, 5, C_OUTLINE)
+	_rect(img, 37, 37, 6, 3, C_WOOD)
+	for i in range(4):
+		_px(img, 20 + i * 4, 40, C_STONE_DARK)
+	_rect(img, 42, 34, 12, 5, C_OUTLINE)
+	_rect(img, 43, 35, 10, 3, C_WOOD_LIGHT)
+	# Стопка досок и чертёж.
+	_rect(img, 60, 46, 18, 14, C_OUTLINE)
+	for i in range(3):
+		_rect(img, 61, 47 + i * 4, 16, 3, C_WOOD if i % 2 == 0 else C_WOOD_LIGHT)
+	_rect(img, 12, 30, 12, 10, C_PAPER)
+	_rect(img, 13, 31, 10, 8, C_CANVAS)
+	_line(img, 15, 34, 21, 34, C_STONE_SHADE)
+	_line(img, 15, 37, 19, 37, C_STONE_SHADE)
+	# Готовая поделка — скворечник/щит на стойке.
+	_rect(img, 68, 26, 2, 22, C_OUTLINE)
+	_rect(img, 62, 22, 14, 10, C_OUTLINE)
+	_rect(img, 63, 23, 12, 8, C_TENT_RED)
+	_rect(img, 67, 26, 4, 3, C_GATE_VOID)
+	return img
+
+func _sprite_infirmary() -> Image:
+	var img := _new_image(80, 64)
+	_rect(img, 4, 59, 72, 4, Color(0.06, 0.09, 0.08, 0.45))
+	# Полотняный навес-палатка с зелёной полосой.
+	for y in range(4, 26):
+		var half := 14 + int(round(float(y - 4) * 20.0 / 22.0))
+		for x in range(40 - half, 40 + half):
+			var color := C_CANVAS
+			if (x - (40 - half)) % 14 < 3:
+				color = C_MOSS
+			if y == 4 or x == 40 - half or x == 40 + half - 1:
+				color = C_OUTLINE
+			_px(img, x, y, color)
+	_rect(img, 40, 0, 2, 6, C_WOOD_DARK)
+	_rect(img, 42, 1, 6, 4, C_TENT_RED)
+	# Столбы и задняя стенка.
+	for px_x in [8, 68]:
+		_rect(img, px_x, 24, 4, 36, C_OUTLINE)
+		_rect(img, px_x + 1, 25, 2, 34, C_WOOD_DARK)
+	_rect(img, 14, 26, 52, 30, C_OUTLINE)
+	_rect(img, 16, 28, 48, 26, C_CANVAS_SHADE)
+	_rect(img, 16, 28, 48, 4, C_CANVAS)
+	_rect(img, 38, 32, 4, 20, C_CANVAS)
+	# Койка с подушкой и одеялом.
+	_rect(img, 18, 46, 30, 8, C_OUTLINE)
+	_rect(img, 19, 47, 28, 6, C_CANVAS)
+	_rect(img, 19, 47, 28, 3, C_LEAF_LIGHT)
+	_rect(img, 20, 45, 8, 4, C_PAPER)
+	# Столик с травами и котёлком настоя.
+	_rect(img, 52, 46, 20, 4, C_OUTLINE)
+	_rect(img, 53, 47, 18, 2, C_WOOD_LIGHT)
+	_rect(img, 55, 52, 2, 8, C_OUTLINE)
+	_rect(img, 67, 52, 2, 8, C_OUTLINE)
+	_disc(img, 58, 42, 4, C_OUTLINE)
+	_disc(img, 58, 42, 3, C_LEAF)
+	_disc(img, 64, 42, 4, C_OUTLINE)
+	_disc(img, 64, 42, 3, C_MOSS)
+	_disc(img, 60, 36, 2, C_LEAF_LIGHT)
+	_disc(img, 65, 34, 2, C_LEAF_LIGHT)
+	_line(img, 58, 36, 64, 38, C_CANVAS, 1)
+	_line(img, 64, 36, 58, 38, C_CANVAS, 1)
+	_px(img, 61, 37, C_TENT_RED)
+	# Пучок трав на столбе и фонарь.
+	_line(img, 10, 30, 12, 40, C_LEAF, 1)
+	_line(img, 12, 30, 10, 40, C_LEAF_LIGHT, 1)
+	_rect(img, 70, 34, 2, 8, C_OUTLINE)
+	_rect(img, 69, 36, 4, 4, C_LEAF_LIGHT)
+	# Пар над котлом.
+	for i in range(3):
+		_px(img, 56 + i * 3, 28 - i * 2, Color(C_CANVAS.r, C_CANVAS.g, C_CANVAS.b, 0.5))
+	return img
+
+func _sprite_lamp_post() -> Image:
+	var img := _new_image(16, 32)
+	_rect(img, 3, 29, 10, 3, Color(0.06, 0.09, 0.08, 0.45))
+	_rect(img, 7, 6, 2, 24, C_OUTLINE)
+	_rect(img, 8, 7, 1, 22, C_WOOD_DARK)
+	_rect(img, 5, 10, 6, 2, C_OUTLINE)
+	_rect(img, 6, 11, 4, 1, C_WOOD)
+	_rect(img, 4, 2, 8, 8, C_OUTLINE)
+	_rect(img, 5, 3, 6, 6, C_FLAME_MID)
+	_rect(img, 6, 4, 4, 4, C_FLAME_CORE)
+	_rect(img, 6, 0, 4, 2, C_OUTLINE)
+	_rect(img, 7, 0, 2, 2, C_WOOD_DARK)
+	_px(img, 3, 6, Color(C_FLAME_CORE.r, C_FLAME_CORE.g, C_FLAME_CORE.b, 0.55))
+	_px(img, 12, 6, Color(C_FLAME_CORE.r, C_FLAME_CORE.g, C_FLAME_CORE.b, 0.55))
+	return img
+
+func _sprite_flag_pole() -> Image:
+	var img := _new_image(16, 32)
+	_rect(img, 3, 29, 10, 3, Color(0.06, 0.09, 0.08, 0.45))
+	_rect(img, 6, 2, 2, 28, C_OUTLINE)
+	_rect(img, 7, 3, 1, 26, C_WOOD_DARK)
+	_rect(img, 9, 3, 6, 9, C_OUTLINE)
+	_rect(img, 9, 4, 5, 7, C_GOLD)
+	_rect(img, 9, 6, 5, 3, C_TENT_RED)
+	_rect(img, 9, 7, 5, 1, C_FLAME_CORE)
+	_px(img, 7, 1, C_GOLD)
 	return img
 
 # TOWER_ASSETS_BEGIN (этап 2B: env_tower_floor_001 и спрайты существ)

@@ -199,6 +199,17 @@ func _notification(what: int) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	# Пока открыт мир, ввод идёт в world-контроллер (меню-клавиши не срабатывают).
 	if view != null and view.is_world_visible():
+		# Этап 7a: панель точки хаба поверх мира (мир на паузе) — Esc закрывает панель.
+		if view.is_hub_visible():
+			if event is InputEventKey and event.pressed and not (event as InputEventKey).echo:
+				var keycode := (event as InputEventKey).physical_keycode
+				if keycode == KEY_NONE:
+					keycode = (event as InputEventKey).keycode
+				if keycode == KEY_ESCAPE:
+					input_adapter.send_command(InputAdapter.CMD_CLOSE_HUB, {})
+					if is_inside_tree():
+						get_viewport().set_input_as_handled()
+			return
 		if view.world_screen.handle_input_event(event) and is_inside_tree():
 			get_viewport().set_input_as_handled()
 		return
@@ -218,6 +229,7 @@ func _build_ui() -> void:
 		view.world_screen.save_requested.connect(_on_world_save_requested)
 		view.world_screen.reward_requested.connect(_on_world_reward_requested)
 		view.world_screen.encounter_requested.connect(_on_world_encounter_requested)
+		view.world_screen.hub_location_requested.connect(_on_world_hub_location_requested)
 	view.set_gacha_category(gacha_category)
 	# Подписи кнопок призыва/наград зависят от загруженного контента.
 	view.summon_button.text = _summon_button_caption(false)
@@ -286,6 +298,8 @@ func _on_command_requested(command: String, _payload: Dictionary = {}) -> void:
 			_on_commander_action("rest")
 		InputAdapter.CMD_TOGGLE_HUB:
 			_toggle_hub()
+		InputAdapter.CMD_HUB_PANEL:
+			_open_hub()
 		InputAdapter.CMD_CLOSE_HUB:
 			_close_hub()
 		InputAdapter.CMD_HUB_CITIZEN_ASSIGN:
@@ -326,6 +340,7 @@ func _refresh_ui() -> void:
 	_refresh_controls()
 	if view.is_hub_visible():
 		_refresh_hub()
+	_refresh_world_hub_actors()
 
 # View-модели авторских героев для UI (этап H1): identity-ассеты и манифест
 # анимаций. Пути ресурсов разрешает infrastructure-загрузчик; UI получает
@@ -569,27 +584,63 @@ func _arena_enemies(source: Array) -> Array:
 	return result
 
 # --- Хаб-лобби: открытие/закрытие, выбор точки, действия --------------------
+# Этап 7a: «Приют Подножия» — пространственный хаб (вид сверху в мире).
+# Основная кнопка «Хаб»/H и «В лагерь» открывают пространственный хаб (мир,
+# сохранённая комната/позиция; новая игра — площадь Приюта). Старая диорама
+# `HubLobby` остаётся рабочей legacy-панелью: она открывается по команде
+# CMD_HUB_PANEL (клавиша P / fallback) и при взаимодействии с точкой хаба в
+# мире (панель точки поверх приостановленного мира).
 
 func _toggle_hub() -> void:
 	if view == null or _world_battle_engaged():
 		return
 	if view.is_hub_visible():
 		_close_hub()
-	else:
-		_open_hub()
+		return
+	if battle_running:
+		return
+	if view.is_world_visible():
+		# Внутри мира «Хаб» — это уже пространственный хаб; повторное нажатие
+		# ничего не делает (выход из мира — Esc/«Назад»).
+		return
+	_open_spatial_hub()
 
+## Открывает пространственный хаб «Приют Подножия» (всегда локация camp_foothold:
+## сохранённая комната/позиция лагеря, если сохранение в лагере; если игрок
+## сохранился в Башне — площадь Приюта; сам этаж остаётся доступен через
+## «В лагерь»/продолжение сохранённой локации).
+func _open_spatial_hub() -> void:
+	if view == null or battle_running or _world_battle_engaged():
+		return
+	if view.is_world_visible():
+		return
+	_open_world(true)
+
+## Legacy-панель хаба (диорама `HubLobby`, fallback): открывается из меню по
+## CMD_HUB_PANEL или поверх мира при взаимодействии с точкой хаба.
 func _open_hub() -> void:
+	_open_hub_panel("")
+
+## Открывает панель выбранной точки хаба (legacy-диорама + действия). Если мир
+## открыт — мир ставится на паузу; возврат из панели возобновляет его на той же
+## позиции. Пустой location_id — точка по умолчанию (last_location/первая доступная).
+func _open_hub_panel(location_id: String) -> void:
 	if view == null or battle_running or _world_battle_engaged():
 		return
 	_release_arena_result_hold()
+	var world_open: bool = view.is_world_visible() and view.world_screen != null and view.world_screen.is_open()
+	if world_open:
+		view.world_screen.set_world_paused(true)
 	# Журнал хаба ведётся заново для каждого визита (без накопления истории);
 	# всплывающие реплики прошлого визита не переносятся.
 	view.clear_hub_log()
 	view.clear_hub_bubbles()
 	view.set_hub_visible(true)
-	var default_location := _hub_default_location()
-	if not default_location.is_empty():
-		_select_hub_location(default_location, true)
+	var wanted := location_id.strip_edges()
+	if wanted.is_empty():
+		wanted = _hub_default_location()
+	if not wanted.is_empty():
+		_select_hub_location(wanted, true)
 	else:
 		_refresh_hub()
 
@@ -598,7 +649,72 @@ func _close_hub() -> void:
 		return
 	view.clear_hub_bubbles()
 	view.set_hub_visible(false)
+	var world_was_paused: bool = view.is_world_visible() and view.world_screen != null and view.world_screen.is_open() and view.world_screen.is_paused()
+	if world_was_paused:
+		# Возврат из панели — в мир на ту же позицию (мир возобновляется).
+		view.world_screen.set_world_paused(false)
+		_refresh_world_hub_actors()
 	_refresh_ui()
+
+## Этап 7a: взаимодействие с точкой хаба в мире. Точка отмечается посещённой
+## (visit_hub_location/hub_state, первый визит — в журнал, тихое автосохранение),
+## затем открывается панель точки (существующие механики хаба: действия-команды).
+## Врата Башни (hub_tower_gate) не открывают панель: их объект сам ведёт на этаж 1
+## (travel_to), здесь только отметка посещения.
+func _on_world_hub_location_requested(location_id: String, _context: Dictionary = {}) -> void:
+	if view == null or not view.is_world_visible():
+		return
+	if battle_running or _world_battle_engaged():
+		return
+	var normalized := location_id.strip_edges()
+	if normalized.is_empty():
+		return
+	if normalized == "hub_tower_gate":
+		_select_hub_location(normalized, true)
+		return
+	_open_hub_panel(normalized)
+
+## Этап 7a: актёры пространственного хаба для мира (расписание из get_hub_view).
+## Ведущий герой (тот, кем управляет игрок в мире) не дублируется как актёр;
+## остальные герои отряда/резерва и обыватели идут как актёры.
+## `leader_override` — ведущий, которым будет открыт мир (передаётся при
+## открытии локации до появления сцены); иначе берётся фактический ведущий
+## открытого мира (смена состава из панели не путает «игрока» и актёров).
+func _world_hub_actors(leader_override: String = "") -> Dictionary:
+	var hub_view: Dictionary = session.get_hub_view()
+	if hub_view.is_empty():
+		return {"actors": [], "phase": "", "guild_time": session.guild_time}
+	var raw_schedule: Variant = hub_view.get("schedule", {})
+	var schedule: Dictionary = raw_schedule if typeof(raw_schedule) == TYPE_DICTIONARY else {}
+	var leader := leader_override.strip_edges()
+	if leader.is_empty() and view != null and view.world_screen != null and view.world_screen.world_scene != null:
+		leader = String(view.world_screen.world_scene.hero_id).strip_edges()
+	if leader.is_empty() and not session.heroes.is_empty():
+		leader = _hero_id(session.heroes[0])
+	var actors: Array = []
+	var raw_actors: Variant = schedule.get("actors", [])
+	if typeof(raw_actors) == TYPE_ARRAY:
+		for raw_actor in (raw_actors as Array):
+			if typeof(raw_actor) != TYPE_DICTIONARY:
+				continue
+			var actor: Dictionary = raw_actor
+			if String(actor.get("kind", "")) == "hero" and String(actor.get("id", "")).strip_edges() == leader:
+				continue
+			actors.append(actor.duplicate(true))
+	return {
+		"actors": actors,
+		"phase": String(schedule.get("phase", "")),
+		"guild_time": int(schedule.get("guild_time", session.guild_time)),
+	}
+
+## Этап 7a: обновляет актёров хаба в открытом мире (смена дня/фазы/состава).
+func _refresh_world_hub_actors() -> void:
+	if view == null or view.world_screen == null or not view.world_screen.is_open():
+		return
+	if _world_floor_id != "camp_foothold":
+		return
+	var payload := _world_hub_actors()
+	view.world_screen.set_hub_actors(payload)
 
 func _on_hub_location_selected(location_id: String) -> void:
 	_select_hub_location(location_id, true)
@@ -860,6 +976,14 @@ func _on_start_battle() -> void:
 		return
 	if _world_battle_engaged():
 		return
+	# Этап 7a: «Войти в Башню» из панели точки поверх пространственного хаба —
+	# закрыть панель и перейти к Вратам (этаж 1); из меню — прежний legacy-бой.
+	if view != null and view.is_world_visible():
+		if view.is_hub_visible():
+			_close_hub()
+		if _world_floor_id == "camp_foothold":
+			_on_world_travel_requested("floors/floor_001", "")
+		return
 	if view != null and view.is_hub_visible():
 		view.set_hub_visible(false)
 		view.clear_hub_log()
@@ -1033,6 +1157,9 @@ func _on_battle_finished(victory: bool) -> void:
 	if victory and bool(result.get("guild_unlocked_now", false)):
 		_append_log("[color=#7ed8e8]Гильдия открыта! Теперь доступны Круг Призыва, Шатёр отряда и Доска заказов: призовите героев и соберите отряд до %d.[/color]" % SaveManager.MAX_PARTY_SIZE)
 	_on_save()
+	if view != null and view.is_hub_visible():
+		# Панель хаба не должна висеть поверх боя.
+		view.set_hub_visible(false)
 	_refresh_ui()
 	if view != null:
 		view.show_arena_result(victory, cleared_floor)
@@ -1091,6 +1218,20 @@ func _on_guild_day() -> void:
 				day_events.append(raw_event)
 		if not day_events.is_empty():
 			view.show_hub_bubbles(day_events)
+	# Этап 7a: тот же день в открытом мире — расписание/актёры обновляются, события
+	# дня всплывают репликами над актёрами пространственного хаба.
+	if view != null and view.world_screen != null and view.world_screen.is_open() and _world_floor_id == "camp_foothold" and typeof(workshops_report) == TYPE_DICTIONARY:
+		var world_day_events: Array = []
+		var raw_world_worker_events: Variant = (workshops_report as Dictionary).get("events", [])
+		if typeof(raw_world_worker_events) == TYPE_ARRAY:
+			for raw_event in (raw_world_worker_events as Array):
+				world_day_events.append(raw_event)
+		var raw_world_hero_events: Variant = (workshops_report as Dictionary).get("hero_events", [])
+		if typeof(raw_world_hero_events) == TYPE_ARRAY:
+			for raw_event in (raw_world_hero_events as Array):
+				world_day_events.append(raw_event)
+		if not world_day_events.is_empty() and not view.is_hub_visible():
+			view.world_screen.show_hub_day_bubbles(world_day_events)
 
 # Баннер выбранной категории призыва («hero»/«civilian») из контента призыва.
 func _banner_for_category(category: String) -> Dictionary:
@@ -1498,7 +1639,7 @@ func _autosave_world() -> bool:
 ## Открывает мир: сохранённую локацию/комнату/позицию (схема v3) либо лагерь
 ## «Приют Подножия» по умолчанию (новая игра/неизвестная локация). Ведущий герой —
 ## авторский Магнус (idle/walk), мир монтируется через WorldHost, экран — ScreenStack.
-func _open_world() -> void:
+func _open_world(force_camp: bool = false) -> void:
 	if view == null or battle_running or view.is_world_visible() or _world_battle_engaged():
 		return
 	_release_arena_result_hold()
@@ -1509,7 +1650,9 @@ func _open_world() -> void:
 	_world_services.clear()
 	_world_floor_id = ""
 	var saved_location_ref := String(session.get_exploration_state().get("location_ref", "")).strip_edges()
-	var resume_floor := session.get_world_resume_floor_id()
+	# «Хаб»/H (force_camp) всегда открывает пространственный хаб-лагерь; «В лагерь»
+	# (W) продолжает сохранённую локацию (в т.ч. этаж Башни — поведение Save v3).
+	var resume_floor := "camp_foothold" if force_camp else session.get_world_resume_floor_id()
 	if resume_floor.is_empty():
 		if not saved_location_ref.is_empty() and saved_location_ref != "floors/camp_foothold":
 			_append_log("[color=#ffd37a]Сохранённая локация недоступна — открыт лагерь «Приют Подножия».[/color]")
@@ -1584,6 +1727,7 @@ func _open_world_floor(floor_id: String, spawn_id: String, service_override: Var
 		"hero_view": hero_view,
 		"hero_id": hero_id,
 		"hero_name": hero_name,
+		"hub_actors": _world_hub_actors(hero_id) if floor_id == "camp_foothold" else {},
 	}
 	if service_for_context != null:
 		context["service"] = service_for_context
@@ -1958,6 +2102,9 @@ func _close_world() -> void:
 	if view == null or not view.is_world_visible():
 		return
 	_sync_world_state()
+	if view.is_hub_visible():
+		view.clear_hub_bubbles()
+		view.set_hub_visible(false)
 	view.world_screen.close_world()
 	_world_services.clear()
 	_world_floor_id = ""

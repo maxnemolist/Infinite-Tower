@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "object_kitchen",
+  "type": "building",
+  "name": "Кухня",
+  "description": "Походная кухня под навесом: большой котёл на треноге, стол с мисками и пар над бульоном.",
+  "sprite_key": "kitchen",
+  "persistence_id": "floors/camp_foothold/objects/object_kitchen",
+  "hub_location_id": "hub_kitchen",
+  "interaction": {
+    "prompt": "Заглянуть на кухню",
+    "action": "inspect",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["visited_kitchen"] },
+    "lines": [
+      "Котёл тихо булькает, по лагерю плывёт запах сытного супа.",
+      "Повар кормит гильдию: сытный обед возвращает героям силы."
+    ],
+    "repeat_lines": [
+      "На кухне всегда найдётся добавка для героя."
+    ],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "ready" }
+}

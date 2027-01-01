@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "id": "room_craft_row",
+  "floor_id": "camp_foothold",
+  "title": "Ремесленный ряд",
+  "kind": "open",
+  "description": "Восточная сторона Приюта: походная кухня, кузница с горном, мастерская плотника и лазарет травника.",
+  "size": { "w": 48, "h": 26 },
+  "layers": {
+    "ground": {
+      "fill": "grass",
+      "patches": [
+        { "tile": "path", "rect": { "x": 0, "y": 12, "w": 48, "h": 3 } },
+        { "tile": "dirt", "rect": { "x": 4, "y": 10, "w": 42, "h": 5 } },
+        { "tile": "dirt", "rect": { "x": 4, "y": 2, "w": 42, "h": 10 } },
+        { "tile": "dark_grass", "rect": { "x": 0, "y": 0, "w": 4, "h": 9 } },
+        { "tile": "dark_grass", "rect": { "x": 44, "y": 0, "w": 4, "h": 9 } },
+        { "tile": "dark_grass", "rect": { "x": 0, "y": 19, "w": 12, "h": 7 } },
+        { "tile": "dark_grass", "rect": { "x": 34, "y": 19, "w": 14, "h": 7 } }
+      ]
+    },
+    "decor": {
+      "tiles": [
+        { "tile": "flowers", "rect": { "x": 8, "y": 20, "w": 3, "h": 2 } },
+        { "tile": "flowers", "rect": { "x": 24, "y": 21, "w": 4, "h": 2 } },
+        { "tile": "grass_flower", "rect": { "x": 38, "y": 21, "w": 3, "h": 2 } },
+        { "tile": "grass_flower", "rect": { "x": 18, "y": 9, "w": 2, "h": 1 } }
+      ]
+    }
+  },
+  "collisions": [
+    { "x": 7, "y": 6, "w": 5, "h": 3 },
+    { "x": 17, "y": 6, "w": 5, "h": 3 },
+    { "x": 27, "y": 6, "w": 5, "h": 3 },
+    { "x": 37, "y": 6, "w": 5, "h": 3 },
+    { "x": 1, "y": 4, "w": 2, "h": 2 },
+    { "x": 45, "y": 4, "w": 2, "h": 2 },
+    { "x": 2, "y": 21, "w": 2, "h": 2 },
+    { "x": 44, "y": 21, "w": 2, "h": 2 }
+  ],
+  "spawns": [
+    { "id": "spawn_from_camp_center", "x": 56, "y": 200 }
+  ],
+  "objects": [
+    { "ref": "floors/camp_foothold/objects/object_kitchen", "position": { "x": 152, "y": 168 } },
+    { "ref": "floors/camp_foothold/objects/object_forge", "position": { "x": 312, "y": 168 } },
+    { "ref": "floors/camp_foothold/objects/object_workshop", "position": { "x": 472, "y": 168 } },
+    { "ref": "floors/camp_foothold/objects/object_infirmary", "position": { "x": 632, "y": 168 } }
+  ],
+  "npcs": [],
+  "props": [
+    { "sprite": "tree", "x": 36, "y": 112 },
+    { "sprite": "tree", "x": 64, "y": 400 },
+    { "sprite": "tree", "x": 720, "y": 112 },
+    { "sprite": "tree", "x": 704, "y": 400 },
+    { "sprite": "rock", "x": 392, "y": 216 },
+    { "sprite": "fence", "x": 216, "y": 208 },
+    { "sprite": "fence", "x": 232, "y": 208 },
+    { "sprite": "fence", "x": 536, "y": 208 },
+    { "sprite": "fence", "x": 552, "y": 208 },
+    { "sprite": "lamp_post", "x": 104, "y": 200 },
+    { "sprite": "lamp_post", "x": 232, "y": 200 },
+    { "sprite": "lamp_post", "x": 392, "y": 200 },
+    { "sprite": "lamp_post", "x": 552, "y": 200 },
+    { "sprite": "lamp_post", "x": 704, "y": 200 },
+    { "sprite": "flag_pole", "x": 32, "y": 176 },
+    { "sprite": "flag_pole", "x": 736, "y": 176 },
+    { "sprite": "signpost", "x": 24, "y": 232 }
+  ],
+  "exits": [
+    {
+      "id": "exit_west_camp",
+      "title": "Назад на площадь Приюта",
+      "kind": "zone",
+      "rect": { "x": 0, "y": 168, "w": 28, "h": 64 },
+      "to_room_ref": "floors/camp_foothold/rooms/room_camp_center",
+      "to_spawn_id": "spawn_from_craft",
+      "to_floor_ref": null,
+      "requires": {},
+      "blocked_message": ""
+    }
+  ],
+  "triggers": []
+}
