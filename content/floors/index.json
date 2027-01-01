@@ -2,6 +2,7 @@
   "schema_version": 1,
   "kind": "floors",
   "entries": [
-    { "id": "camp_foothold", "path": "floors/camp_foothold/floor.json" }
+    { "id": "camp_foothold", "path": "floors/camp_foothold/floor.json" },
+    { "id": "floor_001", "path": "floors/floor_001/floor.json" }
   ]
 }

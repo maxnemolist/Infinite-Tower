@@ -18,9 +18,9 @@
       {
         "id": "exit_to_tower",
         "room_ref": "floors/camp_foothold/rooms/room_gate_path",
-        "to_floor_ref": null,
+        "to_floor_ref": "floors/floor_001",
         "to_exit_id": "",
-        "note": "Врата Башни Завоевателей: первый этаж «Забытые руины» — этап 2B."
+        "note": "Врата ведут на этаж 1 «Башня Завоевателей — Забытые руины» (этап 2B)."
       }
     ]
   },

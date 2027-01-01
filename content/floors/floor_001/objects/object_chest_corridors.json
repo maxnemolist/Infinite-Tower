@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "object_chest_corridors",
+  "type": "chest",
+  "name": "Сундук коридоров",
+  "description": "Старый походный сундук, забытый в разрушенном коридоре.",
+  "sprite_key": "chest",
+  "persistence_id": "floors/floor_001/objects/object_chest_corridors",
+  "interaction": {
+    "prompt": "Открыть сундук",
+    "action": "open",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["opened_chest_corridors"], "reward_ref": "floors/floor_001/rewards/reward_corridors_chest" },
+    "lines": ["Старый походный сундук: внутри тускло блестит золото."],
+    "repeat_lines": ["Сундук пуст."],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "closed" }
+}

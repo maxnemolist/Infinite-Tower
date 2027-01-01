@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "id": "floor_001",
+  "kind": "tower_floor",
+  "type": "tower_floor",
+  "name": "Башня Завоевателей. Этаж 1 — Забытые руины",
+  "description": "Первый этаж Башни — разрушенные залы древней эпохи; когда-то здесь был учебный комплекс покорителей, теперь — обломки, ловушки и стражи-автоматы.",
+  "difficulty": {
+    "tier": 2,
+    "party_size_min": 1,
+    "party_size_max": 5,
+    "level_hint": [1, 5]
+  },
+  "links": {
+    "parent_ref": "floors/camp_foothold",
+    "previous_ref": "floors/camp_foothold",
+    "next_ref": null,
+    "exits": [
+      {
+        "id": "exit_to_camp",
+        "room_ref": "floors/floor_001/rooms/room_entrance_hall",
+        "to_floor_ref": "floors/camp_foothold",
+        "to_exit_id": "exit_to_tower",
+        "note": "Выход из Входного зала обратно в лагерь «Приют Подножия» (к Вратам)."
+      }
+    ]
+  },
+  "config": {
+    "environment_ref": "environments/env_tower_floor_001",
+    "theme": "tower_floor_001",
+    "tile_size": 16,
+    "scene": "res://scenes/world/floor_001.tscn",
+    "music_ref": null,
+    "ambient_ref": null,
+    "battle_rules_ref": null
+  },
+  "rooms": [
+    "floors/floor_001/rooms/room_entrance_hall",
+    "floors/floor_001/rooms/room_ruined_corridors",
+    "floors/floor_001/rooms/room_training_hall",
+    "floors/floor_001/rooms/room_mechanical_bridge",
+    "floors/floor_001/rooms/room_archive",
+    "floors/floor_001/rooms/room_guardian_hall",
+    "floors/floor_001/rooms/room_secret_vault"
+  ],
+  "objects": [
+    "floors/floor_001/objects/object_camp_remains",
+    "floors/floor_001/objects/object_save_crystal",
+    "floors/floor_001/objects/object_chest_corridors",
+    "floors/floor_001/objects/object_trap_corridor",
+    "floors/floor_001/objects/object_trap_training",
+    "floors/floor_001/objects/object_chest_training",
+    "floors/floor_001/objects/object_gear_alpha",
+    "floors/floor_001/objects/object_training_inscription",
+    "floors/floor_001/objects/object_gear_beta",
+    "floors/floor_001/objects/object_bridge_hint",
+    "floors/floor_001/objects/object_closed_door",
+    "floors/floor_001/objects/object_archive_note_1",
+    "floors/floor_001/objects/object_archive_note_2",
+    "floors/floor_001/objects/object_archive_note_3",
+    "floors/floor_001/objects/object_archive_note_4",
+    "floors/floor_001/objects/object_chest_archive",
+    "floors/floor_001/objects/object_secret_wall",
+    "floors/floor_001/objects/object_chest_secret_vault",
+    "floors/floor_001/objects/object_guardian_seal"
+  ],
+  "npcs": [],
+  "encounters": [
+    "floors/floor_001/encounters/encounter_patrol_corridors",
+    "floors/floor_001/encounters/encounter_training_hall",
+    "floors/floor_001/encounters/encounter_ruin_keeper"
+  ],
+  "rewards": [
+    "floors/floor_001/rewards/reward_corridors_chest",
+    "floors/floor_001/rewards/reward_training_chest",
+    "floors/floor_001/rewards/reward_archive_chest",
+    "floors/floor_001/rewards/reward_secret_chest",
+    "floors/floor_001/rewards/reward_bridge_puzzle",
+    "floors/floor_001/rewards/reward_guardian",
+    "floors/floor_001/rewards/reward_floor_clear"
+  ],
+  "entry_point": {
+    "room_ref": "floors/floor_001/rooms/room_entrance_hall",
+    "spawn_id": "spawn_from_camp"
+  },
+  "content_notes": "Этаж 1 «Забытые руины» по концепту владельца (docs/art/floor_001/): 6 основных локаций + скрытый тайник. Головоломка «Механический мост»: рычаг в Учебном зале -> механизм на мосту -> флаг bridge_extended открывает проход в Архив и Зал Хранителя. Встречи — данные EncounterRequest (фактический бой — этап 4); награды/встречи в 2B применяются in-memory application-слоем (персистентность — этап 3)."
+}

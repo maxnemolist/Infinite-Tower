@@ -358,12 +358,14 @@ func _test_interaction_npc_and_gate() -> void:
 	var repeat: Dictionary = service.interact()
 	_check(bool(repeat.get("ok", false)) and not bool(repeat.get("first_time", true)), "npc: repeat talk")
 	_check(String((repeat.get("lines", []) as Array)[0]).contains("паладин"), "npc: repeat line used")
-	# Врата: заглушка перехода (этап 2B).
+	# Врата: переход на этаж 1 (этап 2B: action enter, travel_to floors/floor_001).
 	_check(service.restore_position("room_gate_path", Vector2(352, 122), "up"), "gate: teleport near gate")
 	var gate: Dictionary = service.interact()
-	_check(bool(gate.get("ok", false)) and gate.get("target_id", "") == "object_gate" and gate.get("action", "") == "inspect", "gate: inspect ok")
+	_check(bool(gate.get("ok", false)) and gate.get("target_id", "") == "object_gate" and gate.get("action", "") == "enter", "gate: enter ok")
 	var gate_lines: Array = gate.get("lines", [])
-	_check(not gate_lines.is_empty() and String(gate_lines[gate_lines.size() - 1]).contains("2B"), "gate: stub mentions 2B")
+	_check(not gate_lines.is_empty() and String(gate_lines[gate_lines.size() - 1]).contains("Входной зал"), "gate: lines mention entrance hall")
+	var gate_travel: Variant = gate.get("travel_to", null)
+	_check(typeof(gate_travel) == TYPE_DICTIONARY and String((gate_travel as Dictionary).get("floor_ref", "")) == "floors/floor_001", "gate: travel_to floor_001")
 	_check(service.has_flag("examined_gate"), "gate: examined_gate flag")
 
 func _test_interaction_requires_flags() -> void:

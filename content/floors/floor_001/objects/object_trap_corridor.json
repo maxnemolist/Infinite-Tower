@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "object_trap_corridor",
+  "type": "trap",
+  "name": "Ловушка-шипы в коридоре",
+  "description": "Старая напольная ловушка со ржавыми шипами. Её можно обезвредить рычагом у стены.",
+  "sprite_key": "spike_trap",
+  "persistence_id": "floors/floor_001/objects/object_trap_corridor",
+  "interaction": {
+    "prompt": "Обезвредить ловушку",
+    "action": "toggle",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["trap_corridor_disarmed"] },
+    "lines": ["Вы осторожно вдавили плиту-рычаг: шипы лязгнули и ушли в пол."],
+    "repeat_lines": ["Ловушка обезврежена."],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "armed" }
+}

@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "object_bridge_hint",
+  "type": "note",
+  "name": "Табличка у моста",
+  "description": "Медная табличка с подсказкой о порядке запуска механизмов.",
+  "sprite_key": "note_scroll",
+  "persistence_id": "floors/floor_001/objects/object_bridge_hint",
+  "interaction": {
+    "prompt": "Прочитать табличку",
+    "action": "read",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["read_bridge_hint"] },
+    "lines": [
+      "«Сначала пробудите малый механизм в Учебном зале, затем — большой здесь».",
+      "«Только тогда мост ляжет над водой и дверь Архива откроется»."
+    ],
+    "repeat_lines": ["«Сначала малый механизм в Учебном зале, затем большой здесь»."],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "unread" }
+}

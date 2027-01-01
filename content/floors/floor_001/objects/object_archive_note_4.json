@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "object_archive_note_4",
+  "type": "note",
+  "name": "Запись четвёртая: Хранитель руин",
+  "description": "Пожелтевший лист из Архива Башни.",
+  "sprite_key": "note_scroll",
+  "persistence_id": "floors/floor_001/objects/object_archive_note_4",
+  "interaction": {
+    "prompt": "Прочитать четвёртую запись",
+    "action": "read",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["read_archive_note_4"] },
+    "lines": ["Запись четвёртая: «Последний страж этажа — Хранитель руин. Он не злой: он помнит клятву и проверяет каждого, кто дошёл до его зала»."],
+    "repeat_lines": ["«Хранитель помнит клятву и проверяет каждого, кто дошёл до его зала»."],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "unread" }
+}

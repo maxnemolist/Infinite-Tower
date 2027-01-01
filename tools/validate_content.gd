@@ -16,10 +16,12 @@ extends SceneTree
 const ContentRegistry = preload("res://scripts/infrastructure/content/content_registry.gd")
 const AuthoredHeroAdapter = preload("res://scripts/infrastructure/content/authored_hero_adapter.gd")
 const FloorContentAdapter = preload("res://scripts/infrastructure/content/floor_content_adapter.gd")
+const CreatureContentAdapter = preload("res://scripts/infrastructure/content/creature_content_adapter.gd")
 const HEROES_KIND := "heroes"
 const FLOORS_KIND := "floors"
 const ENVIRONMENTS_KIND := "environments"
-const REQUIRED_KINDS := [HEROES_KIND, FLOORS_KIND, ENVIRONMENTS_KIND]
+const CREATURES_KIND := "creatures"
+const REQUIRED_KINDS := [HEROES_KIND, FLOORS_KIND, ENVIRONMENTS_KIND, CREATURES_KIND]
 
 func _init() -> void:
 	var requested_base := ""
@@ -35,6 +37,8 @@ func _init() -> void:
 	adapter.register(registry)
 	var floor_adapter = FloorContentAdapter.new()
 	floor_adapter.register(registry)
+	var creature_adapter = CreatureContentAdapter.new()
+	creature_adapter.register(registry)
 	var errors: Array = []
 	if not registry.load_manifest():
 		errors = registry.errors().duplicate(true)
@@ -45,12 +49,14 @@ func _init() -> void:
 	errors.append_array(_index_errors(base_dir, HEROES_KIND))
 	errors.append_array(_index_errors(base_dir, FLOORS_KIND))
 	errors.append_array(_index_errors(base_dir, ENVIRONMENTS_KIND))
+	errors.append_array(_index_errors(base_dir, CREATURES_KIND))
 	if errors.is_empty():
 		var hero_ids: PackedStringArray = registry.list_ids(HEROES_KIND)
 		var floor_ids: PackedStringArray = registry.list_ids(FLOORS_KIND)
 		var env_ids: PackedStringArray = registry.list_ids(ENVIRONMENTS_KIND)
+		var creature_ids: PackedStringArray = registry.list_ids(CREATURES_KIND)
 		var content_version := _content_version(base_dir)
-		print("Content validation passed: content_version=%s, kinds=%s, heroes=%d, floors=%d, environments=%d, errors=0" % [content_version, str(registry.available_kinds()), hero_ids.size(), floor_ids.size(), env_ids.size()])
+		print("Content validation passed: content_version=%s, kinds=%s, heroes=%d, floors=%d, environments=%d, creatures=%d, errors=0" % [content_version, str(registry.available_kinds()), hero_ids.size(), floor_ids.size(), env_ids.size(), creature_ids.size()])
 		quit(0)
 		return
 	for raw_error in errors:

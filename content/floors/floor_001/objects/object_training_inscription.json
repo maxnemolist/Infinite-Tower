@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "object_training_inscription",
+  "type": "note",
+  "name": "Надпись на полигоне",
+  "description": "Каменная плита с выбитыми словами о назначении Учебного зала.",
+  "sprite_key": "note_scroll",
+  "persistence_id": "floors/floor_001/objects/object_training_inscription",
+  "interaction": {
+    "prompt": "Прочитать надпись",
+    "action": "read",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["read_training_inscription"] },
+    "lines": [
+      "«Здесь учили покорителей: полигон, механизмы и стражи-автоматы проверяли каждого».",
+      "«Кто пробудит малый механизм — найдёт путь через воду»."
+    ],
+    "repeat_lines": ["Надпись выбита в камне: «Малый механизм пробуждает большой»."],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "unread" }
+}

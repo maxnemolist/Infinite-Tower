@@ -30,6 +30,8 @@ var _object_states: Dictionary = {}
 var _interaction_counts: Dictionary = {}
 var _room_states: Dictionary = {}
 var _discovered: Dictionary = {}
+var _triggered_triggers: Dictionary = {}
+var _encounter_states: Dictionary = {}
 
 ## Загружает нормализованную модель локации (результат FloorContentLoader.load_floor().model).
 ## Возвращает true, если модель пригодна для навигации.
@@ -61,11 +63,29 @@ func configure(model: Dictionary) -> bool:
 	_interaction_counts = {}
 	_room_states = {}
 	_discovered = {}
+	_triggered_triggers = {}
+	_encounter_states = {}
 	var entered := enter_room(entry_room, spawn_id)
 	return bool(entered.get("ok", false))
 
 func location_ref() -> String:
 	return String(_model.get("location_ref", ""))
+
+## Определение встречи из модели этажа ({} если нет). Используется HUD-заглушкой этапа 2B.
+func encounter_model(encounter_id: String) -> Dictionary:
+	var encounters: Variant = _model.get("encounters", {})
+	if typeof(encounters) != TYPE_DICTIONARY:
+		return {}
+	var entry: Variant = (encounters as Dictionary).get(encounter_id.strip_edges(), null)
+	return (entry as Dictionary).duplicate(true) if typeof(entry) == TYPE_DICTIONARY else {}
+
+## Определение награды из модели этажа ({} если нет).
+func reward_model(reward_id: String) -> Dictionary:
+	var rewards: Variant = _model.get("rewards", {})
+	if typeof(rewards) != TYPE_DICTIONARY:
+		return {}
+	var entry: Variant = (rewards as Dictionary).get(reward_id.strip_edges(), null)
+	return (entry as Dictionary).duplicate(true) if typeof(entry) == TYPE_DICTIONARY else {}
 
 func current_room_id() -> String:
 	return _room_id
@@ -106,6 +126,42 @@ func object_states() -> Dictionary:
 func interaction_counts() -> Dictionary:
 	return _interaction_counts.duplicate(true)
 
+func encounter_states() -> Dictionary:
+	return _encounter_states.duplicate(true)
+
+func trigger_states() -> Dictionary:
+	return _triggered_triggers.duplicate(true)
+
+## Отмечает встречу побеждённой (этап 4 подключит реальный бой; в 2B — тестовый API/флаг).
+func mark_encounter_cleared(encounter_id: String) -> bool:
+	var normalized := encounter_id.strip_edges()
+	if normalized.is_empty():
+		return false
+	var entry: Dictionary = {}
+	if typeof(_encounter_states.get(normalized, null)) == TYPE_DICTIONARY:
+		entry = (_encounter_states[normalized] as Dictionary).duplicate(true)
+	entry["cleared"] = true
+	if not entry.has("triggered"):
+		entry["triggered"] = true
+	_encounter_states[normalized] = entry
+	return true
+
+## Отмечает встречу запущенной (без боя — заглушка этапа 2B).
+func mark_encounter_triggered(encounter_id: String, trigger_ref: String = "") -> bool:
+	var normalized := encounter_id.strip_edges()
+	if normalized.is_empty():
+		return false
+	var entry: Dictionary = {}
+	if typeof(_encounter_states.get(normalized, null)) == TYPE_DICTIONARY:
+		entry = (_encounter_states[normalized] as Dictionary).duplicate(true)
+	entry["triggered"] = true
+	if not trigger_ref.is_empty():
+		entry["trigger_ref"] = trigger_ref
+	if not entry.has("cleared"):
+		entry["cleared"] = false
+	_encounter_states[normalized] = entry
+	return true
+
 ## Снимок состояния исследования (форма секции exploration для Save v3, этап 3).
 func snapshot_state() -> Dictionary:
 	var objects_snapshot := {}
@@ -126,6 +182,8 @@ func snapshot_state() -> Dictionary:
 		"objects": objects_snapshot,
 		"flags": _flags.duplicate(true),
 		"discovered": _discovered.duplicate(true),
+		"triggers": _triggered_triggers.duplicate(true),
+		"encounters": _encounter_states.duplicate(true),
 	}
 
 ## Вход в комнату и постановка на точку спавна. Пустой spawn_id — первый спавн комнаты.
@@ -215,6 +273,7 @@ func step(intent: Dictionary) -> Dictionary:
 	# Переходы: проверяем пересечение с зоной выхода в порядке объявления.
 	var transition: Dictionary = {}
 	var blocked_exit := ""
+	var trigger_events := {"encounter_requested": {}, "trap_triggered": {}, "story_triggered": {}}
 	if _moving:
 		for raw_exit in (room.get("exits", []) as Array):
 			var exit: Dictionary = raw_exit
@@ -234,9 +293,13 @@ func step(intent: Dictionary) -> Dictionary:
 				continue
 			transition = _apply_exit(exit)
 			break
-	return _step_result(true, collided_x, collided_y, transition, blocked_exit, distance)
+	if not transition.is_empty() and bool(transition.get("ok", false)):
+		trigger_events = {"encounter_requested": {}, "trap_triggered": {}, "story_triggered": {}}
+	elif _moving:
+		trigger_events = _process_triggers(room)
+	return _step_result(true, collided_x, collided_y, transition, blocked_exit, distance, trigger_events)
 
-func _step_result(ok: bool, collided_x: bool, collided_y: bool, transition: Dictionary, blocked_exit: String, distance: float = 0.0) -> Dictionary:
+func _step_result(ok: bool, collided_x: bool, collided_y: bool, transition: Dictionary, blocked_exit: String, distance: float = 0.0, trigger_events: Dictionary = {}) -> Dictionary:
 	var result := {
 		"ok": ok,
 		"moved": _moving,
@@ -248,9 +311,95 @@ func _step_result(ok: bool, collided_x: bool, collided_y: bool, transition: Dict
 		"collided_y": collided_y,
 		"transition": transition,
 		"blocked_exit": blocked_exit,
+		"encounter_requested": trigger_events.get("encounter_requested", {}),
+		"trap_triggered": trigger_events.get("trap_triggered", {}),
+		"story_triggered": trigger_events.get("story_triggered", {}),
 	}
 	_last_move = result.duplicate(true)
 	return result
+
+## Проверяет триггеры комнаты (встречи/ловушки/сюжет). Детерминированный порядок объявления.
+func _process_triggers(room: Dictionary) -> Dictionary:
+	var events := {"encounter_requested": {}, "trap_triggered": {}, "story_triggered": {}}
+	var player_rect := _player_rect()
+	for raw_trigger in (room.get("triggers", []) as Array):
+		var trigger: Dictionary = raw_trigger
+		var rect: Rect2 = trigger.get("rect", Rect2())
+		if rect.size.x <= 0.0 or rect.size.y <= 0.0:
+			continue
+		if not player_rect.intersects(rect):
+			continue
+		var kind := String(trigger.get("kind", ""))
+		var trigger_id := String(trigger.get("id", ""))
+		var once := bool(trigger.get("once", true))
+		if once and _triggered_triggers.has(trigger_id):
+			continue
+		var skip_flags: Array = trigger.get("skip_if_flags", [])
+		var skipped := false
+		for raw_flag in skip_flags:
+			if _flags.has(String(raw_flag)):
+				skipped = true
+				break
+		if skipped:
+			continue
+		if kind == "trap":
+			_triggered_triggers[trigger_id] = true
+			var granted := _grant_flags(trigger.get("grants_flags", []))
+			events["trap_triggered"] = {
+				"trigger_id": trigger_id,
+				"ref": String(trigger.get("ref", "")),
+				"message": String(trigger.get("message", "")),
+				"flags": granted,
+			}
+		elif kind == "encounter":
+			var encounter_ref := String(trigger.get("ref", ""))
+			var encounter_id := _ref_id(encounter_ref)
+			if encounter_id.is_empty():
+				continue
+			var existing: Dictionary = {}
+			if typeof(_encounter_states.get(encounter_id, null)) == TYPE_DICTIONARY:
+				existing = _encounter_states[encounter_id]
+			if bool(existing.get("cleared", false)):
+				continue
+			if bool(existing.get("triggered", false)) and once:
+				continue
+			_triggered_triggers[trigger_id] = true
+			existing["triggered"] = true
+			existing["trigger_ref"] = trigger_id
+			if not existing.has("cleared"):
+				existing["cleared"] = false
+			_encounter_states[encounter_id] = existing
+			events["encounter_requested"] = {
+				"encounter_ref": encounter_ref,
+				"encounter_id": encounter_id,
+				"trigger_id": trigger_id,
+				"source": "trigger",
+				"once": once,
+			}
+		elif kind == "story" or kind == "secret":
+			_triggered_triggers[trigger_id] = true
+			var story_flags := _grant_flags(trigger.get("grants_flags", []))
+			events["story_triggered"] = {
+				"trigger_id": trigger_id,
+				"kind": kind,
+				"message": String(trigger.get("message", "")),
+				"ref": String(trigger.get("ref", "")),
+				"flags": story_flags,
+			}
+	return events
+
+func _grant_flags(raw_flags: Variant) -> Array:
+	var granted: Array = []
+	if typeof(raw_flags) != TYPE_ARRAY:
+		return granted
+	for raw_flag in (raw_flags as Array):
+		var flag := String(raw_flag).strip_edges()
+		if flag.is_empty():
+			continue
+		if not _flags.has(flag):
+			_flags[flag] = true
+			granted.append(flag)
+	return granted
 
 func _apply_exit(exit: Dictionary) -> Dictionary:
 	var required: Array = exit.get("requires_flags", [])
@@ -328,14 +477,7 @@ func interact() -> Dictionary:
 	if not first_time and not repeat_lines.is_empty():
 		lines = repeat_lines
 	var grant_flags: Array = interaction.get("grants_flags", [])
-	var granted: Array = []
-	for raw_flag in grant_flags:
-		var flag := String(raw_flag).strip_edges()
-		if flag.is_empty():
-			continue
-		if not _flags.has(flag):
-			_flags[flag] = true
-		granted.append(flag)
+	var granted := _grant_flags(grant_flags)
 	_interaction_counts[persistence_id] = count + 1
 	_object_states[persistence_id] = {
 		"state": "used" if first_time else "repeat",
@@ -349,6 +491,35 @@ func interact() -> Dictionary:
 		opens_room_ref = opens_text
 	var dialogue_text := String(interaction.get("starts_dialogue_ref", ""))
 	var encounter_text := String(interaction.get("starts_encounter_ref", ""))
+	var encounter_requested: Dictionary = {}
+	if not encounter_text.is_empty():
+		var object_encounter_id := _ref_id(encounter_text)
+		var object_encounter_state: Dictionary = {}
+		if typeof(_encounter_states.get(object_encounter_id, null)) == TYPE_DICTIONARY:
+			object_encounter_state = _encounter_states[object_encounter_id]
+		var can_trigger := not object_encounter_id.is_empty() and not bool(object_encounter_state.get("cleared", false))
+		if can_trigger and first_time == false and bool(object_encounter_state.get("triggered", false)):
+			can_trigger = false
+		if can_trigger:
+			object_encounter_state["triggered"] = true
+			object_encounter_state["trigger_ref"] = persistence_id
+			if not object_encounter_state.has("cleared"):
+				object_encounter_state["cleared"] = false
+			_encounter_states[object_encounter_id] = object_encounter_state
+			encounter_requested = {
+				"encounter_ref": encounter_text,
+				"encounter_id": object_encounter_id,
+				"target_id": String(target.get("id", "")),
+				"source": "object",
+				"once": true,
+			}
+	var reward_ref := ""
+	if first_time:
+		reward_ref = String(interaction.get("reward_ref", "")).strip_edges()
+	var travel_text := String(interaction.get("travel_to", "")).strip_edges()
+	var travel_to: Variant = null
+	if not travel_text.is_empty():
+		travel_to = {"floor_ref": travel_text}
 	return Contracts.interaction_result(true, "", {
 		"action": String(interaction.get("action", "")),
 		"target_id": String(target.get("id", "")),
@@ -358,10 +529,13 @@ func interact() -> Dictionary:
 		"prompt": String(interaction.get("prompt", "")),
 		"lines": lines.duplicate(),
 		"first_time": first_time,
-		"grants": {"flags": granted},
+		"grants": {"flags": granted, "reward_ref": reward_ref},
 		"opens_room_ref": opens_room_ref,
 		"starts_dialogue_ref": dialogue_text if not dialogue_text.is_empty() else null,
 		"starts_encounter_ref": encounter_text if not encounter_text.is_empty() else null,
+		"encounter_requested": encounter_requested,
+		"travel_to": travel_to,
+		"save_point": bool(interaction.get("save_point", false)),
 		"events": [{
 			"type": event_type,
 			"id": String(target.get("id", "")),

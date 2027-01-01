@@ -154,11 +154,13 @@ func _prepare_fixture() -> bool:
 		return false
 	if not _copy_tree(REAL_BASE + "/heroes", TEST_BASE + "/heroes"):
 		return false
-	# Этап 2A: фикстура копирует актуальный пак контента (floors/environments),
-	# чтобы validate_all() проверял реальный manifest.json (kinds: heroes, floors, environments).
+	# Этап 2A/2B: фикстура копирует актуальный пак контента (floors/environments/creatures),
+	# чтобы validate_all() проверял реальный manifest.json (kinds: heroes, floors, environments, creatures).
 	if not _copy_tree(REAL_BASE + "/floors", TEST_BASE + "/floors"):
 		return false
 	if not _copy_tree(REAL_BASE + "/environments", TEST_BASE + "/environments"):
+		return false
+	if not _copy_tree(REAL_BASE + "/creatures", TEST_BASE + "/creatures"):
 		return false
 	# manifest/index/starter_pool уже скопированы вместе с heroes; копируем manifest.json.
 	var manifest_text := FileAccess.get_file_as_string(REAL_BASE + "/manifest.json")
@@ -805,15 +807,18 @@ func _test_registry_validator_integration() -> void:
 	var errors: Array = registry.validate_all()
 	_check(_has_code(errors, "missing_field", "heroes"), "registry: authored validator errors flow into validate_all (%s)" % _codes_summary(errors))
 	_restore("heroes/magnus/hero.json")
-	# глобальная уникальность id: коллизия с другим видом
+	# глобальная уникальность id: коллизия с другим видом.
+	# Этап 2B: реальный content/creatures/index.json копируется в фикстуру —
+	# сохраняем и восстанавливаем его (раньше каталога creatures в фикстуре не было).
+	var creatures_index_backup := FileAccess.get_file_as_bytes(TEST_BASE + "/creatures/index.json")
 	_write_json("creatures/index.json", {"schema_version": 1, "kind": "creatures", "ids": ["magnus"]})
 	_write_json("creatures/magnus.json", {"schema_version": 1, "id": "magnus", "name": "Дубль"})
 	registry.configure(TEST_BASE, {})
 	registry.load_manifest()
 	errors = registry.validate_all()
 	_check(_has_code(errors, "duplicate_global_id"), "registry: global duplicate id detected (%s)" % _codes_summary(errors))
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_BASE + "/creatures/index.json"))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_BASE + "/creatures/magnus.json"))
+	_write_bytes("creatures/index.json", creatures_index_backup)
 	# нестандартный путь сущности в индексе
 	var index_base := _read_json("heroes/index.json")
 	var hero_bytes := FileAccess.get_file_as_bytes(TEST_BASE + "/heroes/magnus/hero.json")

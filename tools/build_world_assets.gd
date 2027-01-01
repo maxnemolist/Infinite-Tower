@@ -15,9 +15,12 @@ extends SceneTree
 ##   sprites/{tree,rock,fence,campfire,tent,gate,notice_board,signpost,chest,npc_gatekeeper}.png
 
 const ENV_DIR := "res://content/environments/env_camp_foothold"
+const TOWER_ENV_DIR := "res://content/environments/env_tower_floor_001"
 const TILE_SIZE := 16
 const ATLAS_COLUMNS := 8
 const ATLAS_ROWS := 2
+const TOWER_ATLAS_COLUMNS := 8
+const TOWER_ATLAS_ROWS := 4
 const GENERATOR_ID := "tools/build_world_assets.gd"
 
 const TILE_IDS := [
@@ -109,6 +112,44 @@ func _build_outputs() -> Dictionary:
 		var builder: Callable = sprite_builders[key]
 		var image: Image = builder.call()
 		outputs["%s/sprites/%s.png" % [ENV_DIR, String(key)]] = image.save_png_to_buffer()
+	# Этап 2B: окружение Башни Завоевателей (этаж 1) и спрайты существ.
+	outputs[TOWER_ENV_DIR + "/tileset.png"] = _tower_tileset_image().save_png_to_buffer()
+	var tower_builders := {
+		"arch": _tower_sprite_arch,
+		"banner": _tower_sprite_banner,
+		"torch": _tower_sprite_torch,
+		"star_circle": _tower_sprite_star_circle,
+		"waterfall": _tower_sprite_waterfall,
+		"gear_mechanism": _tower_sprite_gear_mechanism,
+		"lever": _tower_sprite_lever,
+		"closed_door": _tower_sprite_closed_door,
+		"chest": _tower_sprite_chest,
+		"save_crystal": _tower_sprite_save_crystal,
+		"blue_crystal": _tower_sprite_blue_crystal,
+		"spike_trap": _tower_sprite_spike_trap,
+		"secret_wall": _tower_sprite_secret_wall,
+		"guardian_seal": _tower_sprite_guardian_seal,
+		"statue_keeper": _tower_sprite_statue_keeper,
+		"archive_shelf": _tower_sprite_archive_shelf,
+		"training_dummy": _tower_sprite_training_dummy,
+		"camp_remains": _tower_sprite_camp_remains,
+		"note_scroll": _tower_sprite_note_scroll,
+		"rubble": _tower_sprite_rubble,
+		"pillar": _tower_sprite_pillar,
+	}
+	for key in tower_builders.keys():
+		var tower_builder: Callable = tower_builders[key]
+		var tower_image: Image = tower_builder.call()
+		outputs["%s/sprites/%s.png" % [TOWER_ENV_DIR, String(key)]] = tower_image.save_png_to_buffer()
+	var creature_builders := {
+		"ruin_sentinel": _creature_sentinel_sprite,
+		"training_automaton": _creature_automaton_sprite,
+		"ruin_keeper": _creature_keeper_sprite,
+	}
+	for key in creature_builders.keys():
+		var creature_builder: Callable = creature_builders[key]
+		var creature_image: Image = creature_builder.call()
+		outputs["res://content/creatures/%s/sprites/idle.png" % String(key)] = creature_image.save_png_to_buffer()
 	return outputs
 
 func _write_outputs(outputs: Dictionary) -> int:
@@ -501,3 +542,717 @@ func _sprite_gatekeeper() -> Image:
 	_rect(img, 8, 28, 3, 2, C_CANVAS_SHADE)
 	_rect(img, 13, 28, 3, 2, C_CANVAS_SHADE)
 	return img
+
+# TOWER_ASSETS_BEGIN (этап 2B: env_tower_floor_001 и спрайты существ)
+
+const TOWER_TILE_IDS := [
+	"floor_stone", "floor_stone_alt", "floor_crack", "floor_moss", "floor_dark", "floor_brick", "floor_rune", "floor_gold",
+	"water", "water_deep", "waterfall", "water_foam", "abyss", "bridge_wood", "bridge_rope", "stairs",
+	"wall_stone", "wall_moss", "wall_crack", "wall_top", "wall_top_moss", "pillar_tile", "banner_tile", "rune_wall",
+	"carpet_red", "carpet_gold", "moss_floor", "leaves_floor", "vine_wall", "pit_edge", "gold_tile", "void_tile",
+]
+
+const C_T_OUTLINE := Color("141821")
+const C_T_FLOOR := Color("8d8a9c")
+const C_T_FLOOR_ALT := Color("7a778c")
+const C_T_FLOOR_DARK := Color("5e5b72")
+const C_T_FLOOR_LIGHT := Color("a8a4b8")
+const C_T_CRACK := Color("4a4759")
+const C_T_MOSS := Color("4e7f48")
+const C_T_MOSS_DARK := Color("335c36")
+const C_T_MOSS_LIGHT := Color("6fa35a")
+const C_T_BRICK := Color("6f6a84")
+const C_T_RUNE := Color("6fe3e8")
+const C_T_RUNE_DARK := Color("2f8a9a")
+const C_T_GOLD := Color("f0bf4a")
+const C_T_GOLD_LIGHT := Color("ffe9a0")
+const C_T_GOLD_DARK := Color("a9782a")
+const C_T_WATER := Color("2f6fb0")
+const C_T_WATER_DEEP := Color("1f4a86")
+const C_T_WATER_LIGHT := Color("8fc7ea")
+const C_T_WATER_FOAM := Color("e8f6ff")
+const C_T_ABYSS := Color("0b0e18")
+const C_T_WALL := Color("6b6580")
+const C_T_WALL_DARK := Color("46415a")
+const C_T_WALL_LIGHT := Color("8f88a4")
+const C_T_WALL_TOP := Color("a29bb8")
+const C_T_WOOD := Color("8a5c34")
+const C_T_WOOD_DARK := Color("5a3c26")
+const C_T_WOOD_LIGHT := Color("b07a46")
+const C_T_ROPE := Color("c9a25e")
+const C_T_BLUE := Color("2f5fb0")
+const C_T_BLUE_DARK := Color("1d3a75")
+const C_T_BLUE_LIGHT := Color("5f8fe0")
+const C_T_CLOTH := Color("e8dcc0")
+const C_T_CLOTH_DARK := Color("b9ab8a")
+const C_T_RED := Color("a83a3a")
+const C_T_RED_DARK := Color("6f2424")
+const C_T_TORCH_OUT := Color("e8651f")
+const C_T_TORCH_MID := Color("f7a02c")
+const C_T_TORCH_CORE := Color("ffe27a")
+const C_T_STONE := Color("7b788c")
+const C_T_STONE_LIGHT := Color("b3afc4")
+const C_T_STONE_DARK := Color("3f3c50")
+const C_T_STEEL := Color("9aa2b4")
+const C_T_BEAM := Color("c8cfe0")
+const C_T_CRYSTAL := Color("4fc3ff")
+const C_T_CRYSTAL_LIGHT := Color("c8f0ff")
+const C_T_CRYSTAL_DARK := Color("1f5f9a")
+const C_T_TEAL := Color("3a8a8a")
+
+func _tower_tileset_image() -> Image:
+	var image := _new_image(TOWER_ATLAS_COLUMNS * TILE_SIZE, TOWER_ATLAS_ROWS * TILE_SIZE)
+	for index in range(TOWER_TILE_IDS.size()):
+		var col := index % TOWER_ATLAS_COLUMNS
+		var row := index / TOWER_ATLAS_COLUMNS
+		_tower_draw_tile(image, col * TILE_SIZE, row * TILE_SIZE, String(TOWER_TILE_IDS[index]))
+	return image
+
+func _tower_draw_tile(img: Image, ox: int, oy: int, tile_id: String) -> void:
+	match tile_id:
+		"floor_stone":
+			_speckle(img, ox, oy, C_T_FLOOR, [C_T_FLOOR_ALT, C_T_FLOOR_LIGHT], 101, 5)
+			_line(img, ox, oy + 15, ox + 15, oy + 15, C_T_FLOOR_DARK)
+		"floor_stone_alt":
+			_speckle(img, ox, oy, C_T_FLOOR_ALT, [C_T_FLOOR, C_T_FLOOR_DARK], 102, 6)
+			_line(img, ox + 15, oy, ox + 15, oy + 15, C_T_CRACK)
+		"floor_crack":
+			_speckle(img, ox, oy, C_T_FLOOR, [C_T_FLOOR_ALT], 103, 6)
+			_line(img, ox + 4, oy + 3, ox + 8, oy + 8, C_T_CRACK)
+			_line(img, ox + 8, oy + 8, ox + 6, oy + 12, C_T_FLOOR_DARK)
+			_line(img, ox + 8, oy + 8, ox + 12, oy + 10, C_T_CRACK)
+		"floor_moss":
+			_speckle(img, ox, oy, C_T_FLOOR, [C_T_FLOOR_ALT], 104, 7)
+			for xx in range(1, 12, 3):
+				for yy in range(2, 9, 2):
+					if _hash(xx, yy, 104) % 3 == 0:
+						_px(img, ox + xx, oy + yy, C_T_MOSS)
+			_px(img, ox + 4, oy + 5, C_T_MOSS_LIGHT)
+			_px(img, ox + 10, oy + 11, C_T_MOSS_DARK)
+		"floor_dark":
+			_speckle(img, ox, oy, C_T_FLOOR_DARK, [C_T_CRACK, C_T_STONE_DARK], 105, 5)
+		"floor_brick":
+			_speckle(img, ox, oy, C_T_BRICK, [C_T_FLOOR_DARK, C_T_STONE_DARK], 106, 7)
+			for yy in range(0, 16, 4):
+				_line(img, ox, oy + yy, ox + 15, oy + yy, C_T_FLOOR_DARK)
+				var shift := 0 if (yy / 4) % 2 == 0 else 4
+				for xx in range(shift, 16, 8):
+					_line(img, ox + xx, oy + yy, ox + xx, oy + yy + 3, C_T_FLOOR_DARK)
+		"floor_rune":
+			_speckle(img, ox, oy, C_T_FLOOR_DARK, [C_T_FLOOR], 107, 6)
+			_line(img, ox + 8, oy + 3, ox + 8, oy + 12, C_T_RUNE_DARK)
+			_line(img, ox + 4, oy + 7, ox + 12, oy + 7, C_T_RUNE_DARK)
+			_px(img, ox + 8, oy + 7, C_T_RUNE)
+			_px(img, ox + 8, oy + 4, C_T_RUNE)
+			_px(img, ox + 8, oy + 11, C_T_RUNE)
+		"floor_gold":
+			_speckle(img, ox, oy, C_T_GOLD_DARK, [C_T_GOLD], 108, 7)
+			_line(img, ox, oy, ox + 15, oy + 15, C_T_GOLD)
+			_line(img, ox + 15, oy, ox + 0, oy + 15, C_T_GOLD)
+			_px(img, ox + 8, oy + 8, C_T_GOLD_LIGHT)
+		"water":
+			_speckle(img, ox, oy, C_T_WATER, [C_T_WATER_DEEP, C_T_WATER_LIGHT], 110, 6)
+			for xx in range(2, 14, 4):
+				_line(img, ox + xx, oy + 5, ox + xx + 1, oy + 5, C_T_WATER_LIGHT)
+				_line(img, ox + xx, oy + 11, ox + xx + 1, oy + 11, C_T_WATER_LIGHT)
+		"water_deep":
+			_speckle(img, ox, oy, C_T_WATER_DEEP, [C_T_ABYSS, C_T_WATER], 111, 6)
+		"waterfall":
+			_rect(img, ox, oy, 16, 16, C_T_WATER)
+			for xx in range(0, 16, 3):
+				_rect(img, ox + xx, oy, 1, 16, C_T_WATER_LIGHT)
+				_rect(img, ox + xx + 1, oy, 1, 16, C_T_WATER_FOAM)
+			_rect(img, ox, oy + 13, 16, 3, C_T_WATER_FOAM)
+		"water_foam":
+			_speckle(img, ox, oy, C_T_WATER, [C_T_WATER_LIGHT], 112, 5)
+			_rect(img, ox, oy, 16, 3, C_T_WATER_FOAM)
+			for xx in range(1, 15, 3):
+				_px(img, ox + xx, oy + 4, C_T_WATER_FOAM)
+		"abyss":
+			_rect(img, ox, oy, 16, 16, C_T_ABYSS)
+			for xx in range(3, 14, 5):
+				_px(img, ox + xx, oy + 6, C_T_STONE_DARK)
+				_px(img, ox + xx + 2, oy + 10, C_T_WALL_DARK)
+		"bridge_wood":
+			_rect(img, ox, oy, 16, 16, C_T_WOOD)
+			for yy in range(2, 16, 4):
+				_line(img, ox, oy + yy, ox + 15, oy + yy, C_T_WOOD_DARK)
+			for xx in range(3, 16, 5):
+				_px(img, ox + xx, oy + 1, C_T_WOOD_LIGHT)
+			_rect(img, ox, oy, 2, 16, C_T_WOOD_DARK)
+			_rect(img, ox + 14, oy, 2, 16, C_T_WOOD_DARK)
+		"bridge_rope":
+			_rect(img, ox, oy + 2, 16, 3, C_T_ROPE)
+			_rect(img, ox, oy + 5, 16, 1, C_T_WOOD_DARK)
+			_rect(img, ox, oy + 11, 16, 1, C_T_WOOD_DARK)
+			_rect(img, ox, oy + 12, 16, 2, C_T_ROPE)
+		"stairs":
+			for yy in range(0, 16, 4):
+				_rect(img, ox, oy + yy, 16, 3, C_T_FLOOR_ALT if (yy / 4) % 2 == 0 else C_T_FLOOR)
+				_line(img, ox, oy + yy, ox + 15, oy + yy, C_T_FLOOR_DARK)
+				_line(img, ox, oy + yy + 1, ox + 15, oy + yy + 1, C_T_FLOOR_LIGHT)
+		"wall_stone":
+			_tower_wall_base(img, ox, oy)
+		"wall_moss":
+			_tower_wall_base(img, ox, oy)
+			for xx in range(2, 14, 3):
+				_rect(img, ox + xx, oy, 1, 4 + (_hash(xx, 1, 120) % 5), C_T_MOSS)
+			_px(img, ox + 5, oy + 7, C_T_MOSS_LIGHT)
+		"wall_crack":
+			_tower_wall_base(img, ox, oy)
+			_line(img, ox + 5, oy + 1, ox + 9, oy + 8, C_T_CRACK)
+			_line(img, ox + 9, oy + 8, ox + 7, oy + 15, C_T_CRACK)
+		"wall_top":
+			_rect(img, ox, oy, 16, 16, C_T_WALL_TOP)
+			_rect(img, ox, oy, 16, 2, C_T_STONE_LIGHT)
+			_rect(img, ox, oy + 13, 16, 3, C_T_WALL_DARK)
+			for xx in range(3, 16, 6):
+				_line(img, ox + xx, oy + 3, ox + xx, oy + 12, C_T_WALL)
+		"wall_top_moss":
+			_rect(img, ox, oy, 16, 16, C_T_WALL_TOP)
+			_rect(img, ox, oy, 16, 2, C_T_STONE_LIGHT)
+			_rect(img, ox, oy + 13, 16, 3, C_T_WALL_DARK)
+			for xx in range(1, 15, 3):
+				_px(img, ox + xx, oy + 3, C_T_MOSS)
+				_px(img, ox + xx + 1, oy + 4, C_T_MOSS_DARK)
+		"pillar_tile":
+			_rect(img, ox, oy, 16, 16, C_T_WALL_DARK)
+			_rect(img, ox + 3, oy, 10, 16, C_T_STONE)
+			_rect(img, ox + 4, oy, 2, 16, C_T_STONE_LIGHT)
+			_rect(img, ox + 11, oy, 2, 16, C_T_STONE_DARK)
+			_rect(img, ox, oy, 16, 2, C_T_WALL_TOP)
+			_rect(img, ox, oy + 14, 16, 2, C_T_WALL_DARK)
+		"banner_tile":
+			_rect(img, ox, oy, 16, 16, C_T_WALL_DARK)
+			_rect(img, ox + 3, oy, 10, 16, C_T_BLUE_DARK)
+			_rect(img, ox + 4, oy, 8, 16, C_T_BLUE)
+			_rect(img, ox + 7, oy + 4, 2, 8, C_T_GOLD)
+			_rect(img, ox + 5, oy + 7, 6, 2, C_T_GOLD)
+			_rect(img, ox + 3, oy, 10, 2, C_T_GOLD_DARK)
+		"rune_wall":
+			_tower_wall_base(img, ox, oy)
+			_rect(img, ox + 6, oy + 4, 4, 8, C_T_STONE_DARK)
+			_line(img, ox + 8, oy + 5, ox + 8, oy + 10, C_T_RUNE)
+			_line(img, ox + 6, oy + 8, ox + 10, oy + 8, C_T_RUNE)
+		"carpet_red":
+			_speckle(img, ox, oy, C_T_RED, [C_T_RED_DARK, C_T_RED], 130, 8)
+			_line(img, ox, oy + 1, ox + 15, oy + 1, C_T_GOLD)
+			_line(img, ox, oy + 14, ox + 15, oy + 14, C_T_GOLD)
+		"carpet_gold":
+			_speckle(img, ox, oy, C_T_GOLD_DARK, [C_T_GOLD, C_T_RED_DARK], 131, 8)
+			_line(img, ox, oy + 2, ox + 15, oy + 2, C_T_GOLD_LIGHT)
+			_line(img, ox, oy + 13, ox + 15, oy + 13, C_T_GOLD_LIGHT)
+		"moss_floor":
+			_speckle(img, ox, oy, C_T_MOSS_DARK, [C_T_MOSS, C_T_FLOOR_DARK], 132, 5)
+			_px(img, ox + 6, oy + 5, C_T_MOSS_LIGHT)
+			_px(img, ox + 11, oy + 10, C_T_MOSS_LIGHT)
+		"leaves_floor":
+			_speckle(img, ox, oy, C_T_MOSS, [C_T_MOSS_LIGHT, C_T_MOSS_DARK], 133, 4)
+			for xx in range(2, 14, 4):
+				_line(img, ox + xx, oy + 4, ox + xx + 2, oy + 6, C_T_MOSS_LIGHT)
+		"vine_wall":
+			_tower_wall_base(img, ox, oy)
+			for xx in range(2, 15, 4):
+				_line(img, ox + xx, oy, ox + xx - 1, oy + 12, C_T_MOSS_DARK)
+				_px(img, ox + xx, oy + 5, C_T_MOSS_LIGHT)
+				_px(img, ox + xx - 1, oy + 9, C_T_MOSS)
+		"pit_edge":
+			_speckle(img, ox, oy, C_T_FLOOR_DARK, [C_T_CRACK], 134, 7)
+			_rect(img, ox, oy + 8, 16, 8, C_T_ABYSS)
+			for xx in range(0, 16, 3):
+				_px(img, ox + xx, oy + 8, C_T_STONE_DARK)
+		"gold_tile":
+			_rect(img, ox, oy, 16, 16, C_T_GOLD_DARK)
+			_disc(img, ox + 8, oy + 8, 5, C_T_GOLD)
+			_disc(img, ox + 8, oy + 8, 2, C_T_GOLD_LIGHT)
+			_px(img, ox + 8, oy + 1, C_T_GOLD)
+			_px(img, ox + 8, oy + 15, C_T_GOLD)
+		"void_tile":
+			_rect(img, ox, oy, 16, 16, C_T_ABYSS)
+			_px(img, ox + 4, oy + 5, C_T_STONE_DARK)
+			_px(img, ox + 11, oy + 11, C_T_WALL_DARK)
+		_:
+			_rect(img, ox, oy, TILE_SIZE, TILE_SIZE, Color("ff00ff"))
+
+func _tower_wall_base(img: Image, ox: int, oy: int) -> void:
+	_rect(img, ox, oy, 16, 16, C_T_WALL)
+	for yy in range(0, 16, 4):
+		_line(img, ox, oy + yy, ox + 15, oy + yy, C_T_WALL_DARK)
+		var shift := 0 if (yy / 4) % 2 == 0 else 4
+		for xx in range(shift, 16, 8):
+			_line(img, ox + xx, oy + yy, ox + xx, oy + yy + 3, C_T_WALL_DARK)
+	for i in range(3):
+		var bx := 2 + i * 5
+		_px(img, ox + bx, oy + 6, C_T_WALL_LIGHT)
+		_px(img, ox + bx, oy + 14, C_T_WALL_LIGHT)
+
+func _tower_ring(img: Image, cx: int, cy: int, r_outer: int, r_inner: int, color: Color) -> void:
+	for yy in range(cy - r_outer, cy + r_outer + 1):
+		for xx in range(cx - r_outer, cx + r_outer + 1):
+			var dx := xx - cx
+			var dy := yy - cy
+			var d2 := dx * dx + dy * dy
+			if d2 <= r_outer * r_outer and d2 >= r_inner * r_inner:
+				_px(img, xx, yy, color)
+
+func _tower_star_points(img: Image, cx: int, cy: int, long_r: int, short_r: int, color: Color, points: int) -> void:
+	for p in range(points):
+		var angle := float(p) * (PI * 2.0 / float(points))
+		var x := cx + int(round(cos(angle) * float(long_r)))
+		var y := cy + int(round(sin(angle) * float(long_r)))
+		_line(img, cx, cy, x, y, color, 2 if long_r >= 30 else 1)
+		var mid_x := cx + int(round(cos(angle + PI / float(points)) * float(short_r)))
+		var mid_y := cy + int(round(sin(angle + PI / float(points)) * float(short_r)))
+		_line(img, cx, cy, mid_x, mid_y, color)
+
+func _tower_sprite_arch() -> Image:
+	var img := _new_image(64, 64)
+	_rect(img, 4, 58, 56, 6, Color(0.05, 0.06, 0.1, 0.5))
+	_rect(img, 6, 18, 14, 42, C_T_OUTLINE)
+	_rect(img, 8, 20, 10, 40, C_T_WALL)
+	_rect(img, 8, 20, 3, 40, C_T_WALL_LIGHT)
+	_rect(img, 44, 18, 14, 42, C_T_OUTLINE)
+	_rect(img, 46, 20, 10, 40, C_T_WALL)
+	_rect(img, 46, 20, 3, 40, C_T_WALL_LIGHT)
+	_rect(img, 6, 60, 52, 4, C_T_WALL_DARK)
+	for i in range(10):
+		var half := 26 - i * 2
+		_rect(img, 32 - half, 6 + i * 2, half * 2, 2, C_T_OUTLINE if i % 2 == 0 else C_T_WALL)
+	_line(img, 10, 22, 32, 6, C_T_OUTLINE)
+	_line(img, 54, 22, 32, 6, C_T_OUTLINE)
+	_rect(img, 20, 26, 24, 36, C_T_WALL_DARK)
+	_rect(img, 22, 28, 20, 34, C_T_STONE_DARK)
+	_disc(img, 32, 42, 7, C_T_GOLD_DARK)
+	_disc(img, 32, 42, 5, C_T_GOLD_LIGHT)
+	_disc(img, 32, 42, 2, C_T_GOLD)
+	_rect(img, 30, 30, 4, 8, C_T_BLUE)
+	_px(img, 32, 32, C_T_GOLD)
+	return img
+
+func _tower_sprite_banner() -> Image:
+	var img := _new_image(16, 32)
+	_rect(img, 7, 2, 2, 29, C_T_OUTLINE)
+	_rect(img, 8, 3, 1, 27, C_T_WOOD)
+	_rect(img, 2, 5, 12, 3, C_T_GOLD_DARK)
+	_rect(img, 2, 8, 12, 18, C_T_BLUE_DARK)
+	_rect(img, 3, 8, 10, 17, C_T_BLUE)
+	_rect(img, 7, 11, 2, 9, C_T_GOLD)
+	_rect(img, 5, 14, 6, 2, C_T_GOLD)
+	_px(img, 8, 13, C_T_GOLD_LIGHT)
+	_rect(img, 2, 25, 4, 4, C_T_BLUE_DARK)
+	_rect(img, 10, 25, 4, 4, C_T_BLUE_DARK)
+	_rect(img, 6, 25, 4, 2, C_T_BLUE_DARK)
+	return img
+
+func _tower_sprite_torch() -> Image:
+	var img := _new_image(16, 32)
+	_rect(img, 7, 16, 2, 14, C_T_OUTLINE)
+	_rect(img, 8, 17, 1, 12, C_T_STEEL)
+	_rect(img, 5, 28, 6, 2, C_T_WALL_DARK)
+	_disc(img, 8, 10, 4, C_T_TORCH_OUT)
+	_disc(img, 8, 9, 3, C_T_TORCH_MID)
+	_disc(img, 8, 10, 2, C_T_TORCH_CORE)
+	_px(img, 8, 3, C_T_TORCH_OUT)
+	_px(img, 7, 5, C_T_TORCH_MID)
+	_px(img, 9, 6, C_T_TORCH_OUT)
+	return img
+
+func _tower_sprite_star_circle() -> Image:
+	var img := _new_image(96, 96)
+	var cx := 48
+	var cy := 48
+	_tower_ring(img, cx, cy, 46, 43, C_T_GOLD_DARK)
+	_tower_ring(img, cx, cy, 42, 40, C_T_GOLD)
+	_tower_ring(img, cx, cy, 30, 28, C_T_GOLD_DARK)
+	_tower_star_points(img, cx, cy, 38, 12, C_T_GOLD, 8)
+	_tower_star_points(img, cx, cy, 16, 7, C_T_GOLD_LIGHT, 4)
+	_disc(img, cx, cy, 9, C_T_GOLD_DARK)
+	_disc(img, cx, cy, 7, C_T_GOLD)
+	_disc(img, cx, cy, 3, C_T_GOLD_LIGHT)
+	for p in range(8):
+		var angle := float(p) * (PI * 2.0 / 8.0)
+		var x := cx + int(round(cos(angle) * 34.0))
+		var y := cy + int(round(sin(angle) * 34.0))
+		_disc(img, x, y, 2, C_T_GOLD_LIGHT)
+	return img
+
+func _tower_sprite_waterfall() -> Image:
+	var img := _new_image(32, 48)
+	_rect(img, 4, 0, 6, 48, C_T_WALL_DARK)
+	_rect(img, 22, 0, 6, 48, C_T_WALL_DARK)
+	_rect(img, 4, 0, 2, 48, C_T_WALL)
+	_rect(img, 22, 0, 2, 48, C_T_WALL)
+	_rect(img, 10, 0, 12, 48, C_T_WATER)
+	for xx in range(10, 22, 3):
+		_rect(img, xx, 0, 1, 44, C_T_WATER_LIGHT)
+		_rect(img, xx + 1, 0, 1, 46, C_T_WATER_FOAM)
+	_rect(img, 6, 44, 20, 4, C_T_WATER_FOAM)
+	_rect(img, 12, 2, 8, 2, C_T_WATER_DEEP)
+	return img
+
+func _tower_sprite_gear_mechanism() -> Image:
+	var img := _new_image(32, 32)
+	_disc(img, 16, 16, 13, C_T_OUTLINE)
+	_disc(img, 16, 16, 11, C_T_STEEL)
+	_disc(img, 16, 16, 8, C_T_STONE_DARK)
+	_disc(img, 16, 16, 5, C_T_GOLD_DARK)
+	_disc(img, 16, 16, 3, C_T_GOLD)
+	for p in range(8):
+		var angle := float(p) * (PI * 2.0 / 8.0)
+		var x := 16 + int(round(cos(angle) * 13.0))
+		var y := 16 + int(round(sin(angle) * 13.0))
+		_disc(img, x, y, 2, C_T_OUTLINE)
+		_px(img, x, y, C_T_STEEL)
+	_px(img, 16, 16, C_T_GOLD_LIGHT)
+	return img
+
+func _tower_sprite_lever() -> Image:
+	var img := _new_image(16, 24)
+	_rect(img, 3, 20, 10, 3, C_T_OUTLINE)
+	_rect(img, 4, 19, 8, 2, C_T_STONE)
+	_rect(img, 7, 8, 2, 12, C_T_WOOD_DARK)
+	_line(img, 8, 10, 12, 4, C_T_STEEL, 2)
+	_disc(img, 12, 4, 3, C_T_OUTLINE)
+	_disc(img, 12, 4, 2, C_T_GOLD)
+	_px(img, 11, 3, C_T_GOLD_LIGHT)
+	return img
+
+func _tower_sprite_closed_door() -> Image:
+	var img := _new_image(32, 32)
+	_rect(img, 2, 2, 28, 29, C_T_OUTLINE)
+	_rect(img, 4, 4, 24, 27, C_T_WOOD_DARK)
+	_rect(img, 5, 5, 22, 25, C_T_WOOD)
+	for yy in range(8, 30, 5):
+		_line(img, 5, yy, 26, yy, C_T_WOOD_DARK)
+	_rect(img, 4, 4, 24, 2, C_T_STEEL)
+	_rect(img, 4, 28, 24, 2, C_T_STEEL)
+	_rect(img, 14, 14, 4, 5, C_T_GOLD_DARK)
+	_rect(img, 15, 15, 2, 3, C_T_GOLD)
+	_px(img, 16, 16, C_T_OUTLINE)
+	_rect(img, 24, 17, 2, 3, C_T_STEEL)
+	return img
+
+func _tower_sprite_chest() -> Image:
+	var img := _new_image(16, 16)
+	_rect(img, 2, 14, 12, 2, Color(0.05, 0.06, 0.1, 0.5))
+	_rect(img, 2, 4, 12, 10, C_T_OUTLINE)
+	_rect(img, 3, 5, 10, 8, C_T_WOOD)
+	_rect(img, 3, 5, 10, 2, C_T_WOOD_DARK)
+	_rect(img, 3, 5, 10, 1, C_T_GOLD)
+	_rect(img, 7, 7, 2, 3, C_T_GOLD)
+	_px(img, 8, 8, C_T_OUTLINE)
+	_rect(img, 3, 12, 10, 1, C_T_WOOD_DARK)
+	_px(img, 4, 6, C_T_BLUE_LIGHT)
+	_px(img, 11, 6, C_T_BLUE_LIGHT)
+	return img
+
+func _tower_sprite_save_crystal() -> Image:
+	var img := _new_image(24, 32)
+	_rect(img, 6, 29, 12, 3, Color(0.05, 0.06, 0.1, 0.45))
+	_rect(img, 5, 25, 14, 4, C_T_OUTLINE)
+	_rect(img, 6, 25, 12, 3, C_T_STONE)
+	_rect(img, 8, 20, 8, 5, C_T_STONE_DARK)
+	_line(img, 8, 22, 8, 24, C_T_RUNE)
+	_line(img, 15, 22, 15, 24, C_T_RUNE)
+	# Кристалл.
+	for i in range(16):
+		var half := 1 + i / 3
+		_line(img, 12 - half, 4 + i, 12 + half, 4 + i, C_T_CRYSTAL)
+	_line(img, 12, 3, 12, 19, C_T_CRYSTAL_LIGHT)
+	_line(img, 9, 8, 9, 16, C_T_CRYSTAL_DARK)
+	_line(img, 15, 8, 15, 16, C_T_CRYSTAL_DARK)
+	_rect(img, 11, 1, 2, 3, C_T_OUTLINE)
+	_px(img, 12, 2, C_T_CRYSTAL_LIGHT)
+	_disc(img, 12, 10, 2, C_T_CRYSTAL_LIGHT)
+	return img
+
+func _tower_sprite_blue_crystal() -> Image:
+	var img := _new_image(16, 24)
+	for i in range(18):
+		var half := 1 + i / 4
+		_line(img, 8 - half, 3 + i, 8 + half, 3 + i, C_T_CRYSTAL)
+	_line(img, 8, 2, 8, 20, C_T_CRYSTAL_LIGHT)
+	_line(img, 5, 8, 5, 16, C_T_CRYSTAL_DARK)
+	_line(img, 11, 8, 11, 16, C_T_CRYSTAL_DARK)
+	_px(img, 8, 21, C_T_CRYSTAL_LIGHT)
+	_px(img, 7, 22, C_T_CRYSTAL)
+	_px(img, 9, 22, C_T_CRYSTAL_DARK)
+	return img
+
+func _tower_sprite_spike_trap() -> Image:
+	var img := _new_image(24, 16)
+	_rect(img, 2, 12, 20, 3, C_T_OUTLINE)
+	_rect(img, 3, 11, 18, 2, C_T_STONE_DARK)
+	for i in range(4):
+		var sx := 4 + i * 5
+		_line(img, sx + 2, 3, sx, 11, C_T_STEEL)
+		_line(img, sx + 2, 3, sx + 4, 11, C_T_STONE_LIGHT)
+		_px(img, sx + 2, 3, C_T_STEEL)
+		_rect(img, sx, 10, 5, 2, C_T_WALL_DARK)
+	_px(img, 3, 13, C_T_CRACK)
+	_px(img, 20, 13, C_T_CRACK)
+	return img
+
+func _tower_sprite_secret_wall() -> Image:
+	var img := _new_image(32, 32)
+	_rect(img, 1, 1, 30, 30, C_T_WALL)
+	for yy in range(0, 32):
+		for xx in range(0, 32):
+			if xx == 0 or yy == 0 or xx == 31 or (yy == 31 and (xx < 4 or xx > 27)):
+				_px(img, xx, yy, Color(0, 0, 0, 0))
+			elif (xx + yy) % 17 == 0 and yy < 3:
+				_px(img, xx, yy, Color(0, 0, 0, 0))
+			elif yy == 31 and xx % 7 == 0:
+				_px(img, xx, yy, Color(0, 0, 0, 0))
+	for yy in range(0, 32, 6):
+		_line(img, 0, yy, 31, yy, C_T_WALL_DARK)
+		var shift := 0 if (yy / 6) % 2 == 0 else 5
+		for xx in range(shift, 32, 10):
+			_line(img, xx, yy, xx, yy + 5, C_T_WALL_DARK)
+	_line(img, 12, 4, 16, 14, C_T_CRACK)
+	_line(img, 16, 14, 14, 24, C_T_CRACK)
+	_line(img, 16, 14, 22, 18, C_T_CRACK)
+	_rect(img, 10, 18, 4, 5, C_T_STONE_DARK)
+	_rect(img, 11, 19, 2, 3, C_T_GOLD_DARK)
+	_px(img, 11, 20, C_T_RUNE)
+	return img
+
+func _tower_sprite_guardian_seal() -> Image:
+	var img := _new_image(32, 32)
+	_disc(img, 16, 16, 15, C_T_STONE_DARK)
+	_tower_ring(img, 16, 16, 14, 11, C_T_GOLD_DARK)
+	_tower_ring(img, 16, 16, 11, 9, C_T_GOLD)
+	_tower_star_points(img, 16, 16, 9, 4, C_T_GOLD_LIGHT, 4)
+	_disc(img, 16, 16, 4, C_T_GOLD_DARK)
+	_disc(img, 16, 16, 2, C_T_GOLD_LIGHT)
+	for p in range(4):
+		var angle := float(p) * (PI * 2.0 / 4.0) + PI / 4.0
+		_px(img, 16 + int(round(cos(angle) * 12.0)), 16 + int(round(sin(angle) * 12.0)), C_T_RUNE)
+	return img
+
+func _tower_sprite_statue_keeper() -> Image:
+	var img := _new_image(32, 48)
+	_rect(img, 4, 44, 24, 4, Color(0.05, 0.06, 0.1, 0.45))
+	_rect(img, 6, 36, 20, 8, C_T_OUTLINE)
+	_rect(img, 7, 36, 18, 7, C_T_STONE)
+	_rect(img, 7, 36, 18, 2, C_T_STONE_LIGHT)
+	# Статуя: мантия и меч.
+	_rect(img, 10, 12, 12, 24, C_T_OUTLINE)
+	_rect(img, 11, 13, 10, 22, C_T_STONE_DARK)
+	_rect(img, 11, 13, 3, 22, C_T_STONE)
+	_rect(img, 14, 4, 5, 9, C_T_OUTLINE)
+	_rect(img, 15, 5, 3, 7, C_T_STONE_LIGHT)
+	_rect(img, 13, 8, 7, 4, C_T_STONE_DARK)
+	_rect(img, 22, 6, 3, 30, C_T_OUTLINE)
+	_rect(img, 23, 7, 1, 28, C_T_STEEL)
+	_rect(img, 20, 30, 7, 2, C_T_GOLD_DARK)
+	_rect(img, 22, 30, 3, 2, C_T_GOLD)
+	_px(img, 16, 9, C_T_CRYSTAL)
+	return img
+
+func _tower_sprite_archive_shelf() -> Image:
+	var img := _new_image(32, 32)
+	_rect(img, 2, 2, 28, 29, C_T_OUTLINE)
+	_rect(img, 3, 3, 26, 27, C_T_WOOD_DARK)
+	_rect(img, 4, 4, 24, 3, C_T_WOOD)
+	_rect(img, 4, 13, 24, 2, C_T_WOOD)
+	_rect(img, 4, 24, 24, 2, C_T_WOOD)
+	var book_colors := [C_T_BLUE, C_T_RED, C_T_GOLD, C_T_TEAL, C_T_BLUE_LIGHT]
+	for row in range(2):
+		var base_y := 7 + row * 10
+		for i in range(7):
+			var bx := 5 + i * 3
+			var color: Color = book_colors[(i + row * 2) % book_colors.size()]
+			_rect(img, bx, base_y + (i % 2), 2, 6, color)
+			_px(img, bx, base_y + 2 + (i % 2), C_T_CLOTH)
+	_rect(img, 4, 28, 24, 3, C_T_WOOD_DARK)
+	_px(img, 6, 29, C_T_GOLD)
+	_px(img, 25, 29, C_T_GOLD)
+	return img
+
+func _tower_sprite_training_dummy() -> Image:
+	var img := _new_image(24, 32)
+	_rect(img, 6, 29, 12, 3, Color(0.05, 0.06, 0.1, 0.45))
+	_rect(img, 10, 16, 4, 14, C_T_OUTLINE)
+	_rect(img, 11, 16, 2, 13, C_T_WOOD)
+	_rect(img, 4, 18, 16, 3, C_T_OUTLINE)
+	_rect(img, 5, 18, 14, 2, C_T_WOOD_DARK)
+	_disc(img, 12, 10, 8, C_T_OUTLINE)
+	_disc(img, 12, 10, 7, C_T_CLOTH_DARK)
+	_tower_ring(img, 12, 10, 6, 4, C_T_RED)
+	_disc(img, 12, 10, 2, C_T_RED_DARK)
+	_px(img, 12, 10, C_T_GOLD)
+	return img
+
+func _tower_sprite_camp_remains() -> Image:
+	var img := _new_image(24, 16)
+	_rect(img, 2, 13, 20, 2, Color(0.05, 0.06, 0.1, 0.45))
+	_rect(img, 3, 5, 10, 9, C_T_OUTLINE)
+	_rect(img, 4, 6, 8, 7, C_T_WOOD)
+	_line(img, 4, 9, 11, 9, C_T_WOOD_DARK)
+	_line(img, 7, 6, 7, 12, C_T_WOOD_DARK)
+	_rect(img, 15, 8, 6, 6, C_T_OUTLINE)
+	_rect(img, 16, 9, 4, 4, C_T_BLUE_DARK)
+	_rect(img, 17, 10, 2, 2, C_T_GOLD)
+	_line(img, 14, 4, 21, 7, C_T_BLUE)
+	_line(img, 14, 5, 21, 8, C_T_BLUE_DARK)
+	return img
+
+func _tower_sprite_note_scroll() -> Image:
+	var img := _new_image(16, 16)
+	_rect(img, 2, 14, 12, 2, Color(0.05, 0.06, 0.1, 0.45))
+	_rect(img, 3, 3, 10, 11, C_T_OUTLINE)
+	_rect(img, 4, 4, 8, 9, C_T_CLOTH)
+	_rect(img, 4, 4, 8, 2, C_T_CLOTH_DARK)
+	for yy in range(7, 12, 2):
+		_line(img, 5, yy, 10, yy, C_T_STONE_DARK)
+	_px(img, 11, 4, C_T_GOLD)
+	return img
+
+func _tower_sprite_rubble() -> Image:
+	var img := _new_image(16, 16)
+	_rect(img, 2, 13, 12, 2, Color(0.05, 0.06, 0.1, 0.4))
+	_disc(img, 6, 10, 4, C_T_OUTLINE)
+	_disc(img, 6, 10, 3, C_T_STONE)
+	_disc(img, 12, 11, 3, C_T_OUTLINE)
+	_disc(img, 12, 11, 2, C_T_STONE_DARK)
+	_disc(img, 9, 7, 2, C_T_WALL)
+	_px(img, 5, 8, C_T_STONE_LIGHT)
+	_px(img, 10, 6, C_T_MOSS)
+	return img
+
+func _tower_sprite_pillar() -> Image:
+	var img := _new_image(16, 48)
+	_rect(img, 1, 46, 14, 2, Color(0.05, 0.06, 0.1, 0.4))
+	_rect(img, 1, 4, 14, 4, C_T_OUTLINE)
+	_rect(img, 2, 5, 12, 2, C_T_WALL_TOP)
+	_rect(img, 3, 8, 10, 36, C_T_OUTLINE)
+	_rect(img, 4, 8, 8, 35, C_T_STONE)
+	_rect(img, 5, 8, 2, 35, C_T_STONE_LIGHT)
+	_rect(img, 10, 8, 2, 35, C_T_STONE_DARK)
+	_rect(img, 2, 41, 12, 5, C_T_OUTLINE)
+	_rect(img, 3, 42, 10, 3, C_T_WALL)
+	_px(img, 6, 16, C_T_MOSS)
+	_px(img, 5, 17, C_T_MOSS_DARK)
+	_px(img, 7, 28, C_T_MOSS)
+	_line(img, 1, 14, 14, 14, C_T_WALL_DARK)
+	return img
+
+func _creature_base_shadow(img: Image, y: int = 45) -> void:
+	for yy in range(y, y + 3):
+		for xx in range(10, 38):
+			if (xx - 24) * (xx - 24) + (yy - (y + 1)) * (yy - (y + 1)) * 4 < 150:
+				_px(img, xx, yy, Color(0.04, 0.05, 0.08, 0.45))
+
+func _creature_sentinel_sprite() -> Image:
+	var img := _new_image(48, 48)
+	_creature_base_shadow(img)
+	# Ноги-тумбы.
+	_rect(img, 16, 34, 6, 11, C_T_OUTLINE)
+	_rect(img, 17, 35, 4, 9, C_T_STONE)
+	_rect(img, 26, 34, 6, 11, C_T_OUTLINE)
+	_rect(img, 27, 35, 4, 9, C_T_STONE)
+	# Корпус-голем.
+	_rect(img, 14, 18, 20, 18, C_T_OUTLINE)
+	_rect(img, 15, 19, 18, 16, C_T_FLOOR_DARK)
+	_rect(img, 15, 19, 4, 16, C_T_STONE)
+	_rect(img, 29, 20, 4, 14, C_T_WALL_DARK)
+	_rect(img, 20, 24, 8, 6, C_T_STONE_DARK)
+	_rect(img, 22, 26, 4, 2, C_T_RUNE)
+	_px(img, 21, 25, C_T_RUNE)
+	_px(img, 26, 28, C_T_RUNE)
+	# Плечи и руки.
+	_rect(img, 8, 20, 7, 10, C_T_OUTLINE)
+	_rect(img, 9, 21, 5, 8, C_T_STONE)
+	_rect(img, 33, 20, 7, 10, C_T_OUTLINE)
+	_rect(img, 34, 21, 5, 8, C_T_STONE_DARK)
+	_px(img, 11, 22, C_T_STONE_LIGHT)
+	# Голова.
+	_rect(img, 17, 8, 14, 11, C_T_OUTLINE)
+	_rect(img, 18, 9, 12, 9, C_T_STONE)
+	_rect(img, 18, 9, 12, 3, C_T_WALL)
+	_rect(img, 20, 13, 3, 2, C_T_RUNE)
+	_rect(img, 25, 13, 3, 2, C_T_RUNE)
+	_px(img, 21, 13, C_T_CRYSTAL_LIGHT)
+	_px(img, 26, 13, C_T_CRYSTAL_LIGHT)
+	_px(img, 24, 19, C_T_OUTLINE)
+	return img
+
+func _creature_automaton_sprite() -> Image:
+	var img := _new_image(48, 48)
+	_creature_base_shadow(img)
+	# Массивные ноги.
+	_rect(img, 12, 34, 9, 11, C_T_OUTLINE)
+	_rect(img, 13, 35, 7, 9, C_T_WALL)
+	_rect(img, 27, 34, 9, 11, C_T_OUTLINE)
+	_rect(img, 28, 35, 7, 9, C_T_WALL)
+	# Массивный корпус.
+	_rect(img, 10, 16, 28, 20, C_T_OUTLINE)
+	_rect(img, 11, 17, 26, 18, C_T_STONE)
+	_rect(img, 11, 17, 6, 18, C_T_STONE_LIGHT)
+	_rect(img, 31, 18, 6, 16, C_T_STONE_DARK)
+	_disc(img, 24, 26, 5, C_T_STONE_DARK)
+	_disc(img, 24, 26, 3, C_T_GOLD_DARK)
+	_rect(img, 23, 24, 2, 4, C_T_GOLD)
+	_rect(img, 21, 26, 6, 2, C_T_GOLD)
+	# Кулаки.
+	_rect(img, 4, 22, 8, 12, C_T_OUTLINE)
+	_rect(img, 5, 23, 6, 10, C_T_WALL)
+	_rect(img, 36, 22, 8, 12, C_T_OUTLINE)
+	_rect(img, 37, 23, 6, 10, C_T_WALL)
+	_px(img, 7, 26, C_T_STONE_LIGHT)
+	_px(img, 39, 26, C_T_STONE_LIGHT)
+	# Голова-блок с руной.
+	_rect(img, 16, 5, 16, 12, C_T_OUTLINE)
+	_rect(img, 17, 6, 14, 10, C_T_WALL)
+	_rect(img, 17, 6, 14, 3, C_T_WALL_TOP)
+	_rect(img, 21, 10, 6, 4, C_T_STONE_DARK)
+	_px(img, 22, 11, C_T_TORCH_CORE)
+	_px(img, 25, 11, C_T_TORCH_CORE)
+	_px(img, 23, 12, C_T_TORCH_MID)
+	_px(img, 24, 12, C_T_TORCH_MID)
+	# Трещины и мох.
+	_line(img, 15, 20, 18, 24, C_T_CRACK)
+	_px(img, 28, 17, C_T_MOSS)
+	_px(img, 29, 18, C_T_MOSS_DARK)
+	return img
+
+func _creature_keeper_sprite() -> Image:
+	var img := _new_image(48, 48)
+	_creature_base_shadow(img)
+	# Тёмная мантия-основа.
+	_rect(img, 14, 16, 20, 29, C_T_OUTLINE)
+	_rect(img, 15, 17, 18, 27, C_T_BLUE_DARK)
+	_rect(img, 15, 17, 5, 27, C_T_BLUE)
+	_rect(img, 29, 18, 4, 26, C_T_STONE_DARK)
+	_rect(img, 20, 18, 8, 4, C_T_OUTLINE)
+	# Золотые наплечники.
+	_rect(img, 9, 16, 8, 7, C_T_OUTLINE)
+	_rect(img, 10, 17, 6, 5, C_T_GOLD_DARK)
+	_rect(img, 10, 17, 6, 2, C_T_GOLD)
+	_rect(img, 31, 16, 8, 7, C_T_OUTLINE)
+	_rect(img, 32, 17, 6, 5, C_T_GOLD_DARK)
+	_rect(img, 32, 17, 6, 2, C_T_GOLD)
+	# Капюшон-корона и светящиеся глаза.
+	_rect(img, 16, 5, 16, 12, C_T_OUTLINE)
+	_rect(img, 17, 6, 14, 11, C_T_STONE_DARK)
+	_rect(img, 19, 9, 10, 7, C_T_ABYSS)
+	_rect(img, 20, 11, 2, 2, C_T_CRYSTAL)
+	_rect(img, 26, 11, 2, 2, C_T_CRYSTAL)
+	_px(img, 20, 11, C_T_CRYSTAL_LIGHT)
+	_px(img, 26, 11, C_T_CRYSTAL_LIGHT)
+	for i in range(3):
+		_rect(img, 19 + i * 5, 3, 2, 4, C_T_GOLD)
+	# Меч Хранителя.
+	_rect(img, 36, 10, 3, 28, C_T_OUTLINE)
+	_rect(img, 37, 11, 1, 26, C_T_BEAM)
+	_rect(img, 33, 36, 9, 3, C_T_GOLD_DARK)
+	_rect(img, 35, 35, 5, 2, C_T_GOLD)
+	_px(img, 37, 12, C_T_GOLD_LIGHT)
+	# Печать на груди.
+	_rect(img, 22, 24, 4, 4, C_T_GOLD)
+	_px(img, 23, 25, C_T_GOLD_LIGHT)
+	_px(img, 24, 26, C_T_GOLD_DARK)
+	return img
+
+# TOWER_ASSETS_END

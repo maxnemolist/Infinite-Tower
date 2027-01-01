@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "id": "object_save_crystal",
+  "type": "interactable",
+  "name": "Кристалл памяти",
+  "description": "Голубой кристалл на каменном постаменте: точка сохранения этажа.",
+  "sprite_key": "save_crystal",
+  "persistence_id": "floors/floor_001/objects/object_save_crystal",
+  "interaction": {
+    "prompt": "Коснуться Кристалла памяти",
+    "action": "rest",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["used_save_crystal"] },
+    "lines": ["Кристалл памяти холодно мерцает: здесь можно сохранить прогресс."],
+    "repeat_lines": ["Кристалл памяти ровно светится."],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null,
+    "save_point": true
+  },
+  "state": { "initial": "idle" }
+}

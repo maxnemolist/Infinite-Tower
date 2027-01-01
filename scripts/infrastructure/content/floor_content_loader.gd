@@ -24,8 +24,10 @@ const ALLOWED_ROOM_KINDS := ["open", "room", "dungeon", "treasure", "puzzle", "s
 const ALLOWED_OBJECT_TYPES := ["door", "chest", "lever", "trap", "mechanism", "breakable", "interactable", "note", "campfire", "gate"]
 const ALLOWED_OBJECT_ACTIONS := ["open", "unlock", "activate", "pickup", "read", "break", "toggle", "inspect", "rest", "talk", "enter"]
 const ALLOWED_NPC_KINDS := ["npc", "hero", "ally", "creature_talk"]
-const ALLOWED_TRIGGER_KINDS := ["encounter", "story", "secret"]
+const ALLOWED_TRIGGER_KINDS := ["encounter", "story", "secret", "trap"]
 const ALLOWED_REWARD_KINDS := ["floor_clear", "chest", "encounter", "puzzle", "secret"]
+const ALLOWED_REWARD_ITEM_CATEGORIES := ["loot", "crystal", "book", "equipment"]
+const ALLOWED_CREATURE_REF_PREFIX := "creatures/"
 const ALLOWED_EXIT_KINDS := ["zone", "door", "stairs", "portal"]
 const PLAYER_HALF_WIDTH := 6.0
 const PLAYER_COLLIDER_HEIGHT := 10.0
@@ -137,6 +139,28 @@ func _load_floor_impl(registry, floor_id: String, entity: Dictionary, check_file
 		config = entity.get("config") as Dictionary
 		if config.is_empty():
 			errors.append(_err("missing_field", "floors", floor_id, floor_file, "config", "config пуст", "Укажите config.environment_ref, tile_size и scene"))
+	# difficulty (опционально, обратно-совместимо: старые floor.json без блока допустимы).
+	var difficulty := {}
+	if entity.has("difficulty") and entity.get("difficulty") != null:
+		if typeof(entity.get("difficulty")) != TYPE_DICTIONARY:
+			errors.append(_err("bad_type", "floors", floor_id, floor_file, "difficulty", "difficulty должен быть объектом", ""))
+		else:
+			difficulty = entity.get("difficulty") as Dictionary
+			_validate_difficulty(floor_id, floor_file, difficulty, errors)
+	# links (опционально): parent/previous/next/exits.
+	var links := {}
+	if entity.has("links") and typeof(entity.get("links")) != TYPE_DICTIONARY:
+		errors.append(_err("bad_type", "floors", floor_id, floor_file, "links", "links должен быть объектом", ""))
+	elif entity.has("links"):
+		links = entity.get("links") as Dictionary
+		for link_key in ["parent_ref", "previous_ref", "next_ref"]:
+			if not links.has(link_key) or links.get(link_key) == null:
+				continue
+			var link_value: Variant = links.get(link_key)
+			if typeof(link_value) != TYPE_STRING or not _safe_rel(String(link_value)) or not String(link_value).begins_with("floors/"):
+				errors.append(_err("bad_ref", "floors", floor_id, floor_file, "links.%s" % link_key, "Некорректная ссылка локации '%s'" % str(link_value), "Формат: floors/<floor_id>"))
+			elif registry != null and not registry.has("floors", _ref_id(String(link_value))):
+				errors.append(_err("unknown_ref", "floors", floor_id, floor_file, "links.%s" % link_key, "Локация '%s' не найдена" % String(link_value), "Добавьте локацию в content/floors/index.json"))
 	var env_ref := _text(config, "environment_ref", "").strip_edges()
 	var env_model := {}
 	var env_tiles := {}
@@ -292,15 +316,13 @@ func _load_floor_impl(registry, floor_id: String, entity: Dictionary, check_file
 			elif not to_floor_ref.is_empty():
 				if not to_floor_ref.begins_with("floors/") or not registry.has("floors", _ref_id(to_floor_ref)):
 					errors.append(_err("unknown_ref", "floors", floor_id, _room_file(base_dir, floor_id, room_id), "exits.%s.to_floor_ref" % _text(exit, "id", ""), "Переход '%s' ведёт в несуществующую локацию '%s'" % [_text(exit, "id", ""), to_floor_ref], "Создайте floor.json целевой локации"))
+				elif not to_spawn_id.is_empty() and not _cross_floor_spawn_exists(registry, base_dir, to_floor_ref, to_spawn_id, check_files):
+					errors.append(_err("unknown_spawn", "floors", floor_id, _room_file(base_dir, floor_id, room_id), "exits.%s.to_spawn_id" % _text(exit, "id", ""), "Переход '%s' ведёт на несуществующий спавн '%s' входной комнаты локации '%s'" % [_text(exit, "id", ""), to_spawn_id, to_floor_ref], "Укажите spawn_id из entry_point.room_ref целевой локации"))
 			else:
 				errors.append(_err("bad_ref", "floors", floor_id, _room_file(base_dir, floor_id, room_id), "exits.%s" % _text(exit, "id", ""), "Переход '%s' не задаёт ни to_room_ref, ни to_floor_ref" % _text(exit, "id", ""), ""))
 	# links.exits: ссылки на комнаты и (если задано) существующие локации
-	var links := {}
-	if entity.has("links") and typeof(entity.get("links")) != TYPE_DICTIONARY:
-		errors.append(_err("bad_type", "floors", floor_id, floor_file, "links", "links должен быть объектом", ""))
-	elif entity.has("links"):
-		links = entity.get("links") as Dictionary
 	var raw_links_exits: Variant = links.get("exits", [])
+	var seen_link_exit_ids := {}
 	if typeof(raw_links_exits) != TYPE_ARRAY:
 		errors.append(_err("bad_type", "floors", floor_id, floor_file, "links.exits", "links.exits должен быть массивом", ""))
 	else:
@@ -313,6 +335,9 @@ func _load_floor_impl(registry, floor_id: String, entity: Dictionary, check_file
 			var link_room := _text(link, "room_ref", "").strip_edges()
 			if link_id.is_empty():
 				errors.append(_err("missing_field", "floors", floor_id, floor_file, "links.exits", "У выхода links.exits нет id", ""))
+			elif seen_link_exit_ids.has(link_id):
+				errors.append(_err("duplicate_id", "floors", floor_id, floor_file, "links.exits", "Выход links.exits '%s' указан дважды" % link_id, ""))
+			seen_link_exit_ids[link_id] = true
 			if link_room.is_empty() or not room_refs.has(link_room):
 				errors.append(_err("unknown_ref", "floors", floor_id, floor_file, "links.exits.%s.room_ref" % link_id, "Выход '%s' ссылается на несуществующую комнату '%s'" % [link_id, link_room], ""))
 			var link_to_floor := _text(link, "to_floor_ref", "").strip_edges()
@@ -323,6 +348,50 @@ func _load_floor_impl(registry, floor_id: String, entity: Dictionary, check_file
 		_load_encounter(base_dir, floor_id, String(raw_ref), encounter_models, errors, check_files)
 	for raw_ref in floor_rewards:
 		_load_reward(base_dir, floor_id, String(raw_ref), reward_models, errors, check_files)
+	# Этап 2B: перекрёстные проверки членства ссылок (награды в floor.rewards,
+	# travel_to в индексе floors, существа/варианты встреч — в индексе creatures).
+	var reward_ref_set := {}
+	for raw_reward_ref in floor_rewards:
+		reward_ref_set[String(raw_reward_ref)] = true
+	for raw_obj_id in object_models.keys():
+		var obj_model: Dictionary = object_models[raw_obj_id]
+		var obj_inter: Dictionary = obj_model.get("interaction", {})
+		var obj_reward := String(obj_inter.get("reward_ref", "")).strip_edges()
+		if not obj_reward.is_empty() and not reward_ref_set.has(obj_reward):
+			if not check_files or FileAccess.file_exists(base_dir.path_join(obj_reward + ".json")):
+				errors.append(_err("unknown_ref", "floors", floor_id, base_dir.path_join("floors").path_join(floor_id).path_join("objects").path_join(String(raw_obj_id) + ".json"), "interaction.grants.reward_ref", "Награда '%s' не указана в floor.rewards этажа '%s'" % [obj_reward, floor_id], "Добавьте ссылку в floor.json → rewards"))
+		var obj_travel := String(obj_inter.get("travel_to", "")).strip_edges()
+		if not obj_travel.is_empty() and registry != null and registry.has_method("has"):
+			var travel_floor_id := _ref_id(obj_travel)
+			if not travel_floor_id.is_empty() and not registry.has("floors", travel_floor_id):
+				errors.append(_err("unknown_ref", "floors", floor_id, base_dir.path_join("floors").path_join(floor_id).path_join("objects").path_join(String(raw_obj_id) + ".json"), "interaction.travel_to", "Локация перехода '%s' не найдена в индексе floors" % obj_travel, "Добавьте локацию в content/floors/index.json"))
+	for raw_enc_id in encounter_models.keys():
+		var enc_model: Dictionary = encounter_models[raw_enc_id]
+		var enc_file := base_dir.path_join("floors").path_join(floor_id).path_join("encounters").path_join(String(raw_enc_id) + ".json")
+		var enc_victory: Dictionary = enc_model.get("on_victory", {}) if typeof(enc_model.get("on_victory", null)) == TYPE_DICTIONARY else {}
+		var enc_reward := String(enc_victory.get("reward_ref", "")).strip_edges()
+		if not enc_reward.is_empty() and not reward_ref_set.has(enc_reward):
+			if not check_files or FileAccess.file_exists(base_dir.path_join(enc_reward + ".json")):
+				errors.append(_err("unknown_ref", "floors", floor_id, enc_file, "on_victory.reward_ref", "Награда '%s' не указана в floor.rewards этажа '%s'" % [enc_reward, floor_id], "Добавьте ссылку в floor.json → rewards"))
+		for wave_index in range((enc_model.get("waves", []) as Array).size()):
+			var raw_wave: Variant = (enc_model.get("waves", []) as Array)[wave_index]
+			if typeof(raw_wave) != TYPE_DICTIONARY:
+				continue
+			var entries: Variant = (raw_wave as Dictionary).get("entries", [])
+			if typeof(entries) != TYPE_ARRAY:
+				continue
+			for entry_index in range((entries as Array).size()):
+				var raw_entry: Variant = (entries as Array)[entry_index]
+				if typeof(raw_entry) != TYPE_DICTIONARY:
+					continue
+				var creature_ref := String((raw_entry as Dictionary).get("creature_ref", "")).strip_edges()
+				if creature_ref.is_empty() or not creature_ref.begins_with(ALLOWED_CREATURE_REF_PREFIX) or not _safe_rel(creature_ref):
+					continue
+				var creature_exists := not check_files or FileAccess.file_exists(base_dir.path_join(creature_ref).path_join("creature.json"))
+				if creature_exists and registry != null and registry.has_method("has"):
+					var creature_id := _ref_id(creature_ref)
+					if not registry.has("creatures", creature_id):
+						errors.append(_err("unknown_ref", "floors", floor_id, enc_file, "waves[%d].entries[%d].creature_ref" % [wave_index, entry_index], "Существо '%s' отсутствует в индексе creatures" % creature_ref, "Добавьте запись в content/creatures/index.json"))
 	if not errors.is_empty():
 		return {"ok": false, "errors": errors, "model": {}}
 	# room_order — в порядке floor.rooms
@@ -340,6 +409,8 @@ func _load_floor_impl(registry, floor_id: String, entity: Dictionary, check_file
 		"tile_size": TILE_SIZE,
 		"environment": env_model,
 		"scene_path": scene_path,
+		"difficulty": difficulty.duplicate(true),
+		"links": links.duplicate(true),
 		"rooms": room_models,
 		"room_order": room_order,
 		"room_refs": room_refs,
@@ -354,6 +425,73 @@ func _load_floor_impl(registry, floor_id: String, entity: Dictionary, check_file
 		"rewards": reward_models,
 	}
 	return {"ok": true, "errors": [], "model": model}
+
+## Проверяет, что spawn_id существует в entry-комнате целевой локации (для to_floor_ref).
+func _cross_floor_spawn_exists(registry, base_dir: String, floor_ref: String, spawn_id: String, check_files: bool) -> bool:
+	if not check_files:
+		return true
+	var target_floor_id := _ref_id(floor_ref)
+	if target_floor_id.is_empty() or registry == null or not registry.has("floors", target_floor_id):
+		return true
+	var target_entity: Dictionary = registry.get_entity("floors", target_floor_id)
+	if target_entity.is_empty():
+		return true
+	var entry: Dictionary = _dict(target_entity.get("entry_point", null))
+	var room_ref := _text(entry, "room_ref", "").strip_edges()
+	if room_ref.is_empty() or not _safe_rel(room_ref):
+		return true
+	var room_file := base_dir.path_join(room_ref + ".json")
+	if not FileAccess.file_exists(room_file):
+		return true
+	var read := _read_json(room_file)
+	if not bool(read["ok"]) or typeof(read["data"]) != TYPE_DICTIONARY:
+		return true
+	var raw_spawns: Variant = (read["data"] as Dictionary).get("spawns", [])
+	if typeof(raw_spawns) != TYPE_ARRAY:
+		return false
+	for raw_spawn in (raw_spawns as Array):
+		if typeof(raw_spawn) == TYPE_DICTIONARY and String((raw_spawn as Dictionary).get("id", "")).strip_edges() == spawn_id:
+			return true
+	return false
+
+func _creature_has_variant(base_dir: String, creature_ref: String, variant_id: String) -> bool:
+	var creature_read := _read_json(base_dir.path_join(creature_ref).path_join("creature.json"))
+	if not bool(creature_read["ok"]) or typeof(creature_read["data"]) != TYPE_DICTIONARY:
+		return false
+	var raw_variants: Variant = (creature_read["data"] as Dictionary).get("variants", [])
+	if typeof(raw_variants) != TYPE_ARRAY:
+		return false
+	for raw_variant in (raw_variants as Array):
+		if typeof(raw_variant) == TYPE_DICTIONARY and String((raw_variant as Dictionary).get("id", "")) == variant_id:
+			return true
+	return false
+
+func _validate_difficulty(floor_id: String, floor_file: String, difficulty: Dictionary, errors: Array) -> void:
+	if difficulty.has("tier"):
+		if not _is_number_value(difficulty.get("tier")):
+			errors.append(_err("bad_type", "floors", floor_id, floor_file, "difficulty.tier", "tier должен быть числом", ""))
+		elif _num(difficulty.get("tier"), -1.0) < 0.0 or _num(difficulty.get("tier"), -1.0) > 9.0:
+			errors.append(_err("bad_value", "floors", floor_id, floor_file, "difficulty.tier", "tier должен быть в диапазоне 0..9", ""))
+	if difficulty.has("level_hint"):
+		var hint: Variant = difficulty.get("level_hint")
+		if typeof(hint) != TYPE_ARRAY or (hint as Array).size() != 2:
+			errors.append(_err("bad_value", "floors", floor_id, floor_file, "difficulty.level_hint", "level_hint должен быть массивом из двух чисел [min, max]", ""))
+		else:
+			for i in range(2):
+				var value: Variant = (hint as Array)[i]
+				if not _is_number_value(value) or _num(value, 0.0) < 1.0 or _num(value, 0.0) > 99.0:
+					errors.append(_err("bad_value", "floors", floor_id, floor_file, "difficulty.level_hint[%d]" % i, "Уровень в level_hint должен быть числом 1..99", ""))
+			if (hint as Array).size() == 2 and typeof((hint as Array)[0]) in [TYPE_INT, TYPE_FLOAT] and typeof((hint as Array)[1]) in [TYPE_INT, TYPE_FLOAT] and _num((hint as Array)[0], 0.0) > _num((hint as Array)[1], 0.0):
+				errors.append(_err("bad_value", "floors", floor_id, floor_file, "difficulty.level_hint", "level_hint[0] не может быть больше level_hint[1]", ""))
+	for size_key in ["party_size_min", "party_size_max"]:
+		if difficulty.has(size_key):
+			if not _is_number_value(difficulty.get(size_key)):
+				errors.append(_err("bad_type", "floors", floor_id, floor_file, "difficulty.%s" % size_key, "%s должен быть числом" % size_key, ""))
+			elif _num(difficulty.get(size_key), 0.0) < 1.0 or _num(difficulty.get(size_key), 0.0) > 5.0:
+				errors.append(_err("bad_value", "floors", floor_id, floor_file, "difficulty.%s" % size_key, "%s должен быть в диапазоне 1..5" % size_key, ""))
+	for raw_key in difficulty.keys():
+		if not ["tier", "level_hint", "party_size_min", "party_size_max"].has(String(raw_key)):
+			errors.append(_err("unsupported_field", "floors", floor_id, floor_file, "difficulty.%s" % String(raw_key), "Неподдерживаемое поле difficulty.%s" % String(raw_key), ""))
 
 func _validate_map(registry, floor_id: String, floor_file: String, map_file: String, map_data: Dictionary, env_ref: String, errors: Array) -> void:
 	_check_schema(map_data, "floors", floor_id, map_file, errors)
@@ -620,6 +758,7 @@ func _validate_and_build_room(registry, base_dir: String, floor_id: String, room
 		room_npcs.append(item)
 	# Триггеры комнаты
 	var triggers: Array = []
+	var seen_trigger_ids := {}
 	var raw_triggers: Variant = room_raw.get("triggers", [])
 	if typeof(raw_triggers) != TYPE_ARRAY:
 		errors.append(_err("bad_type", "floors", floor_id, room_file, "triggers", "triggers должен быть массивом", ""))
@@ -634,19 +773,66 @@ func _validate_and_build_room(registry, base_dir: String, floor_id: String, room
 			if not _is_slug(trigger_id):
 				errors.append(_err("bad_id", "floors", floor_id, room_file, "triggers[%d].id" % index, "Некорректный id триггера '%s'" % trigger_id, ""))
 				continue
+			if seen_trigger_ids.has(trigger_id):
+				errors.append(_err("duplicate_id", "floors", floor_id, room_file, "triggers[%d].id" % index, "Дублирующийся id триггера '%s'" % trigger_id, ""))
+				continue
+			seen_trigger_ids[trigger_id] = true
 			var trigger_kind := _text(trigger, "kind", "").strip_edges()
 			if not ALLOWED_TRIGGER_KINDS.has(trigger_kind):
 				errors.append(_err("bad_type", "floors", floor_id, room_file, "triggers[%d].kind" % index, "Недопустимый kind триггера '%s'" % trigger_kind, ""))
 				continue
+			if trigger.has("once") and typeof(trigger.get("once")) != TYPE_BOOL:
+				errors.append(_err("bad_type", "floors", floor_id, room_file, "triggers[%d].once" % index, "once должен быть bool", ""))
 			var trigger_rect := _parse_rect_px(trigger.get("rect", null), bounds_px, "triggers[%d].rect" % index, floor_id, room_file, errors)
 			var trigger_ref := _text(trigger, "ref", "").strip_edges()
-			if trigger_kind == "encounter" and trigger_ref.is_empty():
-				errors.append(_err("missing_field", "floors", floor_id, room_file, "triggers[%d].ref" % index, "Триггер встречи должен ссылаться на encounters/<id>", ""))
-			if not trigger_ref.is_empty() and trigger_ref.begins_with("floors/%s/encounters/" % floor_id):
-				_load_encounter(base_dir, floor_id, trigger_ref, encounter_models, errors, check_files)
-			triggers.append({"id": trigger_id, "kind": trigger_kind, "rect": trigger_rect, "ref": trigger_ref, "once": bool(trigger.get("once", true))})
+			var trigger_field := "triggers[%d]" % index
+			if trigger_kind == "encounter":
+				if trigger_ref.is_empty():
+					errors.append(_err("missing_field", "floors", floor_id, room_file, "%s.ref" % trigger_field, "Триггер встречи должен ссылаться на encounters/<id>", ""))
+				elif not trigger_ref.begins_with("floors/%s/encounters/" % floor_id) or not _safe_rel(trigger_ref):
+					errors.append(_err("bad_ref", "floors", floor_id, room_file, "%s.ref" % trigger_field, "Некорректная ссылка встречи '%s'" % trigger_ref, "Формат: floors/%s/encounters/<id>" % floor_id))
+				else:
+					_load_encounter(base_dir, floor_id, trigger_ref, encounter_models, errors, check_files)
+			elif trigger_kind == "trap" and not trigger_ref.is_empty():
+				if not trigger_ref.begins_with("floors/%s/objects/" % floor_id) or not _safe_rel(trigger_ref):
+					errors.append(_err("bad_ref", "floors", floor_id, room_file, "%s.ref" % trigger_field, "Некорректная ссылка объекта ловушки '%s'" % trigger_ref, "Формат: floors/%s/objects/<id>" % floor_id))
+				elif check_files:
+					var trap_obj_file := base_dir.path_join(trigger_ref + ".json")
+					if not FileAccess.file_exists(trap_obj_file):
+						errors.append(_err("file_not_found", "floors", floor_id, room_file, "%s.ref" % trigger_field, "Объект ловушки не найден: %s" % trigger_ref, ""))
+					else:
+						var trap_read := _read_json(trap_obj_file)
+						if not bool(trap_read["ok"]) or typeof(trap_read["data"]) != TYPE_DICTIONARY:
+							errors.append(_err(String(trap_read["code"]), "floors", floor_id, trap_obj_file, "", String(trap_read["message"]), ""))
+						elif _text(trap_read["data"] as Dictionary, "type", "") != "trap":
+							errors.append(_err("bad_ref", "floors", floor_id, room_file, "%s.ref" % trigger_field, "Триггер ловушки ссылается на объект '%s' с type != trap" % trigger_ref, "Используйте объект type: trap"))
+			elif not trigger_ref.is_empty() and not _safe_rel(trigger_ref):
+				errors.append(_err("bad_ref", "floors", floor_id, room_file, "%s.ref" % trigger_field, "Некорректная ссылка триггера '%s'" % trigger_ref, ""))
+			var trigger_grants := _typed_object_field(trigger, "grants", "%s.grants" % trigger_field, floor_id, room_file, errors, trigger_id)
+			var trigger_grants_flags := _validated_string_array(trigger_grants, "flags", "%s.grants.flags" % trigger_field, floor_id, room_file, errors)
+			for raw_gkey in trigger_grants.keys():
+				if String(raw_gkey) != "flags":
+					errors.append(_err("unsupported_field", "floors", floor_id, room_file, "%s.grants.%s" % [trigger_field, String(raw_gkey)], "Триггер поддерживает только grants.flags", ""))
+			var trigger_skip_flags := _validated_string_array(trigger, "skip_if_flags", "%s.skip_if_flags" % trigger_field, floor_id, room_file, errors)
+			var trigger_message := ""
+			if trigger.has("message") and trigger.get("message") != null:
+				if typeof(trigger.get("message")) != TYPE_STRING:
+					errors.append(_err("bad_type", "floors", floor_id, room_file, "%s.message" % trigger_field, "message триггера должен быть строкой", ""))
+				else:
+					trigger_message = String(trigger.get("message")).strip_edges()
+			triggers.append({
+				"id": trigger_id,
+				"kind": trigger_kind,
+				"rect": trigger_rect,
+				"ref": trigger_ref,
+				"once": bool(trigger.get("once", true)),
+				"message": trigger_message,
+				"grants_flags": trigger_grants_flags,
+				"skip_if_flags": trigger_skip_flags,
+			})
 	# Переходы (exits)
 	var exits: Array = []
+	var seen_exit_ids := {}
 	var raw_exits: Variant = room_raw.get("exits", [])
 	if typeof(raw_exits) != TYPE_ARRAY:
 		errors.append(_err("bad_type", "floors", floor_id, room_file, "exits", "exits должен быть массивом", ""))
@@ -662,6 +848,10 @@ func _validate_and_build_room(registry, base_dir: String, floor_id: String, room
 			if not _is_slug(exit_id):
 				errors.append(_err("bad_id", "floors", floor_id, room_file, "%s.id" % field, "Некорректный id перехода '%s'" % exit_id, ""))
 				continue
+			if seen_exit_ids.has(exit_id):
+				errors.append(_err("duplicate_id", "floors", floor_id, room_file, "%s.id" % field, "Дублирующийся id перехода '%s'" % exit_id, ""))
+				continue
+			seen_exit_ids[exit_id] = true
 			var exit_kind := _text(exit, "kind", "zone").strip_edges()
 			if not ALLOWED_EXIT_KINDS.has(exit_kind):
 				errors.append(_err("bad_type", "floors", floor_id, room_file, "%s.kind" % field, "Недопустимый kind перехода '%s'" % exit_kind, ""))
@@ -904,11 +1094,45 @@ func _validate_interaction(base_dir: String, raw: Dictionary, _section: String, 
 	if not single_flag.is_empty() and not requires_flags.has(single_flag):
 		requires_flags.append(single_flag)
 	var grants := _typed_object_field(interaction, "grants", "interaction.grants", floor_id, file, errors, entity_id)
-	if not grants.is_empty():
-		for raw_key in grants.keys():
-			if not ["flags"].has(String(raw_key)):
-				errors.append(_err("unsupported_field", "floors", floor_id, file, "interaction.grants.%s" % String(raw_key), "Неподдерживаемая награда '%s' (доступны flags; reward_ref — этап 4)" % String(raw_key), ""))
 	var grant_flags := _validated_string_array(grants, "flags", "interaction.grants.flags", floor_id, file, errors)
+	var reward_ref := ""
+	if grants.has("reward_ref") and grants.get("reward_ref") != null:
+		if typeof(grants.get("reward_ref")) != TYPE_STRING:
+			errors.append(_err("bad_type", "floors", floor_id, file, "interaction.grants.reward_ref", "reward_ref должен быть строкой или null", ""))
+		else:
+			reward_ref = String(grants.get("reward_ref")).strip_edges()
+			if not reward_ref.is_empty():
+				if not _safe_rel(reward_ref) or not reward_ref.begins_with("floors/%s/rewards/" % floor_id):
+					errors.append(_err("bad_ref", "floors", floor_id, file, "interaction.grants.reward_ref", "Некорректная ссылка награды '%s'" % reward_ref, "Формат: floors/%s/rewards/<id>" % floor_id))
+					reward_ref = ""
+				elif check_files and not FileAccess.file_exists(base_dir.path_join(reward_ref + ".json")):
+					errors.append(_err("file_not_found", "floors", floor_id, file, "interaction.grants.reward_ref", "Файл награды не найден: %s" % reward_ref, "Создайте rewards/<id>.json"))
+	var grant_keys: Array = grants.keys()
+	for raw_key in grant_keys:
+		var gkey := String(raw_key)
+		if not ["flags", "reward_ref"].has(gkey):
+			errors.append(_err("unsupported_field", "floors", floor_id, file, "interaction.grants.%s" % gkey, "Неподдерживаемая награда '%s' (доступны flags и reward_ref)" % gkey, ""))
+	# travel_to (опционально): переход на другую локацию при взаимодействии (Врата и т.п.).
+	var travel_to := ""
+	if interaction.has("travel_to") and interaction.get("travel_to") != null:
+		if typeof(interaction.get("travel_to")) != TYPE_STRING:
+			errors.append(_err("bad_type", "floors", floor_id, file, "interaction.travel_to", "travel_to должен быть строкой или null", ""))
+		else:
+			travel_to = String(interaction.get("travel_to")).strip_edges()
+			if not travel_to.is_empty():
+				var travel_parts := travel_to.split("/", true)
+				if not _safe_rel(travel_to) or travel_parts.size() != 2 or String(travel_parts[0]) != "floors" or not _is_slug(String(travel_parts[1])):
+					errors.append(_err("bad_ref", "floors", floor_id, file, "interaction.travel_to", "Некорректная ссылка перехода '%s'" % travel_to, "Формат: floors/<floor_id>"))
+					travel_to = ""
+				elif check_files and not FileAccess.file_exists(base_dir.path_join(travel_to).path_join("floor.json")):
+					errors.append(_err("file_not_found", "floors", floor_id, file, "interaction.travel_to", "Целевая локация '%s' не найдена" % travel_to, "Создайте floors/<floor_id>/floor.json"))
+	# save_point (опционально): взаимодействие — точка сохранения.
+	var save_point := false
+	if interaction.has("save_point"):
+		if typeof(interaction.get("save_point")) != TYPE_BOOL:
+			errors.append(_err("bad_type", "floors", floor_id, file, "interaction.save_point", "save_point должен быть bool", ""))
+		else:
+			save_point = bool(interaction.get("save_point"))
 	var lines: Array = []
 	if not interaction.has("lines") or interaction.get("lines") == null:
 		errors.append(_err("missing_field", "floors", floor_id, file, "interaction.lines", "Для '%s' не заданы реплики-заглушки (lines)" % entity_id, "Добавьте хотя бы одну строку"))
@@ -949,6 +1173,9 @@ func _validate_interaction(base_dir: String, raw: Dictionary, _section: String, 
 		"requires_flags": requires_flags,
 		"consumes": bool(interaction.get("consumes", false)),
 		"grants_flags": grant_flags,
+		"reward_ref": reward_ref,
+		"travel_to": travel_to,
+		"save_point": save_point,
 		"lines": lines,
 		"repeat_lines": repeat_lines,
 		"opens_room_ref": opens_room_ref,
@@ -987,13 +1214,86 @@ func _load_encounter(base_dir: String, floor_id: String, ref: String, models: Di
 				continue
 			for e_index in range((entries as Array).size()):
 				var entry: Variant = (entries as Array)[e_index]
-				if typeof(entry) != TYPE_DICTIONARY or String((entry as Dictionary).get("creature_ref", "")).strip_edges().is_empty():
-					errors.append(_err("missing_field", "floors", floor_id, file, "waves[%d].entries[%d].creature_ref" % [index, e_index], "У противника не указан creature_ref", "Формат: creatures/<creature_id> (этап 2B/4)"))
+				var entry_field := "waves[%d].entries[%d]" % [index, e_index]
+				if typeof(entry) != TYPE_DICTIONARY:
+					errors.append(_err("bad_type", "floors", floor_id, file, entry_field, "Противник встречи должен быть объектом", ""))
+					continue
+				var entry_dict: Dictionary = entry
+				var creature_ref := _text(entry_dict, "creature_ref", "").strip_edges()
+				if creature_ref.is_empty():
+					errors.append(_err("missing_field", "floors", floor_id, file, "%s.creature_ref" % entry_field, "У противника не указан creature_ref", "Формат: creatures/<creature_id> (этап 2B/4)"))
+				elif not creature_ref.begins_with(ALLOWED_CREATURE_REF_PREFIX) or not _safe_rel(creature_ref):
+					errors.append(_err("bad_ref", "floors", floor_id, file, "%s.creature_ref" % entry_field, "Некорректная ссылка существа '%s'" % creature_ref, "Формат: creatures/<creature_id>"))
+				elif check_files and not FileAccess.file_exists(base_dir.path_join(creature_ref).path_join("creature.json")):
+					errors.append(_err("unknown_ref", "floors", floor_id, file, "%s.creature_ref" % entry_field, "Существо '%s' не найдено в content/creatures/" % creature_ref, "Добавьте content/creatures/<id>/creature.json"))
+				if entry_dict.has("count") and (not _is_number_value(entry_dict.get("count"))):
+					errors.append(_err("bad_type", "floors", floor_id, file, "%s.count" % entry_field, "count должен быть числом", ""))
+				elif entry_dict.has("count"):
+					var count_value := int(_num(entry_dict.get("count"), 0.0))
+					if count_value < 1 or count_value > 12:
+						errors.append(_err("bad_value", "floors", floor_id, file, "%s.count" % entry_field, "count должен быть в диапазоне 1..12", ""))
+				var entry_variant := ""
+				if entry_dict.has("variant") and entry_dict.get("variant") != null:
+					if typeof(entry_dict.get("variant")) != TYPE_STRING or String(entry_dict.get("variant")).strip_edges().is_empty():
+						errors.append(_err("bad_value", "floors", floor_id, file, "%s.variant" % entry_field, "variant должен быть непустой строкой", ""))
+					else:
+						entry_variant = String(entry_dict.get("variant")).strip_edges()
+						if creature_ref.begins_with(ALLOWED_CREATURE_REF_PREFIX) and _safe_rel(creature_ref) and check_files and FileAccess.file_exists(base_dir.path_join(creature_ref).path_join("creature.json")):
+							if not _creature_has_variant(base_dir, creature_ref, entry_variant):
+								errors.append(_err("unknown_ref", "floors", floor_id, file, "%s.variant" % entry_field, "Вариант '%s' не найден у существа '%s'" % [entry_variant, creature_ref], "Добавьте вариант в variants[] существа"))
+				if entry_dict.has("level") and not _is_number_value(entry_dict.get("level")):
+					errors.append(_err("bad_type", "floors", floor_id, file, "%s.level" % entry_field, "level должен быть числом", ""))
+				elif entry_dict.has("level"):
+					var entry_level := int(_num(entry_dict.get("level"), 0.0))
+					if entry_level < 1 or entry_level > 99:
+						errors.append(_err("bad_value", "floors", floor_id, file, "%s.level" % entry_field, "level должен быть в диапазоне 1..99", ""))
+	if raw.has("level") and not _is_number_value(raw.get("level")):
+		errors.append(_err("bad_type", "floors", floor_id, file, "level", "level встречи должен быть числом", ""))
+	elif raw.has("level"):
+		var encounter_level := int(_num(raw.get("level"), 0.0))
+		if encounter_level < 1 or encounter_level > 99:
+			errors.append(_err("bad_value", "floors", floor_id, file, "level", "level встречи должен быть в диапазоне 1..99", ""))
+	# on_victory: последствия победы (флаги/награда/завершение этажа) — данные этапа 4.
+	var on_victory := {}
+	if raw.has("on_victory") and raw.get("on_victory") != null:
+		if typeof(raw.get("on_victory")) != TYPE_DICTIONARY:
+			errors.append(_err("bad_type", "floors", floor_id, file, "on_victory", "on_victory должен быть объектом", ""))
+		else:
+			var victory_raw: Dictionary = raw.get("on_victory") as Dictionary
+			var victory_flags := _validated_string_array(victory_raw, "flags", "on_victory.flags", floor_id, file, errors)
+			var victory_reward := ""
+			if victory_raw.has("reward_ref") and victory_raw.get("reward_ref") != null:
+				if typeof(victory_raw.get("reward_ref")) != TYPE_STRING:
+					errors.append(_err("bad_type", "floors", floor_id, file, "on_victory.reward_ref", "reward_ref должен быть строкой", ""))
+				else:
+					victory_reward = String(victory_raw.get("reward_ref")).strip_edges()
+					if not victory_reward.is_empty():
+						if not _safe_rel(victory_reward) or not victory_reward.begins_with("floors/%s/rewards/" % floor_id):
+							errors.append(_err("bad_ref", "floors", floor_id, file, "on_victory.reward_ref", "Некорректная ссылка награды '%s'" % victory_reward, "Формат: floors/%s/rewards/<id>" % floor_id))
+							victory_reward = ""
+						elif check_files and not FileAccess.file_exists(base_dir.path_join(victory_reward + ".json")):
+							errors.append(_err("file_not_found", "floors", floor_id, file, "on_victory.reward_ref", "Файл награды не найден: %s" % victory_reward, ""))
+			var victory_cleared := false
+			if victory_raw.has("floor_cleared"):
+				if typeof(victory_raw.get("floor_cleared")) != TYPE_BOOL:
+					errors.append(_err("bad_type", "floors", floor_id, file, "on_victory.floor_cleared", "floor_cleared должен быть bool", ""))
+				else:
+					victory_cleared = bool(victory_raw.get("floor_cleared"))
+			for raw_vkey in victory_raw.keys():
+				if not ["flags", "reward_ref", "floor_cleared"].has(String(raw_vkey)):
+					errors.append(_err("unsupported_field", "floors", floor_id, file, "on_victory.%s" % String(raw_vkey), "on_victory поддерживает flags, reward_ref, floor_cleared", ""))
+			on_victory = {"flags": victory_flags, "reward_ref": victory_reward, "floor_cleared": victory_cleared}
+	if raw.has("trigger") and raw.get("trigger") != null and typeof(raw.get("trigger")) != TYPE_DICTIONARY:
+		errors.append(_err("bad_type", "floors", floor_id, file, "trigger", "trigger встречи должен быть объектом", ""))
 	var model := {
 		"kind": "encounter",
 		"id": encounter_id,
 		"ref": ref,
 		"title": _text(raw, "title", ""),
+		"level": int(_num(raw.get("level", 0), 0.0)),
+		"trigger": raw.get("trigger", {}).duplicate(true) if typeof(raw.get("trigger", {})) == TYPE_DICTIONARY else {},
+		"battle": raw.get("battle", {}).duplicate(true) if typeof(raw.get("battle", {})) == TYPE_DICTIONARY else {},
+		"on_victory": on_victory,
 		"once": bool(raw.get("once", true)),
 		"waves": (waves as Array).duplicate(true) if typeof(waves) == TYPE_ARRAY else [],
 		"seed_salt": _text(raw, "seed_salt", ""),
@@ -1023,6 +1323,53 @@ func _load_reward(base_dir: String, floor_id: String, ref: String, models: Dicti
 	var entries: Variant = raw.get("entries", null)
 	if typeof(entries) != TYPE_ARRAY or (entries as Array).is_empty():
 		errors.append(_err("missing_field", "floors", floor_id, file, "entries", "Награда '%s' должна содержать непустой entries[]" % reward_id, ""))
+	else:
+		for index in range((entries as Array).size()):
+			var entry: Variant = (entries as Array)[index]
+			var field := "entries[%d]" % index
+			if typeof(entry) != TYPE_DICTIONARY:
+				errors.append(_err("bad_type", "floors", floor_id, file, field, "Элемент награды должен быть объектом", ""))
+				continue
+			var entry_dict: Dictionary = entry
+			var keys: Array = entry_dict.keys()
+			if keys.size() != 1:
+				errors.append(_err("bad_value", "floors", floor_id, file, field, "Элемент награды должен содержать ровно один ключ (gold, flag или item)", ""))
+				continue
+			var key := String(keys[0])
+			if key == "gold":
+				if not _is_number_value(entry_dict.get("gold")):
+					errors.append(_err("bad_type", "floors", floor_id, file, "%s.gold" % field, "gold должен быть числом", ""))
+				else:
+					var gold_value := _num(entry_dict.get("gold"), -1.0)
+					if gold_value < 0.0 or gold_value > 1000000.0 or float(int(gold_value)) != gold_value:
+						errors.append(_err("bad_value", "floors", floor_id, file, "%s.gold" % field, "gold должен быть целым в диапазоне 0..1000000", ""))
+			elif key == "flag":
+				if typeof(entry_dict.get("flag")) != TYPE_STRING or not _is_slug(String(entry_dict.get("flag", ""))):
+					errors.append(_err("bad_value", "floors", floor_id, file, "%s.flag" % field, "flag должен быть непустым slug [a-z0-9_]", ""))
+			elif key == "item":
+				var item: Variant = entry_dict.get("item")
+				if typeof(item) != TYPE_DICTIONARY:
+					errors.append(_err("bad_type", "floors", floor_id, file, "%s.item" % field, "item должен быть объектом {id, name, quantity, category}", ""))
+				else:
+					var item_dict: Dictionary = item
+					var item_id := _text(item_dict, "id", "").strip_edges()
+					if not _is_slug(item_id):
+						errors.append(_err("bad_value", "floors", floor_id, file, "%s.item.id" % field, "Некорректный id предмета '%s'" % item_id, ""))
+					var item_name := _text(item_dict, "name", "").strip_edges()
+					if item_name.is_empty() or item_name.length() > 120:
+						errors.append(_err("bad_value", "floors", floor_id, file, "%s.item.name" % field, "У предмета должно быть непустое имя (до 120 символов)", ""))
+					if item_dict.has("quantity"):
+						if not _is_number_value(item_dict.get("quantity")):
+							errors.append(_err("bad_type", "floors", floor_id, file, "%s.item.quantity" % field, "quantity должен быть числом", ""))
+						else:
+							var quantity := _num(item_dict.get("quantity"), 0.0)
+							if quantity < 1.0 or quantity > 99.0 or float(int(quantity)) != quantity:
+								errors.append(_err("bad_value", "floors", floor_id, file, "%s.item.quantity" % field, "quantity должен быть целым в диапазоне 1..99", ""))
+					if item_dict.has("category") and item_dict.get("category") != null:
+						if typeof(item_dict.get("category")) != TYPE_STRING or not ALLOWED_REWARD_ITEM_CATEGORIES.has(String(item_dict.get("category"))):
+							errors.append(_err("bad_value", "floors", floor_id, file, "%s.item.category" % field, "category должен быть одним из %s" % str(ALLOWED_REWARD_ITEM_CATEGORIES), ""))
+			else:
+				errors.append(_err("unsupported_field", "floors", floor_id, file, "%s.%s" % [field, key], "Неподдерживаемый тип награды '%s' (доступны gold, flag, item)" % key, ""))
 	var model := {
 		"kind": "reward",
 		"id": reward_id,
@@ -1163,6 +1510,13 @@ func _string_array(value: Variant) -> Array:
 			if typeof(item) == TYPE_STRING and not String(item).strip_edges().is_empty():
 				result.append(String(item).strip_edges())
 	return result
+
+func _is_number_value(value: Variant) -> bool:
+	if typeof(value) == TYPE_INT:
+		return true
+	if typeof(value) == TYPE_FLOAT and is_finite(float(value)):
+		return true
+	return false
 
 func _has_number(source: Dictionary, key: String) -> bool:
 	if not source.has(key):

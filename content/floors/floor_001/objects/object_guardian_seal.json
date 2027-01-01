@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "object_guardian_seal",
+  "type": "mechanism",
+  "name": "Печать Хранителя",
+  "description": "Золотая печать в центре Зала Хранителя: активируется после победы над Хранителем и завершает этаж.",
+  "sprite_key": "guardian_seal",
+  "persistence_id": "floors/floor_001/objects/object_guardian_seal",
+  "interaction": {
+    "prompt": "Активировать Печать Хранителя",
+    "action": "activate",
+    "requires": { "flags": ["guardian_defeated"] },
+    "consumes": false,
+    "grants": {
+      "flags": ["floor_001_completed"],
+      "reward_ref": "floors/floor_001/rewards/reward_floor_clear"
+    },
+    "lines": ["Печать вспыхивает золотом: этаж признаёт вас покорителем. Путь наверх пока закрыт — Башня ждёт следующих этажей."],
+    "repeat_lines": ["Печать сияет ровным золотом."],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "dormant" }
+}

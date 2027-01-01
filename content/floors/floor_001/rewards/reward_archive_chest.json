@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "reward_archive_chest",
+  "title": "Книга первых покорителей",
+  "kind": "chest",
+  "entries": [
+    { "item": { "id": "pioneers_tome", "name": "Книга первых покорителей", "quantity": 1, "category": "book" } }
+  ],
+  "once": true,
+  "conditions": [],
+  "on_grant": { "flags": [] }
+}
