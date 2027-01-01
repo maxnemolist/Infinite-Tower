@@ -483,13 +483,16 @@ func _test_validation_asset_errors() -> void:
 		errors = _fixture_hero_errors()
 		_check(_has_code(errors, "bad_asset_size"), "assets: full_art %dx%d rejected (%s)" % [bad_size.x, bad_size.y, _codes_summary(errors)])
 		_restore("heroes/magnus/identity/full_art.png")
-	# Повреждённый PNG с валидным заголовком (подменён IHDR без пересчёта CRC): decode должна упасть.
+	# Повреждённый PNG (подменён IHDR без пересчёта CRC): декодер падает на CRC/сигнатуре —
+	# проверяется ветка invalid_png «Не удалось декодировать PNG» (ветка несовпадения
+	# decoded/IHDR в _validate_png закрыта код-ревью: валидно декодируемый PNG с иным
+	# размером, чем в IHDR, стандартным PNG-энкодером не строится).
 	var corrupt_bytes := FileAccess.get_file_as_bytes(TEST_BASE + "/heroes/magnus/identity/full_art.png")
 	if corrupt_bytes.size() > 24:
 		corrupt_bytes[19] = int(corrupt_bytes[19]) ^ 0x01
 		_write_bytes("heroes/magnus/identity/full_art.png", corrupt_bytes)
 		errors = _fixture_hero_errors()
-		_check(_has_code(errors, "invalid_png") or _has_code(errors, "bad_asset_size"), "assets: corrupt IHDR full_art rejected (%s)" % _codes_summary(errors))
+		_check(_has_code(errors, "invalid_png"), "assets: corrupt IHDR (CRC) full_art rejected (%s)" % _codes_summary(errors))
 		_restore("heroes/magnus/identity/full_art.png")
 	_check(_fixture_hero_errors().is_empty(), "assets: restored clean")
 
@@ -1000,22 +1003,38 @@ class FailingCatalogLoader:
 		return {}
 
 func _test_h2_save_meta_and_old_h1_magnus_save() -> void:
-	# H1-сейв Магнуса («человек-магус», SR, 118/26/6) читается без потерь: запись
-	# героя сохраняется как в сейве (без разрушительной миграции), а витрина
-	# строится по текущему authored-контенту H2 (гифф-паладин, SSR/5★).
+	# H1-сейв Магнуса (реальный H1-профиль: человек-магус, Орден Чароборцев, Мудрец, SR,
+	# 118/26/6, rpg/life/appearance/title) читается без потерь: запись героя сохраняется
+	# как в сейве (без разрушительной миграции), а витрина строится по текущему
+	# authored-контенту H2 (гифф-паладин, SSR/5★).
 	var save_path := TEST_DIR + "/h1_magnus_save.json"
 	_remove_tree(save_path)
 	var old_magnus := {
-		"id": "magnus", "name": "Магнус", "class": "Магус", "rarity": "SR",
+		"id": "magnus", "name": "Магнус", "title": "Хранитель обугленных страниц", "class": "Магус", "rarity": "SR",
 		"level": 1, "hp": 118, "max_hp": 118, "attack": 26, "defense": 6, "alive": true, "xp": 0,
+		"content_source": "authored",
+		"appearance": {"hair": "пепельно-серые пряди", "eyes": "янтарные", "build": "сухощавое", "feature": "ожог у брови", "height_cm": 186},
+		"life": {"personality": {"bio": "Бывший переписчик библиотеки у Подножия, потерявший архив в ночном пожаре."}},
+		"rpg": {
+			"race_id": "race_human", "class_id": "class_magus", "subclass_id": "subclass_magus_orden_charobortsev",
+			"background_id": "background_sage",
+			"ability_scores": {"STR": 13, "DEX": 14, "CON": 14, "INT": 16, "WIS": 13, "CHA": 9},
+			"skills": ["skill_arcana", "skill_history", "skill_investigation", "skill_athletics"],
+			"proficiencies": ["armor_light", "armor_medium", "shield", "weapons_simple", "weapons_martial"],
+			"known_spells": ["spell_ray_of_frost", "spell_shocking_grasp", "spell_shield", "spell_magic_missile"],
+			"abilities": ["ability_magus_arcane_strike", "ability_magus_runic_ward"],
+			"equipment": {"weapon": "item_guard_blade", "armor": "item_leather_armor", "trinket": "item_scout_lantern"},
+			"inventory": [{"item_id": "item_restoration_draught", "quantity": 2}],
+		},
 	}
 	var manager = SaveManagerScript.new(save_path)
-	_check(manager.save_game({"heroes": [old_magnus], "reserve": [], "floor": 2, "gold": 150}), "h1 save: legacy-style Magnus save written")
+	_check(manager.save_game({"heroes": [old_magnus], "reserve": [], "floor": 2, "gold": 150}), "h1 save: full legacy H1 Magnus profile save written")
 	var loaded = GameSession.new(save_path)
 	loaded.load_or_create()
 	_check(loaded.heroes.size() == 1 and String(loaded.heroes[0].get("id", "")) == "magnus", "h1 save: old Magnus record loads")
 	if loaded.heroes.size() == 1:
-		_check(String(loaded.heroes[0].get("class", "")) == "Магус" and int(loaded.heroes[0].get("max_hp", 0)) == 118, "h1 save: saved class/stats preserved without destructive migration")
+		var loaded_old: Dictionary = loaded.heroes[0]
+		_check(String(loaded_old.get("class", "")) == "Магус" and int(loaded_old.get("max_hp", 0)) == 118 and String(loaded_old.get("title", "")) == "Хранитель обугленных страниц" and String((loaded_old.get("rpg", {}) as Dictionary).get("class_id", "")) == "class_magus", "h1 save: saved class/stats/rpg preserved without destructive migration")
 	var old_view: Dictionary = loaded.get_authored_hero_view("magnus")
 	_check(bool(old_view.get("available", false)) and String(old_view.get("class", "")) == "Паладин" and String(old_view.get("rarity", "")) == "SSR" and int(old_view.get("stars", 0)) == 5, "h1 save: showcase view uses current H2 authored content (%s / %s)" % [String(old_view.get("class", "")), String(old_view.get("rarity", ""))])
 	_remove_tree(save_path)
