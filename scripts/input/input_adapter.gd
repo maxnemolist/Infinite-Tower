@@ -21,6 +21,12 @@ const CMD_PROMOTE_RESERVE := "promote_reserve"
 const CMD_DEMOTE_PARTY := "demote_party"
 const CMD_TOGGLE_HUB := "toggle_hub"
 const CMD_CLOSE_HUB := "close_hub"
+# Обыватели и ремесленники (этап 38): быстрые действия рабочей точки хаба
+# (назначить первого свободного жителя профессии / снять последнего
+# назначенного). Контекст точки — выбранная точка хаба; клавиши по умолчанию
+# не назначены.
+const CMD_HUB_CITIZEN_ASSIGN := "hub_citizen_assign"
+const CMD_HUB_CITIZEN_UNASSIGN := "hub_citizen_unassign"
 
 const DEFAULT_KEY_BINDINGS := {
 	KEY_ENTER: CMD_START_BATTLE,

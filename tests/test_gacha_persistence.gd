@@ -179,7 +179,8 @@ func _test_session_defaults_and_real_content() -> void:
 	var content: Dictionary = session.get_gacha_content()
 	_check(not content.is_empty(), "defaults: real gacha content loads")
 	var banners: Array = content.get("banners", [])
-	_check(banners.size() == 1 and String((banners[0] as Dictionary).get("id", "")) == "banner_tower_call", "defaults: real banner available")
+	_check(banners.size() == 2 and String((banners[0] as Dictionary).get("id", "")) == "banner_tower_call", "defaults: real banners available (hero + civilian)")
+	_check(banners.size() == 2 and String((banners[1] as Dictionary).get("id", "")) == "banner_foothold_call" and String((banners[1] as Dictionary).get("category", "")) == "civilian", "defaults: civilian banner available")
 	_check(session._gacha_content_error.is_empty(), "defaults: no content error")
 	# Legacy-состояние (старый сейв с 5 фиксированными героями) работает как раньше.
 	_cleanup()

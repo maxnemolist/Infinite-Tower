@@ -35,6 +35,24 @@ const ARENA_BACKGROUND_SIZE := Vector2i(720, 240)
 # интерактивных точек (место призыва, таверна, торговец, доска заказов,
 # шатёр отряда, врата Башни, переключатель хаба).
 const HUB_BACKGROUND_SIZE := Vector2i(960, 360)
+# Обыватели и ремесленники (этап 38): портреты 96×96 и спрайты для хаба 64×96
+# для 6 профессий в двух редкостях (N/R) — оригинальная процедурная графика.
+const CITIZEN_PORTRAIT_SIZE := 96
+const CITIZEN_SPRITE_SIZE := Vector2i(64, 96)
+const CITIZEN_PORTRAIT_DIR := "res://assets/generated/portraits/citizens"
+const CITIZEN_SPRITE_DIR := "res://assets/generated/hub/citizens"
+const CITIZEN_PROFESSION_IDS: Array[String] = [
+	"prof_cook", "prof_carpenter", "prof_merchant", "prof_storyteller", "prof_blacksmith", "prof_herbalist"
+]
+const CITIZEN_RARITIES: Array[String] = ["N", "R"]
+const CITIZEN_KINDS := {
+	"prof_cook": "cook",
+	"prof_carpenter": "carpenter",
+	"prof_merchant": "merchant",
+	"prof_storyteller": "storyteller",
+	"prof_blacksmith": "blacksmith",
+	"prof_herbalist": "herbalist"
+}
 
 const GENERATED_DIR := "res://assets/generated"
 const HERO_PORTRAIT_DIR := GENERATED_DIR + "/portraits/heroes"
@@ -97,6 +115,9 @@ const ICON_NAMES: Array[String] = [
 	"reprimand", "rest", "save", "floor", "gold", "guild", "party", "battle",
 	"controls", "hub", "hub_summon", "hub_tavern", "hub_merchant",
 	"hub_missions", "hub_barracks", "hub_gate",
+	"hub_kitchen", "hub_forge", "hub_workshop", "hub_infirmary",
+	"prof_cook", "prof_carpenter", "prof_merchant", "prof_storyteller",
+	"prof_blacksmith", "prof_herbalist", "summon_civilian",
 ]
 
 # --- Публичный контракт -----------------------------------------------------
@@ -170,6 +191,23 @@ static func arena_background_path() -> String:
 
 static func hub_background_path() -> String:
 	return HUB_BACKGROUND_FILE
+
+## Путь портрета обывателя: `portraits/citizens/<profession>_<rarity>.png`.
+## Неизвестная профессия/редкость → пустая строка.
+static func citizen_portrait_path(profession_id: String, rarity: String = "N") -> String:
+	var slug := safe_slug(profession_id)
+	var rarity_key := rarity.strip_edges().to_upper()
+	if slug.is_empty() or not CITIZEN_PROFESSION_IDS.has(slug) or not CITIZEN_RARITIES.has(rarity_key):
+		return ""
+	return "%s/%s_%s.png" % [CITIZEN_PORTRAIT_DIR, slug, rarity_key.to_lower()]
+
+## Путь спрайта обывателя для хаба: `hub/citizens/<profession>_<rarity>.png`.
+static func citizen_sprite_path(profession_id: String, rarity: String = "N") -> String:
+	var slug := safe_slug(profession_id)
+	var rarity_key := rarity.strip_edges().to_upper()
+	if slug.is_empty() or not CITIZEN_PROFESSION_IDS.has(slug) or not CITIZEN_RARITIES.has(rarity_key):
+		return ""
+	return "%s/%s_%s.png" % [CITIZEN_SPRITE_DIR, slug, rarity_key.to_lower()]
 
 ## Описание всех ассетов для офлайн-генератора и тестов паритета.
 static func asset_specs() -> Array[Dictionary]:
@@ -247,6 +285,22 @@ static func asset_specs() -> Array[Dictionary]:
 		"width": HUB_BACKGROUND_SIZE.x,
 		"height": HUB_BACKGROUND_SIZE.y,
 	})
+	for profession_id in CITIZEN_PROFESSION_IDS:
+		for rarity in CITIZEN_RARITIES:
+			specs.append({
+				"kind": "citizen_portrait",
+				"path": citizen_portrait_path(profession_id, rarity),
+				"params": {"profession_id": profession_id, "rarity": rarity},
+				"width": CITIZEN_PORTRAIT_SIZE,
+				"height": CITIZEN_PORTRAIT_SIZE,
+			})
+			specs.append({
+				"kind": "citizen_sprite",
+				"path": citizen_sprite_path(profession_id, rarity),
+				"params": {"profession_id": profession_id, "rarity": rarity},
+				"width": CITIZEN_SPRITE_SIZE.x,
+				"height": CITIZEN_SPRITE_SIZE.y,
+			})
 	return specs
 
 static func render_spec(spec: Dictionary) -> Image:
@@ -277,6 +331,16 @@ static func render_spec(spec: Dictionary) -> Image:
 			return arena_background()
 		"hub_background":
 			return hub_background()
+		"citizen_portrait":
+			return citizen_portrait(
+				String(params.get("profession_id", "")),
+				String(params.get("rarity", "N"))
+			)
+		"citizen_sprite":
+			return citizen_sprite(
+				String(params.get("profession_id", "")),
+				String(params.get("rarity", "N"))
+			)
 	return Image.create(1, 1, false, Image.FORMAT_RGBA8)
 
 # --- Детерминированный хэш --------------------------------------------------
@@ -1376,6 +1440,113 @@ static func icon(icon_name: String) -> Image:
 			c.rect(11, 16, 10, 12, Color("3aa8c4"))
 			c.circle(16, 21.5, 3.0, Color("d6fbff"))
 			c.line(Vector2(4, 28), Vector2(28, 28), 2.0, gold)
+		"hub_kitchen":
+			# Котёл на очаге с крышкой и паром.
+			c.ellipse(16, 21, 10.0, 6.0, Color("5b667a"))
+			c.rect(6, 17, 20, 5, Color("7d8aa0"))
+			c.ellipse(16, 17, 10.0, 2.6, Color("a9b6cc"))
+			c.rect(13.4, 13.6, 5.2, 2.4, gold)
+			c.line(Vector2(4.5, 17.5), Vector2(8, 17.5), 1.8, light)
+			c.line(Vector2(24, 17.5), Vector2(27.5, 17.5), 1.8, light)
+			c.ellipse(12, 9.5, 1.6, 2.6, Color("d9e6f7"))
+			c.ellipse(17, 7.5, 1.6, 2.8, Color("d9e6f7"))
+			c.ellipse(21.5, 10, 1.4, 2.2, Color("d9e6f7"))
+		"hub_forge":
+			# Наковальня и молот с искрами.
+			c.polygon([Vector2(4.5, 19), Vector2(27.5, 19), Vector2(23.5, 24), Vector2(18, 24), Vector2(18, 26), Vector2(22, 28.5), Vector2(10, 28.5), Vector2(14, 26), Vector2(14, 24), Vector2(8.5, 24)], Color("9fb0c9"))
+			c.rect(10, 16.5, 12, 2.4, accent)
+			c.line(Vector2(18, 4), Vector2(24, 12), 2.6, Color("8a6a4a"))
+			c.rect(14.6, 3.2, 7.2, 4.2, light)
+			c.circle(9, 12, 1.5, gold)
+			c.circle(23.5, 7, 1.2, gold)
+			c.circle(12.5, 7.5, 1.0, Color("ff9d9d"))
+		"hub_workshop":
+			# Верстак с доской, пилой и гвоздями.
+			c.rect(4, 22, 24, 3.4, Color("8a6a4a"))
+			c.rect(6, 25.4, 2.6, 4.6, Color("6b4f33"))
+			c.rect(23.4, 25.4, 2.6, 4.6, Color("6b4f33"))
+			c.rect(7, 16, 14, 4.4, Color("d9b98a"))
+			c.polygon([Vector2(16, 6), Vector2(27, 10), Vector2(26, 16.5), Vector2(15, 13)], Color("cbd6ea"))
+			for i in range(4):
+				var ty := 8.6 + float(i) * 1.7
+				c.polygon([Vector2(16.5 + float(i) * 2.2, ty), Vector2(19.5 + float(i) * 2.2, ty + 0.8), Vector2(16.5 + float(i) * 2.2, ty + 1.8)], Color("7d8aa0"))
+			c.circle(9.5, 18.2, 1.1, gold)
+			c.circle(13, 18.2, 1.1, gold)
+		"hub_infirmary":
+			# Ступка с пестиком и лист травы.
+			c.ellipse(15, 21.5, 9.5, 6.2, Color("cbd6ea"))
+			c.rect(5.5, 16.5, 19, 4.4, Color("e6eefc"))
+			c.ellipse(15, 17.5, 9.0, 2.0, Color("8fa3bf"))
+			c.line(Vector2(21, 18), Vector2(27, 7), 2.6, Color("8a6a4a"))
+			c.ellipse(25.5, 7.5, 2.4, 1.6, Color("8a6a4a"))
+			c.ellipse(9.5, 8.5, 2.6, 4.0, Color("6fd69a"))
+			c.ellipse(12.5, 10, 2.6, 3.6, Color("58b07e"))
+			c.line(Vector2(11, 5), Vector2(12, 13), 1.0, Color("2f6b4a"))
+		"prof_cook":
+			# Поварской колпак.
+			c.circle(10.5, 13, 4.2, Color("f3f7ff"))
+			c.circle(16, 10.5, 5.0, Color("f3f7ff"))
+			c.circle(21.5, 13, 4.2, Color("f3f7ff"))
+			c.rect(8.5, 15.5, 15, 5.0, Color("e6eefc"))
+			c.rect(8.5, 15.5, 15, 1.6, gold)
+			c.circle(16, 18.2, 1.2, accent)
+			c.line(Vector2(8, 25), Vector2(24, 25), 2.0, muted)
+		"prof_carpenter":
+			# Рубанок/доска с гвоздём и стружкой.
+			c.rect(5, 15, 22, 5.0, Color("d9b98a"))
+			c.polygon([Vector2(7, 15), Vector2(16, 8), Vector2(25, 15)], Color("b98d5a"))
+			c.line(Vector2(16, 8), Vector2(21, 15), 1.6, Color("8a6a4a"))
+			c.rect(12, 10.5, 3.0, 4.5, light)
+			c.circle(8, 22.5, 1.4, gold)
+			c.circle(12, 22.5, 1.4, gold)
+			c.circle(16, 22.5, 1.4, gold)
+			c.circle(20, 22.5, 1.4, gold)
+			c.line(Vector2(5, 27), Vector2(27, 27), 1.8, muted)
+		"prof_merchant":
+			# Монеты и торговая бирка.
+			c.polygon([Vector2(9, 11), Vector2(23, 11), Vector2(26.5, 27), Vector2(5.5, 27)], Color("5f7a4a"))
+			c.rect(9.5, 9.4, 13, 2.8, accent)
+			c.circle(16, 13.5, 3.4, Color("e6b85c"))
+			c.ring(16, 13.5, 2.2, 2.2, 0.9, Color("8a6a2a"))
+			c.circle(11.5, 21.5, 3.2, gold)
+			c.ring(11.5, 21.5, 1.9, 1.9, 0.8, Color("a87b2f"))
+			c.circle(20, 22.5, 3.2, Color("fff1c4"))
+			c.ring(20, 22.5, 1.9, 1.9, 0.8, Color("a87b2f"))
+		"prof_storyteller":
+			# Раскрытая книга с закладкою.
+			c.polygon([Vector2(4, 9), Vector2(16, 12), Vector2(16, 26), Vector2(4, 23)], Color("e8dcc0"))
+			c.polygon([Vector2(28, 9), Vector2(16, 12), Vector2(16, 26), Vector2(28, 23)], Color("d8cbb0"))
+			c.line(Vector2(16, 12), Vector2(16, 26), 1.4, Color("8a6a4a"))
+			c.line(Vector2(7, 13.5), Vector2(13, 15.2), 1.4, Color("6b5a3a"))
+			c.line(Vector2(7, 17.5), Vector2(13, 19.2), 1.4, Color("6b5a3a"))
+			c.line(Vector2(19, 15.2), Vector2(25, 13.5), 1.4, Color("6b5a3a"))
+			c.line(Vector2(19, 19.2), Vector2(25, 17.5), 1.4, Color("6b5a3a"))
+			c.rect(22.5, 5.5, 2.2, 6.0, Color("d96a5a"))
+			_draw_star(c, 15.5, 7, 3.2, 1.3, 4, 0.0, gold)
+		"prof_blacksmith":
+			# Молот и клещи.
+			c.line(Vector2(10, 26), Vector2(21, 7), 3.0, Color("8a6a4a"))
+			c.polygon([Vector2(17, 4), Vector2(27, 8), Vector2(25, 13), Vector2(15, 9)], Color("cbd6ea"))
+			c.line(Vector2(26, 24), Vector2(9, 8), 2.2, accent)
+			c.circle(8.5, 7.5, 1.8, accent)
+			c.line(Vector2(27, 25), Vector2(12, 12), 2.0, muted)
+			c.circle(11.5, 11.5, 1.4, gold)
+		"prof_herbalist":
+			# Лист и капля настоя.
+			c.ellipse(14, 13, 6.5, 9.0, Color("6fd69a"))
+			c.line(Vector2(14, 4), Vector2(14, 22), 1.4, Color("2f6b4a"))
+			c.line(Vector2(14, 10), Vector2(9.5, 13), 1.2, Color("2f6b4a"))
+			c.line(Vector2(14, 14), Vector2(18.5, 17), 1.2, Color("2f6b4a"))
+			c.polygon([Vector2(24, 15), Vector2(27.5, 22), Vector2(24, 26), Vector2(20.5, 22)], Color("7ed8e8"))
+			c.circle(23, 21.5, 1.2, Color("d6fbff"))
+			c.ellipse(8, 24.5, 4.5, 2.2, Color("b98d5a"))
+		"summon_civilian":
+			# Силуэт жителя с искрой призыва.
+			c.circle(16, 10.5, 4.4, light)
+			c.polygon([Vector2(8.5, 28), Vector2(10.5, 18), Vector2(16, 15.5), Vector2(21.5, 18), Vector2(23.5, 28)], accent)
+			c.rect(12.6, 19.5, 6.8, 2.2, gold)
+			_draw_star(c, 25.5, 7.5, 3.6, 1.4, 4, 0.0, gold)
+			c.circle(7, 12, 1.4, gold)
 		_:
 			# Неизвестная иконка: нейтральный ромб-заглушка.
 			c.polygon([Vector2(16, 4), Vector2(28, 16), Vector2(16, 28), Vector2(4, 16)], muted)
@@ -2194,3 +2365,259 @@ static func hub_background() -> Image:
 	c.polygon([Vector2(0, 326), Vector2(0, h), Vector2(150, h), Vector2(70, 336)], Color(0.02, 0.03, 0.06, 0.30))
 	c.polygon([Vector2(w, 326), Vector2(w, h), Vector2(w - 150, h), Vector2(w - 70, 336)], Color(0.02, 0.03, 0.06, 0.30))
 	return c.finish(w, h)
+
+# --- Обыватели и ремесленники: портреты и спрайты (этап 38) -------------------
+# Оригинальная процедурная чиби-графика: 6 профессий × 2 редкости. Палитра и
+# детали (головной убор, фартук, инструмент) зависят от профессии, рамка и
+# отделка — от редкости (N — стальной синий, R — тёплый синий/золото).
+
+static func _citizen_kind(profession_id: String) -> String:
+	return String(CITIZEN_KINDS.get(profession_id.strip_edges().to_lower(), "cook"))
+
+static func _normalize_citizen_rarity(rarity: String) -> String:
+	var key := rarity.strip_edges().to_upper()
+	return key if CITIZEN_RARITIES.has(key) else "N"
+
+static func _citizen_palette(kind: String) -> Dictionary:
+	match kind:
+		"cook":
+			return {"primary": Color("b06a3a"), "dark": Color("7a4524"), "accent": Color("f2c46d"), "trim": Color("f3f7ff"), "hair": Color("6b4a33")}
+		"carpenter":
+			return {"primary": Color("a8763f"), "dark": Color("6d4a22"), "accent": Color("e8dcc0"), "trim": Color("c9b48a"), "hair": Color("4a3524")}
+		"merchant":
+			return {"primary": Color("4f7a52"), "dark": Color("2f5237"), "accent": Color("f2c46d"), "trim": Color("e6d08a"), "hair": Color("2f2a24")}
+		"storyteller":
+			return {"primary": Color("6f55a8"), "dark": Color("463270"), "accent": Color("b07cf0"), "trim": Color("e8dcc0"), "hair": Color("8a5a3a")}
+		"blacksmith":
+			return {"primary": Color("4a566b"), "dark": Color("2c3545"), "accent": Color("e07b4a"), "trim": Color("cbd6ea"), "hair": Color("3a2f28")}
+		"herbalist":
+			return {"primary": Color("3f7f72"), "dark": Color("295a50"), "accent": Color("6fd69a"), "trim": Color("d6fbff"), "hair": Color("7a6142")}
+	return {"primary": Color("b06a3a"), "dark": Color("7a4524"), "accent": Color("f2c46d"), "trim": Color("f3f7ff"), "hair": Color("6b4a33")}
+
+static func _citizen_rarity_color(rarity: String) -> Color:
+	return RARITY_COLORS.get(rarity, COLOR_MUTED) as Color
+
+static func _draw_citizen_head(c: Canvas, cx: float, cy: float, size: float, palette: Dictionary, skin: Color, skin_dark: Color) -> void:
+	var hair: Color = palette["hair"]
+	# Волосы сзади и лицо.
+	c.ellipse(cx, cy - size * 0.22, size * 0.98, size * 0.86, hair)
+	c.ellipse(cx, cy, size * 0.86, size * 0.92, skin)
+	c.ellipse(cx + size * 0.22, cy + size * 0.12, size * 0.58, size * 0.78, _with_alpha(skin_dark, 0.45))
+	c.ellipse(cx, cy + size * 0.02, size * 0.76, size * 0.84, skin)
+	# Чёлка.
+	c.ellipse(cx, cy - size * 0.62, size * 0.80, size * 0.34, hair)
+	c.ellipse(cx - size * 0.48, cy - size * 0.30, size * 0.24, size * 0.42, hair)
+	c.ellipse(cx + size * 0.48, cy - size * 0.30, size * 0.24, size * 0.42, hair)
+	# Глаза и рот.
+	c.ellipse(cx - size * 0.34, cy + size * 0.06, size * 0.13, size * 0.18, Color("101724"))
+	c.ellipse(cx + size * 0.34, cy + size * 0.06, size * 0.13, size * 0.18, Color("101724"))
+	c.circle(cx - size * 0.34, cy, size * 0.06, Color("d6fbff"))
+	c.circle(cx + size * 0.34, cy, size * 0.06, Color("d6fbff"))
+	c.line(Vector2(cx - size * 0.14, cy + size * 0.46), Vector2(cx + size * 0.14, cy + size * 0.46), size * 0.07, Color("7a4a3a"))
+
+static func _draw_citizen_role_headgear(c: Canvas, kind: String, cx: float, head_y: float, size: float, palette: Dictionary) -> void:
+	var trim: Color = palette["trim"]
+	var accent: Color = palette["accent"]
+	var primary: Color = palette["primary"]
+	match kind:
+		"cook":
+			# Поварской колпак.
+			c.circle(cx - size * 0.62, head_y - size * 1.12, size * 0.42, trim)
+			c.circle(cx, head_y - size * 1.34, size * 0.50, trim)
+			c.circle(cx + size * 0.62, head_y - size * 1.12, size * 0.42, trim)
+			c.rect(cx - size * 0.72, head_y - size * 1.08, size * 1.44, size * 0.40, Color("e6eefc"))
+			c.rect(cx - size * 0.72, head_y - size * 1.08, size * 1.44, size * 0.12, accent)
+		"carpenter":
+			# Кепка плотника с карандашом за ухом.
+			c.ellipse(cx, head_y - size * 0.86, size * 0.92, size * 0.42, primary)
+			c.rect(cx - size * 0.96, head_y - size * 0.72, size * 1.92, size * 0.20, palette["dark"])
+			c.rect(cx + size * 0.60, head_y - size * 0.72, size * 0.16, size * 0.56, accent)
+		"merchant":
+			# Широкополая шляпа торговца с лентой.
+			c.ellipse(cx, head_y - size * 0.84, size * 1.18, size * 0.24, palette["dark"])
+			c.ellipse(cx, head_y - size * 1.06, size * 0.74, size * 0.40, primary)
+			c.rect(cx - size * 0.72, head_y - size * 0.98, size * 1.44, size * 0.16, accent)
+			c.circle(cx, head_y - size * 1.18, size * 0.14, Color("fff1c4"))
+		"storyteller":
+			# Мягкая шляпа сказителя с пером.
+			c.ellipse(cx, head_y - size * 0.88, size * 1.02, size * 0.30, palette["dark"])
+			c.polygon([Vector2(cx - size * 0.62, head_y - size * 0.92), Vector2(cx, head_y - size * 1.48), Vector2(cx + size * 0.62, head_y - size * 0.92)], primary)
+			c.line(Vector2(cx + size * 0.58, head_y - size * 1.08), Vector2(cx + size * 1.16, head_y - size * 1.54), size * 0.12, accent)
+			c.ellipse(cx + size * 1.12, head_y - size * 1.54, size * 0.24, size * 0.14, accent)
+		"blacksmith":
+			# Кожаный налобник и сажевая полоса.
+			c.rect(cx - size * 0.84, head_y - size * 0.94, size * 1.68, size * 0.28, palette["dark"])
+			c.rect(cx - size * 0.84, head_y - size * 0.94, size * 1.68, size * 0.08, accent)
+			c.circle(cx - size * 0.78, head_y - size * 0.80, size * 0.12, Color("fff1c4"))
+			c.circle(cx + size * 0.78, head_y - size * 0.80, size * 0.12, Color("fff1c4"))
+		"herbalist":
+			# Платок травника с листком.
+			c.polygon([Vector2(cx - size * 0.90, head_y - size * 0.86), Vector2(cx, head_y - size * 1.36), Vector2(cx + size * 0.90, head_y - size * 0.86)], trim)
+			c.ellipse(cx, head_y - size * 0.92, size * 0.86, size * 0.22, _with_alpha(palette["dark"], 0.55))
+			c.ellipse(cx, head_y - size * 1.14, size * 0.22, size * 0.34, accent)
+			c.line(Vector2(cx, head_y - size * 1.40), Vector2(cx, head_y - size * 0.92), size * 0.06, Color("2f6b4a"))
+		_:
+			pass
+
+static func _draw_citizen_emblem(c: Canvas, kind: String, cx: float, cy: float, size: float, palette: Dictionary) -> void:
+	var accent: Color = palette["accent"]
+	var trim: Color = palette["trim"]
+	var dark: Color = palette["dark"]
+	match kind:
+		"cook":
+			# Половник.
+			c.line(Vector2(cx, cy - size * 0.5), Vector2(cx, cy + size * 0.45), size * 0.16, trim)
+			c.ellipse(cx, cy + size * 0.42, size * 0.36, size * 0.24, trim)
+			c.ellipse(cx, cy + size * 0.42, size * 0.24, size * 0.14, accent)
+		"carpenter":
+			# Пила.
+			c.polygon([Vector2(cx - size * 0.62, cy - size * 0.30), Vector2(cx + size * 0.62, cy - size * 0.10), Vector2(cx + size * 0.62, cy + size * 0.18), Vector2(cx - size * 0.62, cy + size * 0.06)], trim)
+			for i in range(4):
+				var tx := cx - size * 0.48 + float(i) * size * 0.30
+				c.polygon([Vector2(tx, cy + size * 0.10), Vector2(tx + size * 0.18, cy + size * 0.10), Vector2(tx + size * 0.09, cy + size * 0.34)], trim)
+			c.rect(cx + size * 0.50, cy - size * 0.30, size * 0.24, size * 0.52, dark)
+		"merchant":
+			# Монета с перевязью.
+			c.circle(cx, cy, size * 0.44, accent)
+			c.ring(cx, cy, size * 0.30, size * 0.30, size * 0.10, Color("a87b2f"))
+			c.circle(cx, cy, size * 0.10, Color("fff1c4"))
+		"storyteller":
+			# Книга.
+			c.polygon([Vector2(cx - size * 0.58, cy - size * 0.34), Vector2(cx, cy - size * 0.18), Vector2(cx, cy + size * 0.42), Vector2(cx - size * 0.58, cy + size * 0.26)], trim)
+			c.polygon([Vector2(cx + size * 0.58, cy - size * 0.34), Vector2(cx, cy - size * 0.18), Vector2(cx, cy + size * 0.42), Vector2(cx + size * 0.58, cy + size * 0.26)], _with_alpha(trim, 0.85))
+			c.line(Vector2(cx, cy - size * 0.18), Vector2(cx, cy + size * 0.42), size * 0.08, dark)
+		"blacksmith":
+			# Молот.
+			c.line(Vector2(cx - size * 0.30, cy + size * 0.48), Vector2(cx + size * 0.26, cy - size * 0.34), size * 0.18, dark)
+			c.polygon([Vector2(cx + size * 0.02, cy - size * 0.52), Vector2(cx + size * 0.56, cy - size * 0.26), Vector2(cx + size * 0.40, cy + size * 0.04), Vector2(cx - size * 0.14, cy - size * 0.22)], trim)
+			c.circle(cx + size * 0.34, cy - size * 0.26, size * 0.10, accent)
+		"herbalist":
+			# Листок.
+			c.ellipse(cx, cy, size * 0.34, size * 0.60, accent)
+			c.line(Vector2(cx, cy - size * 0.54), Vector2(cx, cy + size * 0.56), size * 0.08, Color("2f6b4a"))
+			c.line(Vector2(cx, cy), Vector2(cx - size * 0.26, cy - size * 0.24), size * 0.06, Color("2f6b4a"))
+			c.line(Vector2(cx, cy + size * 0.18), Vector2(cx + size * 0.26, cy - size * 0.04), size * 0.06, Color("2f6b4a"))
+		_:
+			c.circle(cx, cy, size * 0.30, accent)
+
+## Портрет обывателя 96×96 (профессия + редкость). Неизвестная профессия
+## рисуется как повар, неизвестная редкость — цвет N.
+static func citizen_portrait(profession_id: String, rarity: String = "N") -> Image:
+	var normalized_rarity := _normalize_citizen_rarity(rarity)
+	var normalized_profession := profession_id.strip_edges().to_lower()
+	var kind := _citizen_kind(normalized_profession)
+	var palette := _citizen_palette(kind)
+	var rarity_color := _citizen_rarity_color(normalized_rarity)
+	var h := stable_hash("%s|%s|citizen_portrait" % [normalized_profession, normalized_rarity])
+	var c := Canvas.new(CITIZEN_PORTRAIT_SIZE, CITIZEN_PORTRAIT_SIZE, float(SUPERSAMPLE))
+	var dark: Color = palette["dark"]
+	var primary: Color = palette["primary"]
+	var accent: Color = palette["accent"]
+	var skin := Color("f0c9a4")
+	var skin_dark := Color("c99b74")
+	# Фон: ночной лагерь с тёплым отсветом ремесла.
+	c.gradient_rect(0, 0, 96, 96, Color("0d1526"), _with_alpha(dark, 0.85))
+	c.radial_glow(48, 44, 48, _with_alpha(accent, 0.16))
+	c.rect(4, 68, 10, 28, _with_alpha(COLOR_DARK, 0.45))
+	c.rect(82, 72, 9, 24, _with_alpha(COLOR_DARK, 0.40))
+	for i in range(4):
+		var sx := 8.0 + _unit(h, 10 + i) * 80.0
+		var sy := 8.0 + _unit(h, 20 + i) * 24.0
+		c.rect(sx, sy, 1.2, 1.2, _with_alpha(accent, 0.5 + _unit(h, 30 + i) * 0.3))
+	# Плечи и фартук.
+	c.ellipse(48, 104, 44, 30, dark)
+	c.ellipse(48, 100, 33, 25, primary)
+	c.rect(30, 82, 36, 3.4, _with_alpha(accent, 0.75))
+	c.rect(41, 60, 14, 15, skin_dark)
+	_draw_citizen_head(c, 48, 46, 18.0, palette, skin, skin_dark)
+	_draw_citizen_role_headgear(c, kind, 48, 46, 18.0, palette)
+	_draw_citizen_emblem(c, kind, 48, 86, 17.0, palette)
+	_draw_portrait_frame(c, rarity_color, h)
+	return c.finish(CITIZEN_PORTRAIT_SIZE, CITIZEN_PORTRAIT_SIZE)
+
+## Спрайт обывателя для хаба 64×96 (чиби в полный рост; профессия + редкость).
+static func citizen_sprite(profession_id: String, rarity: String = "N") -> Image:
+	var normalized_rarity := _normalize_citizen_rarity(rarity)
+	var normalized_profession := profession_id.strip_edges().to_lower()
+	var kind := _citizen_kind(normalized_profession)
+	var palette := _citizen_palette(kind)
+	var rarity_color := _citizen_rarity_color(normalized_rarity)
+	var h := stable_hash("%s|%s|citizen_sprite" % [normalized_profession, normalized_rarity])
+	var c := Canvas.new(CITIZEN_SPRITE_SIZE.x, CITIZEN_SPRITE_SIZE.y, float(SUPERSAMPLE))
+	var dark: Color = palette["dark"]
+	var primary: Color = palette["primary"]
+	var accent: Color = palette["accent"]
+	var trim: Color = palette["trim"]
+	var skin := Color("f0c9a4")
+	var skin_dark := Color("c99b74")
+	# Тень на земле.
+	c.ellipse(32, 90, 17, 4.4, Color(0.02, 0.03, 0.06, 0.45))
+	# Ноги и обувь.
+	c.rect(23, 70, 7, 16, Color("2c3545"))
+	c.rect(34, 70, 7, 16, Color("2c3545"))
+	c.ellipse(26.5, 88, 6, 3.4, Color("1b2230"))
+	c.ellipse(37.5, 88, 6, 3.4, Color("1b2230"))
+	# Торс и фартук.
+	c.polygon([Vector2(20, 44), Vector2(44, 44), Vector2(46, 74), Vector2(18, 74)], primary)
+	c.rect(24, 44, 16, 30, _with_alpha(trim, 0.85))
+	c.rect(24, 56, 16, 3.2, _with_alpha(accent, 0.85))
+	c.rect(20, 50, 24, 2.6, _with_alpha(dark, 0.8))
+	# Руки.
+	c.ellipse(17.5, 55, 5.0, 11.0, primary)
+	c.ellipse(46.5, 55, 5.0, 11.0, primary)
+	c.ellipse(17.5, 65, 4.2, 4.0, skin)
+	c.ellipse(46.5, 65, 4.2, 4.0, skin)
+	# Голова (чиби) и головной убор.
+	c.rect(28, 40, 8, 7, skin_dark)
+	_draw_citizen_head(c, 32, 28, 14.5, palette, skin, skin_dark)
+	_draw_citizen_role_headgear(c, kind, 32, 28, 14.5, palette)
+	# Инструмент в руке (по профессии).
+	_draw_citizen_sprite_tool(c, kind, palette)
+	# Отделка редкости: полоса на фартуке и звёздочка R.
+	c.rect(25, 68, 14, 2.6, rarity_color)
+	if normalized_rarity == "R":
+		_draw_star(c, 52, 14, 3.6, 1.5, 4, 0.0, COLOR_GOLD)
+	c.ellipse(32, 74, 15, 2.4, Color(0.02, 0.03, 0.06, 0.25))
+	# Хэш-вариация: лёгкий сдвиг пояса/блика (детерминированно).
+	if _unit(h, 3) > 0.5:
+		c.rect(40, 52, 3.2, 3.2, accent)
+	else:
+		c.circle(44, 47, 1.8, accent)
+	return c.finish(CITIZEN_SPRITE_SIZE.x, CITIZEN_SPRITE_SIZE.y)
+
+static func _draw_citizen_sprite_tool(c: Canvas, kind: String, palette: Dictionary) -> void:
+	var accent: Color = palette["accent"]
+	var trim: Color = palette["trim"]
+	var dark: Color = palette["dark"]
+	match kind:
+		"cook":
+			# Половник в поднятой руке.
+			c.line(Vector2(49, 66), Vector2(57, 40), 2.4, trim)
+			c.ellipse(58, 37, 4.2, 3.2, trim)
+			c.ellipse(58, 37, 2.4, 1.8, accent)
+		"carpenter":
+			# Пила у плеча.
+			c.polygon([Vector2(50, 52), Vector2(61, 46), Vector2(62, 54), Vector2(51, 60)], trim)
+			c.rect(50, 58, 4, 8, dark)
+		"merchant":
+			# Кошель с монетой.
+			c.polygon([Vector2(50, 56), Vector2(60, 56), Vector2(62, 68), Vector2(48, 68)], Color("7a5a3a"))
+			c.circle(55, 62, 3.4, accent)
+		"storyteller":
+			# Лютня/книга у бедра.
+			c.ellipse(55, 60, 6.0, 4.6, Color("b98d5a"))
+			c.line(Vector2(58, 57), Vector2(63, 44), 2.2, dark)
+			c.circle(55, 60, 1.6, accent)
+		"blacksmith":
+			# Молот.
+			c.line(Vector2(50, 68), Vector2(58, 48), 2.6, dark)
+			c.polygon([Vector2(53, 46), Vector2(63, 50), Vector2(61, 56), Vector2(51, 52)], trim)
+			c.circle(57, 39, 1.6, accent)
+		"herbalist":
+			# Пучок трав.
+			c.line(Vector2(52, 68), Vector2(55, 46), 2.0, Color("2f6b4a"))
+			c.ellipse(54, 44, 3.2, 5.4, accent)
+			c.ellipse(59, 49, 2.6, 4.4, accent)
+			c.ellipse(50, 50, 2.4, 4.0, Color("58b07e"))
+		_:
+			c.circle(55, 58, 3.6, accent)

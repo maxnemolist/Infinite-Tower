@@ -120,7 +120,7 @@ func _test_loader_real_content() -> void:
 	_check(String(hub.get("name", "")) == "Приют Подножия", "loader real: hub name is original")
 	_check(not String(hub.get("tagline", "")).is_empty(), "loader real: hub tagline present")
 	var locations: Array = content.get("locations", [])
-	_check(locations.size() == 6, "loader real: six hub locations (got %d)" % locations.size())
+	_check(locations.size() == 10, "loader real: ten hub locations, 6 base + 4 craft points (got %d)" % locations.size())
 	var ids: Dictionary = {}
 	var residence_count := 0
 	var actions: Dictionary = {}
@@ -462,7 +462,8 @@ func _test_formatter() -> void:
 		"merchant": [InputAdapter.CMD_BUY_ITEM, InputAdapter.CMD_SELL_ITEM, InputAdapter.CMD_TRANSFER_ITEM],
 		"missions": [InputAdapter.CMD_CLAIM_MISSIONS],
 		"barracks": [InputAdapter.CMD_PROMOTE_RESERVE, InputAdapter.CMD_DEMOTE_PARTY],
-		"tower": [InputAdapter.CMD_START_BATTLE]
+		"tower": [InputAdapter.CMD_START_BATTLE],
+		"craft": [InputAdapter.CMD_HUB_CITIZEN_ASSIGN, InputAdapter.CMD_HUB_CITIZEN_UNASSIGN]
 	}
 	for action in expected_commands.keys():
 		var buttons: Array[Dictionary] = formatter.action_buttons(String(action))
@@ -483,10 +484,10 @@ func _test_formatter() -> void:
 	# известные команды InputAdapter.
 	var adapter = InputAdapter.new()
 	var known_commands: Array = adapter.key_bindings.values()
-	for command in [InputAdapter.CMD_CLAIM_MISSIONS, InputAdapter.CMD_BUY_ITEM, InputAdapter.CMD_SELL_ITEM, InputAdapter.CMD_TRANSFER_ITEM]:
+	for command in [InputAdapter.CMD_CLAIM_MISSIONS, InputAdapter.CMD_BUY_ITEM, InputAdapter.CMD_SELL_ITEM, InputAdapter.CMD_TRANSFER_ITEM, InputAdapter.CMD_HUB_CITIZEN_ASSIGN, InputAdapter.CMD_HUB_CITIZEN_UNASSIGN]:
 		if not known_commands.has(command):
 			known_commands.append(command)
-	for action in ["summon", "tavern", "merchant", "missions", "barracks", "tower"]:
+	for action in ["summon", "tavern", "merchant", "missions", "barracks", "tower", "craft"]:
 		for button in formatter.action_buttons(action):
 			_check(known_commands.has(String(button.get("command", ""))), "formatter: command %s is a known game command" % String(button.get("command", "")))
 	# Ключи: H — хаб, Esc — закрыть.
@@ -503,15 +504,16 @@ func _test_persistence() -> void:
 	_check(session.hub_state == {"visited": {}, "last_location": ""}, "persist: default hub state on fresh session")
 	_check(session.solo_start and session.heroes.size() == 1 and session.reserve.is_empty(), "persist: fresh session is solo new game with one generated hero")
 	var hub_view: Dictionary = session.get_hub_view()
-	_check(not hub_view.is_empty() and (hub_view.get("locations", []) as Array).size() == 6, "persist: hub view has 6 locations")
+	_check(not hub_view.is_empty() and (hub_view.get("locations", []) as Array).size() == 10, "persist: hub view has 10 locations")
 	var summary: Dictionary = hub_view.get("summary", {})
-	_check(int(summary.get("total", 0)) == 6 and int(summary.get("visited", -1)) == 0, "persist: initial summary")
+	_check(int(summary.get("total", 0)) == 10 and int(summary.get("visited", -1)) == 0, "persist: initial summary")
 	# Одиночный старт: гильдейские точки закрыты (locked + locked_hint),
 	# единственный стартовый герой живёт в доступной таверне, а закрытый
 	# Шатёр отряда не заселяется.
 	var expected_locked := {
 		"hub_summon_circle": true, "hub_tavern": false, "hub_merchant": false,
-		"hub_barracks": true, "hub_mission_board": true, "hub_tower_gate": false
+		"hub_barracks": true, "hub_mission_board": true, "hub_tower_gate": false,
+		"hub_kitchen": true, "hub_forge": true, "hub_workshop": true, "hub_infirmary": true
 	}
 	var residents_total := 0
 	var tavern_residents := 0
@@ -935,8 +937,8 @@ func _test_ui_wide() -> void:
 	_check(view.is_hub_visible() and view.hub_overlay.visible, "ui %s: hub opens via button" % label)
 	_check(view.hub_title_label.text == "Приют Подножия", "ui %s: hub title (got '%s')" % [label, view.hub_title_label.text])
 	_check(view.hub_tagline_label.text.contains("подножия"), "ui %s: hub tagline shown" % label)
-	_check(view.hub_summary_label.text == "Точки хаба: исследовано 1 из 6.", "ui %s: summary after auto-visit (got '%s')" % [label, view.hub_summary_label.text])
-	_check(game.hub_lobby != null and game.hub_lobby.has_locations() and game.hub_lobby.locations().size() == 6, "ui %s: six hub locations rendered" % label)
+	_check(view.hub_summary_label.text == "Точки хаба: исследовано 1 из 10.", "ui %s: summary after auto-visit (got '%s')" % [label, view.hub_summary_label.text])
+	_check(game.hub_lobby != null and game.hub_lobby.has_locations() and game.hub_lobby.locations().size() == 10, "ui %s: ten hub locations rendered" % label)
 	_check(game.hub_selected_location == "hub_summon_circle" and game.hub_lobby.selected_location_id() == "hub_summon_circle", "ui %s: first location selected on open" % label)
 	_check(view.hub_location_name_label.text == "Круг Призыва", "ui %s: selected location name (got '%s')" % [label, view.hub_location_name_label.text])
 	_check(view.hub_location_desc_label.text.contains("Зов Башни"), "ui %s: selected location description" % label)
@@ -964,7 +966,7 @@ func _test_ui_wide() -> void:
 	_check(view.hub_location_name_label.text == "Таверна «Тёплый Уголёк»", "ui %s: tavern name shown (got '%s')" % [label, view.hub_location_name_label.text])
 	_check(view.hub_residents_label.text.begins_with("Живут здесь: "), "ui %s: tavern residents listed (got '%s')" % [label, view.hub_residents_label.text])
 	_check(view.hub_log.get_parsed_text().contains("Первое посещение: «Таверна «Тёплый Уголёк»»."), "ui %s: tavern first visit logged" % label)
-	_check(view.hub_summary_label.text == "Точки хаба: исследовано 2 из 6.", "ui %s: summary 2 of 6 (got '%s')" % [label, view.hub_summary_label.text])
+	_check(view.hub_summary_label.text == "Точки хаба: исследовано 2 из 10.", "ui %s: summary 2 of 10 (got '%s')" % [label, view.hub_summary_label.text])
 	_check(_action_commands(game.hub_actions_row) == [InputAdapter.CMD_GUILD_DAY, InputAdapter.CMD_REST], "ui %s: tavern actions" % label)
 	_check(_button_by_text(game.hub_actions_row, "Прожить день в гильдии") != null and not _button_by_text(game.hub_actions_row, "Прожить день в гильдии").disabled, "ui %s: tavern guild day enabled" % label)
 	_check(_button_by_text(game.hub_actions_row, "Дать отдых герою") != null and not _button_by_text(game.hub_actions_row, "Дать отдых герою").disabled, "ui %s: tavern rest enabled for party hero" % label)
@@ -1064,7 +1066,7 @@ func _test_ui_wide() -> void:
 	game.hub_lobby.select_at(game.hub_lobby.marker_rect("hub_tower_gate").get_center())
 	await process_frame
 	_check(game.hub_selected_location == "hub_tower_gate" and _action_commands(game.hub_actions_row) == [InputAdapter.CMD_START_BATTLE], "ui %s: tower gate actions" % label)
-	_check(view.hub_summary_label.text == "Точки хаба: исследовано 6 из 6.", "ui %s: all six points visited (got '%s')" % [label, view.hub_summary_label.text])
+	_check(view.hub_summary_label.text == "Точки хаба: исследовано 6 из 10.", "ui %s: six base points visited out of ten (got '%s')" % [label, view.hub_summary_label.text])
 	# Журнал хаба — кольцевой буфер последних HUB_LOG_MAX_LINES строк.
 	for i in range(30):
 		view.append_log("тест-строка %d" % i)

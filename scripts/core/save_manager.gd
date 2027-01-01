@@ -1,6 +1,7 @@
 extends "res://scripts/infrastructure/save_repository.gd"
 
 const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
+const CivilianService = preload("res://scripts/domain/civilians/civilian_service.gd")
 const MissionService = preload("res://scripts/domain/missions/mission_service.gd")
 const RpgCatalogLoader = preload("res://scripts/infrastructure/rpg/rpg_catalog_loader.gd")
 const RpgProfileModel = preload("res://scripts/domain/rpg/rpg_profile_model.gd")
@@ -24,12 +25,16 @@ const MAX_GACHA_DUPLICATE_KEYS := 256
 const MAX_MISSION_KEYS := 256
 const MAX_HUB_KEYS := 64
 const MAX_HUB_ID_LENGTH := 64
+# Обыватели и ремесленники (этап 38): лимит жителей и состояния назначений.
+const MAX_RESIDENTS := 30
+const MAX_CITIZEN_ASSIGNMENTS := 256
 
 var save_path: String
 var profile_id: String = DEFAULT_PROFILE_ID
 var client_id: String = DEFAULT_CLIENT_ID
 var revision: int = 0
 var _life_model := CharacterLifeModel.new()
+var _civilian_service := CivilianService.new()
 var _mission_service := MissionService.new()
 var _migrations := SaveMigrations.new()
 var _rpg_loader = RpgCatalogLoader.new()
@@ -184,6 +189,8 @@ func _prepare_payload(state: Dictionary) -> Dictionary:
 		"gacha": state.get("gacha", _default_gacha_state()),
 		"missions": state.get("missions", _default_missions_state()),
 		"hub": state.get("hub", _default_hub_state()),
+		"residents": state.get("residents", []),
+		"civilian": state.get("civilian", _default_civilian_state()),
 		"floor": state.get("floor", 1),
 		"gold": state.get("gold", 0),
 		"guild_time": state.get("guild_time", 0),
@@ -257,6 +264,17 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 	if not bool(hub_result["ok"]):
 		return _invalid(String(hub_result["error"]))
 	var normalized_hub: Dictionary = hub_result["hub"]
+	var all_hero_ids := owned_ids.duplicate()
+	for normalized_reserve_hero in normalized_reserve:
+		all_hero_ids[String((normalized_reserve_hero as Dictionary).get("id", "")).strip_edges()] = true
+	var residents_result := _validate_residents(root.get("residents", null), all_hero_ids)
+	if not bool(residents_result["ok"]):
+		return _invalid(String(residents_result["error"]))
+	var normalized_residents: Array = residents_result["residents"]
+	var civilian_result := _validate_civilian(root.get("civilian", null), residents_result["resident_ids"])
+	if not bool(civilian_result["ok"]):
+		return _invalid(String(civilian_result["error"]))
+	var normalized_civilian: Dictionary = civilian_result["civilian"]
 	if not root.has("floor") or not _is_integral_number(root["floor"]):
 		return _invalid("поле floor отсутствует или не является целым числом")
 	var floor_value := int(root["floor"])
@@ -308,6 +326,8 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 			"gacha": normalized_gacha,
 			"missions": normalized_missions,
 			"hub": normalized_hub,
+			"residents": normalized_residents,
+			"civilian": normalized_civilian,
 			"floor": floor_value,
 			"gold": gold_value,
 			"guild_time": guild_time_value,
@@ -325,6 +345,57 @@ func _default_missions_state() -> Dictionary:
 
 func _default_hub_state() -> Dictionary:
 	return {"visited": {}, "last_location": ""}
+
+func _default_civilian_state() -> Dictionary:
+	return {"assignments": {}}
+
+# Обыватели и ремесленники (необязательное аддитивное поле сейва схемы v2;
+# старые сейвы без него получают пустой список). Массив записей жителей не
+# более MAX_RESIDENTS; каждая запись проверяется структурно
+# `CivilianService.validate_resident_record` (id `civ_*`, имя, профессия,
+# редкость N/R, талант, мастерство, мастерство-уровень, внешность и личность).
+# Id жителей уникальны и не пересекаются с id героев отряда/резерва.
+func _validate_residents(raw: Variant, owned_hero_ids: Dictionary) -> Dictionary:
+	if raw == null:
+		return {"ok": true, "error": "", "residents": [], "resident_ids": {}}
+	if typeof(raw) != TYPE_ARRAY:
+		return {"ok": false, "error": "поле residents должно быть массивом", "residents": [], "resident_ids": {}}
+	var residents_array: Array = raw
+	if residents_array.size() > MAX_RESIDENTS:
+		return {"ok": false, "error": "жителей больше %d" % MAX_RESIDENTS, "residents": [], "resident_ids": {}}
+	var result: Array = []
+	var resident_ids := {}
+	for index in range(residents_array.size()):
+		var validated: Dictionary = _civilian_service.validate_resident_record(residents_array[index])
+		if not bool(validated["ok"]):
+			return {"ok": false, "error": "житель #%d: %s" % [index + 1, String(validated["error"])], "residents": [], "resident_ids": {}}
+		var resident: Dictionary = validated["resident"]
+		var resident_id := String(resident["id"]).strip_edges()
+		if owned_hero_ids.has(resident_id):
+			return {"ok": false, "error": "житель #%d: id %s совпадает с id героя" % [index + 1, resident_id], "residents": [], "resident_ids": {}}
+		if resident_ids.has(resident_id):
+			return {"ok": false, "error": "житель #%d: дублирующийся id жителя: %s" % [index + 1, resident_id], "residents": [], "resident_ids": {}}
+		resident_ids[resident_id] = true
+		result.append(resident)
+	return {"ok": true, "error": "", "residents": result, "resident_ids": resident_ids}
+
+# Состояние обывателей (необязательное аддитивное поле сейва схемы v2):
+# `assignments` — объект `id жителя → id рабочей точки хаба`. Назначение
+# неизвестного жителя отклоняется (сначала идёт проверка residents);
+# неизвестные точки хаба отфильтровывает GameSession по контенту.
+func _validate_civilian(raw: Variant, resident_ids: Dictionary) -> Dictionary:
+	if raw == null:
+		return {"ok": true, "error": "", "civilian": _default_civilian_state()}
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "поле civilian должно быть объектом", "civilian": {}}
+	var source: Dictionary = raw
+	for key in source.keys():
+		if String(key) != "assignments":
+			return {"ok": false, "error": "неизвестное поле civilian: %s" % String(key), "civilian": {}}
+	var assignments_result := _civilian_service.validate_assignments(source.get("assignments", null), resident_ids)
+	if not bool(assignments_result["ok"]):
+		return {"ok": false, "error": String(assignments_result["error"]), "civilian": {}}
+	return {"ok": true, "error": "", "civilian": {"assignments": assignments_result["assignments"]}}
 
 # Состояние хаба-лобби (необязательное поле сейва; старые сейвы получают
 # пустое состояние): `visited` — объект `id точки → true` (непустой slug,

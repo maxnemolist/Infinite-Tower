@@ -2,7 +2,7 @@
   "schema_version": 1,
   "generator": "tools/build_placeholder_assets.gd",
   "note": "Original procedural placeholder art. Regenerate with tools/build_placeholder_assets.gd; runtime falls back to ProceduralArt if a file is missing.",
-  "asset_count": 57,
+  "asset_count": 92,
   "assets": [
     {
       "path": "res://assets/generated/arena/arena_background.png",
@@ -117,6 +117,102 @@
       "pixel_sha256": "10844192851014e12ceff6df9fdfe601cace4f2f8728a4bedfb9590f107498ac"
     },
     {
+      "path": "res://assets/generated/hub/citizens/prof_blacksmith_n.png",
+      "kind": "citizen_sprite",
+      "width": 64,
+      "height": 96,
+      "sha256": "bafc933e05853b6c09622434ba9fbf4f9122fabbe0655c064d7f7113f3bf66d8",
+      "pixel_sha256": "ced8c0a0bcac5a1fe6d2b115fa787e40668f7b6e2ee651082a95e1a6ba0c6db1"
+    },
+    {
+      "path": "res://assets/generated/hub/citizens/prof_blacksmith_r.png",
+      "kind": "citizen_sprite",
+      "width": 64,
+      "height": 96,
+      "sha256": "2a0356f66def99bf801b550f80613f2c434a8c6a475177b46e9a37a7d59dcc05",
+      "pixel_sha256": "cc370be9a3533d52ba20b1d41cf3ba4bce0b70e8f3306ee29e7240da4c1146d1"
+    },
+    {
+      "path": "res://assets/generated/hub/citizens/prof_carpenter_n.png",
+      "kind": "citizen_sprite",
+      "width": 64,
+      "height": 96,
+      "sha256": "ba5152e76cd58205cff81803761165084aa350b2ca2963695e65f8c0b2be7dd1",
+      "pixel_sha256": "f6e529d6b50c62c2dea2d37d8a1489ea4f8ea7dd974921e075d9b91c9bc74039"
+    },
+    {
+      "path": "res://assets/generated/hub/citizens/prof_carpenter_r.png",
+      "kind": "citizen_sprite",
+      "width": 64,
+      "height": 96,
+      "sha256": "3ef0db38ab869d94a4caf160b4de219d8b3df4b851e9572d7b237723586d15cc",
+      "pixel_sha256": "2fa7fae406abf98ba6bf1de1486ef87d93135332dc717054173c42ed54fdb3ba"
+    },
+    {
+      "path": "res://assets/generated/hub/citizens/prof_cook_n.png",
+      "kind": "citizen_sprite",
+      "width": 64,
+      "height": 96,
+      "sha256": "8da783068c5ac45536d423be63dee06ae3ed5d5d371895fbf23c733dfc33690f",
+      "pixel_sha256": "3759115ba1885f2efe2948150a6d750ae7a512c8dbb5ba68c215298aaf64e900"
+    },
+    {
+      "path": "res://assets/generated/hub/citizens/prof_cook_r.png",
+      "kind": "citizen_sprite",
+      "width": 64,
+      "height": 96,
+      "sha256": "995bc1f7ed43baaca72f4be4719cfa398cba77470e85acf15f196344453a2f3e",
+      "pixel_sha256": "0b4e24c03b2407de175ed2eb977f5bc3cbf36f85bc2e3fdcc9d6570785dd0757"
+    },
+    {
+      "path": "res://assets/generated/hub/citizens/prof_herbalist_n.png",
+      "kind": "citizen_sprite",
+      "width": 64,
+      "height": 96,
+      "sha256": "b5fe33c9ec74f2d8a9e046d73ec47b0f4e4654e1d46c1b885fca6e3554b4e53a",
+      "pixel_sha256": "07b0d2b632747552c2e86bf4f484fa6ea6fad78cf2f203b105ad2641cbe08ec1"
+    },
+    {
+      "path": "res://assets/generated/hub/citizens/prof_herbalist_r.png",
+      "kind": "citizen_sprite",
+      "width": 64,
+      "height": 96,
+      "sha256": "369820435fab95e4b2008e31d99498f6bf06d241f2a4a0375b789176d9a4a82b",
+      "pixel_sha256": "41f76acf6c866fe116aa55e1f8d8d863ef4ca91d6b7efd006aa54dae1d95817d"
+    },
+    {
+      "path": "res://assets/generated/hub/citizens/prof_merchant_n.png",
+      "kind": "citizen_sprite",
+      "width": 64,
+      "height": 96,
+      "sha256": "8b5cf5036f0febb032cbc4c941f85e2f0c3be82e68b0133435f616ba3488366c",
+      "pixel_sha256": "145f8e9cf43bf5ee80419cbcf166c0a7b87a3bc8e3359edf34724b4ec92c1acf"
+    },
+    {
+      "path": "res://assets/generated/hub/citizens/prof_merchant_r.png",
+      "kind": "citizen_sprite",
+      "width": 64,
+      "height": 96,
+      "sha256": "6d77f7b483ae9e9177a6b857494d8b49c16203f77785f7e8e08d6d9d9ba862ef",
+      "pixel_sha256": "4d8f5ddbba953354bb64eca21609dbd4052c6b90aef6e4f65bbb4e964a65b6f1"
+    },
+    {
+      "path": "res://assets/generated/hub/citizens/prof_storyteller_n.png",
+      "kind": "citizen_sprite",
+      "width": 64,
+      "height": 96,
+      "sha256": "404112306d8ff22457f286ed8697ceb299e6ecfe9b34f86c805447ac13166d4f",
+      "pixel_sha256": "d76ba899c66ca5ee6e88738b8758b836102933f23971453c1ae92159cae08ef4"
+    },
+    {
+      "path": "res://assets/generated/hub/citizens/prof_storyteller_r.png",
+      "kind": "citizen_sprite",
+      "width": 64,
+      "height": 96,
+      "sha256": "5618d88428eb0b5deac83a79b5e2e94ff27c14c8baeae088511e30a0ee79b554",
+      "pixel_sha256": "d84b254364501742cd8747bb9afaa6380a05f7dbab45be78024f5c02ad2fd3d4"
+    },
+    {
       "path": "res://assets/generated/hub/hub_background.png",
       "kind": "hub_background",
       "width": 960,
@@ -213,12 +309,36 @@
       "pixel_sha256": "a36b2881609f7a7d5c1a29717f96b904efd16244e6b221c8be9977645a696cad"
     },
     {
+      "path": "res://assets/generated/icons/hub_forge.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "5a6bee04c6a88e86acd451d418a3db16a9b41798d91e144f0cb5d28ce91075ff",
+      "pixel_sha256": "1f02720c1571348e5a43321d7532cb1c12ea0d0f25e7e8e18f23be3c2ea99ddb"
+    },
+    {
       "path": "res://assets/generated/icons/hub_gate.png",
       "kind": "icon",
       "width": 32,
       "height": 32,
       "sha256": "59a6b6e917ec7f4357732b7c263df0d18d82963fa07ac632990ab24f93bd258a",
       "pixel_sha256": "f3af40d2a4dc843170d00a9b7cac1596d5bf5563aaea054caec6f99f82f7c3d3"
+    },
+    {
+      "path": "res://assets/generated/icons/hub_infirmary.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "0f62db55617c67a26a3ba1f910405d9c35fe25806e3f0cf56c76a7a61bf30744",
+      "pixel_sha256": "01da09fbe42e16759288336633a8bb4a88265aa4d55d15027bd8545caf2414f9"
+    },
+    {
+      "path": "res://assets/generated/icons/hub_kitchen.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "1d3a79aa427a5cdc46ec59c5695f1e47b213f5d4797aeac7bca800de4c6cb4b1",
+      "pixel_sha256": "69b3e78f34140571cee75c66c01320e8dde44d3b349c5cf19c8f6e21f3adf017"
     },
     {
       "path": "res://assets/generated/icons/hub_merchant.png",
@@ -253,6 +373,14 @@
       "pixel_sha256": "c01f986b7dbd6753d2cf72d14e3d36db0b443ba308c5bdcc3f0b88fb8ded1bf4"
     },
     {
+      "path": "res://assets/generated/icons/hub_workshop.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "8148c426411404c79656901a2f3a49a09b136201ff18e713eb9e61b04874745e",
+      "pixel_sha256": "ac5d8d8bf8d9aecb8d9e48d36fa5feef1ae6d9fe571f47d1a0dc2d85fb073a89"
+    },
+    {
       "path": "res://assets/generated/icons/missions.png",
       "kind": "icon",
       "width": 32,
@@ -283,6 +411,54 @@
       "height": 32,
       "sha256": "35f850d9c0245843bb9a711ee1c810c18b7c3916dea7db0a8939e36c7ec62e0b",
       "pixel_sha256": "d173b2124111ce5920ff66e5b3c19f29956d523d373c952e3243fe44955d3e6c"
+    },
+    {
+      "path": "res://assets/generated/icons/prof_blacksmith.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "479ac7cca6bc036b6c1fcd232bfef4a517a2066e6364d73dba29ebac46c7ecb4",
+      "pixel_sha256": "e378898ee2d44fb6943cd31bcf5c2664815005e750c4dc439b26613584bbafdf"
+    },
+    {
+      "path": "res://assets/generated/icons/prof_carpenter.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "03f7a5296cc136247bd624916d73f46dfc180f5bedf0483916419f25bfcc5afc",
+      "pixel_sha256": "03872d8cc7b7e2eeb51e125d4e332e5ddeea41a6b081a4151d45c947b7af1048"
+    },
+    {
+      "path": "res://assets/generated/icons/prof_cook.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "105efb46e6dedcf3742b7083050a1a8e4ac86571ab83428f00c92ecbb3578cab",
+      "pixel_sha256": "e2e61e5ee3dadbf082c044dad314eb3899f46234d55da44972e638c68420d11c"
+    },
+    {
+      "path": "res://assets/generated/icons/prof_herbalist.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "dd14485af7bc0b84ec9ee3138c58df0276a57f3da1dcc5724baa282d0040a684",
+      "pixel_sha256": "d7c303c0879606fd35b99cb0ad4755422754f5882baf942897bad96e31423731"
+    },
+    {
+      "path": "res://assets/generated/icons/prof_merchant.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "389905d1f5f3bb00a0b36ee1956c5050d225b11a2a080a79d611d9f5fcd3e671",
+      "pixel_sha256": "5d25f49b23d7dde5413665f2d71af625dc672c0eab6e7b9fd9c2d010f9a00579"
+    },
+    {
+      "path": "res://assets/generated/icons/prof_storyteller.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "6726dc3f051eea8be1ab3a679826dbd30354b45735aa2b8e264bde0f09a62012",
+      "pixel_sha256": "3eef06f3c64d6205352e709dd698e54835a301707c1bf9389b786e77adc12e38"
     },
     {
       "path": "res://assets/generated/icons/promote.png",
@@ -349,6 +525,14 @@
       "pixel_sha256": "228e0a68c220a6e852d4ab7b20bf1910d0ba11928d074f101b32b2210327ad9c"
     },
     {
+      "path": "res://assets/generated/icons/summon_civilian.png",
+      "kind": "icon",
+      "width": 32,
+      "height": 32,
+      "sha256": "de4fc78c412d6a8ab481d76a579fad8537f3c9be2a5266a155e1f4012b6438f3",
+      "pixel_sha256": "b4b834cc3852ea53b944a931bbdec97940880e47d14aeadf7da787a8a74958d1"
+    },
+    {
       "path": "res://assets/generated/icons/summon_multi.png",
       "kind": "icon",
       "width": 32,
@@ -363,6 +547,102 @@
       "height": 32,
       "sha256": "c2330461a571ff528e55357c57613b9ff42b2339a2909b6c88af3173ad890e9c",
       "pixel_sha256": "322e31bbe9607a18b65964186742ae5f2e6c689ae096a9bc9a9f8c2ec98a0664"
+    },
+    {
+      "path": "res://assets/generated/portraits/citizens/prof_blacksmith_n.png",
+      "kind": "citizen_portrait",
+      "width": 96,
+      "height": 96,
+      "sha256": "248a64049e4afb6a4debbac4e79118cc7e1b590ec26dc18dbe72270fbe7cce30",
+      "pixel_sha256": "8e1901499714c42a97e4ddde72b83b97926345159c3f6c7173997cfa62c28f5a"
+    },
+    {
+      "path": "res://assets/generated/portraits/citizens/prof_blacksmith_r.png",
+      "kind": "citizen_portrait",
+      "width": 96,
+      "height": 96,
+      "sha256": "dad94beee64a39afb0df5b7b2b272a4d41a2a2579c488818834d76000170ebb0",
+      "pixel_sha256": "e44951e8b05f78a1633ac65e22ab4c5d4dc3493aead28ef1844bceacecce3316"
+    },
+    {
+      "path": "res://assets/generated/portraits/citizens/prof_carpenter_n.png",
+      "kind": "citizen_portrait",
+      "width": 96,
+      "height": 96,
+      "sha256": "9f74e35d9a926b3ce99f3e48125ad16eaff80a5822c85bd1fc7bbdd39ae4114a",
+      "pixel_sha256": "fd25b9593dc22d92ca986e7e3f1a491eff32f2ad9ba84915d94df2a8f37d15a1"
+    },
+    {
+      "path": "res://assets/generated/portraits/citizens/prof_carpenter_r.png",
+      "kind": "citizen_portrait",
+      "width": 96,
+      "height": 96,
+      "sha256": "2c15fc30343133d981de61710149444bcc2e2619fdaea542f87fdfbc20a41a56",
+      "pixel_sha256": "871d1ea73774403ea26cb95024a3cc694afa0bd18854a3305051ac2b5d4521db"
+    },
+    {
+      "path": "res://assets/generated/portraits/citizens/prof_cook_n.png",
+      "kind": "citizen_portrait",
+      "width": 96,
+      "height": 96,
+      "sha256": "35fd9aa2c9947ddea662b820555d4631b0f2e18e469e6fc6a156c3071d23d119",
+      "pixel_sha256": "065c202066d7feb9a5845ad97e2623778e53e6beb5448918cc384c561947f9b6"
+    },
+    {
+      "path": "res://assets/generated/portraits/citizens/prof_cook_r.png",
+      "kind": "citizen_portrait",
+      "width": 96,
+      "height": 96,
+      "sha256": "d73e7b8d5cf781452f7122b7c3407fc7353f2161028978eae034ec74044e36ab",
+      "pixel_sha256": "c71e9c7b8d938aae206a6bb28d8e28b02b93d7374ca8f60cdf5c4ad74cf3144b"
+    },
+    {
+      "path": "res://assets/generated/portraits/citizens/prof_herbalist_n.png",
+      "kind": "citizen_portrait",
+      "width": 96,
+      "height": 96,
+      "sha256": "df4a31a7049b1e226542658f20dc8e1405bc750734c0dc8d39d116ba9b618ff4",
+      "pixel_sha256": "c266924e8bf9f9f785cd0067c50ea9da6bb911c90542284f54bc73c9ec602b5e"
+    },
+    {
+      "path": "res://assets/generated/portraits/citizens/prof_herbalist_r.png",
+      "kind": "citizen_portrait",
+      "width": 96,
+      "height": 96,
+      "sha256": "d1725097766b6425576a8d41f5dc1a097adf11cf410561d51b49e551cdb01bc0",
+      "pixel_sha256": "88e50835e9a85373bad212160549a44b95d492116bd2557ac61fb55dde1da8c3"
+    },
+    {
+      "path": "res://assets/generated/portraits/citizens/prof_merchant_n.png",
+      "kind": "citizen_portrait",
+      "width": 96,
+      "height": 96,
+      "sha256": "a3a05ce73b7013d76ccb70b9723a094c37e70f4ec68d18a59134b3a5b5610ad8",
+      "pixel_sha256": "868937be2ef425730ac61afcdf54fae27ada3787bd174701db0e3d7b82b6597a"
+    },
+    {
+      "path": "res://assets/generated/portraits/citizens/prof_merchant_r.png",
+      "kind": "citizen_portrait",
+      "width": 96,
+      "height": 96,
+      "sha256": "362693c2a470a2fac3f9b1d8563aa7cde61a9492fb94184399b8893ce50bc9d2",
+      "pixel_sha256": "5f66088527f8d483b4669d603883fb8cf196ec941e0e78bec2aabb997188a9c0"
+    },
+    {
+      "path": "res://assets/generated/portraits/citizens/prof_storyteller_n.png",
+      "kind": "citizen_portrait",
+      "width": 96,
+      "height": 96,
+      "sha256": "5363236c1d63c2bf48b28101b72b58eee6a3db8f3b4709111ba63152476cf21e",
+      "pixel_sha256": "ca620f8671871e678b004ccad5bb7325a14df4c7238b3136065f3dbbab4ed2ef"
+    },
+    {
+      "path": "res://assets/generated/portraits/citizens/prof_storyteller_r.png",
+      "kind": "citizen_portrait",
+      "width": 96,
+      "height": 96,
+      "sha256": "d43abe0e9ebb57e609284ea8accea8ec07fef695f0b3e04c1fc2b891369b47b6",
+      "pixel_sha256": "d36449be4342516f6db362934192e60468cca7d99975dcbc36e74ed64b838133"
     },
     {
       "path": "res://assets/generated/portraits/enemies/enemy_cave_beast.png",

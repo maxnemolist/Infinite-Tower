@@ -86,10 +86,12 @@ func _test_real_content() -> void:
 	if content.is_empty():
 		return
 	var banners: Array = content.get("banners", [])
-	_check(banners.size() == 1, "real: one banner")
-	if banners.size() == 1:
+	_check(banners.size() == 2, "real: two banners (heroes + civilians)")
+	if banners.size() == 2:
 		var banner: Dictionary = banners[0]
 		_check(String(banner.get("id", "")) == "banner_tower_call", "real: banner id")
+		_check(String(banner.get("category", "")) == "hero", "real: hero banner category")
+		_check(String(banner.get("pity_rarity", "")) == "SR", "real: hero banner pity rarity SR")
 		_check(String(banner.get("name", "")) == "Зов Башни", "real: banner name")
 		_check(int(banner.get("cost_gold", 0)) == 100, "real: single cost 100")
 		_check(int(banner.get("multi_pull_count", 0)) == 10, "real: multi count 10")
@@ -107,6 +109,28 @@ func _test_real_content() -> void:
 			pool_ids[String((entry as Dictionary).get("hero_id", ""))] = true
 		_check(pool_ids.has("g101") and pool_ids.has("g102") and pool_ids.has("g103") and pool_ids.has("g104"), "real: new heroes are in pool")
 		_check(pool_ids.has("h001") and pool_ids.has("h005"), "real: existing heroes are in pool")
+		var civilian: Dictionary = banners[1]
+		_check(String(civilian.get("id", "")) == "banner_foothold_call", "real: civilian banner id")
+		_check(String(civilian.get("category", "")) == "civilian", "real: civilian banner category")
+		_check(String(civilian.get("pity_rarity", "")) == "R", "real: civilian pity rarity R")
+		_check(int(civilian.get("cost_gold", 0)) == 50, "real: civilian single cost 50")
+		_check(int(civilian.get("multi_pull_count", 0)) == 10 and int(civilian.get("multi_pull_cost_gold", 0)) == 450, "real: civilian multi 10/450")
+		var civilian_rates: Dictionary = civilian.get("rarity_rates", {})
+		_check(int(civilian_rates.get("N", 0)) == 70 and int(civilian_rates.get("R", 0)) == 30 and civilian_rates.size() == 2, "real: civilian rates 70/30")
+		var civilian_pity: Dictionary = civilian.get("pity", {})
+		_check(int(civilian_pity.get("sr_plus_pulls", 0)) == 10 and int(civilian_pity.get("ssr_pulls", -1)) == 0, "real: civilian pity 10/0")
+		var civilian_dup: Dictionary = civilian.get("duplicate_gold", {})
+		_check(int(civilian_dup.get("N", -1)) == 5 and int(civilian_dup.get("R", -1)) == 10, "real: civilian duplicate gold 5/10")
+		var civilian_pool: Array = civilian.get("pool", [])
+		_check(civilian_pool.size() == 6, "real: six profession pool entries")
+		var profession_ids := {}
+		for entry in civilian_pool:
+			_check(not (entry as Dictionary).has("hero_id"), "real: civilian pool has no hero_id")
+			profession_ids[String((entry as Dictionary).get("profession_id", ""))] = true
+		for profession_id in ["prof_cook", "prof_carpenter", "prof_merchant", "prof_storyteller", "prof_blacksmith", "prof_herbalist"]:
+			_check(profession_ids.has(profession_id), "real: civilian pool has %s" % profession_id)
+		var professions: Dictionary = content.get("professions", {})
+		_check(professions.size() == 6, "real: professions index loaded")
 	var heroes: Dictionary = content.get("heroes", {})
 	_check(heroes.size() == 9, "real: nine hero templates (5 base + 4 gacha)")
 	for hero_id in ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"]:

@@ -2,6 +2,7 @@ extends Control
 
 const Battle = preload("res://scripts/combat/battle_manager.gd")
 const BattleRulesLoader = preload("res://scripts/infrastructure/battle_rules_loader.gd")
+const CivilianFormatter = preload("res://scripts/presentation/civilian_formatter.gd")
 const EventLogFormatter = preload("res://scripts/presentation/event_log_formatter.gd")
 const GameSession = preload("res://scripts/application/game_session.gd")
 const GameView = preload("res://scripts/presentation/ui/game_view.gd")
@@ -17,6 +18,7 @@ var battle: Battle
 var session := GameSession.new()
 var input_adapter := InputAdapter.new()
 var battle_rules_loader := BattleRulesLoader.new()
+var civilian_formatter := CivilianFormatter.new()
 var event_log_formatter := EventLogFormatter.new()
 var hero_collection_formatter := HeroCollectionFormatter.new()
 var hero_life_formatter := HeroLifeFormatter.new()
@@ -32,6 +34,9 @@ var battle_seed := 0
 var selected_hero_id := ""
 # Выбранная точка хаба-лобби (id из data/hub_locations.json).
 var hub_selected_location := ""
+# Категория призыва, выбранная переключателем «Герои»/«Обыватели» (этап 38):
+# кнопки призыва и клавиши R/M работают с выбранной категорией.
+var gacha_category := "hero"
 # Арена удерживает финальный кадр боя (поверженные враги, последний удар,
 # баннер результата), пока игрок не начнёт следующее действие/бой.
 var _arena_hold_result := false
@@ -166,7 +171,10 @@ func _build_ui() -> void:
 	view = GameView.new()
 	view.hero_selected.connect(_select_hero)
 	view.hub_location_selected.connect(_on_hub_location_selected)
+	view.gacha_category_changed.connect(_on_gacha_category_changed)
+	view.hub_citizen_action_requested.connect(_on_hub_citizen_action)
 	view.build(self, input_adapter)
+	view.set_gacha_category(gacha_category)
 	# Подписи кнопок призыва/наград зависят от загруженного контента.
 	view.summon_button.text = _summon_button_caption(false)
 	view.summon_multi_button.text = _summon_button_caption(true)
@@ -220,6 +228,10 @@ func _on_command_requested(command: String, _payload: Dictionary = {}) -> void:
 			_toggle_hub()
 		InputAdapter.CMD_CLOSE_HUB:
 			_close_hub()
+		InputAdapter.CMD_HUB_CITIZEN_ASSIGN:
+			_on_hub_citizen_assign_quick()
+		InputAdapter.CMD_HUB_CITIZEN_UNASSIGN:
+			_on_hub_citizen_unassign_quick()
 		InputAdapter.CMD_SAVE:
 			_release_arena_result_hold()
 			_on_save()
@@ -627,11 +639,90 @@ func _refresh_hub() -> void:
 		actions = hub_formatter.action_buttons(String(entry.get("action", "none")))
 		for action in actions:
 			action["disabled"] = _hub_action_disabled(String(action.get("command", "")))
+	# Обыватели и ремесленники: описание рабочих мест выбранной точки и
+	# кнопки обучения/назначения конкретных жителей (этап 38).
+	var info_lines: Array[String] = []
+	var residents_line := hub_formatter.format_residents(entry)
+	if not residents_line.is_empty():
+		info_lines.append(residents_line)
+	var citizen_actions: Array[Dictionary] = []
+	if not entry_locked:
+		var professions_content := session.get_professions_content()
+		var professions_index: Dictionary = {}
+		if not professions_content.is_empty():
+			var raw_index: Variant = professions_content.get("index", {})
+			if typeof(raw_index) == TYPE_DICTIONARY:
+				professions_index = raw_index
+		var profession_id := String(entry.get("profession_id", "")).strip_edges()
+		var profession: Dictionary = {}
+		if professions_index.has(profession_id):
+			profession = professions_index[profession_id]
+		var citizens: Variant = entry.get("citizens", [])
+		var citizens_list: Array = citizens if typeof(citizens) == TYPE_ARRAY else []
+		# Без контента профессий не запрашиваем представления жителей повторно
+		# на каждое обновление хаба (ошибка загрузки не кэшируется как успех).
+		var professions_ready := not professions_content.is_empty()
+		if professions_ready:
+			var workers_text := civilian_formatter.format_location_workers(entry, profession, citizens_list)
+			if not workers_text.is_empty():
+				info_lines.append(workers_text)
+		for raw_citizen in citizens_list:
+			if not professions_ready:
+				break
+			if typeof(raw_citizen) != TYPE_DICTIONARY:
+				continue
+			var citizen_id := String((raw_citizen as Dictionary).get("id", "")).strip_edges()
+			if citizen_id.is_empty():
+				continue
+			var citizen_view := session.get_resident_view(citizen_id)
+			if citizen_view.is_empty():
+				continue
+			var resident_info: Dictionary = citizen_view.get("resident", {})
+			if bool((raw_citizen as Dictionary).get("assigned", false)):
+				citizen_actions.append({
+					"citizen_id": citizen_id,
+					"action": "unassign",
+					"label": civilian_formatter.format_unassign_action(citizen_view),
+					"icon": "demote",
+					"disabled": battle_running,
+					"tooltip": ""
+				})
+			else:
+				var assign_blocked := not bool(citizen_view.get("can_assign", false))
+				citizen_actions.append({
+					"citizen_id": citizen_id,
+					"action": "assign",
+					"label": civilian_formatter.format_assign_action(citizen_view),
+					"icon": "promote",
+					"disabled": assign_blocked or battle_running,
+					"tooltip": "" if not assign_blocked else civilian_formatter.failure_label(String(citizen_view.get("assign_reason", "")))
+				})
+			if String(resident_info.get("talent_type", "")) == "class":
+				var train_disabled := not bool(citizen_view.get("can_train_class", false))
+				citizen_actions.append({
+					"citizen_id": citizen_id,
+					"action": "train_class",
+					"label": civilian_formatter.format_train_action(citizen_view),
+					"icon": "start",
+					"disabled": train_disabled or battle_running,
+					"tooltip": "" if not train_disabled else civilian_formatter.failure_label(String(citizen_view.get("train_reason", "")))
+				})
+			if String(resident_info.get("mastery_level", "apprentice")) != "master":
+				var promote_disabled := not bool(citizen_view.get("can_promote_master", false))
+				citizen_actions.append({
+					"citizen_id": citizen_id,
+					"action": "promote_master",
+					"label": civilian_formatter.format_promote_action(citizen_view),
+					"icon": "promote",
+					"disabled": promote_disabled or battle_running,
+					"tooltip": "" if not promote_disabled else civilian_formatter.failure_label(String(citizen_view.get("promote_reason", "")))
+				})
 	view.set_hub_selection(hub_selected_location, {
 		"name": hub_formatter.location_name(entry),
 		"description": hub_formatter.format_locked_description(entry, solo_limit) if entry_locked else hub_formatter.format_description(entry),
-		"residents": hub_formatter.format_residents(entry),
-		"actions": actions
+		"residents": "\n".join(info_lines),
+		"actions": actions,
+		"citizen_actions": citizen_actions
 	})
 
 # Доступность действия хаба повторяет условия основных кнопок управления:
@@ -659,6 +750,8 @@ func _hub_action_disabled(command: String) -> bool:
 			return battle_running or guild_locked or selection_missing or not selected_in_reserve or session.heroes.size() >= SaveManager.MAX_PARTY_SIZE
 		InputAdapter.CMD_DEMOTE_PARTY:
 			return battle_running or guild_locked or selection_missing or not selected_in_party or session.heroes.size() <= 1 or session.reserve.size() >= SaveManager.MAX_RESERVE_SIZE
+		InputAdapter.CMD_HUB_CITIZEN_ASSIGN, InputAdapter.CMD_HUB_CITIZEN_UNASSIGN:
+			return battle_running or guild_locked
 	return false
 
 func _on_start_battle() -> void:
@@ -838,6 +931,11 @@ func _on_guild_day() -> void:
 		_refresh_ui()
 		return
 	_append_log("[color=#7ed8e8]День гильдии %d[/color]" % session.guild_time)
+	# Обыватели и ремесленники: сводка дневной работы и реплики жителей.
+	var workshops_report: Variant = report.get("workshops", null)
+	if typeof(workshops_report) == TYPE_DICTIONARY:
+		for workshop_line in civilian_formatter.format_workshops(workshops_report):
+			_append_log(workshop_line)
 	var raw_events: Variant = report.get("events", [])
 	if typeof(raw_events) == TYPE_ARRAY:
 		for event in (raw_events as Array):
@@ -858,23 +956,52 @@ func _on_guild_day() -> void:
 		_append_log("Личные цели отряда: прогресс %d, завершено %d." % [progressed, completed])
 	_on_save()
 
-# Подпись кнопки призыва с ценой из первого баннера контента (если он загружен).
-func _summon_button_caption(multi: bool) -> String:
+# Баннер выбранной категории призыва («hero»/«civilian») из контента призыва.
+func _banner_for_category(category: String) -> Dictionary:
 	var content := session.get_gacha_content()
 	var raw_banners: Variant = content.get("banners", [])
-	if typeof(raw_banners) == TYPE_ARRAY and not (raw_banners as Array).is_empty():
-		var first: Variant = (raw_banners as Array)[0]
-		if typeof(first) == TYPE_DICTIONARY:
-			var banner: Dictionary = first
-			if multi:
-				return "Призыв ×%d (%d)" % [int(banner.get("multi_pull_count", 10)), int(banner.get("multi_pull_cost_gold", 0))]
-			return "Призвать героя (%d)" % int(banner.get("cost_gold", 0))
-	return "Призыв ×10" if multi else "Призвать героя"
+	if typeof(raw_banners) != TYPE_ARRAY:
+		return {}
+	for raw_banner in (raw_banners as Array):
+		if typeof(raw_banner) != TYPE_DICTIONARY:
+			continue
+		var banner: Dictionary = raw_banner
+		var banner_category := String(banner.get("category", "hero")).strip_edges()
+		if banner_category.is_empty():
+			banner_category = "hero"
+		if banner_category == category:
+			return banner
+	return {}
+
+func _on_gacha_category_changed(category: String) -> void:
+	gacha_category = "civilian" if category == "civilian" else "hero"
+	if view != null:
+		view.set_gacha_category(gacha_category)
+	_refresh_controls()
+
+# Подпись кнопки призыва выбранной категории с ценой баннера (если он загружен).
+func _summon_button_caption(multi: bool) -> String:
+	var is_civilian := gacha_category == "civilian"
+	var banner := _banner_for_category("civilian" if is_civilian else "hero")
+	if not banner.is_empty():
+		if multi:
+			if is_civilian:
+				return "Клич ×%d (%d)" % [int(banner.get("multi_pull_count", 10)), int(banner.get("multi_pull_cost_gold", 0))]
+			return "Призыв ×%d (%d)" % [int(banner.get("multi_pull_count", 10)), int(banner.get("multi_pull_cost_gold", 0))]
+		if is_civilian:
+			return "Клич у Подножия (%d)" % int(banner.get("cost_gold", 0))
+		return "Призвать героя (%d)" % int(banner.get("cost_gold", 0))
+	if multi:
+		return "Клич ×10" if is_civilian else "Призыв ×10"
+	return "Клич у Подножия" if is_civilian else "Призвать героя"
 
 func _on_summon(multi: bool) -> void:
 	if battle_running:
 		return
 	_release_arena_result_hold()
+	if gacha_category == "civilian":
+		_on_summon_civilians(multi)
+		return
 	var result: Dictionary = session.summon_heroes("", multi)
 	if not bool(result.get("ok", false)):
 		_append_log("[color=#ff9d9d]Призыв не удался: %s[/color]" % event_log_formatter.gacha_failure_label(String(result.get("reason", ""))))
@@ -891,6 +1018,98 @@ func _on_summon(multi: bool) -> void:
 				_append_log(line)
 	_log_mission_events(result.get("missions", null))
 	_log_mission_events(result.get("roster_missions", null))
+	_on_save()
+
+# Призыв обывателей выбранной категории «Обыватели» (этап 38).
+func _on_summon_civilians(multi: bool) -> void:
+	var result: Dictionary = session.summon_civilians("", multi)
+	if not bool(result.get("ok", false)):
+		_append_log("[color=#ff9d9d]Клич не удался: %s[/color]" % civilian_formatter.failure_label(String(result.get("reason", ""))))
+		_refresh_ui()
+		return
+	_append_log("[color=#7ed8e8]%s[/color]" % civilian_formatter.format_summon_header(result))
+	var entries: Variant = result.get("results", [])
+	if typeof(entries) == TYPE_ARRAY:
+		for entry in (entries as Array):
+			if typeof(entry) != TYPE_DICTIONARY:
+				continue
+			var line := civilian_formatter.format_summon_result(entry)
+			if not line.is_empty():
+				_append_log(line)
+	_log_mission_events(result.get("missions", null))
+	_on_save()
+
+# Действие с жителем из панели точки хаба: обучение в бойца или повышение до
+# мастера профессии (этап 38). Результат пишется в журнал, прогресс сохраняется.
+func _on_hub_citizen_action(citizen_id: String, action: String) -> void:
+	if battle_running:
+		return
+	_release_arena_result_hold()
+	var normalized_action := action.strip_edges()
+	if normalized_action == "train_class":
+		var result: Dictionary = session.train_resident_class(citizen_id)
+		if not bool(result.get("ok", false)):
+			_append_log("[color=#ff9d9d]Не удалось обучить жителя: %s[/color]" % civilian_formatter.failure_label(String(result.get("reason", ""))))
+			_refresh_ui()
+			return
+		_append_log("[color=#7ed8e8]%s[/color]" % civilian_formatter.format_train_result(result))
+		_log_mission_events(result.get("missions", null))
+		_on_save()
+		return
+	if normalized_action == "promote_master":
+		var result: Dictionary = session.promote_resident_master(citizen_id)
+		if not bool(result.get("ok", false)):
+			_append_log("[color=#ff9d9d]Не удалось повысить жителя: %s[/color]" % civilian_formatter.failure_label(String(result.get("reason", ""))))
+			_refresh_ui()
+			return
+		_append_log("[color=#7ed8e8]%s[/color]" % civilian_formatter.format_promote_result(result))
+		_on_save()
+		return
+	if normalized_action == "assign":
+		var result: Dictionary = session.assign_resident(citizen_id)
+		if not bool(result.get("ok", false)):
+			_append_log("[color=#ff9d9d]Не удалось назначить жителя: %s[/color]" % civilian_formatter.failure_label(String(result.get("reason", ""))))
+			_refresh_ui()
+			return
+		_append_log("[color=#7ed8e8]%s[/color]" % civilian_formatter.format_assignment_result(result, true))
+		_on_save()
+		return
+	if normalized_action == "unassign":
+		var result: Dictionary = session.unassign_resident(citizen_id)
+		if not bool(result.get("ok", false)):
+			_append_log("[color=#ff9d9d]Не удалось снять жителя: %s[/color]" % civilian_formatter.failure_label(String(result.get("reason", ""))))
+			_refresh_ui()
+			return
+		_append_log("[color=#7ed8e8]%s[/color]" % civilian_formatter.format_assignment_result(result, false))
+		_on_save()
+		return
+	_append_log("[color=#ff9d9d]Неизвестное действие с жителем: %s[/color]" % normalized_action)
+	_refresh_ui()
+
+# Быстрое назначение жителя на выбранную рабочую точку хаба.
+func _on_hub_citizen_assign_quick() -> void:
+	if battle_running:
+		return
+	_release_arena_result_hold()
+	var result: Dictionary = session.assign_first_unassigned_at(hub_selected_location)
+	if not bool(result.get("ok", false)):
+		_append_log("[color=#ff9d9d]Не удалось назначить жителя: %s[/color]" % civilian_formatter.failure_label(String(result.get("reason", ""))))
+		_refresh_ui()
+		return
+	_append_log("[color=#7ed8e8]%s[/color]" % civilian_formatter.format_assignment_result(result, true))
+	_on_save()
+
+# Быстрое снятие последнего назначенного жителя с выбранной точки хаба.
+func _on_hub_citizen_unassign_quick() -> void:
+	if battle_running:
+		return
+	_release_arena_result_hold()
+	var result: Dictionary = session.unassign_last_at(hub_selected_location)
+	if not bool(result.get("ok", false)):
+		_append_log("[color=#ff9d9d]Не удалось снять жителя: %s[/color]" % civilian_formatter.failure_label(String(result.get("reason", ""))))
+		_refresh_ui()
+		return
+	_append_log("[color=#7ed8e8]%s[/color]" % civilian_formatter.format_assignment_result(result, false))
 	_on_save()
 
 # Подпись кнопки получения наград за задания: с числом готовых наград, если они есть.

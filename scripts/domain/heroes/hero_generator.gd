@@ -479,6 +479,33 @@ func _build_appearance(config: Dictionary) -> Dictionary:
 		"feature": String(_pick_from_array(appearance_config["features"]))
 	}
 
+## Детерминированное имя из тех же пулов, что и у героя (используется
+## генератором обывателей). Не меняет состояние RNG генератора героев и не
+## требует полной валидности конфигурации: нужны только поля пулов имён.
+## Возвращает "" при недоступных пулах.
+func generate_person_name(seed_value: Variant, config: Dictionary) -> String:
+	var normalized_seed := _normalize_seed(seed_value)
+	if normalized_seed == 0:
+		normalized_seed = 1
+	if typeof(config.get("name_onsets", null)) != TYPE_ARRAY or (config["name_onsets"] as Array).is_empty():
+		return ""
+	if typeof(config.get("name_vowels", null)) != TYPE_ARRAY or (config["name_vowels"] as Array).is_empty():
+		return ""
+	var forbidden: Array = []
+	var raw_forbidden: Variant = config.get("forbidden_names", [])
+	if typeof(raw_forbidden) == TYPE_ARRAY:
+		for entry in (raw_forbidden as Array):
+			if typeof(entry) == TYPE_STRING:
+				forbidden.append(String(entry))
+	var max_attempts := 40
+	if _is_integral(config.get("max_name_attempts", null)):
+		max_attempts = clampi(int(config["max_name_attempts"]), 1, 100)
+	var saved_state := _rng_state
+	_rng_state = _mix_seed(normalized_seed, "person_name")
+	var generated := _generate_name_from_pools(config["name_onsets"], config["name_vowels"], config.get("name_codas", []), forbidden, max_attempts)
+	_rng_state = saved_state
+	return generated
+
 func _generate_name(config: Dictionary, hero_id: String) -> String:
 	var forbidden: Array = config["forbidden_names"]
 	var generated := _generate_name_from_pools(config["name_onsets"], config["name_vowels"], config["name_codas"], forbidden, int(config["max_name_attempts"]))

@@ -182,6 +182,50 @@ func hub_background() -> Texture2D:
 	_cache[HUB_BACKGROUND_KEY] = texture
 	return texture
 
+## Портрет обывателя/ремесленника (профессия + редкость N/R): готовый PNG
+## `assets/generated/portraits/citizens/<profession>_<rarity>.png`, иначе
+## детерминированный fallback в памяти (`ProceduralArt.citizen_portrait`).
+func citizen_portrait_texture(profession_id: String, rarity: String = "N") -> Texture2D:
+	var normalized_id := profession_id.strip_edges()
+	var normalized_rarity := rarity.strip_edges()
+	if normalized_rarity != "N" and normalized_rarity != "R":
+		normalized_rarity = "N"
+	var slug := ProceduralArt.safe_slug(normalized_id)
+	var cache_key := "citizen_portrait:%s|%s" % [slug if not slug.is_empty() else normalized_id, normalized_rarity]
+	if _cache.has(cache_key):
+		return _cache[cache_key] as Texture2D
+	var path := ProceduralArt.citizen_portrait_path(slug, normalized_rarity)
+	var texture := _load_texture_from_disk(path)
+	if texture == null:
+		texture = _texture_from_image(ProceduralArt.citizen_portrait(slug if not slug.is_empty() else normalized_id, normalized_rarity))
+		_fallbacks += 1
+	else:
+		_disk_loads += 1
+	_cache[cache_key] = texture
+	return texture
+
+## Спрайт обывателя для хаба (64×96): готовый PNG
+## `assets/generated/hub/citizens/<profession>_<rarity>.png`, иначе
+## детерминированный fallback в памяти (`ProceduralArt.citizen_sprite`).
+func citizen_sprite_texture(profession_id: String, rarity: String = "N") -> Texture2D:
+	var normalized_id := profession_id.strip_edges()
+	var normalized_rarity := rarity.strip_edges()
+	if normalized_rarity != "N" and normalized_rarity != "R":
+		normalized_rarity = "N"
+	var slug := ProceduralArt.safe_slug(normalized_id)
+	var cache_key := "citizen_sprite:%s|%s" % [slug if not slug.is_empty() else normalized_id, normalized_rarity]
+	if _cache.has(cache_key):
+		return _cache[cache_key] as Texture2D
+	var path := ProceduralArt.citizen_sprite_path(slug, normalized_rarity)
+	var texture := _load_texture_from_disk(path)
+	if texture == null:
+		texture = _texture_from_image(ProceduralArt.citizen_sprite(slug if not slug.is_empty() else normalized_id, normalized_rarity))
+		_fallbacks += 1
+	else:
+		_disk_loads += 1
+	_cache[cache_key] = texture
+	return texture
+
 ## Сброс кеша (например, для тестов fallback-пути или горячей перезагрузки).
 func clear_cache() -> void:
 	_cache.clear()

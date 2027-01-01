@@ -48,6 +48,10 @@ const HUB_LOG_MAX_LINES := 24
 
 signal hero_selected(hero_id: String)
 signal hub_location_selected(location_id: String)
+# Этап 38: переключатель категории призыва («Герои»/«Обыватели») и действия
+# с конкретным жителем в панели выбранной точки хаба (обучение/назначение).
+signal gacha_category_changed(category: String)
+signal hub_citizen_action_requested(citizen_id: String, action: String)
 
 var host: Control
 var input_adapter
@@ -93,6 +97,9 @@ var focus_button: Button
 var pause_button: Button
 var speed_button: Button
 var guild_day_button: Button
+var gacha_category_row: VBoxContainer
+var gacha_category_buttons: Dictionary = {}
+var gacha_category := "hero"
 var summon_button: Button
 var summon_multi_button: Button
 var claim_missions_button: Button
@@ -118,6 +125,7 @@ var hub_location_name_label: Label
 var hub_location_desc_label: Label
 var hub_residents_label: Label
 var hub_actions_row: HBoxContainer
+var hub_citizen_actions_row: HFlowContainer
 var hub_log: RichTextLabel
 var _hub_log_lines: Array[String] = []
 
@@ -430,6 +438,16 @@ func _build_columns() -> void:
 	controls_list.add_child(focus_button)
 	guild_day_button = _make_button("День в гильдии", InputAdapter.CMD_GUILD_DAY, "guild_day")
 	controls_list.add_child(guild_day_button)
+	# Переключатель категории призыва (этап 38): «Герои» (Зов Башни) и
+	# «Обыватели» (Клич у Подножия). Кнопки-вкладки без фокуса, 48 px, с иконками.
+	controls_list.add_child(_make_heading("Призыв"))
+	gacha_category_row = VBoxContainer.new()
+	gacha_category_row.add_theme_constant_override("separation", 6)
+	gacha_category_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	controls_list.add_child(gacha_category_row)
+	add_gacha_category_button("hero", "Герои", "party")
+	add_gacha_category_button("civilian", "Обыватели", "summon_civilian")
+	set_gacha_category("hero")
 	summon_button = _make_button("Призыв", InputAdapter.CMD_SUMMON, "summon")
 	controls_list.add_child(summon_button)
 	summon_multi_button = _make_button("Призыв ×10", InputAdapter.CMD_SUMMON_MULTI, "summon_multi")
@@ -555,6 +573,12 @@ func _build_hub_overlay() -> void:
 	hub_actions_row.add_theme_constant_override("separation", 8)
 	hub_actions_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	detail_box.add_child(hub_actions_row)
+	hub_citizen_actions_row = HFlowContainer.new()
+	hub_citizen_actions_row.add_theme_constant_override("h_separation", 8)
+	hub_citizen_actions_row.add_theme_constant_override("v_separation", 6)
+	hub_citizen_actions_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hub_citizen_actions_row.visible = false
+	detail_box.add_child(hub_citizen_actions_row)
 	hub_log = RichTextLabel.new()
 	hub_log.bbcode_enabled = true
 	hub_log.scroll_following = true
@@ -602,6 +626,76 @@ func set_hub_selection(location_id: String, detail: Dictionary) -> void:
 	if hub_residents_label != null:
 		hub_residents_label.text = String(detail.get("residents", "")).strip_edges()
 	_rebuild_hub_actions(detail.get("actions", []))
+	_rebuild_hub_citizen_actions(detail.get("citizen_actions", []))
+
+# Кнопки действий с жителями выбранной точки (обучение/мастер/назначение):
+# список `{citizen_id, action, label, icon, disabled, tooltip}`. Кнопки не
+# удерживают фокус, высота 48 px; нажатие сообщает контроллеру пару
+# (citizen_id, action) сигналом `hub_citizen_action_requested`.
+func _rebuild_hub_citizen_actions(raw_actions: Variant) -> void:
+	if hub_citizen_actions_row == null:
+		return
+	_clear_children(hub_citizen_actions_row)
+	var added := 0
+	if typeof(raw_actions) == TYPE_ARRAY:
+		for raw_action in (raw_actions as Array):
+			if typeof(raw_action) != TYPE_DICTIONARY:
+				continue
+			var action: Dictionary = raw_action
+			var citizen_id := String(action.get("citizen_id", "")).strip_edges()
+			var action_id := String(action.get("action", "")).strip_edges()
+			var label := String(action.get("label", "")).strip_edges()
+			if citizen_id.is_empty() or action_id.is_empty() or label.is_empty():
+				continue
+			var button := Button.new()
+			button.text = label
+			button.custom_minimum_size = Vector2(0, UiTheme.MIN_TOUCH_TARGET)
+			button.focus_mode = Control.FOCUS_NONE
+			button.disabled = bool(action.get("disabled", false))
+			button.tooltip_text = String(action.get("tooltip", "")).strip_edges()
+			var icon_name := String(action.get("icon", "")).strip_edges()
+			if not icon_name.is_empty():
+				button.icon = assets.icon_texture(icon_name)
+				button.add_theme_constant_override("icon_max_width", BUTTON_ICON_MAX_WIDTH)
+			button.pressed.connect(_on_hub_citizen_action_pressed.bind(citizen_id, action_id))
+			hub_citizen_actions_row.add_child(button)
+			added += 1
+	hub_citizen_actions_row.visible = added > 0
+
+func _on_hub_citizen_action_pressed(citizen_id: String, action: String) -> void:
+	hub_citizen_action_requested.emit(citizen_id, action)
+
+# Переключатель категории призыва: `hero` (герои) или `civilian` (обыватели).
+func add_gacha_category_button(category: String, caption: String, icon_name: String) -> void:
+	if gacha_category_row == null:
+		return
+	var button := Button.new()
+	button.text = caption
+	button.toggle_mode = true
+	button.custom_minimum_size.y = UiTheme.MIN_TOUCH_TARGET
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.focus_mode = Control.FOCUS_NONE
+	_apply_button_icon(button, icon_name, BUTTON_ICON_MAX_WIDTH)
+	button.pressed.connect(_on_gacha_category_pressed.bind(category))
+	gacha_category_row.add_child(button)
+	gacha_category_buttons[category] = button
+
+func set_gacha_category(category: String) -> void:
+	var normalized := category.strip_edges()
+	if normalized != "hero" and normalized != "civilian":
+		normalized = "hero"
+	gacha_category = normalized
+	for key in gacha_category_buttons.keys():
+		var button: Variant = gacha_category_buttons[key]
+		if button is Button:
+			(button as Button).button_pressed = String(key) == normalized
+
+func _on_gacha_category_pressed(category: String) -> void:
+	if category == gacha_category:
+		set_gacha_category(category)
+		return
+	set_gacha_category(category)
+	gacha_category_changed.emit(gacha_category)
 
 ## Пересобирает кнопки действий выбранной точки (или подсказку, если действий
 ## нет). Кнопки — 48 px, без фокуса, с иконками, привязаны к `InputAdapter`.

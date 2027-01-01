@@ -26,7 +26,8 @@
       "anchor_x": 0.32,
       "anchor_y": 0.58,
       "heroes_reside": true,
-      "requires_solo_clear": false
+      "requires_solo_clear": false,
+      "work_slots": 1
     },
     {
       "id": "hub_merchant",
@@ -37,7 +38,8 @@
       "anchor_x": 0.6,
       "anchor_y": 0.6,
       "heroes_reside": false,
-      "requires_solo_clear": false
+      "requires_solo_clear": false,
+      "work_slots": 1
     },
     {
       "id": "hub_barracks",
@@ -71,6 +73,54 @@
       "anchor_y": 0.42,
       "heroes_reside": false,
       "requires_solo_clear": false
+    },
+    {
+      "id": "hub_kitchen",
+      "name": "Кухня",
+      "icon": "hub_kitchen",
+      "action": "craft",
+      "description": "Походная кухня с большим котлом. Повар кормит гильдию: сытный обед возвращает героям силы после этажей Башни.",
+      "anchor_x": 0.1,
+      "anchor_y": 0.42,
+      "heroes_reside": false,
+      "requires_solo_clear": true,
+      "work_slots": 2
+    },
+    {
+      "id": "hub_forge",
+      "name": "Кузница",
+      "icon": "hub_forge",
+      "action": "craft",
+      "description": "Горн, наковальня и стойка с заготовками. Кузнец берёт заказы и учит новичков держать инструмент в руках.",
+      "anchor_x": 0.42,
+      "anchor_y": 0.78,
+      "heroes_reside": false,
+      "requires_solo_clear": true,
+      "work_slots": 2
+    },
+    {
+      "id": "hub_workshop",
+      "name": "Мастерская",
+      "icon": "hub_workshop",
+      "action": "craft",
+      "description": "Столярный верстак, опилки и чертежи. Плотник мастерит поделки на продажу и учебные пособия для тренировок.",
+      "anchor_x": 0.72,
+      "anchor_y": 0.82,
+      "heroes_reside": false,
+      "requires_solo_clear": true,
+      "work_slots": 2
+    },
+    {
+      "id": "hub_infirmary",
+      "name": "Лазарет",
+      "icon": "hub_infirmary",
+      "action": "craft",
+      "description": "Полотняный навес, пучки трав и котёл с настоями. Травник ставит на ноги раненых героев.",
+      "anchor_x": 0.34,
+      "anchor_y": 0.34,
+      "heroes_reside": false,
+      "requires_solo_clear": true,
+      "work_slots": 2
     }
   ]
 }

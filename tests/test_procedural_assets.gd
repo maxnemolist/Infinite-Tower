@@ -56,7 +56,7 @@ func _cleanup() -> void:
 
 func _test_generator_contract() -> void:
 	var specs: Array[Dictionary] = ProceduralArt.asset_specs()
-	_check(specs.size() == 57, "specs: 9 heroes + 3 enemies + 1 background + 30 icons + 9 battle heroes + 3 battle enemies + 1 arena background + 1 hub background (got %d)" % specs.size())
+	_check(specs.size() == 92, "specs: 9 heroes + 3 enemies + 1 background + 41 icons + 9 battle heroes + 3 battle enemies + 1 arena background + 1 hub background + 12 citizen portraits + 12 citizen sprites (got %d)" % specs.size())
 	var paths: Dictionary = {}
 	var kind_counts: Dictionary = {}
 	for spec in specs:
@@ -77,18 +77,32 @@ func _test_generator_contract() -> void:
 	_check(int(kind_counts.get("hero", 0)) == 9, "specs: 9 hero portraits")
 	_check(int(kind_counts.get("enemy", 0)) == 3, "specs: 3 enemy portraits")
 	_check(int(kind_counts.get("background", 0)) == 1, "specs: 1 tower background")
-	_check(int(kind_counts.get("icon", 0)) == 30, "specs: 30 icons")
+	_check(int(kind_counts.get("icon", 0)) == 41, "specs: 41 icons (30 base + 11 stage 38)")
 	_check(int(kind_counts.get("battle_hero", 0)) == 9, "specs: 9 battle hero sprites")
 	_check(int(kind_counts.get("battle_enemy", 0)) == 3, "specs: 3 battle enemy sprites")
 	_check(int(kind_counts.get("arena_background", 0)) == 1, "specs: 1 arena background")
 	_check(int(kind_counts.get("hub_background", 0)) == 1, "specs: 1 hub background")
+	_check(int(kind_counts.get("citizen_portrait", 0)) == 12, "specs: 12 citizen portraits (6 professions x N/R)")
+	_check(int(kind_counts.get("citizen_sprite", 0)) == 12, "specs: 12 citizen sprites (6 professions x N/R)")
+	_check(ProceduralArt.CITIZEN_PORTRAIT_SIZE == 96, "specs: citizen portrait size 96")
+	_check(ProceduralArt.CITIZEN_SPRITE_SIZE == Vector2i(64, 96), "specs: citizen sprite size 64x96")
 	_check(ProceduralArt.HERO_PORTRAIT_SIZE == 96 and ProceduralArt.ENEMY_PORTRAIT_SIZE == 96, "specs: portrait size 96")
 	_check(ProceduralArt.BATTLE_SPRITE_SIZE == Vector2i(96, 128), "specs: battle sprite size 96x128")
 	_check(ProceduralArt.ARENA_BACKGROUND_SIZE == Vector2i(720, 240), "specs: arena background size 720x240")
 	_check(ProceduralArt.HUB_BACKGROUND_SIZE == Vector2i(960, 360), "specs: hub background size 960x360")
 	_check(ProceduralArt.TOWER_BACKGROUND_SIZE == Vector2i(1024, 72), "specs: background size 1024x72")
 	_check(ProceduralArt.ICON_SIZE == 32, "specs: icon size 32")
-	_check(ProceduralArt.ICON_NAMES.size() == 30 and _all_unique(ProceduralArt.ICON_NAMES), "specs: 30 unique icon names")
+	_check(ProceduralArt.ICON_NAMES.size() == 41 and _all_unique(ProceduralArt.ICON_NAMES), "specs: 41 unique icon names")
+	_check(ProceduralArt.CITIZEN_PROFESSION_IDS.size() == 6 and ProceduralArt.CITIZEN_RARITIES == ["N", "R"], "specs: six citizen professions in N/R")
+	_check(ProceduralArt.citizen_portrait_path("prof_cook", "N") == "res://assets/generated/portraits/citizens/prof_cook_n.png", "citizen portrait path: cook N")
+	_check(ProceduralArt.citizen_portrait_path("prof_blacksmith", "R") == "res://assets/generated/portraits/citizens/prof_blacksmith_r.png", "citizen portrait path: blacksmith R")
+	_check(ProceduralArt.citizen_sprite_path("prof_herbalist", "R") == "res://assets/generated/hub/citizens/prof_herbalist_r.png", "citizen sprite path: herbalist R")
+	_check(ProceduralArt.citizen_portrait_path("prof_unknown", "N") == "", "citizen portrait path: unknown profession rejected")
+	_check(ProceduralArt.citizen_portrait_path("prof_cook", "SSR") == "", "citizen portrait path: unsupported rarity rejected")
+	_check(ProceduralArt.citizen_sprite_path("../bad", "N") == "", "citizen sprite path: unsafe slug rejected")
+	_check(ProceduralArt.icon_asset_path("hub_kitchen") == "res://assets/generated/icons/hub_kitchen.png", "icon path: hub_kitchen")
+	_check(ProceduralArt.icon_asset_path("prof_cook") == "res://assets/generated/icons/prof_cook.png", "icon path: prof_cook")
+	_check(ProceduralArt.icon_asset_path("summon_civilian") == "res://assets/generated/icons/summon_civilian.png", "icon path: summon_civilian")
 	# safe_slug защищает пути от обхода каталогов.
 	_check(ProceduralArt.safe_slug("h001") == "h001", "slug: lowercase id kept")
 	_check(ProceduralArt.safe_slug(" H001 ") == "h001", "slug: normalized case/trim")
@@ -223,13 +237,13 @@ func _test_manifest_and_files() -> void:
 	var manifest: Dictionary = parsed
 	_check(int(manifest.get("schema_version", 0)) == 1, "manifest: schema_version 1")
 	_check(String(manifest.get("generator", "")) == "tools/build_placeholder_assets.gd", "manifest: generator recorded")
-	_check(int(manifest.get("asset_count", -1)) == 57, "manifest: asset_count 57")
+	_check(int(manifest.get("asset_count", -1)) == 92, "manifest: asset_count 92")
 	var entries_by_path: Dictionary = {}
 	if typeof(manifest.get("assets", null)) == TYPE_ARRAY:
 		for entry in (manifest["assets"] as Array):
 			if typeof(entry) == TYPE_DICTIONARY:
 				entries_by_path[String((entry as Dictionary).get("path", ""))] = entry
-	_check(entries_by_path.size() == 57, "manifest: 57 unique entries")
+	_check(entries_by_path.size() == 92, "manifest: 92 unique entries")
 	for spec in ProceduralArt.asset_specs():
 		var path := String(spec["path"])
 		_check(FileAccess.file_exists(path), "files: exists %s" % path)
@@ -548,11 +562,11 @@ func _test_ui_hookup_wide() -> void:
 	(game.hero_container.get_child(0) as Button).pressed.emit()
 	await process_frame
 	_check(view.hero_detail_portrait.visible and view.hero_detail_portrait.texture != null, "%s: selecting hero restores detail portrait" % label)
-	# 17 кнопок управления (включая «Взять в отряд»/«В резерв»): у всех иконки,
-	# размер колонки не изменился.
+	# 19 кнопок управления (включая «Взять в отряд»/«В резерв» и переключатель
+	# категории призыва «Герои»/«Обыватели»): у всех иконки, размер колонки не изменился.
 	var buttons: Array = []
 	_collect_buttons(view.controls_scroll, buttons)
-	_check(buttons.size() == 17, "%s: 17 control buttons" % label)
+	_check(buttons.size() == 19, "%s: 19 control buttons" % label)
 	var all_icons := true
 	var all_capped := true
 	for button in buttons:
@@ -608,10 +622,10 @@ func _test_ui_hookup_compact() -> void:
 	await process_frame
 	_check(game.hero_container.get_child_count() == 5 and (game.hero_container.get_child(0) as Button).icon != null, "%s: party cards have portraits in compact" % label)
 	_check(view.hero_detail_portrait.visible and view.hero_detail_portrait.texture != null, "%s: hero detail portrait visible in compact party tab" % label)
-	# Все 17 кнопок в компактной панели управления с иконками и без роста ширины.
+	# Все 19 кнопок в компактной панели управления с иконками и без роста ширины.
 	var buttons: Array = []
 	_collect_buttons(view.controls_scroll, buttons)
-	_check(buttons.size() == 17, "%s: 17 control buttons" % label)
+	_check(buttons.size() == 19, "%s: 19 control buttons" % label)
 	var all_icons := true
 	for button in buttons:
 		if (button as Button).icon == null:

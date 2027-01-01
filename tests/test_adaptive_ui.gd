@@ -299,7 +299,7 @@ func _test_wide_layout(viewport_size: Vector2i) -> void:
 	# Прокрутка панели управления: кнопок больше, чем помещается по высоте.
 	var buttons: Array = []
 	_collect_buttons(view.controls_scroll, buttons)
-	_check(buttons.size() == 17, "wide %s: 17 control buttons built by view (got %d)" % [label, buttons.size()])
+	_check(buttons.size() == 19, "wide %s: 19 control buttons built by view (got %d)" % [label, buttons.size()])
 	var all_touch := true
 	var all_no_focus := true
 	for button in buttons:
@@ -309,7 +309,7 @@ func _test_wide_layout(viewport_size: Vector2i) -> void:
 			all_no_focus = false
 	_check(all_touch, "wide %s: all control buttons have 48dp min height" % label)
 	_check(all_no_focus, "wide %s: all control buttons never take focus" % label)
-	_check(view.controls_scroll.get_v_scroll_bar().max_value > view.controls_scroll.size.y, "wide %s: controls panel scrolls with 17 buttons (max %.1f vs %.1f)" % [label, view.controls_scroll.get_v_scroll_bar().max_value, view.controls_scroll.size.y])
+	_check(view.controls_scroll.get_v_scroll_bar().max_value > view.controls_scroll.size.y, "wide %s: controls panel scrolls with 19 buttons (max %.1f vs %.1f)" % [label, view.controls_scroll.get_v_scroll_bar().max_value, view.controls_scroll.size.y])
 	# Центральная панель: контент в прокрутке, лог растягивается на свободное место.
 	_check(view.center_scroll != null and view.log_box.size.y > 96.0, "wide %s: battle log expands inside scroll area (%d)" % [label, view.log_box.size.y])
 	_check(view.center_scroll.get_v_scroll_bar().max_value <= view.center_scroll.size.y + 1.0, "wide %s: battle panel fits without scroll" % label)
@@ -369,7 +369,7 @@ func _test_compact_layout(viewport_size: Vector2i) -> void:
 	_check(view.controls_panel.global_position.y + view.controls_panel.size.y <= viewport_size.y - 10 + 1, "compact %s: controls panel inside bottom margin" % label)
 	var buttons: Array = []
 	_collect_buttons(view.controls_scroll, buttons)
-	_check(buttons.size() == 17, "compact %s: 17 control buttons" % label)
+	_check(buttons.size() == 19, "compact %s: 19 control buttons" % label)
 	var all_touch := true
 	for button in buttons:
 		if (button as Button).size.y < UiTheme.MIN_TOUCH_TARGET:

@@ -1,20 +1,29 @@
 extends RefCounted
 
-## Загрузчик контента призыва героев (Gacha / Summon).
-## Читает `data/gacha_banners.json` (баннеры: цены, вероятности редкости,
-## pity, компенсация за дубликаты, пул героев) и `data/gacha_heroes.json`
-## (шаблоны новых героев). Ссылки на героев проверяются по объединённому
-## каталогу `data/heroes.json` + `data/gacha_heroes.json`; шаблоны героев
-## валидируются тем же `HeroContentLoader`, что и стартовый отряд.
-## Не зависит от UI и не мутирует входные данные.
+## Загрузчик контента призыва (Gacha / Summon): герои и обыватели.
+## Читает `data/gacha_banners.json` (баннеры: категория, цены, вероятности
+## редкости, pity, компенсация за дубликаты, пул героев или профессий),
+## `data/gacha_heroes.json` (шаблоны новых героев) и `data/professions.json`
+## (профессии обывателей для баннеров категории `civilian`). Ссылки на героев
+## проверяются по объединённому каталогу `data/heroes.json` +
+## `data/gacha_heroes.json`; шаблоны героев валидируются тем же
+## `HeroContentLoader`, что и стартовый отряд. Не зависит от UI и не мутирует
+## входные данные.
+## Категория баннера: `hero` (по умолчанию; пул `hero_id`, pity по `SR+`) или
+## `civilian` (пул `profession_id`, `pity_rarity` задаёт порог гарантии).
 
 const HeroContentLoaderScript = preload("res://scripts/infrastructure/hero_content_loader.gd")
+const ProfessionsLoaderScript = preload("res://scripts/infrastructure/professions_loader.gd")
 
 const BASE_HEROES_PATH := "res://data/heroes.json"
 const GACHA_HEROES_PATH := "res://data/gacha_heroes.json"
 const BANNERS_PATH := "res://data/gacha_banners.json"
+const PROFESSIONS_PATH := "res://data/professions.json"
 const SUPPORTED_SCHEMA_VERSION := 1
 const RARITY_ORDER := ["N", "R", "SR", "SSR", "UR"]
+const CATEGORIES := ["hero", "civilian"]
+const DEFAULT_CATEGORY := "hero"
+const DEFAULT_PITY_RARITY := "SR"
 const MAX_BANNERS := 10
 const MAX_POOL_SIZE := 100
 const BANNER_FIELDS := [
@@ -29,13 +38,17 @@ const BANNER_FIELDS := [
 	"duplicate_gold",
 	"pool"
 ]
+# Необязательные аддитивные поля баннера: категория призыва и редкость,
+# которую гарантирует счётчик `pity.sr_plus_pulls` (по умолчанию "SR").
+const OPTIONAL_BANNER_FIELDS := ["category", "pity_rarity"]
 
 var last_error := ""
 
 func load_content(
 	base_heroes_path: String = BASE_HEROES_PATH,
 	gacha_heroes_path: String = GACHA_HEROES_PATH,
-	banners_path: String = BANNERS_PATH
+	banners_path: String = BANNERS_PATH,
+	professions_path: String = PROFESSIONS_PATH
 ) -> Dictionary:
 	last_error = ""
 	var hero_loader = HeroContentLoaderScript.new()
@@ -54,15 +67,29 @@ func load_content(
 		if heroes_index.has(template_id):
 			return _fail("шаблон героя %s пересекается с героем стартового отряда" % template_id)
 		heroes_index[template_id] = hero
-	var parsed := _parse_banners_file(banners_path, heroes_index)
+	# Профессии нужны только баннерам категории `civilian`: при их отсутствии
+	# или ошибке hero-баннеры продолжают работать (обратная совместимость).
+	var professions_loader = ProfessionsLoaderScript.new()
+	var professions_content: Dictionary = professions_loader.load_professions(professions_path)
+	var professions_index: Dictionary = {}
+	var professions_error := ""
+	if professions_content.is_empty():
+		professions_error = String(professions_loader.last_error).strip_edges()
+		if professions_error.is_empty():
+			professions_error = "каталог профессий недоступен"
+	else:
+		professions_index = professions_content.get("index", {})
+	var parsed := _parse_banners_file(banners_path, heroes_index, professions_index, professions_error)
 	if not bool(parsed["ok"]):
 		return _fail(String(parsed["error"]))
 	return {
 		"banners": parsed["banners"],
-		"heroes": heroes_index
+		"heroes": heroes_index,
+		"professions": professions_index,
+		"professions_content": professions_content
 	}
 
-func _parse_banners_file(path: String, heroes_index: Dictionary) -> Dictionary:
+func _parse_banners_file(path: String, heroes_index: Dictionary, professions_index: Dictionary, professions_error: String = "") -> Dictionary:
 	if not FileAccess.file_exists(path):
 		return {"ok": false, "error": "файл баннеров призыва не найден: %s" % path, "banners": []}
 	var file := FileAccess.open(path, FileAccess.READ)
@@ -93,7 +120,7 @@ func _parse_banners_file(path: String, heroes_index: Dictionary) -> Dictionary:
 	var result: Array = []
 	var seen_ids := {}
 	for index in range(raw_array.size()):
-		var normalized := _normalize_banner(raw_array[index], index, heroes_index)
+		var normalized := _normalize_banner(raw_array[index], index, heroes_index, professions_index, professions_error)
 		if not bool(normalized["ok"]):
 			return {"ok": false, "error": String(normalized["error"]), "banners": []}
 		var banner: Dictionary = normalized["banner"]
@@ -104,12 +131,12 @@ func _parse_banners_file(path: String, heroes_index: Dictionary) -> Dictionary:
 		result.append(banner)
 	return {"ok": true, "error": "", "banners": result}
 
-func _normalize_banner(raw: Variant, index: int, heroes_index: Dictionary) -> Dictionary:
+func _normalize_banner(raw: Variant, index: int, heroes_index: Dictionary, professions_index: Dictionary, professions_error: String = "") -> Dictionary:
 	if typeof(raw) != TYPE_DICTIONARY:
 		return _banner_fail("баннер #%d не является объектом" % (index + 1))
 	var source: Dictionary = raw
 	for key in source.keys():
-		if not BANNER_FIELDS.has(String(key)):
+		if not BANNER_FIELDS.has(String(key)) and not OPTIONAL_BANNER_FIELDS.has(String(key)):
 			return _banner_fail("баннер #%d: неизвестное поле %s" % [index + 1, String(key)])
 	for field in BANNER_FIELDS:
 		if not source.has(field):
@@ -121,6 +148,18 @@ func _normalize_banner(raw: Variant, index: int, heroes_index: Dictionary) -> Di
 		return _banner_fail("баннер #%d: поле description должно быть строкой" % (index + 1))
 	var banner_id := String(source["id"]).strip_edges()
 	var banner_name := String(source["name"]).strip_edges()
+	var category := DEFAULT_CATEGORY
+	if source.has("category") and source["category"] != null:
+		if typeof(source["category"]) != TYPE_STRING or not CATEGORIES.has(String(source["category"]).strip_edges()):
+			return _banner_fail("баннер %s: category должна быть одной из %s" % [banner_id, ", ".join(CATEGORIES)])
+		category = String(source["category"]).strip_edges()
+	var pity_rarity := DEFAULT_PITY_RARITY
+	if source.has("pity_rarity") and source["pity_rarity"] != null:
+		if typeof(source["pity_rarity"]) != TYPE_STRING or not RARITY_ORDER.has(String(source["pity_rarity"]).strip_edges()):
+			return _banner_fail("баннер %s: pity_rarity должна быть одной из %s" % [banner_id, ", ".join(RARITY_ORDER)])
+		pity_rarity = String(source["pity_rarity"]).strip_edges()
+	if category == "civilian" and professions_index.is_empty() and not professions_error.is_empty():
+		return _banner_fail("баннер %s: не удалось загрузить профессии обывателей: %s" % [banner_id, professions_error])
 	for field in ["cost_gold", "multi_pull_count", "multi_pull_cost_gold"]:
 		if not _is_integral(source[field]):
 			return _banner_fail("баннер %s: поле %s должно быть целым числом" % [banner_id, field])
@@ -139,7 +178,7 @@ func _normalize_banner(raw: Variant, index: int, heroes_index: Dictionary) -> Di
 		return rates_result
 	var rarity_rates: Dictionary = rates_result["rates"]
 
-	var pity_result := _normalize_pity(source["pity"], banner_id, rarity_rates)
+	var pity_result := _normalize_pity(source["pity"], banner_id, rarity_rates, pity_rarity)
 	if not bool(pity_result["ok"]):
 		return pity_result
 	var pity: Dictionary = pity_result["pity"]
@@ -149,24 +188,27 @@ func _normalize_banner(raw: Variant, index: int, heroes_index: Dictionary) -> Di
 		return duplicate_result
 	var duplicate_gold: Dictionary = duplicate_result["duplicate_gold"]
 
-	var pool_result := _normalize_pool(source["pool"], banner_id, rarity_rates, heroes_index)
+	var pool_result := _normalize_pool(source["pool"], banner_id, rarity_rates, category, heroes_index, professions_index)
 	if not bool(pool_result["ok"]):
 		return pool_result
 	var pool: Array = pool_result["pool"]
 
+	var pool_noun := "героев" if category == "hero" else "обывателей"
 	for rarity in rarity_rates.keys():
 		if _pool_count_for_rarity(pool, String(rarity)) == 0:
-			return _banner_fail("баннер %s: для редкости %s нет героев в пуле" % [banner_id, String(rarity)])
+			return _banner_fail("баннер %s: для редкости %s нет %s в пуле" % [banner_id, String(rarity), pool_noun])
 	if int(pity["ssr_pulls"]) > 0 and not _pool_has_rank_at_least(pool, "SSR"):
-		return _banner_fail("баннер %s: включён pity SSR, но в пуле нет героев SSR+" % banner_id)
-	if int(pity["sr_plus_pulls"]) > 0 and not _pool_has_rank_at_least(pool, "SR"):
-		return _banner_fail("баннер %s: включён pity SR+, но в пуле нет героев SR+" % banner_id)
+		return _banner_fail("баннер %s: включён pity SSR, но в пуле нет %s SSR+" % [banner_id, pool_noun])
+	if int(pity["sr_plus_pulls"]) > 0 and not _pool_has_rank_at_least(pool, pity_rarity):
+		return _banner_fail("баннер %s: включён pity %s+, но в пуле нет %s %s+" % [banner_id, pity_rarity, pool_noun, pity_rarity])
 
 	return {
 		"ok": true,
 		"error": "",
 		"banner": {
 			"id": banner_id,
+			"category": category,
+			"pity_rarity": pity_rarity,
 			"name": banner_name,
 			"description": String(source["description"]).strip_edges(),
 			"cost_gold": cost_gold,
@@ -204,7 +246,7 @@ func _normalize_rarity_rates(raw: Variant, banner_id: String) -> Dictionary:
 		result[rarity_key] = weight
 	return {"ok": true, "error": "", "rates": result}
 
-func _normalize_pity(raw: Variant, banner_id: String, rarity_rates: Dictionary) -> Dictionary:
+func _normalize_pity(raw: Variant, banner_id: String, rarity_rates: Dictionary, pity_rarity: String) -> Dictionary:
 	if typeof(raw) != TYPE_DICTIONARY:
 		return {"ok": false, "error": "баннер %s: pity должен быть объектом" % banner_id, "pity": {}}
 	var source: Dictionary = raw
@@ -222,8 +264,10 @@ func _normalize_pity(raw: Variant, banner_id: String, rarity_rates: Dictionary) 
 		return {"ok": false, "error": "баннер %s: значения pity должны быть в диапазоне 0..100000" % banner_id, "pity": {}}
 	if sr_plus_pulls > 0 and ssr_pulls > 0 and ssr_pulls < sr_plus_pulls:
 		return {"ok": false, "error": "баннер %s: ssr_pulls не может быть меньше sr_plus_pulls" % banner_id, "pity": {}}
-	if sr_plus_pulls > 0 and not _rarity_rates_have_rank_at_least(rarity_rates, "SR"):
-		return {"ok": false, "error": "баннер %s: pity SR+ включён без положительной ставки SR+" % banner_id, "pity": {}}
+	if sr_plus_pulls > 0 and pity_rarity == "N":
+		return {"ok": false, "error": "баннер %s: pity_rarity N не может быть гарантией (все призывы уже N+)" % banner_id, "pity": {}}
+	if sr_plus_pulls > 0 and not _rarity_rates_have_rank_at_least(rarity_rates, pity_rarity):
+		return {"ok": false, "error": "баннер %s: pity %s+ включён без положительной ставки %s+" % [banner_id, pity_rarity, pity_rarity], "pity": {}}
 	if ssr_pulls > 0 and not _rarity_rates_have_rank_at_least(rarity_rates, "SSR"):
 		return {"ok": false, "error": "баннер %s: pity SSR включён без положительной ставки SSR+" % banner_id, "pity": {}}
 	return {"ok": true, "error": "", "pity": {"sr_plus_pulls": sr_plus_pulls, "ssr_pulls": ssr_pulls}}
@@ -250,46 +294,59 @@ func _normalize_duplicate_gold(raw: Variant, banner_id: String, rarity_rates: Di
 			result[String(rarity)] = 0
 	return {"ok": true, "error": "", "duplicate_gold": result}
 
-func _normalize_pool(raw: Variant, banner_id: String, rarity_rates: Dictionary, heroes_index: Dictionary) -> Dictionary:
+func _normalize_pool(raw: Variant, banner_id: String, rarity_rates: Dictionary, category: String, heroes_index: Dictionary, professions_index: Dictionary) -> Dictionary:
 	if typeof(raw) != TYPE_ARRAY:
 		return {"ok": false, "error": "баннер %s: pool должен быть массивом" % banner_id, "pool": []}
 	var source: Array = raw
 	if source.is_empty():
 		return {"ok": false, "error": "баннер %s: pool пуст" % banner_id, "pool": []}
 	if source.size() > MAX_POOL_SIZE:
-		return {"ok": false, "error": "баннер %s: в пуле больше %d героев" % [banner_id, MAX_POOL_SIZE], "pool": []}
+		return {"ok": false, "error": "баннер %s: в пуле больше %d записей" % [banner_id, MAX_POOL_SIZE], "pool": []}
+	var id_field := "hero_id" if category == "hero" else "profession_id"
 	var result: Array = []
-	var seen_hero_ids := {}
+	var seen_ids := {}
 	for index in range(source.size()):
 		var entry_value: Variant = source[index]
 		if typeof(entry_value) != TYPE_DICTIONARY:
 			return {"ok": false, "error": "баннер %s: pool[%d] должен быть объектом" % [banner_id, index], "pool": []}
 		var entry: Dictionary = entry_value
 		for key in entry.keys():
-			if String(key) != "hero_id" and String(key) != "rarity":
+			if String(key) != id_field and String(key) != "rarity":
 				return {"ok": false, "error": "баннер %s: pool[%d]: неизвестное поле %s" % [banner_id, index, String(key)], "pool": []}
-		if not entry.has("hero_id") or not entry.has("rarity"):
-			return {"ok": false, "error": "баннер %s: pool[%d] требует hero_id и rarity" % [banner_id, index], "pool": []}
-		if typeof(entry["hero_id"]) != TYPE_STRING or String(entry["hero_id"]).strip_edges().is_empty():
-			return {"ok": false, "error": "баннер %s: pool[%d].hero_id должен быть непустой строкой" % [banner_id, index], "pool": []}
+		if not entry.has(id_field) or not entry.has("rarity"):
+			return {"ok": false, "error": "баннер %s: pool[%d] требует %s и rarity" % [banner_id, index, id_field], "pool": []}
+		if typeof(entry[id_field]) != TYPE_STRING or String(entry[id_field]).strip_edges().is_empty():
+			return {"ok": false, "error": "баннер %s: pool[%d].%s должен быть непустой строкой" % [banner_id, index, id_field], "pool": []}
 		if typeof(entry["rarity"]) != TYPE_STRING or String(entry["rarity"]).strip_edges().is_empty():
 			return {"ok": false, "error": "баннер %s: pool[%d].rarity должен быть непустой строкой" % [banner_id, index], "pool": []}
-		var hero_id := String(entry["hero_id"]).strip_edges()
+		var entry_id := String(entry[id_field]).strip_edges()
 		var rarity := String(entry["rarity"]).strip_edges()
 		if not RARITY_ORDER.has(rarity):
 			return {"ok": false, "error": "баннер %s: pool[%d] — неизвестная редкость %s" % [banner_id, index, rarity], "pool": []}
 		if not rarity_rates.has(rarity):
 			return {"ok": false, "error": "баннер %s: редкость %s из пула отсутствует в rarity_rates" % [banner_id, rarity], "pool": []}
-		if seen_hero_ids.has(hero_id):
-			return {"ok": false, "error": "баннер %s: герой %s указан в пуле дважды" % [banner_id, hero_id], "pool": []}
-		if not heroes_index.has(hero_id):
-			return {"ok": false, "error": "баннер %s: неизвестный герой пула %s" % [banner_id, hero_id], "pool": []}
-		var template: Dictionary = heroes_index[hero_id]
-		var template_rarity := String(template.get("rarity", "")).strip_edges()
-		if template_rarity != rarity:
-			return {"ok": false, "error": "баннер %s: редкость пула %s (%s) не совпадает с редкостью шаблона (%s)" % [banner_id, hero_id, rarity, template_rarity], "pool": []}
-		seen_hero_ids[hero_id] = true
-		result.append({"hero_id": hero_id, "rarity": rarity})
+		if category == "hero":
+			if seen_ids.has(entry_id):
+				return {"ok": false, "error": "баннер %s: герой %s указан в пуле дважды" % [banner_id, entry_id], "pool": []}
+			if not heroes_index.has(entry_id):
+				return {"ok": false, "error": "баннер %s: неизвестный герой пула %s" % [banner_id, entry_id], "pool": []}
+			var template: Dictionary = heroes_index[entry_id]
+			var template_rarity := String(template.get("rarity", "")).strip_edges()
+			if template_rarity != rarity:
+				return {"ok": false, "error": "баннер %s: редкость пула %s (%s) не совпадает с редкостью шаблона (%s)" % [banner_id, entry_id, rarity, template_rarity], "pool": []}
+			seen_ids[entry_id] = true
+			result.append({"hero_id": entry_id, "rarity": rarity})
+		else:
+			if seen_ids.has(entry_id):
+				return {"ok": false, "error": "баннер %s: профессия %s указана в пуле дважды" % [banner_id, entry_id], "pool": []}
+			if not professions_index.has(entry_id):
+				return {"ok": false, "error": "баннер %s: неизвестная профессия пула %s" % [banner_id, entry_id], "pool": []}
+			var profession: Dictionary = professions_index[entry_id]
+			var profession_rarity := String(profession.get("rarity", "")).strip_edges()
+			if profession_rarity != rarity:
+				return {"ok": false, "error": "баннер %s: редкость пула %s (%s) не совпадает с редкостью профессии (%s)" % [banner_id, entry_id, rarity, profession_rarity], "pool": []}
+			seen_ids[entry_id] = true
+			result.append({"profession_id": entry_id, "rarity": rarity})
 	return {"ok": true, "error": "", "pool": result}
 
 func _pool_count_for_rarity(pool: Array, rarity: String) -> int:
