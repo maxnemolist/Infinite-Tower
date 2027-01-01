@@ -12,14 +12,20 @@ const SUPPORTED_SCHEMA_VERSION := 1
 const MAX_LOCATIONS := 12
 const MAX_TEXT_LENGTH := 240
 const MAX_ID_LENGTH := 64
-const ACTIONS := ["summon", "tavern", "merchant", "missions", "barracks", "tower", "none"]
-const ALLOWED_ICONS := ["hub", "hub_summon", "hub_tavern", "hub_merchant", "hub_missions", "hub_barracks", "hub_gate"]
+const ACTIONS := ["summon", "tavern", "merchant", "missions", "barracks", "tower", "craft", "none"]
+const ALLOWED_ICONS := [
+	"hub", "hub_summon", "hub_tavern", "hub_merchant", "hub_missions", "hub_barracks", "hub_gate",
+	"hub_kitchen", "hub_forge", "hub_workshop", "hub_infirmary"
+]
 const ROOT_FIELDS := ["schema_version", "hub", "locations"]
 const HUB_FIELDS := ["id", "name", "tagline"]
 const LOCATION_FIELDS := ["id", "name", "icon", "action", "description", "anchor_x", "anchor_y", "heroes_reside"]
-# Необязательное аддитивное поле: точка требует открытия гильдии (после
-# прохождения сольных этажей). Старые файлы без поля дают false.
-const OPTIONAL_LOCATION_FIELDS := ["requires_solo_clear"]
+# Необязательные аддитивные поля: точка требует открытия гильдии (после
+# прохождения сольных этажей) и число рабочих мест обывателей (`work_slots`,
+# 0..4, по умолчанию 0 — точка не является рабочим местом). Старые файлы без
+# этих полей дают false/0.
+const OPTIONAL_LOCATION_FIELDS := ["requires_solo_clear", "work_slots"]
+const MAX_WORK_SLOTS := 4
 
 var last_error := ""
 
@@ -147,6 +153,13 @@ func _normalize_location(raw: Variant, index: int) -> Dictionary:
 		if typeof(source["requires_solo_clear"]) != TYPE_BOOL:
 			return _location_fail("точка %s: requires_solo_clear должен быть bool" % location_id)
 		requires_solo_clear = bool(source["requires_solo_clear"])
+	var work_slots := 0
+	if source.has("work_slots") and source["work_slots"] != null:
+		if not _is_integral(source["work_slots"]):
+			return _location_fail("точка %s: work_slots должен быть целым" % location_id)
+		work_slots = int(source["work_slots"])
+		if work_slots < 0 or work_slots > MAX_WORK_SLOTS:
+			return _location_fail("точка %s: work_slots должен быть в диапазоне 0..%d" % [location_id, MAX_WORK_SLOTS])
 	return {
 		"ok": true,
 		"error": "",
@@ -159,7 +172,8 @@ func _normalize_location(raw: Variant, index: int) -> Dictionary:
 			"anchor_x": anchor_x,
 			"anchor_y": anchor_y,
 			"heroes_reside": bool(source["heroes_reside"]),
-			"requires_solo_clear": requires_solo_clear
+			"requires_solo_clear": requires_solo_clear,
+			"work_slots": work_slots
 		}
 	}
 

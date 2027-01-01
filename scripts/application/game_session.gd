@@ -9,6 +9,9 @@ const GachaContentLoader = preload("res://scripts/infrastructure/gacha_content_l
 const HeroGenerator = preload("res://scripts/domain/heroes/hero_generator.gd")
 const HeroGeneratorConfigLoader = preload("res://scripts/infrastructure/hero_generator_config_loader.gd")
 const GachaService = preload("res://scripts/domain/gacha/gacha_service.gd")
+const CivilianService = preload("res://scripts/domain/civilians/civilian_service.gd")
+const CitizenGenerator = preload("res://scripts/domain/civilians/citizen_generator.gd")
+const ProfessionsLoader = preload("res://scripts/infrastructure/professions_loader.gd")
 const GuildActivitiesLoader = preload("res://scripts/infrastructure/guild_activities_loader.gd")
 const GuildSimulationService = preload("res://scripts/domain/guild/guild_simulation_service.gd")
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
@@ -41,6 +44,12 @@ const ROSTER_ACTION_SWAP := "swap"
 # Одиночный старт: если правила боя недоступны, используется встроенный
 # fallback `BattleRulesLoader.fallback_rules()` (сольный рубеж 5).
 const SOLO_FLOOR_LIMIT_FALLBACK := 5
+# Обыватели и ремесленники (этап 38): fallback-лимит жителей и предел
+# попыток подобрать уникальный id/seed сгенерированного жителя или героя.
+const RESIDENTS_LIMIT_FALLBACK := 30
+const GENERATION_ATTEMPTS := 8
+# Причина отказа призыва обывателей, когда баннер другой категории.
+const REASON_BANNER_CATEGORY_MISMATCH := "banner_category_mismatch"
 
 var save_manager: SaveManager
 var save_repository: SaveRepository:
@@ -73,6 +82,9 @@ var missions_loader = MissionsLoader.new()
 var mission_service := MissionService.new()
 var hub_loader = HubLoader.new()
 var hub_service := HubService.new()
+var professions_loader = ProfessionsLoader.new()
+var civilian_service := CivilianService.new()
+var citizen_generator := CitizenGenerator.new()
 var _life_model := CharacterLifeModel.new()
 var _rpg_loader = RpgCatalogLoader.new()
 var _rpg_model := RpgProfileModel.new()
@@ -87,6 +99,10 @@ var _missions_attempted := false
 var _hub_content: Dictionary = {}
 var _hub_content_error := ""
 var _hub_content_attempted := false
+var _professions_content: Dictionary = {}
+var _professions_error := ""
+var _professions_attempted := false
+var _professions_warning_logged := false
 var _content_lives := {}
 var _content_rpgs := {}
 var _content_heroes_attempted := false
@@ -98,6 +114,8 @@ var reserve: Array[Dictionary] = []
 var gacha_state: Dictionary = {"total_pulls": 0, "banners": {}, "duplicates": {}}
 var missions_state: Dictionary = {"progress": {}, "claimed": {}}
 var hub_state: Dictionary = {"visited": {}, "last_location": ""}
+var residents: Array[Dictionary] = []
+var civilian_state: Dictionary = {"assignments": {}}
 var floor_number := 1
 var gold := 100
 var load_notice := ""
@@ -138,6 +156,12 @@ func load_or_create() -> void:
 	_hub_content = {}
 	_hub_content_error = ""
 	_hub_content_attempted = false
+	residents.clear()
+	civilian_state = civilian_service.default_state()
+	_professions_content = {}
+	_professions_error = ""
+	_professions_attempted = false
+	_professions_warning_logged = false
 	_hero_generator_config = {}
 	_hero_generator_config_error = ""
 	_hero_generator_config_attempted = false
@@ -175,6 +199,7 @@ func load_or_create() -> void:
 	gacha_state = gacha_service.normalize_state(saved.get("gacha", null))
 	missions_state = mission_service.normalize_state(saved.get("missions", null))
 	hub_state = hub_service.normalize_state(saved.get("hub", null))
+	_load_residents_and_civilian(saved.get("residents", null), saved.get("civilian", null))
 	floor_number = maxi(1, int(saved.get("floor", 1)))
 	gold = maxi(0, int(saved.get("gold", 100)))
 	guild_time = maxi(0, int(saved.get("guild_time", 0)))
@@ -191,6 +216,8 @@ func save_progress() -> bool:
 		"gacha": gacha_state,
 		"missions": _missions_state_for_save(),
 		"hub": _hub_state_for_save(),
+		"residents": _residents_for_save(),
+		"civilian": _civilian_state_for_save(),
 		"floor": floor_number,
 		"gold": gold,
 		"guild_time": guild_time,
@@ -394,7 +421,19 @@ func get_hub_view() -> Dictionary:
 		if location_locked:
 			location_copy["heroes_reside"] = false
 		residents_locations.append(location_copy)
-	var residents := hub_service.residents_by_location(all_heroes, residents_locations)
+	var residents_by_location := hub_service.residents_by_location(all_heroes, residents_locations)
+	# Обыватели и ремесленники (этап 38): у рабочих точек хаба показываются
+	# жители профессии (назначенные и ожидающие), у закрытых до открытия
+	# гильдии точек — пусто; `work_slots`/`profession_id` берутся из контента.
+	var professions_index := _professions_index()
+	var location_profession := _location_profession_map()
+	var locations_by_id := {}
+	for raw_location in locations:
+		if typeof(raw_location) == TYPE_DICTIONARY:
+			var raw_location_id := String((raw_location as Dictionary).get("id", "")).strip_edges()
+			if not raw_location_id.is_empty() and not locations_by_id.has(raw_location_id):
+				locations_by_id[raw_location_id] = raw_location
+	var assignments: Dictionary = _effective_civilian_assignments(professions_index, locations_by_id)
 	var locations_view: Array = []
 	for raw_location in locations:
 		if typeof(raw_location) != TYPE_DICTIONARY:
@@ -405,8 +444,36 @@ func get_hub_view() -> Dictionary:
 		location_entry["visited"] = visited.has(location_id)
 		location_entry["locked"] = location_locked
 		location_entry["locked_hint"] = lock_hint if location_locked else ""
-		var raw_residents: Variant = residents.get(location_id, [])
+		var raw_residents: Variant = residents_by_location.get(location_id, [])
 		location_entry["residents"] = _copy_residents(raw_residents)
+		var work_slots := maxi(0, int(location_entry.get("work_slots", 0)))
+		var profession_id := String(location_profession.get(location_id, ""))
+		location_entry["work_slots"] = work_slots
+		location_entry["profession_id"] = profession_id
+		var workers: Array = []
+		var citizens: Array = []
+		var assigned_here := 0
+		if not location_locked and work_slots > 0:
+			for resident in residents:
+				var citizen_id := String(resident.get("id", "")).strip_edges()
+				var resident_assignment := civilian_service.assigned_location(assignments, citizen_id)
+				var is_assigned_here := resident_assignment == location_id
+				if is_assigned_here:
+					assigned_here += 1
+				var resident_profession := String(resident.get("profession_id", "")).strip_edges()
+				var home_location := ""
+				if professions_index.has(resident_profession):
+					home_location = String((professions_index[resident_profession] as Dictionary).get("hub_location", "")).strip_edges()
+				var is_present := is_assigned_here or (resident_assignment.is_empty() and home_location == location_id)
+				if not is_present:
+					continue
+				var entry := _enrich_resident(resident, professions_index, is_assigned_here)
+				citizens.append(entry)
+				if is_assigned_here:
+					workers.append(entry.duplicate(true))
+		location_entry["workers"] = workers
+		location_entry["citizens"] = citizens
+		location_entry["assigned_count"] = assigned_here
 		locations_view.append(location_entry)
 	var hub_meta: Dictionary = {}
 	var raw_hub: Variant = content.get("hub", {})
@@ -428,6 +495,1270 @@ func _copy_residents(raw_residents: Variant) -> Array:
 		if typeof(raw_entry) == TYPE_DICTIONARY:
 			result.append((raw_entry as Dictionary).duplicate(true))
 	return result
+
+# --- Обыватели и ремесленники (этап 38) ---------------------------------------
+# Жители гильдии: генерация по seed, призыв отдельным баннером, назначение на
+# рабочие точки хаба, дневная выработка за «День в гильдии», мастерство и
+# обучение (мастер профессии / боевой класс по предрасположенности).
+
+# Контент профессий (data/professions.json): ленивая загрузка и кэш; наружу
+# отдаётся глубокая копия. При ошибке — пустой словарь и текст в
+# get_professions_error().
+func get_professions_content() -> Dictionary:
+	return _get_professions_content().duplicate(true)
+
+func get_professions_error() -> String:
+	_get_professions_content()
+	return _professions_error
+
+func _get_professions_content() -> Dictionary:
+	if _professions_attempted:
+		return _professions_content
+	var loaded: Variant = professions_loader.load_professions()
+	if typeof(loaded) == TYPE_DICTIONARY and not (loaded as Dictionary).is_empty():
+		_professions_content = (loaded as Dictionary).duplicate(true)
+		_professions_attempted = true
+		_professions_error = ""
+		return _professions_content
+	_professions_content = {}
+	var loader_error := String(professions_loader.last_error).strip_edges()
+	if loader_error.is_empty():
+		loader_error = "каталог профессий недоступен"
+	_professions_error = loader_error
+	if not _professions_warning_logged:
+		_professions_warning_logged = true
+		push_warning("Professions content unavailable: %s" % _professions_error)
+	return _professions_content
+
+func _professions_index() -> Dictionary:
+	var content := _get_professions_content()
+	if content.is_empty():
+		return {}
+	var raw_index: Variant = content.get("index", null)
+	if typeof(raw_index) == TYPE_DICTIONARY:
+		return raw_index
+	return {}
+
+func _professions_progression() -> Dictionary:
+	var content := _get_professions_content()
+	if content.is_empty():
+		return {}
+	var raw: Variant = content.get("progression", null)
+	return raw if typeof(raw) == TYPE_DICTIONARY else {}
+
+func _resident_limit() -> int:
+	var content := _get_professions_content()
+	if content.is_empty():
+		return RESIDENTS_LIMIT_FALLBACK
+	return clampi(int(content.get("max_residents", RESIDENTS_LIMIT_FALLBACK)), 1, SaveManager.MAX_RESIDENTS)
+
+# Карта `{location_id: profession_id}` из контента профессий (точка — дом
+# профессии; одна точка в текущем контенте соответствует одной профессии).
+func _location_profession_map() -> Dictionary:
+	var result := {}
+	var professions_index := _professions_index()
+	for profession_id in professions_index.keys():
+		var profession: Variant = professions_index[profession_id]
+		if typeof(profession) != TYPE_DICTIONARY:
+			continue
+		var location_id := String((profession as Dictionary).get("hub_location", "")).strip_edges()
+		if location_id.is_empty() or result.has(location_id):
+			continue
+		result[location_id] = String(profession_id)
+	return result
+
+# Индекс точек хаба `{location_id: location}` (копия контента).
+func _hub_locations_index() -> Dictionary:
+	var content := _get_hub_content()
+	if content.is_empty():
+		return {}
+	var raw_locations: Variant = content.get("locations", null)
+	if typeof(raw_locations) != TYPE_ARRAY:
+		return {}
+	var index := {}
+	for raw_location in (raw_locations as Array):
+		if typeof(raw_location) != TYPE_DICTIONARY:
+			continue
+		var location: Dictionary = raw_location
+		var location_id := String(location.get("id", "")).strip_edges()
+		if location_id.is_empty() or index.has(location_id):
+			continue
+		index[location_id] = location
+	return index
+
+# Действующие назначения жителей с учётом лимитов рабочих мест: переполнение
+# слотов (например, из отредактированного сейва) не даёт выработки/скидки и
+# не показывается как рабочая смена; при сохранении лишние назначения
+# отфильтровываются.
+func _effective_civilian_assignments(professions_index: Dictionary, locations_index: Dictionary) -> Dictionary:
+	var raw_assignments: Dictionary = civilian_service.normalize_state(civilian_state)["assignments"]
+	if professions_index.is_empty() or locations_index.is_empty():
+		return raw_assignments
+	return civilian_service.enforce_slot_limits(residents, raw_assignments, professions_index, locations_index)
+
+func _class_names_map() -> Dictionary:
+	var names := {}
+	var catalogs := _get_rpg_catalogs()
+	var raw_classes: Variant = catalogs.get("classes", [])
+	if typeof(raw_classes) != TYPE_ARRAY:
+		return names
+	for raw_entry in (raw_classes as Array):
+		if typeof(raw_entry) != TYPE_DICTIONARY:
+			continue
+		var entry: Dictionary = raw_entry
+		var class_id := String(entry.get("id", "")).strip_edges()
+		var class_title := String(entry.get("name", "")).strip_edges()
+		if not class_id.is_empty() and not class_title.is_empty():
+			names[class_id] = class_title
+	return names
+
+# Загрузка жителей и назначений из сейва: структурно уже проверено SaveManager;
+# неизвестные контенту профессии/точки отфильтровываются (если контент
+# доступен). При недоступном контенте данные сохраняются как есть.
+func _load_residents_and_civilian(raw_residents: Variant, raw_civilian: Variant) -> void:
+	residents.clear()
+	var professions_index := _professions_index()
+	var seen_ids := {}
+	if typeof(raw_residents) == TYPE_ARRAY:
+		for raw_entry in (raw_residents as Array):
+			var validated: Dictionary = civilian_service.validate_resident_record(raw_entry)
+			if not bool(validated["ok"]):
+				continue
+			var resident: Dictionary = validated["resident"]
+			if not professions_index.is_empty():
+				var content_check: Dictionary = civilian_service.validate_with_content(resident, professions_index)
+				if not bool(content_check["ok"]):
+					continue
+			var resident_id := String(resident.get("id", "")).strip_edges()
+			if resident_id.is_empty() or seen_ids.has(resident_id):
+				continue
+			seen_ids[resident_id] = true
+			residents.append(resident)
+	civilian_state = civilian_service.normalize_state(raw_civilian)
+	if professions_index.is_empty():
+		return
+	# Неизвестные контенту назначения отфильтровываются без обращения к контенту
+	# хаба: допустима только рабочая точка профессии жителя. Проверка слотов
+	# выполняется при сохранении/назначении (когда контент хаба доступен).
+	var assignments: Dictionary = (civilian_state["assignments"] as Dictionary)
+	var filtered := {}
+	for key in assignments.keys():
+		var citizen_id := String(key).strip_edges()
+		var location_id := String(assignments[key]).strip_edges()
+		if not seen_ids.has(citizen_id):
+			continue
+		var resident_index := _resident_index_of(citizen_id)
+		if resident_index < 0:
+			continue
+		var resident: Dictionary = residents[resident_index]
+		var profession_id := String(resident.get("profession_id", "")).strip_edges()
+		if not professions_index.has(profession_id):
+			continue
+		var profession: Dictionary = professions_index[profession_id]
+		if String(profession.get("hub_location", "")).strip_edges() != location_id:
+			continue
+		filtered[citizen_id] = location_id
+	civilian_state = {"assignments": filtered}
+
+# Жители для записи в сейв: при доступном контенте профессий остаются только
+# записи, валидные для контента (неизвестные id отфильтровываются).
+func _residents_for_save() -> Array:
+	var professions_index := _professions_index()
+	var result: Array = []
+	var seen_ids := {}
+	for resident in residents:
+		var validated: Dictionary = civilian_service.validate_resident_record(resident)
+		if not bool(validated["ok"]):
+			continue
+		var normalized: Dictionary = validated["resident"]
+		if not professions_index.is_empty():
+			var content_check: Dictionary = civilian_service.validate_with_content(normalized, professions_index)
+			if not bool(content_check["ok"]):
+				continue
+		var resident_id := String(normalized.get("id", "")).strip_edges()
+		if resident_id.is_empty() or seen_ids.has(resident_id):
+			continue
+		seen_ids[resident_id] = true
+		result.append(normalized)
+		# Не обрезаем жителей по контентному лимиту при сохранении (иначе
+		# снижение max_residents в контенте молча теряло бы жителей); предел —
+		# только жёсткий лимит схемы SaveManager.
+		if result.size() >= SaveManager.MAX_RESIDENTS:
+			break
+	return result
+
+# Состояние назначений для сейва: только известные жители и рабочие точки
+# профессий (при доступном контенте), не более лимита слотов.
+func _civilian_state_for_save() -> Dictionary:
+	var normalized := civilian_service.normalize_state(civilian_state)
+	var raw_assignments: Dictionary = normalized["assignments"]
+	if raw_assignments.is_empty():
+		return {"assignments": {}}
+	var professions_index := _professions_index()
+	var locations_index := _hub_locations_index()
+	if professions_index.is_empty() or locations_index.is_empty():
+		return {"assignments": raw_assignments.duplicate(true)}
+	var filtered := {}
+	for key in raw_assignments.keys():
+		var citizen_id := String(key).strip_edges()
+		var location_id := String(raw_assignments[key]).strip_edges()
+		var resident_index := _resident_index_of(citizen_id)
+		if resident_index < 0:
+			continue
+		if not locations_index.has(location_id):
+			continue
+		var location: Dictionary = locations_index[location_id]
+		var work_slots := maxi(0, int(location.get("work_slots", 0)))
+		if work_slots <= 0:
+			continue
+		var resident: Dictionary = residents[resident_index]
+		var profession_id := String(resident.get("profession_id", "")).strip_edges()
+		if not professions_index.has(profession_id):
+			continue
+		var profession: Dictionary = professions_index[profession_id]
+		if String(profession.get("hub_location", "")).strip_edges() != location_id:
+			continue
+		if civilian_service.assigned_count_at(filtered, location_id) >= work_slots:
+			continue
+		if filtered.size() >= SaveManager.MAX_CITIZEN_ASSIGNMENTS:
+			break
+		filtered[citizen_id] = location_id
+	return {"assignments": filtered}
+
+func _resident_index_of(citizen_id: String) -> int:
+	var normalized_id := citizen_id.strip_edges()
+	if normalized_id.is_empty():
+		return -1
+	for index in range(residents.size()):
+		var resident: Dictionary = residents[index]
+		if String(resident.get("id", "")).strip_edges() == normalized_id:
+			return index
+	return -1
+
+# Обогащённая запись жителя для представлений (без мутации исходника).
+func _enrich_resident(resident: Dictionary, professions_index: Dictionary, assigned_here: bool) -> Dictionary:
+	var profession_id := String(resident.get("profession_id", "")).strip_edges()
+	var profession_name := ""
+	if professions_index.has(profession_id):
+		profession_name = String((professions_index[profession_id] as Dictionary).get("name", "")).strip_edges()
+	var talent: Variant = resident.get("talent", {})
+	var talent_map: Dictionary = talent if typeof(talent) == TYPE_DICTIONARY else {}
+	var talent_type := String(talent_map.get("type", "")).strip_edges()
+	var talent_target := ""
+	if talent_type == "class":
+		talent_target = String(talent_map.get("class_id", "")).strip_edges()
+	elif talent_type == "craft":
+		talent_target = String(talent_map.get("craft_id", "")).strip_edges()
+	return {
+		"id": String(resident.get("id", "")).strip_edges(),
+		"name": String(resident.get("name", "")).strip_edges(),
+		"profession_id": profession_id,
+		"profession_name": profession_name,
+		"rarity": String(resident.get("rarity", "")).strip_edges(),
+		"mastery": int(resident.get("mastery", 0)),
+		"mastery_level": String(resident.get("mastery_level", "apprentice")).strip_edges(),
+		"talent_type": talent_type,
+		"talent_target": talent_target,
+		"talent_label": String(talent_map.get("label", "")).strip_edges(),
+		"assigned": assigned_here,
+		"assigned_location": civilian_service.assigned_location(civilian_service.normalize_state(civilian_state)["assignments"], String(resident.get("id", "")))
+	}
+
+# Копия списка жителей для UI/тестов.
+func get_residents() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for resident in residents:
+		result.append(resident.duplicate(true))
+	return result
+
+func get_resident(citizen_id: String) -> Dictionary:
+	var index := _resident_index_of(citizen_id)
+	if index < 0:
+		return {}
+	return (residents[index] as Dictionary).duplicate(true)
+
+## Сводка по жителям: `{count, limit, assigned, discount_percent}`.
+func get_residents_summary() -> Dictionary:
+	var assignments: Dictionary = civilian_service.normalize_state(civilian_state)["assignments"]
+	var assigned := 0
+	for resident in residents:
+		if not civilian_service.assigned_location(assignments, String(resident.get("id", ""))).is_empty():
+			assigned += 1
+	return {
+		"count": residents.size(),
+		"limit": _resident_limit(),
+		"assigned": assigned,
+		"discount_percent": get_training_discount_percent()
+	}
+
+## Представление жителя для панелей обучения/назначения: профессия, точка,
+## назначение, доступность обучения в бойца/мастера с ценой и причиной отказа,
+## реплики. Пустой словарь, если житель не найден.
+func get_resident_view(citizen_id: String) -> Dictionary:
+	var index := _resident_index_of(citizen_id)
+	if index < 0:
+		return {}
+	var resident: Dictionary = residents[index]
+	var professions_index := _professions_index()
+	var locations_index := _hub_locations_index()
+	var assignments: Dictionary = civilian_service.normalize_state(civilian_state)["assignments"]
+	var assigned_location := civilian_service.assigned_location(assignments, String(resident.get("id", "")))
+	var enriched := _enrich_resident(resident, professions_index, not assigned_location.is_empty())
+	var profession_id := String(resident.get("profession_id", "")).strip_edges()
+	var profession: Dictionary = {}
+	if professions_index.has(profession_id):
+		profession = (professions_index[profession_id] as Dictionary).duplicate(true)
+	var location_id := String(profession.get("hub_location", "")).strip_edges()
+	var location: Dictionary = {}
+	if locations_index.has(location_id):
+		location = (locations_index[location_id] as Dictionary).duplicate(true)
+	var progression := _professions_progression()
+	var assign_reason := ""
+	if is_guild_locked():
+		assign_reason = "guild_locked"
+	elif profession.is_empty():
+		assign_reason = "professions_unavailable"
+	else:
+		var check: Dictionary = civilian_service.check_assignment(resident, assignments, profession, locations_index)
+		assign_reason = String(check.get("reason", ""))
+	var can_unassign := not assigned_location.is_empty()
+	var train_reason := _train_class_block_reason(resident, index, professions_index)
+	var train_cost := get_combat_train_cost()
+	var raw_talent: Variant = resident.get("talent", {})
+	var talent_map: Dictionary = raw_talent if typeof(raw_talent) == TYPE_DICTIONARY else {}
+	var train_class_id := String(talent_map.get("class_id", "")).strip_edges() if String(talent_map.get("type", "")) == "class" else ""
+	var promote_reason := _promote_master_block_reason(resident, index, professions_index)
+	var promote_cost := get_master_promote_cost()
+	var quotes: Array = []
+	if typeof(profession.get("quotes", null)) == TYPE_ARRAY:
+		for raw_quote in (profession["quotes"] as Array):
+			if typeof(raw_quote) == TYPE_STRING:
+				quotes.append(String(raw_quote))
+	return {
+		"ok": true,
+		"resident": enriched,
+		"profession": profession,
+		"location": location,
+		"assigned_location": assigned_location,
+		"can_assign": assign_reason.is_empty(),
+		"assign_reason": assign_reason,
+		"can_unassign": can_unassign,
+		"unassign_reason": "" if can_unassign else "not_assigned",
+		"can_train_class": train_reason.is_empty(),
+		"train_reason": train_reason,
+		"train_class_id": train_class_id,
+		"train_class_name": String(_class_names_map().get(train_class_id, train_class_id)),
+		"train_cost": train_cost,
+		"can_promote_master": promote_reason.is_empty(),
+		"promote_reason": promote_reason,
+		"promote_cost": promote_cost,
+		"mastery_max": int(progression.get("mastery_max", 0)),
+		"master_threshold": int(progression.get("master_threshold", 0)),
+		"quotes": quotes
+	}
+
+## Список представлений всех жителей (порядок жителей).
+func get_residents_view() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for resident in residents:
+		var view := get_resident_view(String(resident.get("id", "")).strip_edges())
+		if not view.is_empty():
+			result.append(view)
+	return result
+
+## Вклад в обучение (скидка в процентах) от работающих жителей.
+func get_training_discount_percent() -> int:
+	var professions := _get_professions_content()
+	if professions.is_empty():
+		return 0
+	var progression := _professions_progression()
+	var assignments: Dictionary = civilian_service.normalize_state(civilian_state)["assignments"]
+	return civilian_service.training_discount_percent(
+		residents,
+		assignments,
+		professions.get("index", {}),
+		int(progression.get("training_discount_cap_percent", 0)),
+		_hub_locations_index()
+	)
+
+func get_combat_train_cost() -> int:
+	var progression := _professions_progression()
+	var base_cost := maxi(1, int(progression.get("combat_train_cost_gold", 120)))
+	return civilian_service.discounted_cost(base_cost, get_training_discount_percent())
+
+func get_master_promote_cost() -> int:
+	var progression := _professions_progression()
+	var base_cost := maxi(0, int(progression.get("promote_cost_gold", 60)))
+	return civilian_service.discounted_cost(base_cost, get_training_discount_percent())
+
+func _roster_space_storage() -> String:
+	if heroes.size() < SaveManager.MAX_PARTY_SIZE:
+		return "party"
+	if reserve.size() < SaveManager.MAX_RESERVE_SIZE:
+		return "reserve"
+	return ""
+
+func _train_class_block_reason(resident: Dictionary, resident_index: int, professions_index: Dictionary) -> String:
+	if is_guild_locked():
+		return "guild_locked"
+	if professions_index.is_empty():
+		return "professions_unavailable"
+	var talent: Variant = resident.get("talent", {})
+	if typeof(talent) != TYPE_DICTIONARY or String((talent as Dictionary).get("type", "")) != "class":
+		return "no_combat_talent"
+	var class_id := String((talent as Dictionary).get("class_id", "")).strip_edges()
+	if class_id.is_empty():
+		return "no_combat_talent"
+	if not _class_names_map().has(class_id):
+		return "class_unavailable"
+	# Класс должен поддерживаться генератором героев (иначе он молча выбрал бы
+	# другой класс): сверка с class_ids конфигурации генератора.
+	var generator_config := _get_hero_generator_config()
+	var config_classes: Variant = generator_config.get("class_ids", [])
+	if typeof(config_classes) != TYPE_ARRAY or not (config_classes as Array).has(class_id):
+		return "class_unavailable"
+	if _roster_space_storage().is_empty():
+		return "roster_full"
+	if generator_config.is_empty():
+		return "generator_unavailable"
+	if _get_rpg_catalogs().is_empty():
+		return "catalogs_unavailable"
+	if gold < get_combat_train_cost():
+		return "not_enough_gold"
+	if resident_index < 0:
+		return "resident_not_found"
+	return ""
+
+func _promote_master_block_reason(resident: Dictionary, resident_index: int, professions_index: Dictionary) -> String:
+	if is_guild_locked():
+		return "guild_locked"
+	if professions_index.is_empty():
+		return "professions_unavailable"
+	if resident_index < 0:
+		return "resident_not_found"
+	if String(resident.get("mastery_level", "apprentice")) == "master":
+		return "already_master"
+	var progression := _professions_progression()
+	var threshold := maxi(0, int(progression.get("master_threshold", 0)))
+	if int(resident.get("mastery", 0)) < threshold:
+		return "not_enough_mastery"
+	if gold < get_master_promote_cost():
+		return "not_enough_gold"
+	return ""
+
+# --- Призыв обывателей (баннер категории `civilian`) -------------------------
+
+func _banner_category(banner: Dictionary) -> String:
+	var raw: Variant = banner.get("category", "hero")
+	if typeof(raw) == TYPE_STRING:
+		var category := String(raw).strip_edges()
+		if not category.is_empty():
+			return category
+	return "hero"
+
+func _gacha_banner_exists(content: Dictionary, banner_id: String) -> bool:
+	var raw_banners: Variant = content.get("banners", [])
+	if typeof(raw_banners) != TYPE_ARRAY:
+		return false
+	for raw_banner in (raw_banners as Array):
+		if typeof(raw_banner) == TYPE_DICTIONARY and String((raw_banner as Dictionary).get("id", "")).strip_edges() == banner_id:
+			return true
+	return false
+
+func _citizen_seed_for(base_seed: int, slot: int, profession_id: String) -> int:
+	var text := "citizen|%d|%d|%s" % [base_seed, slot, profession_id]
+	var h := 2166136261
+	for i in range(text.length()):
+		h = h ^ text.unicode_at(i)
+		h = (h * 16777619) & 0xFFFFFFFF
+	var value := h & 0x7fffffff
+	return value if value != 0 else 1
+
+func _resident_id_taken(candidate_id: String, candidate_list: Array) -> bool:
+	var normalized_id := candidate_id.strip_edges()
+	if normalized_id.is_empty():
+		return true
+	for hero in heroes:
+		if String(hero.get("id", "")).strip_edges() == normalized_id:
+			return true
+	for hero in reserve:
+		if String(hero.get("id", "")).strip_edges() == normalized_id:
+			return true
+	for raw_entry in candidate_list:
+		if typeof(raw_entry) == TYPE_DICTIONARY and String((raw_entry as Dictionary).get("id", "")).strip_edges() == normalized_id:
+			return true
+	return false
+
+func _hero_id_taken(candidate_id: String) -> bool:
+	var normalized_id := candidate_id.strip_edges()
+	if normalized_id.is_empty():
+		return true
+	for hero in heroes:
+		if String(hero.get("id", "")).strip_edges() == normalized_id:
+			return true
+	for hero in reserve:
+		if String(hero.get("id", "")).strip_edges() == normalized_id:
+			return true
+	for resident in residents:
+		if String(resident.get("id", "")).strip_edges() == normalized_id:
+			return true
+	return false
+
+## Призыв обывателей/ремесленников на баннере категории `civilian`.
+## Стоимость и pity — из баннера; счётчик pity баннера независим от баннеров
+## героев (`gacha_state.banners[banner_id]`). Каждый слот генерирует жителя по
+## детерминированному seed (`seed != 0` — воспроизводимо). Дубликат — житель с
+## той же профессией и предрасположенностью: вместо нового жителя он получает
+## прогресс мастерства (N/R: `mastery_duplicate_gain`), а мастер на максимуме
+## получает малую компенсацию золотом (`duplicate_gold`). Золото, жители и
+## состояние меняются только после успешной проверки всего пакета; при
+## отказе (`guild_locked`, `not_enough_gold`, `residents_full`, ...) состояние
+## не меняется.
+## Возвращает `{ok, reason, banner_id, banner_name, category, multi, count,
+## total_cost, gold_before, gold_after, seed, results[], new_residents[],
+## new_resident_count, duplicate_count, duplicate_gold_total, pity, missions}`.
+func summon_civilians(banner_id: String = "", multi: bool = false, seed: int = 0) -> Dictionary:
+	var normalized_banner_id := banner_id.strip_edges()
+	var result := {
+		"ok": false,
+		"reason": "",
+		"banner_id": normalized_banner_id,
+		"banner_name": "",
+		"category": "civilian",
+		"multi": multi,
+		"count": 0,
+		"total_cost": 0,
+		"gold_before": gold,
+		"gold_after": gold,
+		"seed": 0,
+		"results": [],
+		"new_residents": [],
+		"new_resident_count": 0,
+		"duplicate_count": 0,
+		"duplicate_gold_total": 0,
+		"pity": {},
+		"missions": {}
+	}
+	if is_guild_locked():
+		result["reason"] = "guild_locked"
+		return result
+	var content := _get_gacha_content()
+	if content.is_empty():
+		result["reason"] = "gacha_content_unavailable"
+		return result
+	var banner := _find_gacha_banner(content, normalized_banner_id, "civilian")
+	if banner.is_empty():
+		result["reason"] = REASON_BANNER_CATEGORY_MISMATCH if (not normalized_banner_id.is_empty() and _gacha_banner_exists(content, normalized_banner_id)) else "banner_not_found"
+		return result
+	var resolved_banner_id := String(banner.get("id", "")).strip_edges()
+	result["banner_id"] = resolved_banner_id
+	result["banner_name"] = String(banner.get("name", "")).strip_edges()
+	var pull_count := 1
+	var total_cost := 0
+	if multi:
+		pull_count = int(banner.get("multi_pull_count", 0))
+		total_cost = int(banner.get("multi_pull_cost_gold", 0))
+	else:
+		total_cost = int(banner.get("cost_gold", 0))
+	result["count"] = pull_count
+	result["total_cost"] = total_cost
+	if pull_count < 1 or total_cost < 1:
+		result["reason"] = "invalid_banner"
+		return result
+	if gold < total_cost:
+		result["reason"] = "not_enough_gold"
+		return result
+	var professions := _get_professions_content()
+	if professions.is_empty():
+		result["reason"] = "professions_unavailable"
+		return result
+	var professions_index: Dictionary = professions.get("index", {})
+	var progression: Dictionary = professions.get("progression", {})
+	var talent_config: Dictionary = professions.get("talent", {})
+	var generator_config := _get_hero_generator_config()
+	if generator_config.is_empty():
+		result["reason"] = "generator_unavailable"
+		return result
+	var used_seed := seed
+	if used_seed == 0:
+		used_seed = _generate_gacha_seed()
+	var roll: Dictionary = gacha_service.roll_batch(banner, gacha_state, pull_count, used_seed)
+	if not bool(roll.get("ok", false)):
+		result["reason"] = "roll_failed"
+		return result
+	result["seed"] = used_seed
+	var raw_results: Variant = roll.get("results", [])
+	if typeof(raw_results) != TYPE_ARRAY:
+		result["reason"] = "roll_failed"
+		return result
+	var mastery_max := maxi(1, int(progression.get("mastery_max", 100)))
+	var duplicate_gain: Variant = progression.get("mastery_duplicate_gain", {})
+	var duplicate_gain_map: Dictionary = duplicate_gain if typeof(duplicate_gain) == TYPE_DICTIONARY else {}
+	var duplicate_gold_cfg: Variant = progression.get("duplicate_gold", {})
+	var duplicate_gold_map: Dictionary = duplicate_gold_cfg if typeof(duplicate_gold_cfg) == TYPE_DICTIONARY else {}
+	var class_names := _class_names_map()
+	var max_residents := _resident_limit()
+	var working: Array = []
+	for resident in residents:
+		working.append(resident.duplicate(true))
+	var processed: Array = []
+	var new_residents: Array = []
+	var duplicate_count := 0
+	var duplicate_gold_total := 0
+	for index in range((raw_results as Array).size()):
+		var raw_entry: Variant = (raw_results as Array)[index]
+		if typeof(raw_entry) != TYPE_DICTIONARY:
+			continue
+		var roll_entry: Dictionary = raw_entry
+		var profession_id := String(roll_entry.get("profession_id", "")).strip_edges()
+		var rarity := String(roll_entry.get("rarity", "")).strip_edges()
+		var slot := int(roll_entry.get("slot", index))
+		if not professions_index.has(profession_id):
+			result["reason"] = "profession_missing"
+			return result
+		var profession: Dictionary = professions_index[profession_id]
+		if String(profession.get("rarity", "")).strip_edges() != rarity:
+			result["reason"] = "roll_failed"
+			return result
+		var base_seed := _citizen_seed_for(used_seed, slot, profession_id)
+		var candidate: Dictionary = {}
+		var generated_ok := false
+		var duplicate_index := -1
+		for attempt in range(GENERATION_ATTEMPTS):
+			var generation: Dictionary = citizen_generator.generate(base_seed + attempt, profession, generator_config, {
+				"talent": talent_config,
+				"class_names": class_names
+			})
+			if not bool(generation.get("ok", false)):
+				result["reason"] = "generation_failed"
+				return result
+			var generated_resident: Variant = generation.get("resident", {})
+			if typeof(generated_resident) != TYPE_DICTIONARY:
+				result["reason"] = "generation_failed"
+				return result
+			candidate = generated_resident
+			# Дубликат определяется профессией и предрасположенностью: если такой
+			# житель уже есть, id кандидата не важен (идёт прогресс мастерства).
+			duplicate_index = civilian_service.find_duplicate_index(working, profession_id, candidate.get("talent", {}))
+			if duplicate_index >= 0:
+				generated_ok = true
+				break
+			if not _resident_id_taken(String(candidate.get("id", "")), working):
+				generated_ok = true
+				break
+		if not generated_ok:
+			result["reason"] = "generation_failed"
+			return result
+		if duplicate_index >= 0:
+			var existing: Dictionary = working[duplicate_index]
+			var mastery_before := clampi(int(existing.get("mastery", 0)), 0, mastery_max)
+			var gain := maxi(0, int(duplicate_gain_map.get(rarity, 0)))
+			var mastery_after := clampi(mastery_before + gain, 0, mastery_max)
+			existing["mastery"] = mastery_after
+			var applied_gain := mastery_after - mastery_before
+			var dup_gold := 0
+			if String(existing.get("mastery_level", "apprentice")) == "master" and mastery_after >= mastery_max:
+				dup_gold = maxi(0, int(duplicate_gold_map.get(rarity, 0)))
+			duplicate_gold_total += dup_gold
+			duplicate_count += 1
+			processed.append({
+				"slot": slot,
+				"profession_id": profession_id,
+				"profession_name": String(profession.get("name", "")),
+				"rarity": rarity,
+				"pity": String(roll_entry.get("pity", "")),
+				"is_new": false,
+				"duplicate": true,
+				"citizen_id": String(existing.get("id", "")),
+				"citizen_name": String(existing.get("name", "")),
+				"mastery_gain": applied_gain,
+				"duplicate_gold": dup_gold,
+				"mastery_level": String(existing.get("mastery_level", "apprentice"))
+			})
+			continue
+		if working.size() >= max_residents:
+			result["reason"] = "residents_full"
+			return result
+		working.append(candidate)
+		var candidate_talent_label := ""
+		var candidate_talent: Variant = candidate.get("talent", null)
+		if typeof(candidate_talent) == TYPE_DICTIONARY:
+			candidate_talent_label = String((candidate_talent as Dictionary).get("label", ""))
+		var new_entry := {
+			"slot": slot,
+			"profession_id": profession_id,
+			"profession_name": String(profession.get("name", "")),
+			"rarity": rarity,
+			"pity": String(roll_entry.get("pity", "")),
+			"is_new": true,
+			"duplicate": false,
+			"citizen_id": String(candidate.get("id", "")),
+			"citizen_name": String(candidate.get("name", "")),
+			"talent_label": candidate_talent_label,
+			"mastery_gain": 0,
+			"duplicate_gold": 0,
+			"mastery_level": "apprentice"
+		}
+		processed.append(new_entry)
+		new_residents.append({
+			"citizen_id": String(candidate.get("id", "")),
+			"citizen_name": String(candidate.get("name", "")),
+			"profession_id": profession_id,
+			"profession_name": String(profession.get("name", "")),
+			"rarity": rarity,
+			"talent_label": String(new_entry["talent_label"])
+		})
+	if duplicate_gold_total < 0 or duplicate_gold_total > 2147483647:
+		result["reason"] = "gold_limit"
+		return result
+	if gold > 2147483647 - duplicate_gold_total + total_cost:
+		result["reason"] = "gold_limit"
+		return result
+	var gold_after := gold - total_cost + duplicate_gold_total
+	if gold_after < 0 or gold_after > 2147483647:
+		result["reason"] = "gold_limit"
+		return result
+	# Изменения применяются только после успешной проверки всего пакета.
+	gold = gold_after
+	residents.clear()
+	for raw_resident in working:
+		if typeof(raw_resident) == TYPE_DICTIONARY:
+			residents.append(raw_resident)
+	var next_state := {}
+	var raw_next_state: Variant = roll.get("state", null)
+	if typeof(raw_next_state) == TYPE_DICTIONARY:
+		next_state = (raw_next_state as Dictionary).duplicate(true)
+	gacha_state = gacha_service.normalize_state(next_state)
+	result["ok"] = true
+	result["reason"] = ""
+	result["results"] = processed
+	result["new_residents"] = new_residents
+	result["new_resident_count"] = new_residents.size()
+	result["duplicate_count"] = duplicate_count
+	result["duplicate_gold_total"] = duplicate_gold_total
+	result["gold_after"] = gold
+	result["pity"] = gacha_service.banner_pity(resolved_banner_id, gacha_state)
+	result["missions"] = _mission_noop_result("summon_residents")
+	return result
+
+# --- Назначение жителей на рабочие точки --------------------------------------
+
+## Назначает жителя на его рабочую точку (профессия → `hub_location`) или на
+## явно указанную точку. При отказе состояние не меняется. Причины:
+## `guild_locked`, `resident_not_found`, `professions_unavailable`,
+## `hub_unavailable`, `already_assigned`, `location_not_found`,
+## `not_profession_workplace`, `not_workplace`, `no_free_slot`.
+func assign_resident(citizen_id: String, location_id: String = "") -> Dictionary:
+	var normalized_id := citizen_id.strip_edges()
+	var result := {
+		"ok": false,
+		"reason": "",
+		"citizen_id": normalized_id,
+		"citizen_name": "",
+		"location_id": location_id.strip_edges(),
+		"location_name": ""
+	}
+	if is_guild_locked():
+		result["reason"] = "guild_locked"
+		return result
+	var resident_index := _resident_index_of(normalized_id)
+	if resident_index < 0:
+		result["reason"] = "resident_not_found"
+		return result
+	var resident: Dictionary = residents[resident_index]
+	result["citizen_name"] = String(resident.get("name", ""))
+	var professions_index := _professions_index()
+	if professions_index.is_empty():
+		result["reason"] = "professions_unavailable"
+		return result
+	var locations_index := _hub_locations_index()
+	if locations_index.is_empty():
+		result["reason"] = "hub_unavailable"
+		return result
+	var profession_id := String(resident.get("profession_id", "")).strip_edges()
+	if not professions_index.has(profession_id):
+		result["reason"] = "professions_unavailable"
+		return result
+	var profession: Dictionary = professions_index[profession_id]
+	var assignments: Dictionary = (civilian_service.normalize_state(civilian_state)["assignments"] as Dictionary).duplicate(true)
+	var requested_location := location_id.strip_edges()
+	if not civilian_service.assigned_location(assignments, normalized_id).is_empty():
+		result["reason"] = "already_assigned"
+		result["location_id"] = civilian_service.assigned_location(assignments, normalized_id)
+		return result
+	if not requested_location.is_empty() and not locations_index.has(requested_location):
+		result["reason"] = "location_not_found"
+		result["location_id"] = requested_location
+		return result
+	var profession_location := String(profession.get("hub_location", "")).strip_edges()
+	if not requested_location.is_empty() and requested_location != profession_location:
+		result["reason"] = "not_profession_workplace"
+		result["location_id"] = requested_location
+		return result
+	var check: Dictionary = civilian_service.check_assignment(resident, assignments, profession, locations_index)
+	var target_location := String(check.get("location_id", "")).strip_edges()
+	if not requested_location.is_empty():
+		target_location = requested_location
+	if not bool(check.get("ok", false)):
+		result["reason"] = String(check.get("reason", "no_free_slot"))
+		result["location_id"] = target_location
+		return result
+	var location: Dictionary = locations_index[target_location]
+	var work_slots := maxi(0, int(location.get("work_slots", 0)))
+	if work_slots <= 0:
+		result["reason"] = "not_workplace"
+		result["location_id"] = target_location
+		return result
+	if civilian_service.assigned_count_at(assignments, target_location) >= work_slots:
+		result["reason"] = "no_free_slot"
+		result["location_id"] = target_location
+		return result
+	assignments[normalized_id] = target_location
+	civilian_state = {"assignments": assignments}
+	result["ok"] = true
+	result["reason"] = ""
+	result["location_id"] = target_location
+	result["location_name"] = String(location.get("name", ""))
+	return result
+
+## Снимает жителя с рабочей точки. Причины отказа: `resident_not_found`,
+## `not_assigned`.
+func unassign_resident(citizen_id: String) -> Dictionary:
+	var normalized_id := citizen_id.strip_edges()
+	var result := {
+		"ok": false,
+		"reason": "",
+		"citizen_id": normalized_id,
+		"citizen_name": "",
+		"location_id": ""
+	}
+	var resident_index := _resident_index_of(normalized_id)
+	if resident_index < 0:
+		result["reason"] = "resident_not_found"
+		return result
+	var resident: Dictionary = residents[resident_index]
+	result["citizen_name"] = String(resident.get("name", ""))
+	var assignments: Dictionary = (civilian_service.normalize_state(civilian_state)["assignments"] as Dictionary).duplicate(true)
+	if not assignments.has(normalized_id):
+		result["reason"] = "not_assigned"
+		return result
+	result["location_id"] = String(assignments[normalized_id])
+	assignments.erase(normalized_id)
+	civilian_state = {"assignments": assignments}
+	result["ok"] = true
+	result["reason"] = ""
+	return result
+
+## Быстрое назначение: первый (в порядке жителей) неназначенный житель, чья
+## профессия привязана к точке. Причины отказа добавляют `no_resident_available`.
+func assign_first_unassigned_at(location_id: String) -> Dictionary:
+	var normalized_location := location_id.strip_edges()
+	if is_guild_locked():
+		return {"ok": false, "reason": "guild_locked", "citizen_id": "", "citizen_name": "", "location_id": normalized_location, "location_name": ""}
+	var professions_index := _professions_index()
+	var locations_index := _hub_locations_index()
+	if professions_index.is_empty():
+		return {"ok": false, "reason": "professions_unavailable", "citizen_id": "", "citizen_name": "", "location_id": normalized_location, "location_name": ""}
+	if not locations_index.has(normalized_location):
+		return {"ok": false, "reason": "location_not_found", "citizen_id": "", "citizen_name": "", "location_id": normalized_location, "location_name": ""}
+	var assignments: Dictionary = civilian_service.normalize_state(civilian_state)["assignments"]
+	for resident in residents:
+		var citizen_id := String(resident.get("id", "")).strip_edges()
+		if not civilian_service.assigned_location(assignments, citizen_id).is_empty():
+			continue
+		var profession_id := String(resident.get("profession_id", "")).strip_edges()
+		if not professions_index.has(profession_id):
+			continue
+		var profession: Dictionary = professions_index[profession_id]
+		if String(profession.get("hub_location", "")).strip_edges() != normalized_location:
+			continue
+		return assign_resident(citizen_id, normalized_location)
+	return {"ok": false, "reason": "no_resident_available", "citizen_id": "", "citizen_name": "", "location_id": normalized_location, "location_name": ""}
+
+## Быстрое снятие: последний назначенный на точку житель (в порядке жителей).
+func unassign_last_at(location_id: String) -> Dictionary:
+	var normalized_location := location_id.strip_edges()
+	var assignments: Dictionary = civilian_service.normalize_state(civilian_state)["assignments"]
+	var target_id := ""
+	for resident in residents:
+		var citizen_id := String(resident.get("id", "")).strip_edges()
+		if civilian_service.assigned_location(assignments, citizen_id) == normalized_location:
+			target_id = citizen_id
+	if target_id.is_empty():
+		return {"ok": false, "reason": "no_worker_at_location", "citizen_id": "", "citizen_name": "", "location_id": normalized_location, "location_name": ""}
+	return unassign_resident(target_id)
+
+# --- Обучение: боевой класс и мастер профессии --------------------------------
+
+## Обучает обывателя в боевой класс по его предрасположенности: списывает
+## золото (`combat_train_cost_gold` со скидкой работающих мастеров), создаёт
+## героя 1 уровня с валидным RPG-профилем (через `HeroGenerator`), сохраняя
+## имя, внешность, характер (жизненный профиль), память и отношения; герой
+## встаёт в свободный слот отряда (или резерва), житель убирается из
+## жителей и назначений. При отказе состояние не меняется. Причины:
+## `guild_locked`, `resident_not_found`, `no_combat_talent`, `class_unavailable`,
+## `roster_full`, `professions_unavailable`, `generator_unavailable`,
+## `catalogs_unavailable`, `not_enough_gold`, `generation_failed`.
+func train_resident_class(citizen_id: String) -> Dictionary:
+	var normalized_id := citizen_id.strip_edges()
+	var result := {
+		"ok": false,
+		"reason": "",
+		"citizen_id": normalized_id,
+		"citizen_name": "",
+		"hero_id": "",
+		"hero_name": "",
+		"class_id": "",
+		"class_name": "",
+		"rarity": "",
+		"cost": 0,
+		"gold_before": gold,
+		"gold_after": gold,
+		"storage": "",
+		"memory_added": false,
+		"missions": {}
+	}
+	if is_guild_locked():
+		result["reason"] = "guild_locked"
+		return result
+	var resident_index := _resident_index_of(normalized_id)
+	if resident_index < 0:
+		result["reason"] = "resident_not_found"
+		return result
+	var resident: Dictionary = residents[resident_index]
+	result["citizen_name"] = String(resident.get("name", ""))
+	var professions_index := _professions_index()
+	var block_reason := _train_class_block_reason(resident, resident_index, professions_index)
+	if not block_reason.is_empty():
+		result["reason"] = block_reason
+		return result
+	var talent: Dictionary = resident.get("talent", {})
+	var class_id := String(talent.get("class_id", "")).strip_edges()
+	var class_title := String(_class_names_map().get(class_id, class_id))
+	result["class_id"] = class_id
+	result["class_name"] = class_title
+	var config := _get_hero_generator_config()
+	var catalogs := _get_rpg_catalogs()
+	var storage := _roster_space_storage()
+	if storage.is_empty():
+		result["reason"] = "roster_full"
+		return result
+	var cost := get_combat_train_cost()
+	result["cost"] = cost
+	if gold < cost:
+		result["reason"] = "not_enough_gold"
+		return result
+	var rarity := String(resident.get("rarity", "N")).strip_edges()
+	if rarity.is_empty():
+		rarity = "N"
+	result["rarity"] = rarity
+	var base_seed := int(resident.get("generation_seed", 1)) ^ 0x5f3759df
+	base_seed = base_seed & 0x7fffffff
+	if base_seed == 0:
+		base_seed = 1
+	var hero: Dictionary = {}
+	var generated_ok := false
+	for attempt in range(GENERATION_ATTEMPTS):
+		var generation: Dictionary = hero_generator.generate(base_seed + attempt, catalogs, config, {
+			"class_id": class_id,
+			"rarity": rarity
+		})
+		if not bool(generation.get("ok", false)):
+			continue
+		var candidate: Variant = generation.get("hero", {})
+		if typeof(candidate) != TYPE_DICTIONARY:
+			continue
+		hero = candidate
+		if not _hero_id_taken(String(hero.get("id", ""))):
+			generated_ok = true
+			break
+	if not generated_ok or hero.is_empty():
+		result["reason"] = "generation_failed"
+		return result
+	# Сгенерированный профиль должен соответствовать выбранному классу
+	# (защита от рассинхрона контента профессий и генератора героев).
+	var rpg_profile: Variant = hero.get("rpg", null)
+	if typeof(rpg_profile) != TYPE_DICTIONARY or String((rpg_profile as Dictionary).get("class_id", "")).strip_edges() != class_id:
+		result["reason"] = "generation_failed"
+		return result
+	var hero_id := String(hero.get("id", "")).strip_edges()
+	hero["name"] = String(resident.get("name", "")).strip_edges()
+	hero["rarity"] = rarity
+	if typeof(resident.get("appearance", null)) == TYPE_DICTIONARY:
+		hero["appearance"] = (resident["appearance"] as Dictionary).duplicate(true)
+	var life_result: Dictionary = _life_model.validate(resident.get("life", null), normalized_id)
+	var life: Dictionary = {}
+	if bool(life_result["ok"]):
+		life = (life_result["life"] as Dictionary).duplicate(true)
+	else:
+		life = _life_model.default_life()
+	# Отношения жителя сохраняются; связь с собственным новым id героя
+	# невозможна (id сменился с civ_* на hero_*).
+	var relationships: Dictionary = life["relationships"]
+	if relationships.has(hero_id):
+		relationships.erase(hero_id)
+	var memories: Array = life["memories"]
+	memories.append({
+		"type": "achievement",
+		"participants": [normalized_id],
+		"game_time": maxi(0, guild_time),
+		"valence": 35,
+		"importance": 40,
+		"context": "Обучен(а) в гильдии: %s" % class_title
+	})
+	while memories.size() > CharacterLifeModel.MAX_MEMORIES:
+		memories.remove_at(0)
+	var hero_life_result: Dictionary = _life_model.validate(life, hero_id)
+	if not bool(hero_life_result["ok"]):
+		result["reason"] = "generation_failed"
+		return result
+	hero["life"] = hero_life_result["life"]
+	result["memory_added"] = true
+	# Применение изменений (атомарно после всех проверок).
+	var gold_before := gold
+	gold -= cost
+	residents.remove_at(resident_index)
+	var assignments: Dictionary = (civilian_service.normalize_state(civilian_state)["assignments"] as Dictionary).duplicate(true)
+	if assignments.has(normalized_id):
+		assignments.erase(normalized_id)
+		civilian_state = {"assignments": assignments}
+	if storage == "party":
+		heroes.append(hero)
+	else:
+		reserve.append(hero)
+	result["ok"] = true
+	result["reason"] = ""
+	result["hero_id"] = hero_id
+	result["hero_name"] = String(hero["name"])
+	result["gold_before"] = gold_before
+	result["gold_after"] = gold
+	result["storage"] = storage
+	if storage == "party":
+		result["missions"] = _apply_mission_event({"type": "roster_update", "party_size": heroes.size(), "reserve_size": reserve.size()})
+	else:
+		result["missions"] = _mission_noop_result("roster_update")
+	return result
+
+## Повышает подмастерье до мастера профессии: требуется накопленное мастерство
+## (`master_threshold`) и плата (`promote_cost_gold` со скидкой работающих
+## мастеров). Мастер получает усиленную дневную выработку и скидку обучения.
+## При отказе состояние не меняется. Причины: `guild_locked`,
+## `resident_not_found`, `professions_unavailable`, `already_master`,
+## `not_enough_mastery`, `not_enough_gold`.
+func promote_resident_master(citizen_id: String) -> Dictionary:
+	var normalized_id := citizen_id.strip_edges()
+	var result := {
+		"ok": false,
+		"reason": "",
+		"citizen_id": normalized_id,
+		"citizen_name": "",
+		"profession_id": "",
+		"profession_name": "",
+		"mastery_level": "",
+		"mastery": 0,
+		"cost": 0,
+		"gold_before": gold,
+		"gold_after": gold
+	}
+	if is_guild_locked():
+		result["reason"] = "guild_locked"
+		return result
+	var resident_index := _resident_index_of(normalized_id)
+	if resident_index < 0:
+		result["reason"] = "resident_not_found"
+		return result
+	var resident: Dictionary = residents[resident_index]
+	result["citizen_name"] = String(resident.get("name", ""))
+	var profession_id := String(resident.get("profession_id", "")).strip_edges()
+	result["profession_id"] = profession_id
+	var professions_index := _professions_index()
+	if professions_index.has(profession_id):
+		result["profession_name"] = String((professions_index[profession_id] as Dictionary).get("name", ""))
+	var block_reason := _promote_master_block_reason(resident, resident_index, professions_index)
+	if not block_reason.is_empty():
+		result["reason"] = block_reason
+		return result
+	var progression := _professions_progression()
+	var mastery_max := maxi(1, int(progression.get("mastery_max", 100)))
+	var cost := get_master_promote_cost()
+	result["cost"] = cost
+	if gold < cost:
+		result["reason"] = "not_enough_gold"
+		return result
+	var gold_before := gold
+	gold -= cost
+	resident["mastery_level"] = "master"
+	resident["mastery"] = clampi(int(resident.get("mastery", 0)), 0, mastery_max)
+	result["ok"] = true
+	result["reason"] = ""
+	result["mastery_level"] = "master"
+	result["mastery"] = int(resident["mastery"])
+	result["gold_before"] = gold_before
+	result["gold_after"] = gold
+	return result
+
+# --- День гильдии: работа обывателей ------------------------------------------
+
+# Начисляет дневную выработку работающих жителей за `cycles` дней гильдии:
+# золото (с ограничением int32), лечение отряда (распределяется по раненым
+# героям), настроение отряда (life.state.mood, 0..100), прирост мастерства
+# работающих жителей, короткие реплики. Результат добавляется в отчёт дня как
+# `workshops`; при недоступном контенте профессий — `{ok: false, ...}`.
+func _simulate_civilian_work(report: Dictionary, cycles: int) -> void:
+	var workshops := {
+		"ok": true,
+		"reason": "",
+		"workers": [],
+		"worked": 0,
+		"gold_gained": 0,
+		"heal_total": 0,
+		"healed": [],
+		"mood_total": 0,
+		"mood_changed": 0,
+		"mood_heroes": 0,
+		"mastery_gained": {},
+		"lines": []
+	}
+	report["workshops"] = workshops
+	if residents.is_empty():
+		return
+	var professions := _get_professions_content()
+	if professions.is_empty():
+		workshops["ok"] = false
+		workshops["reason"] = "professions_unavailable"
+		return
+	var professions_index: Dictionary = professions.get("index", {})
+	var progression: Dictionary = professions.get("progression", {})
+	var locations_index := _hub_locations_index()
+	if locations_index.is_empty():
+		workshops["ok"] = false
+		workshops["reason"] = "hub_unavailable"
+		return
+	var assignments: Dictionary = civilian_service.normalize_state(civilian_state)["assignments"]
+	if assignments.is_empty():
+		return
+	# Переполнение слотов из отредактированного сейва не даёт выработки:
+	# работают только жители в пределах work_slots (порядок — порядок жителей).
+	assignments = civilian_service.enforce_slot_limits(residents, assignments, professions_index, locations_index)
+	if assignments.is_empty():
+		return
+	var first_day := guild_time - maxi(0, cycles) + 1
+	for cycle_index in range(maxi(0, cycles)):
+		var day := first_day + cycle_index
+		var plan: Array = civilian_service.production_plan(residents, assignments, professions_index, locations_index, progression, day)
+		for raw_entry in plan:
+			if typeof(raw_entry) != TYPE_DICTIONARY:
+				continue
+			var entry: Dictionary = raw_entry
+			var citizen_id := String(entry.get("citizen_id", "")).strip_edges()
+			var output_type := String(entry.get("output_type", ""))
+			var amount := maxi(0, int(entry.get("amount", 0)))
+			var worker_entry := entry.duplicate(true)
+			worker_entry["day"] = day
+			(workshops["workers"] as Array).append(worker_entry)
+			workshops["worked"] = int(workshops["worked"]) + 1
+			match output_type:
+				"gold":
+					var room := 2147483647 - gold
+					var gained := mini(amount, room)
+					if gained > 0:
+						gold += gained
+					workshops["gold_gained"] = int(workshops["gold_gained"]) + gained
+				"heal_hp":
+					workshops["heal_total"] = int(workshops["heal_total"]) + amount
+					var healed_entries: Array = _apply_party_heal(amount)
+					for healed_entry in healed_entries:
+						(workshops["healed"] as Array).append(healed_entry)
+				"morale":
+					workshops["mood_total"] = int(workshops["mood_total"]) + amount
+					var mood_result: Dictionary = _apply_party_mood(amount)
+					workshops["mood_changed"] = int(workshops["mood_changed"]) + int(mood_result.get("changed", 0))
+					workshops["mood_heroes"] = int(workshops["mood_heroes"]) + int(mood_result.get("heroes", 0))
+				_:
+					pass
+			# Прирост мастерства работающего жителя.
+			var resident_index := _resident_index_of(citizen_id)
+			if resident_index >= 0:
+				var resident: Dictionary = residents[resident_index]
+				var before := int(resident.get("mastery", 0))
+				var after := int(entry.get("mastery_after", before))
+				resident["mastery"] = after
+				if after > before:
+					var gains: Dictionary = workshops["mastery_gained"]
+					gains[citizen_id] = int(gains.get(citizen_id, 0)) + (after - before)
+			var quote := String(entry.get("quote", "")).strip_edges()
+			if not quote.is_empty():
+				(workshops["lines"] as Array).append("%s (%s): %s" % [String(entry.get("name", "")), String(entry.get("profession_name", "")), quote])
+
+# Лечит раненых героев отряда суммарно на `pool` HP (в порядке убывания
+# недостающего здоровья, при равенстве — в порядке отряда). Возвращает
+# список `{hero_id, hero_name, amount}` фактически вылеченных.
+func _apply_party_heal(pool: int) -> Array:
+	var healed: Array = []
+	var remaining := maxi(0, pool)
+	if remaining <= 0:
+		return healed
+	var candidates: Array = []
+	for index in range(heroes.size()):
+		var hero: Dictionary = heroes[index]
+		var missing := maxi(0, int(hero.get("max_hp", 0)) - int(hero.get("hp", 0)))
+		if missing <= 0:
+			continue
+		candidates.append({"index": index, "missing": missing})
+	candidates.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a["missing"]) != int(b["missing"]):
+			return int(a["missing"]) > int(b["missing"])
+		return int(a["index"]) < int(b["index"])
+	)
+	for raw_candidate in candidates:
+		if remaining <= 0:
+			break
+		var candidate: Dictionary = raw_candidate
+		var hero_index := int(candidate["index"])
+		if hero_index < 0 or hero_index >= heroes.size():
+			continue
+		var hero: Dictionary = heroes[hero_index]
+		var missing := maxi(0, int(hero.get("max_hp", 0)) - int(hero.get("hp", 0)))
+		var amount := mini(missing, remaining)
+		if amount <= 0:
+			continue
+		hero["hp"] = int(hero.get("hp", 0)) + amount
+		remaining -= amount
+		healed.append({
+			"hero_id": String(hero.get("id", "")),
+			"hero_name": String(hero.get("name", "")),
+			"amount": amount
+		})
+	return healed
+
+# Повышает настроение героев отряда (life.state.mood, 0..100) на `amount`.
+# Возвращает `{changed, heroes}` — суммарный прирост настроения и число
+# затронутых героев.
+func _apply_party_mood(amount: int) -> Dictionary:
+	var changed_total := 0
+	var heroes_changed := 0
+	var delta := maxi(0, amount)
+	if delta <= 0:
+		return {"changed": 0, "heroes": 0}
+	for hero in heroes:
+		var hero_id := String(hero.get("id", "")).strip_edges()
+		var life_result: Dictionary = _life_model.validate(hero.get("life", null), hero_id)
+		if not bool(life_result["ok"]):
+			continue
+		var life: Dictionary = (life_result["life"] as Dictionary).duplicate(true)
+		var state: Dictionary = life["state"]
+		var before := int(state.get("mood", 0))
+		var after := clampi(before + delta, 0, 100)
+		if after == before:
+			continue
+		state["mood"] = after
+		var validation: Dictionary = _life_model.validate(life, hero_id)
+		if not bool(validation["ok"]):
+			continue
+		hero["life"] = validation["life"]
+		changed_total += after - before
+		heroes_changed += 1
+	return {"changed": changed_total, "heroes": heroes_changed}
 
 # Отмечает точку хаба посещённой (выбор/вход в точку). При отказе
 # (`hub_unavailable`, `location_not_found`, `visited_limit`) состояние не
@@ -1234,6 +2565,8 @@ func simulate_guild_cycle(cycles: int = 1) -> Dictionary:
 			"days": int(cycles),
 			"explore_successes": explore_successes
 		})
+		# Обыватели и ремесленники: дневная выработка работающих жителей.
+		_simulate_civilian_work(report, int(cycles))
 	return report
 
 func _resolve_guild_skill_checks(report: Dictionary) -> void:
@@ -1399,9 +2732,9 @@ func summon_heroes(banner_id: String = "", multi: bool = false, seed: int = 0) -
 	if content.is_empty():
 		result["reason"] = "gacha_content_unavailable"
 		return result
-	var banner := _find_gacha_banner(content, normalized_banner_id)
+	var banner := _find_gacha_banner(content, normalized_banner_id, "hero")
 	if banner.is_empty():
-		result["reason"] = "banner_not_found"
+		result["reason"] = REASON_BANNER_CATEGORY_MISMATCH if (not normalized_banner_id.is_empty() and _gacha_banner_exists(content, normalized_banner_id)) else "banner_not_found"
 		return result
 	var resolved_banner_id := String(banner.get("id", "")).strip_edges()
 	result["banner_id"] = resolved_banner_id
@@ -1815,7 +3148,7 @@ func _safe_non_negative_int(value: Variant) -> int:
 			return maxi(0, mini(2147483647, int(number)))
 	return 0
 
-func _find_gacha_banner(content: Dictionary, banner_id: String) -> Dictionary:
+func _find_gacha_banner(content: Dictionary, banner_id: String, category: String = "") -> Dictionary:
 	var raw_banners: Variant = content.get("banners", [])
 	if typeof(raw_banners) != TYPE_ARRAY:
 		return {}
@@ -1823,16 +3156,21 @@ func _find_gacha_banner(content: Dictionary, banner_id: String) -> Dictionary:
 	if banners.is_empty():
 		return {}
 	if banner_id.is_empty():
-		var first: Variant = banners[0]
-		if typeof(first) == TYPE_DICTIONARY:
-			return first as Dictionary
+		for raw_banner in banners:
+			if typeof(raw_banner) != TYPE_DICTIONARY:
+				continue
+			var candidate: Dictionary = raw_banner
+			if category.is_empty() or _banner_category(candidate) == category:
+				return candidate
 		return {}
 	for raw_banner in banners:
 		if typeof(raw_banner) != TYPE_DICTIONARY:
 			continue
 		var banner: Dictionary = raw_banner
 		if String(banner.get("id", "")).strip_edges() == banner_id:
-			return banner
+			if category.is_empty() or _banner_category(banner) == category:
+				return banner
+			return {}
 	return {}
 
 func _generate_gacha_seed() -> int:

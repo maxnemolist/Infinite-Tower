@@ -3,6 +3,7 @@
   "banners": [
     {
       "id": "banner_tower_call",
+      "category": "hero",
       "name": "Зов Башни",
       "description": "Постоянный призыв героев, откликнувшихся на зов Башни. Гарантирует редкого героя не реже, чем раз в 10 призывов.",
       "cost_gold": 100,
@@ -21,6 +22,27 @@
         {"hero_id": "h004", "rarity": "SR"},
         {"hero_id": "g103", "rarity": "SR"},
         {"hero_id": "g104", "rarity": "SSR"}
+      ]
+    },
+    {
+      "id": "banner_foothold_call",
+      "category": "civilian",
+      "name": "Клич у Подножия",
+      "description": "Клич по окрестностям у подножия Башни: к гильдии присоединяются обыватели и ремесленники. Они работают в хабе, приносят пользу каждый день гильдии, а со временем могут стать мастером профессии или бойцом. Гарантирует редкого обывателя не реже, чем раз в 10 призывов.",
+      "cost_gold": 50,
+      "multi_pull_count": 10,
+      "multi_pull_cost_gold": 450,
+      "rarity_rates": {"N": 70, "R": 30},
+      "pity": {"sr_plus_pulls": 10, "ssr_pulls": 0},
+      "pity_rarity": "R",
+      "duplicate_gold": {"N": 5, "R": 10},
+      "pool": [
+        {"profession_id": "prof_cook", "rarity": "N"},
+        {"profession_id": "prof_carpenter", "rarity": "N"},
+        {"profession_id": "prof_merchant", "rarity": "N"},
+        {"profession_id": "prof_storyteller", "rarity": "N"},
+        {"profession_id": "prof_blacksmith", "rarity": "R"},
+        {"profession_id": "prof_herbalist", "rarity": "R"}
       ]
     }
   ]

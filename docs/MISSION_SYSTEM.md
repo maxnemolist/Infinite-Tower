@@ -155,3 +155,7 @@
 - `GameSession.summon_heroes` при успехе возвращает `missions` (результат `summon_result`), а при новом герое в отряде — `roster_missions` (`roster_update`). `promote_reserve_hero`/`demote_party_hero`/`swap_reserve_and_party` при успехе возвращают `missions` (`roster_update`).
 - Пока гильдия закрыта (новая игра, сольные этажи 1–5), `claim_mission`/`claim_completed_missions` отказывают с причиной `"guild_locked"` (Доска заказов на хабе disabled, подпись «Откроется после этажа 5»); прогресс заданий от побед продолжает копиться. После открытия гильдии награды за завершённые задания доступны (первый забор — до 300 золота за первые шаги).
 - Схема состояния в сейве не изменилась (`missions.progress`/`missions.claimed`).
+
+## Обыватели и ремесленники (этап 38)
+
+- Призыв обывателей (`GameSession.summon_civilians`, баннер «Клич у Подножия»), их обучение в бойца (`train_resident_class`) и производство в «День в гильдии» пока **не засчитывают** задания гильдии: `missions` в результате призыва — no-op (`_mission_noop_result("summon_residents")`), обучение героя в отряд отправляет событие `roster_update` (может продвинуть `party_size`). Причина: в `MissionService` нет типов целей для жителей; добавление новых целей (`summon_residents`, `train_resident`, `assign_resident`) — в backlog (TD-51). Существующие 9 заданий и их цели (`win_battles`, `reach_floor`, `summon_heroes`, `party_size`, `guild_days`, `explore_successes`) не менялись; прогресс/награды по-прежнему закрыты до открытия гильдии (`guild_locked`). Подробности — `docs/CIVILIANS_PROFESSIONS.md`.

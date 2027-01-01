@@ -223,9 +223,10 @@ func _test_solo_gating_and_unlock_flow() -> void:
 	var hub_view: Dictionary = session.get_hub_view()
 	_check(not hub_view.is_empty(), "hub: content available")
 	var locations: Array = hub_view.get("locations", [])
-	_check(locations.size() == 6, "hub: six locations")
+	_check(locations.size() == 10, "hub: ten locations (6 base + 4 craft points)")
 	var by_id := {}
 	var residents_total := 0
+	var solo_locked_ids := ["hub_summon_circle", "hub_barracks", "hub_mission_board", "hub_kitchen", "hub_forge", "hub_workshop", "hub_infirmary"]
 	for raw_location in locations:
 		if typeof(raw_location) != TYPE_DICTIONARY:
 			continue
@@ -234,7 +235,7 @@ func _test_solo_gating_and_unlock_flow() -> void:
 		by_id[location_id] = location
 		var location_residents: Array = location.get("residents", [])
 		residents_total += location_residents.size()
-		if location_id == "hub_summon_circle" or location_id == "hub_barracks" or location_id == "hub_mission_board":
+		if solo_locked_ids.has(location_id):
 			_check(bool(location.get("locked", false)), "hub: %s locked during solo floors" % location_id)
 			_check(String(location.get("locked_hint", "")) == "Откроется после этажа 5", "hub: %s locked hint" % location_id)
 		else:
@@ -742,7 +743,7 @@ func _test_ui_compact_and_hub() -> void:
 	await process_frame
 	_check(game.view.is_hub_visible(), "compact: hub opens")
 	var lobby_locations: Array[Dictionary] = game.hub_lobby.locations()
-	_check(lobby_locations.size() == 6, "compact: hub has six locations")
+	_check(lobby_locations.size() == 10, "compact: hub has ten locations")
 	var resident_total := 0
 	var locked_count := 0
 	for location in lobby_locations:
@@ -750,7 +751,7 @@ func _test_ui_compact_and_hub() -> void:
 		if bool(location.get("locked", false)):
 			locked_count += 1
 	_check(resident_total == 1, "compact hub: one resident at start")
-	_check(locked_count == 3, "compact hub: three locked locations at start")
+	_check(locked_count == 7, "compact hub: seven locked locations at start (3 base + 4 craft)")
 	game._select_hub_location("hub_barracks", false)
 	await process_frame
 	_check(game.hub_actions_row.get_child_count() == 1 and game.hub_actions_row.get_child(0).disabled, "compact hub: barracks locked hint")
@@ -759,7 +760,7 @@ func _test_ui_compact_and_hub() -> void:
 	# Маркеры хаба не выходят за границы и содержат все точки.
 	var rect := Rect2(Vector2.ZERO, Vector2(800, 300))
 	var markers: Dictionary = game.hub_lobby.layout_markers(rect, game.hub_lobby.locations())
-	_check(markers.size() == 6, "compact hub: all markers laid out")
+	_check(markers.size() == 10, "compact hub: all markers laid out")
 	game.queue_free()
 	viewport.queue_free()
 	await process_frame

@@ -40,6 +40,10 @@ const ACTION_BUTTONS := {
 	"tower": [
 		{"command": InputAdapter.CMD_START_BATTLE, "label": "Войти в Башню", "icon": "start"}
 	],
+	"craft": [
+		{"command": InputAdapter.CMD_HUB_CITIZEN_ASSIGN, "label": "Назначить на точку", "icon": "promote"},
+		{"command": InputAdapter.CMD_HUB_CITIZEN_UNASSIGN, "label": "Снять с точки", "icon": "demote"}
+	],
 	"none": []
 }
 

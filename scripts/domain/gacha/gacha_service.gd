@@ -1,11 +1,15 @@
 extends RefCounted
 
-## Доменный сервис призыва героев (Gacha / Summon).
+## Доменный сервис призыва (Gacha / Summon): герои и обыватели.
 ## Детерминированная симуляция розыгрыша: редкость по весам баннера, выбор
-## героя из пула редкости, счётчики pity на баннер. Не зависит от UI, файлов
+## записи из пула редкости (`hero_id` для баннеров героев или `profession_id`
+## для баннеров обывателей), счётчики pity на баннер. Не зависит от UI, файлов
 ## и сохранений; состояние передаётся и возвращается словарями, вход не
 ## мутируется. RNG — `RandomNumberGenerator` с явным seed, поэтому одинаковые
 ## seed/состояние дают одинаковые результаты.
+## `pity_rarity` баннера (по умолчанию "SR") задаёт минимальную редкость,
+## которую гарантирует счётчик `pulls_since_sr_plus` (для баннеров обывателей
+## это "R": счётчик тот же, но порог — редкость R).
 
 const RARITIES := ["N", "R", "SR", "SSR", "UR"]
 const SR_RARITY := "SR"
@@ -75,7 +79,9 @@ func banner_pity(banner_id: String, state: Dictionary) -> Dictionary:
 
 # Разыгрывает `count` призывов на баннере. Возвращает
 # `{ok, error, results, state, seed, count}`; `results[i]` содержит
-# `{slot, hero_id, rarity, pity}` где `pity` — `""` / `"sr_plus"` / `"ssr"`.
+# `{slot, hero_id, rarity, pity}` для баннеров героев или
+# `{slot, profession_id, rarity, pity}` для баннеров обывателей, где `pity` —
+# `""` / `"sr_plus"` / `"ssr"`.
 func roll_batch(banner: Dictionary, state: Variant, count: Variant, seed: int) -> Dictionary:
 	var batch_count := _resolve_count(count)
 	if batch_count < 0:
@@ -96,6 +102,10 @@ func roll_batch(banner: Dictionary, state: Variant, count: Variant, seed: int) -
 			sr_pity = int(pity_source.get("sr_plus_pulls", 0))
 		if _is_nonneg_int32(pity_source.get("ssr_pulls", 0)):
 			ssr_pity = int(pity_source.get("ssr_pulls", 0))
+	var pity_rarity := SR_RARITY
+	var raw_pity_rarity: Variant = banner.get("pity_rarity", null)
+	if typeof(raw_pity_rarity) == TYPE_STRING and RARITIES.has(String(raw_pity_rarity).strip_edges()):
+		pity_rarity = String(raw_pity_rarity).strip_edges()
 	var raw_pool: Variant = banner.get("pool", null)
 	if typeof(raw_pool) != TYPE_ARRAY or (raw_pool as Array).is_empty():
 		return _fail("pool должен быть непустым массивом")
@@ -111,13 +121,16 @@ func roll_batch(banner: Dictionary, state: Variant, count: Variant, seed: int) -
 			if String(entry.get("rarity", "")).strip_edges() != rarity:
 				continue
 			var hero_id := String(entry.get("hero_id", "")).strip_edges()
-			if hero_id.is_empty():
+			if not hero_id.is_empty():
+				entries.append({"id": hero_id, "profession": false})
 				continue
-			entries.append(hero_id)
+			var profession_id := String(entry.get("profession_id", "")).strip_edges()
+			if not profession_id.is_empty():
+				entries.append({"id": profession_id, "profession": true})
 		if not entries.is_empty():
 			pools_by_rarity[rarity] = entries
 	var available := _rarities_for_rank(pools_by_rarity, "N")
-	var sr_candidates := _rarities_for_rank(pools_by_rarity, SR_RARITY)
+	var sr_candidates := _rarities_for_rank(pools_by_rarity, pity_rarity)
 	var ssr_candidates := _rarities_for_rank(pools_by_rarity, SSR_RARITY)
 	if available.is_empty():
 		return _fail("в пуле баннера нет доступных редкостей")
@@ -159,23 +172,36 @@ func roll_batch(banner: Dictionary, state: Variant, count: Variant, seed: int) -
 			pick_index = 0
 		elif pick_index >= pool_entries.size():
 			pick_index = pool_entries.size() - 1
-		var picked_hero_id := String(pool_entries[pick_index])
+		var picked_entry: Dictionary = pool_entries[pick_index]
+		var picked_id := String(picked_entry.get("id", ""))
+		var picked_is_profession := bool(picked_entry.get("profession", false))
 		var rank := RARITIES.find(rarity)
+		var pity_rank := RARITIES.find(pity_rarity)
+		if pity_rank < 0:
+			pity_rank = RARITIES.find(SR_RARITY)
 		if rank >= RARITIES.find(SSR_RARITY):
 			ssr_counter = 0
 			sr_counter = 0
-		elif rank >= RARITIES.find(SR_RARITY):
+		elif rank >= pity_rank:
 			ssr_counter += 1
 			sr_counter = 0
 		else:
 			ssr_counter += 1
 			sr_counter += 1
-		results.append({
-			"slot": slot,
-			"hero_id": picked_hero_id,
-			"rarity": rarity,
-			"pity": pity_marker
-		})
+		if picked_is_profession:
+			results.append({
+				"slot": slot,
+				"profession_id": picked_id,
+				"rarity": rarity,
+				"pity": pity_marker
+			})
+		else:
+			results.append({
+				"slot": slot,
+				"hero_id": picked_id,
+				"rarity": rarity,
+				"pity": pity_marker
+			})
 		if sr_counter > 2147483647 or ssr_counter > 2147483647:
 			return _fail("переполнение счётчика pity")
 	banner_counters["pulls_since_sr_plus"] = sr_counter

@@ -20,6 +20,11 @@ signal location_selected(location_id: String)
 
 const MAX_LOCATIONS := 16
 const MAX_VISIBLE_RESIDENTS := 4
+const MAX_VISIBLE_CITIZENS := 6
+const CITIZEN_ASSIGNED_ALPHA := 1.0
+const CITIZEN_IDLE_ALPHA := 0.78
+const IDLE_BOB_AMPLITUDE := 1.4
+const IDLE_SPEED := 2.2
 const DEFAULT_BACKGROUND_COLOR := Color("0b1220")
 const COLOR_ACCENT := Color("7ed8e8")
 const COLOR_GOLD := Color("f2c46d")
@@ -34,6 +39,8 @@ var assets: AssetLibrary
 var _locations: Array[Dictionary] = []
 var _selected_id := ""
 var _sprites: Dictionary = {}
+var _idle_enabled := true
+var _idle_time := 0.0
 
 func _init() -> void:
 	assets = AssetLibrary.new()
@@ -53,6 +60,41 @@ func set_assets(library: AssetLibrary) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
 		queue_redraw()
+
+## Лёгкие idle-эффекты жителей (покачивание спрайтов у зданий): время
+## накапливается только при включённой анимации и наличии обывателей в хабе.
+## Детерминировано: смещение зависит от времени и стабильного хеша id жителя.
+func _process(delta: float) -> void:
+	if not _idle_enabled:
+		return
+	if not _has_citizens():
+		return
+	# Скрытый оверлей хаба не тратит кадры на idle-анимацию.
+	if not is_inside_tree() or not is_visible_in_tree():
+		return
+	advance_idle(delta)
+
+## Продвигает время idle-анимации на `delta` секунд и перерисовывает сцену
+## (используется `_process` и тестами).
+func advance_idle(delta: float) -> void:
+	var step := maxf(0.0, delta)
+	if step <= 0.0:
+		return
+	_idle_time += step
+	queue_redraw()
+
+func set_idle_animation_enabled(enabled: bool) -> void:
+	_idle_enabled = enabled
+	set_process(enabled and _has_citizens())
+
+func idle_time() -> float:
+	return _idle_time
+
+func _has_citizens() -> bool:
+	for location in _locations:
+		if not (location.get("citizens", []) as Array).is_empty():
+			return true
+	return false
 
 # --- Публичный контракт -----------------------------------------------------
 
@@ -92,6 +134,25 @@ func set_hub_view(view: Dictionary) -> void:
 						"class": String(resident.get("class", "")).strip_edges(),
 						"rarity": String(resident.get("rarity", "")).strip_edges()
 					})
+			var citizens: Array = []
+			var raw_citizens: Variant = location.get("citizens", [])
+			if typeof(raw_citizens) == TYPE_ARRAY:
+				for raw_citizen in (raw_citizens as Array):
+					if typeof(raw_citizen) != TYPE_DICTIONARY:
+						continue
+					var citizen: Dictionary = raw_citizen
+					var citizen_id := String(citizen.get("id", "")).strip_edges()
+					if citizen_id.is_empty():
+						continue
+					citizens.append({
+						"id": citizen_id,
+						"name": String(citizen.get("name", "")).strip_edges(),
+						"profession_id": String(citizen.get("profession_id", "")).strip_edges(),
+						"profession_name": String(citizen.get("profession_name", "")).strip_edges(),
+						"rarity": String(citizen.get("rarity", "N")).strip_edges(),
+						"mastery_level": String(citizen.get("mastery_level", "apprentice")).strip_edges(),
+						"assigned": bool(citizen.get("assigned", false))
+					})
 			normalized.append({
 				"id": location_id,
 				"name": String(location.get("name", "")).strip_edges(),
@@ -104,12 +165,17 @@ func set_hub_view(view: Dictionary) -> void:
 				"visited": bool(location.get("visited", false)),
 				"locked": bool(location.get("locked", false)),
 				"locked_hint": String(location.get("locked_hint", "")).strip_edges(),
-				"residents": residents
+				"residents": residents,
+				"work_slots": maxi(0, int(_safe_float(location.get("work_slots", 0), 0.0))),
+				"profession_id": String(location.get("profession_id", "")).strip_edges(),
+				"assigned_count": maxi(0, int(_safe_float(location.get("assigned_count", 0), 0.0))),
+				"citizens": citizens
 			})
 	_locations = normalized
 	_sprites.clear()
 	if not _has_location(_selected_id):
 		_selected_id = ""
+	set_process(_idle_enabled and _has_citizens())
 	queue_redraw()
 
 ## Выбранная (подсвеченная) точка; пустая строка снимает выбор.
@@ -231,6 +297,25 @@ static func marker_at(rect: Rect2, locations: Array, point: Vector2) -> String:
 			return location_id
 	return ""
 
+## Слоты обывателей у рабочей точки: та же геометрия, что и у героев-жителей
+## (алиас `layout_hero_slots` для явных тестов рабочих точек).
+static func layout_citizen_slots(rect: Rect2, markers: Dictionary, location_id: String, count: int) -> Array[Dictionary]:
+	return layout_hero_slots(rect, markers, location_id, count)
+
+## Слоты обывателей на точке, где также живут герои (например, таверна):
+## герои занимают первые `hero_count` слотов, обыватели — следующие, чтобы
+## спрайты и подписи не накладывались.
+static func layout_citizen_slots_with_heroes(rect: Rect2, markers: Dictionary, location_id: String, hero_count: int, citizen_count: int) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	var heroes := maxi(0, hero_count)
+	var citizens := maxi(0, citizen_count)
+	if citizens <= 0:
+		return result
+	var all_slots := layout_hero_slots(rect, markers, location_id, heroes + citizens)
+	for index in range(heroes, all_slots.size()):
+		result.append(all_slots[index])
+	return result
+
 ## Слоты героев-жителей вокруг маркера точки: `[{index, feet, sprite_size}]`
 ## (ноги спрайта — точка привязки). Слоты чередуются слева/справа от маркера
 ## и ограничиваются прямоугольником сцены.
@@ -275,6 +360,7 @@ func _draw() -> void:
 	var rect := Rect2(Vector2.ZERO, size)
 	var markers := layout_markers(rect, _locations)
 	_draw_residents(rect, markers)
+	_draw_citizens(rect, markers)
 	_draw_markers(markers)
 
 func _draw_background() -> void:
@@ -331,6 +417,69 @@ func _draw_residents(rect: Rect2, markers: Dictionary) -> void:
 					var label_y := clampf(feet.y + 10.0, rect.position.y + 10.0, rect.end.y - 2.0)
 					draw_string(font, Vector2(label_x + 1.0, label_y + 1.0), text, HORIZONTAL_ALIGNMENT_CENTER, label_w, font_size, Color(0.02, 0.03, 0.06, 0.9))
 					draw_string(font, Vector2(label_x, label_y), text, HORIZONTAL_ALIGNMENT_CENTER, label_w, font_size, COLOR_TEXT)
+
+## Обыватели и ремесленники у рабочих точек: спрайт по профессии и редкости,
+## золотая метка у назначенных на смену, лёгкое покачивание (idle-эффект),
+## имя и маленькая иконка профессии. Детерминировано: покачивание зависит от
+## времени `_idle_time` и стабильного хеша id жителя.
+func _draw_citizens(rect: Rect2, markers: Dictionary) -> void:
+	var font: Font = ThemeDB.fallback_font
+	var font_size := 9
+	for location in _locations:
+		if bool(location.get("locked", false)):
+			continue
+		var location_id := String(location.get("id", ""))
+		var citizens: Array = location.get("citizens", [])
+		if citizens.is_empty():
+			continue
+		var visible_count := mini(citizens.size(), MAX_VISIBLE_CITIZENS)
+		var hero_count := 0
+		if bool(location.get("heroes_reside", false)):
+			hero_count = mini((location.get("residents", []) as Array).size(), MAX_VISIBLE_RESIDENTS)
+		var slots := layout_citizen_slots_with_heroes(rect, markers, location_id, hero_count, visible_count)
+		for index in range(mini(slots.size(), citizens.size())):
+			var citizen: Dictionary = citizens[index]
+			var slot: Dictionary = slots[index]
+			var feet: Vector2 = slot["feet"]
+			var sprite_size: Vector2 = slot["sprite_size"]
+			var citizen_id := String(citizen.get("id", ""))
+			var assigned := bool(citizen.get("assigned", false))
+			var phase := float(_stable_hash(citizen_id)) * 0.001
+			var bob := sin(_idle_time * IDLE_SPEED + phase) * IDLE_BOB_AMPLITUDE if _idle_time > 0.0 else 0.0
+			var draw_feet := Vector2(feet.x, feet.y + bob)
+			var texture := _citizen_sprite_for(String(citizen.get("profession_id", "")), String(citizen.get("rarity", "N")))
+			if assigned:
+				draw_circle(Vector2(draw_feet.x, draw_feet.y - 1.0), sprite_size.x * 0.42, Color(0.95, 0.77, 0.43, 0.22))
+			if texture != null:
+				var alpha := CITIZEN_ASSIGNED_ALPHA if assigned else CITIZEN_IDLE_ALPHA
+				draw_texture_rect(texture, Rect2(draw_feet.x - sprite_size.x * 0.5, draw_feet.y - sprite_size.y, sprite_size.x, sprite_size.y), false, Color(1, 1, 1, alpha))
+			var profession_icon := assets.icon_texture(String(citizen.get("profession_id", ""))) if assets != null else null
+			if profession_icon != null:
+				var badge := 11.0
+				draw_texture_rect(profession_icon, Rect2(draw_feet.x + sprite_size.x * 0.28, draw_feet.y - sprite_size.y * 0.62, badge, badge), false, Color(1, 1, 1, 0.95))
+			if assigned:
+				draw_arc(Vector2(draw_feet.x, draw_feet.y - sprite_size.y * 0.5), sprite_size.x * 0.46, 0.0, TAU, 16, Color(0.95, 0.77, 0.43, 0.55), 1.4, true)
+			if font != null:
+				var name := String(citizen.get("name", ""))
+				if name.is_empty():
+					name = citizen_id
+				if not name.is_empty():
+					var label_w := sprite_size.x + 26.0
+					var text := _fit_label(font, name, label_w, font_size)
+					var label_x := clampf(draw_feet.x - label_w * 0.5, rect.position.x + 2.0, maxf(rect.position.x + 2.0, rect.end.x - label_w - 2.0))
+					var label_y := clampf(draw_feet.y + 10.0, rect.position.y + 10.0, rect.end.y - 2.0)
+					draw_string(font, Vector2(label_x + 1.0, label_y + 1.0), text, HORIZONTAL_ALIGNMENT_CENTER, label_w, font_size, Color(0.02, 0.03, 0.06, 0.9))
+					draw_string(font, Vector2(label_x, label_y), text, HORIZONTAL_ALIGNMENT_CENTER, label_w, font_size, COLOR_GOLD if assigned else COLOR_TEXT)
+
+func _citizen_sprite_for(profession_id: String, rarity: String) -> Texture2D:
+	var key := "citizen|%s|%s" % [profession_id, rarity]
+	if _sprites.has(key):
+		return _sprites[key] as Texture2D
+	if assets == null:
+		return null
+	var texture := assets.citizen_sprite_texture(profession_id, rarity)
+	_sprites[key] = texture
+	return texture
 
 func _draw_markers(markers: Dictionary) -> void:
 	var font: Font = ThemeDB.fallback_font
@@ -443,3 +592,12 @@ static func _safe_float(value: Variant, fallback: float) -> float:
 	elif typeof(value) == TYPE_INT:
 		return float(int(value))
 	return fallback
+
+## FNV-1a (32 бита) по UTF-16 кодовым единицам строки — стабильная фаза
+## idle-покачивания жителя (не зависит от глобального RNG и версии движка).
+static func _stable_hash(text: String) -> int:
+	var h := 2166136261
+	for i in range(text.length()):
+		h = h ^ text.unicode_at(i)
+		h = (h * 16777619) & 0xFFFFFFFF
+	return h & 0xFFFFFFFF
