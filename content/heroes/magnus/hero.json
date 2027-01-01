@@ -1,0 +1,46 @@
+{
+  "id": "magnus",
+  "name": "Магнус",
+  "race": "giff",
+  "class": "paladin",
+  "rarity": 5,
+  "role": [
+    "tank",
+    "support"
+  ],
+  "element": "light",
+  "personality": [
+    "прямолинейный",
+    "надёжный",
+    "заботливый",
+    "принципиальный"
+  ],
+  "biography": "Бывший страж торгового союза. После появления Башни он оставил прежнюю службу и присоединился к Гильдии Искателей, чтобы выяснить её природу и защищать тех, кого считает своей семьёй.",
+  "skills": [
+    {
+      "id": "faith_shield",
+      "name": "Щит веры",
+      "status": "concept"
+    },
+    {
+      "id": "righteous_strike",
+      "name": "Праведный удар",
+      "status": "concept"
+    },
+    {
+      "id": "aura_of_fortitude",
+      "name": "Аура стойкости",
+      "status": "concept"
+    }
+  ],
+  "assets": {
+    "full_art": "identity/magnus_full_art.png"
+  },
+  "asset_status": {
+    "concept_art": "generated",
+    "production_sprites": "not_created",
+    "animation_frames": "not_created",
+    "godot_integration": "not_tested"
+  },
+  "schema_version": 1
+}
