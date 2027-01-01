@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "id": "npc_gatekeeper",
+  "name": "Бранн",
+  "title": "Смотритель у Врат",
+  "kind": "npc",
+  "description": "Немолодой смотритель в синем плаще с посохом. Он знает о Башне больше, чем говорит.",
+  "sprite_key": "npc_gatekeeper",
+  "persistence_id": "floors/camp_foothold/npcs/npc_gatekeeper",
+  "interaction": {
+    "prompt": "Поговорить со смотрителем",
+    "action": "talk",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["met_gatekeeper"] },
+    "lines": [
+      "Смотритель Врат поднимает взгляд: «Значит, ты и есть Магнус? Башня Завоевателей ждала кого-то вроде тебя».",
+      "«Первый этаж — Забытые руины — ещё спит. Врата ответят, когда руины вспомнят свет. А пока обживайся в Приюте»."
+    ],
+    "repeat_lines": [
+      "«Тропа к Вратам открыта всегда. Только не заходи за них один, паладин»."
+    ],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "schedule": [
+    { "phase": "any", "room_ref": "floors/camp_foothold/rooms/room_gate_path", "activity": "guard" }
+  ],
+  "behavior": {
+    "mode": "idle",
+    "wander": false
+  }
+}

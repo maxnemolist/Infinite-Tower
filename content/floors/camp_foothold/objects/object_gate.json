@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "id": "object_gate",
+  "type": "door",
+  "name": "Врата Башни Завоевателей",
+  "description": "Древние каменные Врата с тусклыми рунами. За ними ждут этажи Башни.",
+  "sprite_key": "gate",
+  "persistence_id": "floors/camp_foothold/objects/object_gate",
+  "interaction": {
+    "prompt": "Осмотреть Врата",
+    "action": "inspect",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["examined_gate"] },
+    "lines": [
+      "Руны на Вратах едва светятся. За ними — тишина Забытых руин.",
+      "Врата пока закрыты: этаж 1 «Башня Завоевателей — Забытые руины» откроется в следующем обновлении (этап 2B)."
+    ],
+    "repeat_lines": [
+      "Врата молчат. Первый этаж ещё не открыт (этап 2B)."
+    ],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "locked" }
+}

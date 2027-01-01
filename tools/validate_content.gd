@@ -1,9 +1,12 @@
 extends SceneTree
-## Валидатор контента content/ (этап H1; docs/AUTHORED_HEROES.md).
+## Валидатор контента content/ (этап H1; docs/AUTHORED_HEROES.md; этап 2A: floors/environments).
 ## Проверяет: manifest.json, индексы видов, сущности, ссылки `*_ref`/`*_refs`,
 ## authored-героев (схема hero.json, RPG-ссылки, CharacterLife, identity PNG,
 ## кадры и манифест анимаций, аудио WAV/OGG, диалоги, костюмы), глобальную
-## уникальность id и стартовый пул content/heroes/starter_pool.json.
+## уникальность id, стартовый пул content/heroes/starter_pool.json,
+## локации/этажи (content/floors/): floor.json, map/, комнаты, коллизии,
+## спавны в проходимой зоне, переходы, объекты, NPC, встречи/награды;
+## окружения (content/environments/): тайлсет 16 px, спрайты, палитра.
 ##
 ## Запуск (из корня проекта):
 ##   Godot_v4.8-stable_win64.exe --headless --path . --script res://tools/validate_content.gd -- --check
@@ -12,7 +15,11 @@ extends SceneTree
 
 const ContentRegistry = preload("res://scripts/infrastructure/content/content_registry.gd")
 const AuthoredHeroAdapter = preload("res://scripts/infrastructure/content/authored_hero_adapter.gd")
+const FloorContentAdapter = preload("res://scripts/infrastructure/content/floor_content_adapter.gd")
 const HEROES_KIND := "heroes"
+const FLOORS_KIND := "floors"
+const ENVIRONMENTS_KIND := "environments"
+const REQUIRED_KINDS := [HEROES_KIND, FLOORS_KIND, ENVIRONMENTS_KIND]
 
 func _init() -> void:
 	var requested_base := ""
@@ -26,6 +33,8 @@ func _init() -> void:
 	var base_dir := String(registry.base_dir).trim_suffix("/")
 	var adapter = AuthoredHeroAdapter.new()
 	adapter.register(registry)
+	var floor_adapter = FloorContentAdapter.new()
+	floor_adapter.register(registry)
 	var errors: Array = []
 	if not registry.load_manifest():
 		errors = registry.errors().duplicate(true)
@@ -33,11 +42,15 @@ func _init() -> void:
 		errors.append_array(_manifest_kind_errors(base_dir))
 		errors.append_array(registry.validate_all())
 		errors.append_array(adapter.validate_starter_pool(registry))
-	errors.append_array(_index_errors(base_dir))
+	errors.append_array(_index_errors(base_dir, HEROES_KIND))
+	errors.append_array(_index_errors(base_dir, FLOORS_KIND))
+	errors.append_array(_index_errors(base_dir, ENVIRONMENTS_KIND))
 	if errors.is_empty():
 		var hero_ids: PackedStringArray = registry.list_ids(HEROES_KIND)
+		var floor_ids: PackedStringArray = registry.list_ids(FLOORS_KIND)
+		var env_ids: PackedStringArray = registry.list_ids(ENVIRONMENTS_KIND)
 		var content_version := _content_version(base_dir)
-		print("Content validation passed: content_version=%s, kinds=%s, heroes=%d, errors=0" % [content_version, str(registry.available_kinds()), hero_ids.size()])
+		print("Content validation passed: content_version=%s, kinds=%s, heroes=%d, floors=%d, environments=%d, errors=0" % [content_version, str(registry.available_kinds()), hero_ids.size(), floor_ids.size(), env_ids.size()])
 		quit(0)
 		return
 	for raw_error in errors:
@@ -78,49 +91,53 @@ func _manifest_kind_errors(base_dir: String) -> Array:
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return errors
 	var raw_kinds: Variant = (parsed as Dictionary).get("kinds", [])
-	var has_heroes := false
-	if typeof(raw_kinds) == TYPE_ARRAY:
-		for raw_kind in (raw_kinds as Array):
-			if typeof(raw_kind) == TYPE_STRING and String(raw_kind) == HEROES_KIND:
-				has_heroes = true
-	if not has_heroes:
-		errors.append({
-			"code": "missing_field",
-			"kind": "manifest",
-			"id": "manifest",
-			"file": manifest_path,
-			"field": "kinds",
-			"message": "content/manifest.json: в kinds отсутствует вид 'heroes' (этап H1)",
-			"hint": "Добавьте \"heroes\" в manifest.kinds",
-		})
+	for required_kind in REQUIRED_KINDS:
+		var found := false
+		if typeof(raw_kinds) == TYPE_ARRAY:
+			for raw_kind in (raw_kinds as Array):
+				if typeof(raw_kind) == TYPE_STRING and String(raw_kind) == String(required_kind):
+					found = true
+		if not found:
+			errors.append({
+				"code": "missing_field",
+				"kind": "manifest",
+				"id": "manifest",
+				"file": manifest_path,
+				"field": "kinds",
+				"message": "content/manifest.json: в kinds отсутствует вид '%s'" % String(required_kind),
+				"hint": "Добавьте \"%s\" в manifest.kinds" % String(required_kind),
+			})
 	return errors
 
-func _index_errors(base_dir: String) -> Array:
+func _index_errors(base_dir: String, kind: String) -> Array:
 	var errors: Array = []
-	var index_path := base_dir.path_join(HEROES_KIND).path_join("index.json")
+	var index_path := base_dir.path_join(kind).path_join("index.json")
 	if not FileAccess.file_exists(index_path):
 		errors.append({
 			"code": "file_not_found",
-			"kind": HEROES_KIND,
+			"kind": kind,
 			"id": "index",
 			"file": index_path,
 			"field": "",
-			"message": "content/heroes/index.json не найден",
-			"hint": "Создайте индекс authored-героев (docs/AUTHORED_HEROES.md)",
+			"message": "content/%s/index.json не найден" % kind,
+			"hint": "Создайте индекс вида %s" % kind,
 		})
 		return errors
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(index_path))
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return errors
 	var raw_entries: Variant = (parsed as Dictionary).get("entries", [])
-	if typeof(raw_entries) != TYPE_ARRAY or (raw_entries as Array).is_empty():
+	var raw_ids: Variant = (parsed as Dictionary).get("ids", [])
+	var has_entries := typeof(raw_entries) == TYPE_ARRAY and not (raw_entries as Array).is_empty()
+	var has_ids := typeof(raw_ids) == TYPE_ARRAY and not (raw_ids as Array).is_empty()
+	if not has_entries and not has_ids:
 		errors.append({
 			"code": "empty_list",
-			"kind": HEROES_KIND,
+			"kind": kind,
 			"id": "index",
 			"file": index_path,
 			"field": "entries",
-			"message": "content/heroes/index.json: entries не должен быть пустым",
-			"hint": "Добавьте хотя бы одного authored-героя",
+			"message": "content/%s/index.json: entries/ids не должен быть пустым" % kind,
+			"hint": "Добавьте хотя бы одну сущность вида %s" % kind,
 		})
 	return errors
