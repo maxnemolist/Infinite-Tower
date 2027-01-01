@@ -909,9 +909,15 @@ func _validate_interaction(base_dir: String, raw: Dictionary, _section: String, 
 			if not ["flags"].has(String(raw_key)):
 				errors.append(_err("unsupported_field", "floors", floor_id, file, "interaction.grants.%s" % String(raw_key), "Неподдерживаемая награда '%s' (доступны flags; reward_ref — этап 4)" % String(raw_key), ""))
 	var grant_flags := _validated_string_array(grants, "flags", "interaction.grants.flags", floor_id, file, errors)
-	var lines := _validated_string_array(interaction, "lines", "interaction.lines", floor_id, file, errors)
-	if not interaction.has("lines") or (typeof(interaction.get("lines")) == TYPE_ARRAY and (interaction.get("lines") as Array).is_empty()):
+	var lines: Array = []
+	if not interaction.has("lines") or interaction.get("lines") == null:
 		errors.append(_err("missing_field", "floors", floor_id, file, "interaction.lines", "Для '%s' не заданы реплики-заглушки (lines)" % entity_id, "Добавьте хотя бы одну строку"))
+	elif typeof(interaction.get("lines")) != TYPE_ARRAY:
+		lines = _validated_string_array(interaction, "lines", "interaction.lines", floor_id, file, errors)
+	else:
+		lines = _validated_string_array(interaction, "lines", "interaction.lines", floor_id, file, errors)
+		if lines.is_empty():
+			errors.append(_err("missing_field", "floors", floor_id, file, "interaction.lines", "Для '%s' не заданы реплики-заглушки (lines)" % entity_id, "Добавьте хотя бы одну строку"))
 	var repeat_lines := _validated_string_array(interaction, "repeat_lines", "interaction.repeat_lines", floor_id, file, errors)
 	if interaction.has("starts_encounter_ref") and typeof(interaction.get("starts_encounter_ref")) != TYPE_STRING and interaction.get("starts_encounter_ref") != null:
 		errors.append(_err("bad_type", "floors", floor_id, file, "interaction.starts_encounter_ref", "starts_encounter_ref должен быть строкой или null", ""))

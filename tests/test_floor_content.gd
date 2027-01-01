@@ -44,6 +44,7 @@ func _init() -> void:
 	_test_fixture_interaction_refs()
 	_test_fixture_map_consistency()
 	_test_fixture_interaction_types()
+	_test_fixture_lines_null()
 	_test_fixture_schedule_room_ref()
 	_test_fixture_floor_field_types()
 	_test_boundaries()
@@ -748,6 +749,14 @@ func _test_fixture_interaction_types() -> void:
 		_write_json(b.path_join("floors/floor_test/objects/object_chest.json"), chest)
 	)
 	_check(_has_code(_load_errors(base3), "bad_type"), "types: lines string -> bad_type")
+
+func _test_fixture_lines_null() -> void:
+	var base := _write_fixture(func(b: String) -> void:
+		var chest := _fixture_chest()
+		chest["interaction"]["lines"] = null
+		_write_json(b.path_join("floors/floor_test/objects/object_chest.json"), chest)
+	)
+	_check(_has_code(_load_errors(base), "missing_field"), "types: lines null rejected as missing_field")
 
 func _test_fixture_schedule_room_ref() -> void:
 	var base := _write_fixture(func(b: String) -> void:

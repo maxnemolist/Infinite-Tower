@@ -166,7 +166,6 @@ func _test_collision_stop_and_slide() -> void:
 	var service = _new_service()
 	# Упор в коллизию костра справа: x останавливается на 362 (368 - 6).
 	_check(service.restore_position("room_camp_center", Vector2(360, 220), "right"), "collision: teleport (360,220)")
-	var blocked_at := 0.0
 	var saw_collision_x := false
 	for i in range(10):
 		var result: Dictionary = service.step({"dx": 1.0, "dy": 1.0, "dt": STEP_DT})
