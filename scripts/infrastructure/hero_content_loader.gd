@@ -25,6 +25,18 @@ const AUTHORED_IDENTITY_SPECS := {
 	"full_art": Vector2i(128, 192),
 	"icon": Vector2i(24, 24),
 }
+# Этап H2 (концепт-пакет владельца): full_art — полноценная иллюстрация с гибкими
+# пропорциями. Минимум 128x128 / максимум 1024x1024, соотношение сторон 0.5..2.0
+# (H1-эталон 128x192 остаётся валидным; Магнус H2 — 480x519 из исходника 1206x1305).
+const AUTHORED_FULL_ART_MIN := Vector2i(128, 128)
+const AUTHORED_FULL_ART_MAX := Vector2i(1024, 1024)
+const AUTHORED_FULL_ART_MIN_ASPECT := 0.5
+const AUTHORED_FULL_ART_MAX_ASPECT := 2.0
+# Этап H2: опциональные мета-поля authored-героя (обратно-совместимы).
+const AUTHORED_ELEMENTS := ["light", "dark", "fire", "frost", "nature", "arcane", "neutral"]
+const AUTHORED_ROLES := ["tank", "support", "damage", "control", "healer", "scout"]
+const AUTHORED_STARS_MIN := 1
+const AUTHORED_STARS_MAX := 6
 const AUTHORED_ANIMATION_NAMES := ["idle", "walk", "attack", "skill", "hurt", "death"]
 const AUTHORED_ANIMATION_SPECS := {
 	"idle": {"min_frames": 4, "loop": true},
@@ -38,6 +50,7 @@ const AUTHORED_BATTLE_SITUATIONS := ["battle_start", "ally_hurt", "low_hp", "ski
 const AUTHORED_HERO_FIELDS := [
 	"schema_version", "kind", "id", "name", "title", "class", "rarity", "hp", "attack", "defense",
 	"rpg", "life", "identity", "behavior", "assets", "costumes",
+	"stars", "element", "roles",
 ]
 const AUTHORED_HERO_REQUIRED := [
 	"schema_version", "kind", "id", "name", "title", "class", "rarity", "hp", "attack", "defense",
@@ -289,7 +302,26 @@ func authored_hero_to_runtime(entity: Dictionary, base_dir: String, catalogs: Di
 		},
 		"content_source": "authored",
 	}
+	if entity.has("stars"):
+		hero["stars"] = int(entity["stars"])
+	if entity.has("element"):
+		hero["element"] = String(entity["element"]).strip_edges()
+	if entity.has("roles"):
+		hero["roles"] = _normalized_roles(entity.get("roles", []))
 	return {"ok": true, "error": "", "errors": [], "hero": hero}
+
+## Нормализованный список ролей authored-героя (trim, только строки, без дублей).
+func _normalized_roles(raw: Variant) -> Array:
+	if typeof(raw) != TYPE_ARRAY:
+		return []
+	var result: Array = []
+	for item in (raw as Array):
+		if typeof(item) != TYPE_STRING:
+			continue
+		var role_text := String(item).strip_edges()
+		if not role_text.is_empty() and not result.has(role_text):
+			result.append(role_text)
+	return result
 
 ## View-модель authored-героя для UI (пути ресурсов разрешены относительно
 ## base_dir; жёстких путей в игровых системах нет). Возвращает {available:false}
@@ -377,6 +409,9 @@ func build_authored_hero_view(entity: Dictionary, base_dir: String) -> Dictionar
 		"title": String(entity.get("title", "")).strip_edges(),
 		"class": String(entity.get("class", "")).strip_edges(),
 		"rarity": String(entity.get("rarity", "")).strip_edges(),
+		"stars": int(entity.get("stars", 0)) if _is_integral_number(entity.get("stars", 0)) else 0,
+		"element": String(entity.get("element", "")).strip_edges() if typeof(entity.get("element", null)) == TYPE_STRING else "",
+		"roles": _normalized_roles(entity.get("roles", [])),
 		"identity": identity_paths,
 		"appearance": appearance,
 		"animations": animations,
@@ -483,7 +518,34 @@ func validate_authored_hero(base_dir: String, hero_id: String, entity: Dictionar
 
 	if entity.has("costumes"):
 		_validate_costumes(entity["costumes"], hero_dir, hero_id, hero_file, errors, check_assets)
+	_validate_hero_meta(entity, hero_id, hero_file, errors)
 	return errors
+
+# Опциональные мета-поля authored-героя (этап H2): звёзды редкости, стихия, роли.
+func _validate_hero_meta(entity: Dictionary, hero_id: String, hero_file: String, errors: Array) -> void:
+	if entity.has("stars"):
+		var raw_stars: Variant = entity["stars"]
+		if not _is_integral_number(raw_stars) or int(raw_stars) < AUTHORED_STARS_MIN or int(raw_stars) > AUTHORED_STARS_MAX:
+			errors.append(_ae("bad_value", hero_id, hero_file, "stars", "stars должен быть целым в диапазоне %d..%d" % [AUTHORED_STARS_MIN, AUTHORED_STARS_MAX], ""))
+	if entity.has("element"):
+		var raw_element: Variant = entity["element"]
+		if typeof(raw_element) != TYPE_STRING or not AUTHORED_ELEMENTS.has(String(raw_element).strip_edges()):
+			errors.append(_ae("bad_value", hero_id, hero_file, "element", "element должен быть одним из: %s" % str(AUTHORED_ELEMENTS), ""))
+	if entity.has("roles"):
+		var raw_roles: Variant = entity["roles"]
+		if typeof(raw_roles) != TYPE_ARRAY or (raw_roles as Array).is_empty() or (raw_roles as Array).size() > 3:
+			errors.append(_ae("bad_value", hero_id, hero_file, "roles", "roles должен быть массивом из 1..3 ролей: %s" % str(AUTHORED_ROLES), ""))
+		else:
+			var seen_roles := {}
+			for index in range((raw_roles as Array).size()):
+				var raw_role: Variant = (raw_roles as Array)[index]
+				if typeof(raw_role) != TYPE_STRING or not AUTHORED_ROLES.has(String(raw_role).strip_edges()):
+					errors.append(_ae("bad_value", hero_id, hero_file, "roles[%d]" % index, "Недопустимая роль '%s'; допустимы: %s" % [str(raw_role), str(AUTHORED_ROLES)], ""))
+					continue
+				var role_text := String(raw_role).strip_edges()
+				if seen_roles.has(role_text):
+					errors.append(_ae("duplicate_id", hero_id, hero_file, "roles[%d]" % index, "Дублирующаяся роль: %s" % role_text, ""))
+				seen_roles[role_text] = true
 
 ## Чтение файла стартового пула content/heroes/starter_pool.json.
 ## Возвращает {ok, error, errors, pool}: структурированные ошибки при отсутствии/битом JSON.
@@ -707,7 +769,10 @@ func _validate_assets(assets: Dictionary, hero_dir: String, hero_id: String, her
 			if not check_files:
 				continue
 			var expected_size: Vector2i = AUTHORED_IDENTITY_SPECS[key]
-			_validate_png(hero_dir.path_join(expected_rel), expected_size, hero_id, "assets.identity.%s" % String(key), errors)
+			if key == "full_art":
+				_validate_png(hero_dir.path_join(expected_rel), expected_size, hero_id, "assets.identity.%s" % String(key), errors, true)
+			else:
+				_validate_png(hero_dir.path_join(expected_rel), expected_size, hero_id, "assets.identity.%s" % String(key), errors)
 	if String(assets.get("sprites_dir", "")).strip_edges() != AUTHORED_EXPECTED_SPRITES_DIR:
 		errors.append(_ae("bad_value", hero_id, hero_file, "assets.sprites_dir", "Стандарт authored-героя: sprites_dir = '%s'" % AUTHORED_EXPECTED_SPRITES_DIR, ""))
 	if String(assets.get("animations", "")).strip_edges() != AUTHORED_EXPECTED_ANIMATIONS:
@@ -922,7 +987,7 @@ func _list_dir_subdirs(path: String) -> Array[String]:
 	result.sort()
 	return result
 
-func _validate_png(path: String, expected_size: Vector2i, hero_id: String, field: String, errors: Array) -> void:
+func _validate_png(path: String, expected_size: Vector2i, hero_id: String, field: String, errors: Array, flexible := false) -> void:
 	if not FileAccess.file_exists(path):
 		errors.append(_ae("missing_asset", hero_id, path, field, "PNG-файл не найден: %s" % path, "Сгенерируйте ресурсы: tools/build_hero_assets.gd"))
 		return
@@ -938,7 +1003,12 @@ func _validate_png(path: String, expected_size: Vector2i, hero_id: String, field
 	var height := (int(bytes[20]) << 24) | (int(bytes[21]) << 16) | (int(bytes[22]) << 8) | int(bytes[23])
 	var bit_depth := int(bytes[24])
 	var color_type := int(bytes[25])
-	if width != expected_size.x or height != expected_size.y:
+	if flexible:
+		if width < AUTHORED_FULL_ART_MIN.x or height < AUTHORED_FULL_ART_MIN.y or width > AUTHORED_FULL_ART_MAX.x or height > AUTHORED_FULL_ART_MAX.y:
+			errors.append(_ae("bad_asset_size", hero_id, path, field, "Размер full_art %dx%d вне стандарта %dx%d..%dx%d: %s" % [width, height, AUTHORED_FULL_ART_MIN.x, AUTHORED_FULL_ART_MIN.y, AUTHORED_FULL_ART_MAX.x, AUTHORED_FULL_ART_MAX.y, path], "full_art: 128..1024 px по стороне"))
+		elif height <= 0 or float(width) / float(height) < AUTHORED_FULL_ART_MIN_ASPECT or float(width) / float(height) > AUTHORED_FULL_ART_MAX_ASPECT:
+			errors.append(_ae("bad_asset_size", hero_id, path, field, "Пропорции full_art %dx%d вне допустимых (соотношение сторон %.2f..%.2f): %s" % [width, height, AUTHORED_FULL_ART_MIN_ASPECT, AUTHORED_FULL_ART_MAX_ASPECT, path], "Сохраняйте пропорции исходника"))
+	elif width != expected_size.x or height != expected_size.y:
 		errors.append(_ae("bad_asset_size", hero_id, path, field, "Размер PNG %dx%d не соответствует стандарту %dx%d: %s" % [width, height, expected_size.x, expected_size.y, path], ""))
 	if bit_depth != 8 or color_type != 6:
 		errors.append(_ae("bad_asset_format", hero_id, path, field, "PNG должен быть 8-bit RGBA (color type 6, прозрачный фон): %s" % path, ""))
@@ -947,7 +1017,8 @@ func _validate_png(path: String, expected_size: Vector2i, hero_id: String, field
 	if image.load_png_from_buffer(bytes) != OK:
 		errors.append(_ae("invalid_png", hero_id, path, field, "Не удалось декодировать PNG: %s" % path, ""))
 		return
-	if image.get_width() != expected_size.x or image.get_height() != expected_size.y:
+	if image.get_width() != width or image.get_height() != height:
+		errors.append(_ae("invalid_png", hero_id, path, field, "Размер декодированного PNG %dx%d не совпадает с заголовком %dx%d: %s" % [image.get_width(), image.get_height(), width, height, path], ""))
 		return
 	if not _image_has_alpha_extremes(image):
 		errors.append(_ae("bad_asset_alpha", hero_id, path, field, "PNG должен иметь прозрачный фон и непрозрачные пиксели персонажа: %s" % path, ""))

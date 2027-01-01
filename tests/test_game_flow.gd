@@ -446,8 +446,8 @@ func _test_full_flow() -> void:
 	var solo_fixed_ids := ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"]
 	_check(solo_id == "magnus" and not solo_fixed_ids.has(solo_id), "flow: new game starter is authored Magnus (%s)" % solo_id)
 	_check(not solo_hero.has("generation_seed"), "flow: starter is not procedurally generated")
-	_check(String(solo_hero.get("name", "")) == "Магнус" and String(solo_hero.get("class", "")) == "Магус", "flow: starter identity from content/heroes/magnus (%s / %s)" % [String(solo_hero.get("name", "")), String(solo_hero.get("class", ""))])
-	_check(String(solo_hero.get("rarity", "")) == "SR", "flow: starter rarity from authored hero.json (%s)" % String(solo_hero.get("rarity", "")))
+	_check(String(solo_hero.get("name", "")) == "Магнус" and String(solo_hero.get("class", "")) == "Паладин", "flow: starter identity from content/heroes/magnus (%s / %s)" % [String(solo_hero.get("name", "")), String(solo_hero.get("class", ""))])
+	_check(String(solo_hero.get("rarity", "")) == "SSR" and String(solo_hero.get("element", "")) == "light", "flow: starter rarity/element from authored hero.json (%s / %s)" % [String(solo_hero.get("rarity", "")), String(solo_hero.get("element", ""))])
 	_check(solo_hero.has("rpg") and solo_hero.has("life") and solo_hero.has("appearance"), "flow: starter has rpg, life and appearance")
 	_check(int(solo_game.floor_number) == 1 and int(solo_game.gold) == 100, "flow: solo new game starting floor and gold")
 	_check(solo_game.session.is_guild_locked(), "flow: solo new game has guild locked")

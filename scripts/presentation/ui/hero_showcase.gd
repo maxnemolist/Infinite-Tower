@@ -23,8 +23,27 @@ const ANIMATION_CAPTIONS := {
 }
 const SPRITE_SCALE := 2
 const CARD_SIZE := Vector2(96, 128)
-const FULL_ART_SIZE := Vector2(128, 192)
+const FULL_ART_SIZE := Vector2(192, 208)
 const ICON_SIZE := Vector2(24, 24)
+# Подписи стихий/ролей для витрины (presentation-слой не зависит от infrastructure;
+# значения синхронизированы с AUTHORED_ELEMENTS/AUTHORED_ROLES в hero_content_loader.gd).
+const ELEMENT_CAPTIONS := {
+	"light": "Свет",
+	"dark": "Тьма",
+	"fire": "Огонь",
+	"frost": "Мороз",
+	"nature": "Природа",
+	"arcane": "Тайная магия",
+	"neutral": "Нейтральный",
+}
+const ROLE_CAPTIONS := {
+	"tank": "Танк",
+	"support": "Поддержка",
+	"damage": "Урон",
+	"control": "Контроль",
+	"healer": "Лекарь",
+	"scout": "Разведчик",
+}
 const EMPTY_TEXT := "Нет авторского комплекта героя."
 const EPSILON := 0.000001
 
@@ -95,6 +114,7 @@ func _build_ui() -> void:
 	_card_rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	content_row.add_child(_card_rect)
 	_full_art_rect = _make_pixel_rect(FULL_ART_SIZE)
+	_full_art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_full_art_rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	content_row.add_child(_full_art_rect)
 	var right_box := VBoxContainer.new()
@@ -155,13 +175,30 @@ func show_hero(view: Dictionary) -> void:
 	var title_text := String(_view.get("title", "")).strip_edges()
 	var class_text := String(_view.get("class", "")).strip_edges()
 	var rarity_text := String(_view.get("rarity", "")).strip_edges()
+	var stars_value := int(_view.get("stars", 0))
+	var element_text := String(ELEMENT_CAPTIONS.get(String(_view.get("element", "")).strip_edges(), ""))
+	var role_labels: Array[String] = []
+	var raw_roles: Variant = _view.get("roles", [])
+	if typeof(raw_roles) == TYPE_ARRAY:
+		for raw_role in (raw_roles as Array):
+			var role_key := String(raw_role).strip_edges()
+			if role_key.is_empty():
+				continue
+			var role_caption := String(ROLE_CAPTIONS.get(role_key, role_key))
+			role_labels.append(role_caption)
 	var meta_parts: Array[String] = []
 	if not title_text.is_empty():
 		meta_parts.append(title_text)
 	if not class_text.is_empty():
 		meta_parts.append(class_text)
 	if not rarity_text.is_empty():
-		meta_parts.append(rarity_text)
+		meta_parts.append("%s · %d★" % [rarity_text, stars_value] if stars_value > 0 else rarity_text)
+	elif stars_value > 0:
+		meta_parts.append("%d★" % stars_value)
+	if not element_text.is_empty():
+		meta_parts.append(element_text)
+	if not role_labels.is_empty():
+		meta_parts.append(" / ".join(role_labels))
 	_title_label.text = " · ".join(meta_parts)
 	_rebuild_animation_buttons()
 	var animations := available_animations()
@@ -279,7 +316,8 @@ static func view_signature_of(view: Dictionary) -> String:
 	if not bool(view.get("available", false)):
 		return ""
 	var raw_identity: Variant = view.get("identity", {})
-	var signature := "%s|%s|%s" % [String(view.get("hero_id", "")), String(view.get("name", "")), String(view.get("title", ""))]
+	var signature := "%s|%s|%s|%s" % [String(view.get("hero_id", "")), String(view.get("name", "")), String(view.get("title", "")), String(view.get("class", ""))]
+	signature += "|%s|%s|%s|%s" % [String(view.get("rarity", "")), str(view.get("stars", 0)), String(view.get("element", "")), str(view.get("roles", []))]
 	if typeof(raw_identity) == TYPE_DICTIONARY:
 		for key in ["icon", "card", "full_art"]:
 			signature += "|%s" % String((raw_identity as Dictionary).get(key, ""))
@@ -294,6 +332,12 @@ static func view_signature_of(view: Dictionary) -> String:
 			if typeof(raw_frames) == TYPE_ARRAY:
 				frames_count = (raw_frames as Array).size()
 			signature += "|%s:%d:%d:%s" % [String(raw_name), int((entry as Dictionary).get("fps", 0)), frames_count, str(bool((entry as Dictionary).get("loop", false)))]
+			var raw_events: Variant = (entry as Dictionary).get("events", [])
+			if typeof(raw_events) == TYPE_ARRAY:
+				for raw_event in (raw_events as Array):
+					if typeof(raw_event) == TYPE_DICTIONARY:
+						var event: Dictionary = raw_event
+						signature += ";%s@%d:%s" % [String(event.get("type", "")), int(event.get("frame", -1)), String(event.get("name", ""))]
 	return signature
 
 func current_frame() -> int:

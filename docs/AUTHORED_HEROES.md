@@ -1,8 +1,8 @@
 # AUTHORED_HEROES — авторские герои: стандарт, эталонный комплект Магнуса и аудит системы героев
 
-**Статус:** этап H1 «Авторские герои: эталонный комплект Магнуса» (P0, между этапами 1 и 2 директивы V2.0), 2027-01-01.
-**Ветка игры:** `feature/authored-heroes-magnus` (от `feature/v2-stage1-foundation`, стек на PR #55); ITDS: `feature/itds-60-authored-heroes-magnus` (от `feature/itds-59-stage1-foundation`). PR не сливаются в `main`.
-**Основа:** решения владельца по системе героев (ниже, §1); `docs/CONCEPT_V2.md`; `docs/CHARACTER_LIFE_SYSTEM.md`; `docs/CONTENT_ARCHITECTURE.md`; `docs/ARCHITECTURE.md`; `docs/DECISIONS.md`; директива V2.0 §4, §7.2, §12, §15.
+**Статус:** этап H1 «Авторские герои: эталонный комплект Магнуса» (P0) + этап H2 «Магнус: интеграция авторского концепт-пакета владельца» (P0, 2027-01-01). Полное описание H2 — §12.
+**Ветки игры:** H1 — `feature/authored-heroes-magnus` (PR #56); H2 (стек поверх H1) — `feature/magnus-owner-asset-pack` (открытый PR, base = `feature/authored-heroes-magnus`). ITDS: H1 — `feature/itds-60-authored-heroes-magnus` (PR #14); H2 — `feature/itds-61-magnus-owner-asset-pack` (открытый PR, base = `feature/itds-60-authored-heroes-magnus`). PR не сливаются в `main`.
+**Основа:** решения владельца по системе героев (§1) и авторский концепт-пакет Магнуса (гифф, паладин, 5★, свет, танк/поддержка; `docs/art/magnus/`); `docs/CONCEPT_V2.md`; `docs/CHARACTER_LIFE_SYSTEM.md`; `docs/CONTENT_ARCHITECTURE.md`; `docs/ARCHITECTURE.md`; `docs/DECISIONS.md`; директива V2.0 §4, §7.2, §12, §15.
 **Главный принцип:** игрок получает и развивает авторских персонажей с собственной историей и личностью, а не случайные комбинации характеристик и внешности.
 
 ---
@@ -80,7 +80,7 @@ content/heroes/
     ├── identity/
     │   ├── portrait.png            # 64×64
     │   ├── card.png                # 96×128
-    │   ├── full_art.png            # 128×192
+    │   ├── full_art.png            # H1: 128×192; H2: 128..1024 px, аспект 0.5..2.0 (Магнус — 480×519)
     │   └── icon.png                # 24×24
     ├── sprites/
     │   ├── idle/000.png … 003.png  # 4 кадра
@@ -92,16 +92,17 @@ content/heroes/
     ├── animations/animations.json  # fps/loop/кадры/события
     ├── audio/
     │   ├── voice/line_intro_01.wav, line_battle_01.wav, line_story_01.wav
-    │   └── effects/cast_arcane.wav, blade_strike.wav, hurt_01.wav, step_01.wav, death_01.wav
+    │   └── effects/H2: hammer_strike.wav, cast_light.wav, hurt_01.wav, step_01.wav, death_01.wav (H1: cast_arcane.wav, blade_strike.wav)
     └── dialogue/
         ├── introduction.json
         └── personal_story.json
 ```
 
 - `content/heroes/index.json`: `{schema_version: 1, kind: "heroes", entries: [{id, path: "heroes/<id>/hero.json"}]}`. Путь сущности обязан быть стандартным `heroes/<id>/hero.json` (проверяет `AuthoredHeroAdapter`).
-- `content/manifest.json`: `content_version` `0.1.0 → 0.2.0`, `kinds: ["heroes"]`, пак `authored_heroes`; legacy-пак сохранён. Кредиты: `content/heroes/magnus` — оригинальный ресурс проекта, генератор `tools/build_hero_assets.gd`.
-- Костюмы (резерв стандарта): необязательное поле `costumes: [{id, name, dir}]` (≤4; `dir` — существующая папка внутри героя). Костюм не меняет личность/память/отношения и не ломает анимации; в H1 у Магнуса `costumes: []`, валидатор проверяет структуру.
+- `content/manifest.json`: `content_version` `0.1.0 → 0.2.0 (H1) → 0.3.0 (H2)`, `kinds: ["heroes"]`, пак `authored_heroes`; legacy-пак сохранён. Кредиты (H2): `content/heroes/magnus` — identity из концепт-пакета владельца (`docs/art/magnus/identity/magnus_full_art.png`), спрайты/аудио — оригинальные, генератор `tools/build_hero_assets.gd`; лицензия `project_original`.
+- Костюмы (резерв стандарта): необязательное поле `costumes: [{id, name, dir}]` (≤4; `dir` — существующая папка внутри героя). Костюм не меняет личность/память/отношения и не ломает анимации; в H1/H2 у Магнуса `costumes: []`, валидатор проверяет структуру.
 - Спрайт-листы не используются как основной формат: исходные кадры PNG хранятся по папкам; листы допустимы как производный формат.
+- **H2 (`docs/art/magnus/`, §12):** концепт-пакет владельца (`hero.json`, `README_owner.md`, `identity/magnus_full_art.png`, `concept/*` 6 листов) хранится в `docs/art/magnus/` как референс/источник; `docs/art/.gdignore`, `docs/*` исключён из экспорта. Добавлена памятка проекта `docs/art/magnus/README.md` (происхождение, статус, пайплайн).
 
 ### 3.2. Визуальный стандарт
 
@@ -112,9 +113,9 @@ content/heroes/
 | Формат PNG | 8-bit RGBA (color type 6), прозрачный фон; валидатор требует наличие и прозрачных (alpha 0), и непрозрачных пикселей |
 | `identity/icon.png` | 24×24 — мини-бюст/символ героя |
 | `identity/portrait.png` | 64×64 — бюст для панели героя/карточек |
-| `identity/card.png` | 96×128 — карточка героя (полный рост + рунная рамка) |
-| `identity/full_art.png` | 128×192 — полный авторский арт (полный рост + фон-мотив) |
-| `sprites/*` | 48×48; точка привязки (ступни) `anchor = (24, 46)`; персонаж ~40 px ростом, поля для замаха/эффектов |
+| `identity/card.png` | 96×128 — карточка героя (полный рост + рамка) |
+| `identity/full_art.png` | **H2:** 128..1024 px по каждой стороне, соотношение сторон 0.5..2.0 (минимум 128×128); H1-эталон 128×192 остаётся валидным. Магнус H2 — 480×519 из исходника владельца 1206×1305 (пропорции сохранены, LANCZOS). В витрине отображается `fit-with-aspect` (`STRETCH_KEEP_ASPECT_CENTERED`, nearest) в боксе 192×208 |
+| `sprites/*` | 48×48; точка привязки (ступни) `anchor = (24, 46)`; персонаж ~40 px ростом, поля для замаха/эффектов (стандарт H1 сохранён и в H2; концепт-лист предлагает 16×16/32×32 — открытый вопрос владельцу, §12.6) |
 | Палитра | `identity.appearance.palette`: 3–8 цветов `#rrggbb`; для Магнуса 8 цветов (см. §3.3) |
 | Анимации (минимум кадров) | `idle` 4 (loop, 6 fps), `walk` 6 (loop, 10 fps), `attack` 5 (one-shot, 12 fps, событие `hit` на кадре 2), `skill` 6 (one-shot, 10 fps, событие `cast` на кадре 4), `hurt` 2 (one-shot, 10 fps), `death` 5 (one-shot, 8 fps) |
 | FPS | целое 1..30; `loop` зафиксирован стандартом: `idle/walk` — true, `attack/skill/hurt/death` — false |
@@ -142,7 +143,8 @@ content/heroes/
 | `identity` | объект | авторская идентичность (ниже) |
 | `behavior` | объект | авторские особенности поведения (ниже); рантайм-эффекта в H1 не имеет (личность в игре — `life`), задел для ИИ этапа 6 |
 | `assets` | объект | ссылки на ресурсы (ниже) |
-| `costumes` | массив | необязательно; `[{id, name, dir}]`, ≤4 (в H1 `[]`) |
+| `costumes` | массив | необязательно; `[{id, name, dir}]`, ≤4 (в H1/H2 `[]`) |
+| `stars`, `element`, `roles` | опционально (H2) | обратно-совместимые мета-поля: `stars` — int 1..6 (5★ → `rarity: "SSR"` + `stars: 5`), `element` — один из `light/dark/fire/frost/nature/arcane/neutral`, `roles` — массив 1..3 уникальных ролей из `tank/support/damage/control/healer/scout`; пробрасываются в runtime-запись и view-модель (витрина показывает `SSR · 5★ · Свет · Танк / Поддержка`); для героев без этих полей всё работает как в H1 |
 
 `identity` (обязательны: `biography`, `history`, `personality_summary`, `appearance`, `starting_abilities`; опц. `origin`, `affiliation`):
 
@@ -177,20 +179,24 @@ content/heroes/
 - `introduction.json`: `schema_version: 1`, `hero_id`, `dialogue_id`, `title`, `context` (опц.), `next` (опц.), `lines`: непустой массив `{id, speaker, emotion?, text, portrait?}`; `id` уникальны, `text` непустой; `portrait` — относительный путь без `..`/`\`/`:`.
 - `personal_story.json`: `schema_version: 1`, `hero_id`, `story_id`, `title`, `chapters`: непустой массив `{id, title, trigger?, required_level? (1..20), lines: […]}`; id глав уникальны.
 
-### 3.5. Генератор эталонных ресурсов
+### 3.5. Генератор ресурсов
 
-`tools/build_hero_assets.gd` (Godot headless, детерминированный, оригинальная процедурная пиксельная графика; внешние ассеты не используются):
+`tools/build_hero_assets.gd` (Godot headless, детерминированный; H2 — исходные ассеты владельца + оригинальная процедурная пиксельная графика):
 - `Godot_v4.8-stable_win64.exe --headless --path . --script res://tools/build_hero_assets.gd` — собирает 40 файлов (4 identity PNG + 28 кадров + 8 WAV) в `content/heroes/magnus/`;
-- `… -- --check` — пересобирает в памяти и сравнивает побайтно с файлами (exit 1 при расхождении/отсутствии). Текущий статус: 40 файлов, `--check` exit 0.
+- `… -- --check` — пересобирает в памяти и сравнивает побайтно с файлами (exit 1 при расхождении/отсутствии/лишнем PNG/WAV/OGG). Текущий статус: 40 файлов, `--check` exit 0.
 - `tools/validate_content.gd -- --check` — валидатор контента (§6.3).
+- Пайплайн H2 «исходники владельца → игровые ассеты»: `docs/art/magnus/identity/magnus_full_art.png` → `identity/{full_art 480×519, portrait 64×64 (кроп 400,10,400×400), card 96×128 (рамка + персонаж fit), icon 24×24 (кроп 490,10,260×280)}`; спрайты 48×48 и WAV синтезируются кодом; исходники владельца лежат в `docs/art/magnus/` (`.gdignore`, `docs/*` исключён из экспорта).
 
-### 3.6. Магнус — эталонный герой H1 (оригинальный)
+### 3.6. Магнус — эталонный герой (H2: авторский концепт владельца)
 
-- **Имя/титул:** Магнус, «Хранитель обугленных страниц». **Народ:** человек. **Класс:** Магус (`class_magus`), **специализация:** Орден Чароборцев (`subclass_magus_orden_charobortsev`), **предыстория:** Мудрец (`background_sage`). **Редкость:** SR. **Стартовые характеристики:** hp 118, attack 26, defense 6.
-- **Личность:** сдержанный, наблюдательный переписчик, потерявший архив в пожаре; ценит терпение, точность и защиту товарищей (черты: caution 71, patience 76, curiosity 84, discipline 79, courage 62; ценности: duty 74, justice 70, loyalty 66). Цели: «Собрать обугленные страницы Башни» (`study`), «Не допустить нового пожара» (`battle_victory`).
-- **Стартовые способности:** заклинания `spell_ray_of_frost`, `spell_shocking_grasp`, `spell_shield`, `spell_magic_missile`; способности `ability_magus_arcane_strike` («Тайный выпад»), `ability_magus_runic_ward` («Рунная защита»); экипировка `item_guard_blade` / `item_leather_armor` / `item_scout_lantern`; инвентарь `item_restoration_draught` ×2.
-- **Визуал:** пепельно-серые волосы с огненно-рыжей прядью, янтарные глаза, шрам у брови, тёмно-синее пальто с оранжевой отделкой, красно-оранжевый шарф, рунный клинок; палитра `#14121c #2d3246 #c94f2c #e2853a #b8b2a8 #d9a07a #ffb347 #7ed8e8`.
-- **Диалоги:** `introduction.json` (5 реплик, знакомство у гильдии), `personal_story.json` (3 главы «Запах гари», «Руна на ладони», «Тот, кто хранил огонь»). **Аудио:** 3 вокальных «подсказки» (синтезированные тоновые фразы-заглушки, не запись голоса) + 5 эффектов.
+- **Имя/титул:** Магнус, «Щит новой семьи». **Народ:** гифф (`race_giff`). **Класс:** Паладин (`class_paladin`), **специализация:** Клятва преданности (`subclass_paladin_devotion`), **предыстория:** Ветеран стражи (`background_veteran_guard`). **Редкость:** 5★ → `SSR` (`stars: 5`), стихия `light`, роли `["tank", "support"]`.
+- **Личность (концепт владельца):** прямолинейный, надёжный, заботливый, принципиальный; ценит верность, справедливость, долг и защиту товарищей (черты: courage 88, empathy 84, discipline 86; ценности: loyalty 94, duty 92, justice 86). Цели: «Защитить спутников» (`battle_victory`), «Раскрыть тайну Башни» (`explore`), «Свить новый очаг» (`social`).
+- **Биография владельца:** «Бывший страж торгового союза. После появления Башни он оставил прежнюю службу и присоединился к Гильдии Искателей, чтобы выяснить её природу и защищать тех, кого считает своей семьёй.» (сохранена дословно + оригинальное развитие в `identity.biography`/`history`).
+- **Стартовые характеристики:** hp 165, attack 21, defense 4 (в бою с экипировкой: молот +4 атаки, латы +8 защиты → 25 / 12); детали и таблица «концепт → игра» — §12.2.
+- **Стартовые способности:** заклинания `spell_shield_of_faith` («Щит веры»), `spell_cure_wounds`, `spell_command`, `spell_searing_smite` («Праведный удар»), `spell_aura_of_vitality` («Аура стойкости»), `spell_protection_from_evil_and_good`, `spell_bless`, `spell_heroism`; способности класса `abilities: []` (у паладина в `data/rpg/*` нет записей `class_abilities`); экипировка `item_warhammer` / `item_plate` / `item_amulet_of_the_devout`; инвентарь `item_potion_of_healing` ×2. Маппинг сигнатурных приёмов — §12.2.
+- **Визуал (из концепт-пакета):** антропоморфный лев-гифф крепкого телосложения, золотисто-коричневая грива, янтарные глаза, серебряные латы с золотой отделкой, синяя накидка/табард с золотым львом и звездой, белый меховой воротник, двуручный молот со светящейся звездой, коричневые сапоги; палитра `#1d3168 #2f55ad #f0bf4a #a9782a #c6ccd8 #8a93a3 #c98a3a #f1e8d8`.
+- **Диалоги:** `introduction.json` (5 реплик, знакомство у ворот гильдии, цитата владельца), `personal_story.json` (3 главы «Дорога с обозами», «День, когда поднялась Башня», «Щит для своих»). **Аудио:** 3 синтезированные вокальные «подсказки» (`line_intro_01`, `line_battle_01`, `line_story_01`; низкий тембр, не запись голоса) + 5 эффектов (`hammer_strike`, `cast_light`, `hurt_01`, `step_01`, `death_01`).
+- **H1-эталон заменён полностью:** «Магнус-человек-магус» (Магус/Орден Чароборцев/Мудрец, SR, 118/26/6, обугленные страницы, клинок) удалён из `content/heroes/magnus/` — данных, личности, способностей, спрайтов, диалогов, аудио; в контенте героя нет старых строк (проверяется тестом).
 
 ---
 
@@ -230,6 +236,7 @@ content/heroes/
 | `rpg` | нормализованный `hero.json.rpg` через `RpgProfileModel.validate(level 1)` (вариант `class_magus` + Орден Чароборцев; способности `min_level ≤ 1`) |
 | `appearance` | `identity.appearance` → `{hair, eyes, build, feature, height_cm}` (формат `SaveManager`) |
 | `content_source` | `"authored"` (маркер происхождения; не файл и не путь; сохранён в сейве) |
+| `stars`, `element`, `roles` | опциональные мета-поля H2 из `hero.json` (если заданы; сохраняются в сейве как неизвестные поля героя и доступны view-модели) |
 | `generation_seed` | **отсутствует** (не процедурная генерация) |
 
 Совместимость:
@@ -271,13 +278,13 @@ content/heroes/
 Godot_v4.8-stable_win64.exe --headless --path . --script res://tools/validate_content.gd -- --check
 ```
 
-Проверяет `content/manifest.json` (kinds включает `heroes`), индексы, сущности, ссылки `*_ref`/`*_refs`, authored-героев (схема/RPG/life/ресурсы/анимации/аудио/диалоги), глобальную уникальность id и стартовый пул. Вывод: при чистоте — `Content validation passed: content_version=0.2.0, kinds=[...], heroes=1, errors=0` (exit 0); иначе структурированные строки `CONTENT_ERROR [code] kind/id file#field: message | hint: …` и exit 1. Поддерживает `--base=<путь>`. Текущий статус: exit 0.
+Проверяет `content/manifest.json` (kinds включает `heroes`), индексы, сущности, ссылки `*_ref`/`*_refs`, authored-героев (схема/RPG/life/ресурсы/анимации/аудио/диалоги), глобальную уникальность id и стартовый пул. Вывод: при чистоте — `Content validation passed: content_version=0.3.0, kinds=[...], heroes=1, errors=0` (exit 0); иначе структурированные строки `CONTENT_ERROR [code] kind/id file#field: message | hint: …` и exit 1. Поддерживает `--base=<путь>`. Текущий статус: exit 0.
 
 ---
 
 ## 7. Отображение и анимации в игре
 
-- `scripts/presentation/ui/hero_showcase.gd` (`HeroShowcase`, `VBoxContainer`): показывает `icon/card/full_art` (icon 24×24, card 96×128, full_art 128×192 — native размеры, nearest) и кадры спрайта и проигрывает анимации по манифесту: `play(name)`, `advance(delta)` (детерминированный шаг, `_process` вызывает его же), сигналы `frame_changed`, `event_triggered`, `animation_finished`; статус «Покой · кадр 1/4 · 6 FPS»; кнопки 6 анимаций; пустое состояние «Нет авторского комплекта героя». Спрайт-кадр 48×48 масштабируется ×2 (96×96) nearest.
+- `scripts/presentation/ui/hero_showcase.gd` (`HeroShowcase`, `VBoxContainer`): показывает `icon/card/full_art` (icon 24×24, card 96×128 — native размеры, nearest; full_art — `fit-with-aspect` в боксе 192×208, `STRETCH_KEEP_ASPECT_CENTERED`, nearest; H2: 480×519 из концепта владельца) и кадры спрайта и проигрывает анимации по манифесту: `play(name)`, `advance(delta)` (детерминированный шаг, `_process` вызывает его же), сигналы `frame_changed`, `event_triggered`, `animation_finished`; статус «Покой · кадр 1/4 · 6 FPS»; кнопки 6 анимаций; заголовок `Магнус` + мета «титул · класс · редкость · N★ · стихия · роли»; пустое состояние «Нет авторского комплекта героя». Спрайт-кадр 48×48 масштабируется ×2 (96×96) nearest.
 - `GameView`: кнопка «Витрина героя» в панели героя (доступна только для authored-героя, иначе disabled + tooltip), оверлей `showcase_overlay` (по образцу оверлея хаба, внутри `ScrollContainer` — адаптивен к 800×450/1280×720/1920×1080), кнопка «Закрыть»; `set_authored_views(views)`; карточки отряда/коллекции и портрет панели героя используют `identity/portrait.png` authored-героя, иначе прежний `AssetLibrary.hero_texture` (fallback). `HeroShowcase` получает view через `GameSession.get_authored_views(ids)` (кэш на сессию, сброс в `load_or_create`).
 - `GameSession`: `get_authored_hero_view(hero_id)`, `get_authored_views(ids)`, `get_authored_identity_map(ids)`, `get_authored_starter_pool_ids()`.
 - `AssetLibrary.texture_from_path(path)` — загрузка произвольного разрешённого пути (импортированный ресурс → PNG из байтов), путь строит не UI.
@@ -289,7 +296,7 @@ Godot_v4.8-stable_win64.exe --headless --path . --script res://tools/validate_co
 ## 8. Реализовано в H1 vs Proposal / не реализовано
 
 **Реализовано (этот этап):**
-1. `content/heroes/magnus/` — полный оригинальный эталонный комплект (hero.json, 4 identity PNG, 28 кадров спрайтов, animations.json, 8 WAV, 2 JSON диалогов); `content/heroes/index.json`, `starter_pool.json`, `manifest.json` 0.2.0 (`kinds: ["heroes"]`).
+1. `content/heroes/magnus/` — полный эталонный комплект H1 (заменён в H2 на концепт владельца, §12): hero.json, 4 identity PNG, 28 кадров спрайтов, animations.json, 8 WAV, 2 JSON диалогов; `content/heroes/index.json`, `starter_pool.json`, `manifest.json` 0.2.0 (H1) → 0.3.0 (H2) (`kinds: ["heroes"]`).
 2. `tools/build_hero_assets.gd` (+`--check`, 40 файлов) и `tools/validate_content.gd -- --check`.
 3. Расширение `HeroContentLoader` (валидация/конвертация/пул/view/пути) + `AuthoredHeroAdapter` + `ContentRegistry` kind validators + `duplicate_global_id`.
 4. `GameSession`: новая игра из стартового пула по seed (детерминированно), runtime-конвертация (данные/ссылки без файлового I/O — пригодна для экспорта), view-API; `SeedPolicy.starter_pool_index`; runtime-фильтр пула (дубликаты/неизвестные id); fallback без генератора; `HeroGenerator` не используется для новой игры. `HeroGenerator` остаётся для инструментов/тестов/legacy; `train_resident_class` в играх с авторским ростером отклоняется (`authored_roster_only`) до отдельного решения владельца, старые сейвы без авторских героев работают как раньше.
@@ -334,11 +341,12 @@ Godot_v4.8-stable_win64.exe --headless --path . --script res://tools/validate_co
 
 ## 10. Открытые вопросы владельцу
 
-1. Утверждение технического/визуального стандарта Магнуса (§3) и разрешение на создание остальных девяти героев по этому стандарту.
+1. Утверждение технического/визуального стандарта Магнуса (§3, §12) и разрешение на создание остальных девяти героев по этому стандарту (концепт-лист ростера 10 героев — `docs/art/magnus/concept/roster_concept.png`).
 2. Призыв/дубликаты: название и модель ресурса развития героя, судьба золота за дубликат, объём схемы v3 (§9.2).
 3. Судьба процедурной генерации в гильдейской механике `train_resident_class` и legacy-шаблонов призыва `g101–g119`/`h001–h005`. **В H1:** в новых играх с авторским ростером тренировка обывателя в сгенерированного героя заблокирована (`authored_roster_only`) — по решению владельца случайные герои не допускаются в основной ростер новых игр; в старых сейвах без авторских героев механика работает как раньше (совместимость). Требуется решение владельца: заменить обучение обывателя авторским героем/временным шаблоном, оставить исключение или отключить; legacy-шаблоны призыва мигрировать в авторские комплекты (этап 2/10) или оставить временным путём.
 4. Нужны ли authored-анимации/спрайты в `BattleArena` уже на этапе 5 или достаточно витрины/исследования до этапа 9.
 5. Аудио: синтезированные вокальные «подсказки» в `audio/voice` — приемлемая заглушка до записи голоса?
+6. **H2:** подтверждение выбранных решений по концепт-пакету Магнуса — стандарт спрайтов 48×48 (H1) против концепт-сетки 16×16/32×32; соответствие 5★ → `SSR` (`stars: 5`); игровые числа hp 165 / attack 21 / defense 4 (+ молот +4 / латы +8); маппинг «Праведного удара» на `spell_searing_smite` и «Ауры стойкости» на `spell_aura_of_vitality` (см. §12.2, §12.6).
 
 ---
 
@@ -365,3 +373,120 @@ Godot_v4.8-stable_win64.exe --headless --path . --script res://tools/validate_co
 **Повторная проверка аудита (follow-up):** подтверждены исправления H-1, M-1, M-2, L-1…L-11; дополнительно закрыты Low-остатки: (а) аварийный старт без авторского контента помечается `content_source: "authored_fallback"` и тоже блокирует `train_resident_class` (`authored_roster_only`), проверено тестом; (б) обновление view-модели того же героя (hot-reload) отслеживается по подписи `HeroShowcase.view_signature_of` — анимация не перезапускается при неизменных данных и обновляется при изменении; (в) `show_hero` очищает спрайт, если `frames` повреждены (`play` вернул false) — не остаётся спрайт предыдущего героя; (г) `_validate_asset_tree` проверяет также лишние файлы в корне героя, `animations/`, `audio/` и `dialogue/` (неизвестные каталоги/файлы → `orphan_asset`); (д) устаревшие счётчики тестов/«6 наборов» в документации синхронизированы с фактическими. Для hub-tooltip: специфичные причины (`no_combat_talent`, `class_unavailable`) сохраняются, `authored_roster_only` показывается для боеспособных жителей.
 
 **Не входило в исправления (открытые вопросы/следующие этапы):** authored-анимации в `BattleArena`/мире; Narrative/аудио-плееры; костюмы-ассеты; остальные 9 героев; призыв/дубликаты (proposal §9); Android/PCK-сборка не запускалась (H-1 закрыт архитектурно: runtime не зависит от raw-файлов; проверка на реальном APK — задача релизного этапа).
+
+---
+
+## 12. Этап H2: Магнус — интеграция авторского концепт-пакета владельца (2027-01-01)
+
+**Статус:** выполнено в этапе 46 (ветка игры `feature/magnus-owner-asset-pack` от `feature/authored-heroes-magnus`; ITDS `feature/itds-61-magnus-owner-asset-pack` от `feature/itds-60-authored-heroes-magnus`; PR открыты, не слиты). H1-эталон «Магнус-человек-магус» полностью заменён концептом владельца; старые PR (#53/#54/#55/#56/#11/#12/#13/#14) не тронуты.
+
+### 12.1. Источник владельца
+
+- Пакет `magnus_asset_pack.zip` распакован владельцем в `D:\AI\logs\assets\magnus_asset_pack\extracted\`; полная копия сохранена в репозитории: `docs/art/magnus/` (`hero.json`, `README_owner.md` — README пакета как в архиве, `identity/magnus_full_art.png` 1206×1305 RGBA, `concept/asset_sheet_01..05.png`, `concept/roster_concept.png`).
+- `docs/art/magnus/README.md` фиксирует происхождение/владельца/статус (референс, не production pack). Каталог `docs/art/` помечен `.gdignore`; `docs/*` исключён из экспорта (`export_presets.cfg: exclude_filter`), runtime читает только `content/heroes/magnus/`.
+- Подтверждённый владельцем концепт: **Магнус — гифф, паладин, 5★, стихия «свет», роль танк/поддержка**; характер: прямолинейный, надёжный, заботливый, принципиальный; биография и цитата — дословно из пакета (см. §3.6); способности: «Щит веры» (щит союзнику), «Праведный удар» (мощный удар молотом), «Аура стойкости» (снижение входящего урона отряду).
+
+### 12.2. Канонический профиль и таблицы соответствий
+
+`content/heroes/magnus/hero.json` (schema 1, обратно-совместимые расширения §3.3):
+
+| Поле | Значение | Источник / проверка |
+|---|---|---|
+| `id`, `name`, `title` | `magnus`, «Магнус», «Щит новой семьи» | пакет владельца (id/имя) + оригинальный титул по биографии |
+| `class`, `rarity`, `stars`, `element`, `roles` | «Паладин», `SSR`, `5`, `light`, `["tank","support"]` | `class` сверен с `data/rpg/classes.json` (`class_paladin` = «Паладин»); 5★ → `SSR` + `stars: 5` (совместимо с `SaveManager.HERO_RARITIES`) |
+| `rpg.race_id` / `class_id` / `subclass_id` / `background_id` | `race_giff` / `class_paladin` / `subclass_paladin_devotion` / `background_veteran_guard` | «Гифф» / «Паладин» / «Клятва преданности» / «Ветеран стражи» (бывший страж торгового союза) |
+| `rpg.ability_scores` | STR 17, DEX 10, CON 16, INT 10, WIS 12, CHA 14 | STR/CON — танк-паладин, CHA — заклинательная характеристика |
+| `rpg.skills` | `skill_athletics`, `skill_perception` (предыстория) + `skill_persuasion`, `skill_insight` (выбор класса) | валидно по `RpgProfileModel` (2 навыка предыстории + ≤2 классовых) |
+| `rpg.proficiencies` | `shield`, `weapons_simple`, `weapons_martial` | подмножество `proficiencies` класса `class_paladin` в каталоге |
+| `rpg.abilities` | `[]` | в `data/rpg/class_abilities.json` нет способностей паладина (и у подклассов `ability_ids: []`) — профиль валиден |
+| `rpg.known_spells` | `spell_shield_of_faith`, `spell_cure_wounds`, `spell_command`, `spell_searing_smite`, `spell_aura_of_vitality`, `spell_protection_from_evil_and_good`, `spell_bless`, `spell_heroism` | все 8 — из `spell_ids` класса `class_paladin`; ≤12 |
+| `rpg.equipment` | `item_warhammer` (Боевой молот, 1d8 → +4 атаки), `item_plate` (Латы, AC 18 → +8 защиты), `item_amulet_of_the_devout` (Амулет благочестия, trinket) | концепт: двуручный молот, серебряные латы, символ веры; `RpgEquipmentService`: trinket без боевого эффекта |
+| `rpg.inventory` | `item_potion_of_healing` ×2 | лечебный расходник (`heal_dice 2d4+2`, `consumable`) |
+| `hp` / `attack` / `defense` | **165 / 21 / 4** | см. таблицу ниже; с экипировкой в бою: attack 25, defense 12 |
+| `life` | черты: courage 88, empathy 84, discipline 86; ценности: loyalty 94, duty 92, justice 86, mutual_aid 86; состояние: mood 66, motivation 80; цели (3): «Защитить спутников» (`battle_victory`), «Раскрыть тайну Башни» (`explore`), «Свить новый очаг» (`social`) | характер концепта; все значения в диапазонах `CharacterLifeModel` (0..100), триггеры из `GOAL_TRIGGERS` |
+| `identity.biography` | биография владельца дословно + оригинальное развитие (караванные переходы, молот, новая семья) | ≥40 символов; тест проверяет наличие ключевых фраз владельца |
+| `identity.history` | 5 событий: стража торгового союза → десятки боёв → появление Башни → уход в Гильдию Искателей → клятва «так было, так будет» | 2..8 |
+| `identity.appearance` | height_cm 212; «могучее, широкоплечее…», золотисто-коричневая грива, янтарные глаза, латы/синяя накидка/меховой воротник/молот; палитра 8 цветов | совместимо с `SaveManager._validate_hero_appearance`; палитра из концепта |
+| `identity.starting_abilities` | `spells` = `rpg.known_spells`, `abilities` = `[]`, `equipment`/`inventory` = `rpg.*`, `signature_techniques` (3) | сверяется с `rpg` (`starting_abilities_mismatch`) |
+| `behavior` | `role: tank_support_frontline`; `temperament`: прямолинейный/надёжный/заботливый/принципиальный; `decision_style` (закрывает уязвимых, держит позицию, отвлекает угрозу); `combat_priorities`: protect_vulnerable_ally, hold_position, taunt_and_contain_threat, focus_dangerous_target; `preferred_activities`: training, rest, explore (дозор/патруль), social; `initiative_bias`: training 32 / explore 24 / rest 20 / social 18 / study 8; `refusal_triggers`: «бросить раненого товарища», «бессмысленный риск для отряда», «удар в спину тому, кто сдался»; `battle_lines`: 6 реплик по ситуациям, включая цитату владельца | `rest/training/study/social/explore` — допустимые активности `CharacterLifeModel`; «patrol» не является активностью каталога и отображён как `explore` (дозор) |
+| `assets` | стандартные пути (`identity/{portrait,card,full_art,icon}.png`, `sprites`, `animations/animations.json`, `audio/{voice,effects}`, `dialogue/*.json`) | без изменений структуры |
+| `costumes` | `[]` | резерв стандарта |
+
+**Маппинг сигнатурных способностей (авторские подписи/описания сохранены, id — существующие валидные):**
+
+| Приём владельца | Тип | id в `data/rpg` | Что делает в данных/бою |
+|---|---|---|---|
+| «Щит веры» | spell (1 кл.) | `spell_shield_of_faith` | `action`, self-бафф `condition_shielded` (+2 защиты, 10 раундов). Исполняется `BattleManager`/`CharacterDecisionService` при наличии ячеек 1 уровня (у паладина появляются со 2 уровня героя — `progression.json`: `class_paladin` ур. 1 `{}` → ур. 2 `{"1":2}`) |
+| «Праведный удар» | spell (1 кл.) | `spell_searing_smite` | паладинская «кара» (в каталоге: `1d6`, спасбросок CON, `casting_time: bonus_action`). `RpgCombatService` в срезе пропускает `bonus_action`-заклинания (TD-43) — в бою пока не исполняется, профиль/бой не ломает; при включении бонусных действий заработает без смены данных |
+| «Аура стойкости» | spell (3 кл.) | `spell_aura_of_vitality` | паладинская аура (`action`, лечение 2d6 — восстановление сил отряда как «стойкость»); исполняется при наличии ячеек 3 уровня (у паладина — с 9 уровня героя). Точного паладинского «снижения входящего урона отряду» в каталоге `class_paladin`/`spells` нет; альтернатива `spell_protection_from_evil_and_good` имеет смешанные состояния и в бою пропускается |
+
+Дополнительные известные заклинания: `spell_cure_wounds` (`action`, лечение 1d8 — поддержка), `spell_command` (`action`, чистый контроль), `spell_protection_from_evil_and_good`, `spell_bless`, `spell_heroism` (из списка класса; часть пока не исполняется моделью боя — не ломает `spell_state`, который отбирает поддерживаемые). Заклинания `spell_shield`/`spell_guiding_bolt`/`spell_sacred_flame` **не входят** в `spell_ids` класса `class_paladin` и не используются.
+
+**Таблица «концепт → игровые значения» (характеристики):**
+
+| Параметр | Концепт-числа владельца (предварительные) | Игровое значение H2 | Обоснование |
+|---|---|---|---|
+| HP | 1280 или 1850 | **165** | боевая модель игры: стартовые герои 82..190 HP (танк-страж h005 — 190, H1-Магнус — 118); 165 — уверенно «танковый» 5★ без выхода за существующую шкалу |
+| Атака | 118 или 132 | **21** (+4 от `item_warhammer` = 25 в бою) | у legacy-героев 12..31; танк-поддержка уступает стеклянным ДД (Элвин 31, Лира 27) и H1-Магнусу (26), но бьёт заметно сильнее стража (15) |
+| Защита | 145 или 178 | **4** (+8 от `item_plate` = 12 в бою) | у legacy-героев 2..13; с латами эффективная защита 12 сопоставима со стражем h005 (13 + щит +2 = 15) и вдвое выше H1-Магнуса (6 + кожа +1 = 7) |
+| Редкость | 5★ | `SSR` + `stars: 5` | `SaveManager.HERO_RARITIES = N/R/SR/SSR` (UR не поддерживается); 5★ отображено отдельным полем `stars` |
+| Роль/стихия | танк/поддержка, свет | `roles: ["tank","support"]`, `element: "light"` | опциональные поля H2 с валидацией; отображаются в витрине |
+
+Баланс: соло-этажи 1–5 (`_test_authored_magnus_solo_campaign`, 40 seed на этаж, бой `BattleManager` на реальных правилах) проходятся; на уровне 2+ Магнус получает 2 ячейки 1 круга и AI может применять «Щит веры»/лечение, что соответствует роли танка-поддержки.
+
+### 12.3. Визуальные ассеты и пайплайн «исходники владельца → игра»
+
+- **`identity/full_art.png`:** 480×519 (пропорции исходника 1206×1305 сохранены, LANCZOS), 8-bit RGBA, прозрачный фон; ~390 КБ. Стандарт расширен: `full_art` 128..1024 px по стороне и соотношение сторон 0.5..2.0 (H1-эталон 128×192 валиден; валидатор `hero_content_loader.gd`, бэдж `bad_asset_size`).
+- **`identity/portrait.png`:** 64×64, кроп бюста из исходника (`Rect2i(400, 10, 400, 400)`, LANCZOS), прозрачный фон; используется в карточках отряда/коллекции и панели героя.
+- **`identity/card.png`:** 96×128, сине-золотая рамка со скруглёнными прозрачными углами + персонаж из исходника (`Rect2i(6, 6, 1196, 1292)`, fit 86×116 по аспекту, LANCZOS).
+- **`identity/icon.png`:** 24×24, кроп головы-эмблемы из исходника (`Rect2i(490, 10, 260, 280)`, LANCZOS).
+- **Спрайты 48×48** (стандарт H1 сохранён: anchor (24,46), 4/6/5/6/2/5 кадров, fps 6/10/12/10/10/8, события `hit`@2, `cast`@4): полностью новая оригинальная процедурная графика в образе концепта — лев-гифф с золотисто-коричневой гривой, янтарными глазами, серебряными латами с золотой отделкой, белым меховым воротником, синей накидкой/табардом с золотой звездой, двуручным молотом со светящейся звездой; `attack` — замах/разгон/удар молотом с золотой вспышкой (кадр 2 `hit`), `skill` — золотой щит веры/аура (кольца, лучи, вспышка на кадре 4 `cast`), `hurt`/`death` — читаемые (отшатывание, колено, падение с выпавшим молотом). Все 28 PNG 8-bit RGBA с прозрачным фоном.
+- **`animations/animations.json`:** без изменения структуры (frame_size 48×48, anchor (24,46), 6 анимаций, fps/loop/events) — согласован с новыми кадрами.
+- **Аудио:** 3 голосовые «подсказки» (`line_intro_01`, `line_battle_01`, `line_story_01` — синтез, ниже тембр) + 5 эффектов: `hammer_strike.wav` (вместо `blade_strike.wav`), `cast_light.wav` (вместо `cast_arcane.wav`), `hurt_01.wav`, `step_01.wav`, `death_01.wav`; старые файлы и их `.import` удалены. Не запись голоса, 16-bit PCM mono 22050 Hz.
+- **Диалоги:** `dialogue/introduction.json` (5 реплик, у ворот гильдии, цитата владельца), `dialogue/personal_story.json` (3 главы: «Дорога с обозами», «День, когда поднялась Башня», «Щит для своих»); схемы H1 не менялись.
+- **Методика/пайплайн:** `tools/build_hero_assets.gd` — единый детерминированный генератор: читает `docs/art/magnus/identity/magnus_full_art.png` (исходник владельца) и строит 4 identity PNG; процедурно рисует 28 кадров и синтезирует 8 WAV. `-- --check` пересобирает в памяти и сравнивает побайтно + сообщает о лишних/устаревших PNG/WAV/OGG в каталогах героя (40 файлов, exit 0). При записи удаляет известные устаревшие файлы H1 (`blade_strike.wav`, `cast_arcane.wav` и их `.import`); побайтовый `--check` identity рассчитан на `Godot_v4.8-stable_win64.exe` (LANCZOS/PNG-энкодер).
+- **Кэш/импорт:** `--import` переимпортировал изменённые PNG/WAV; `AssetLibrary.texture_from_path` кэширует по пути `content:<path>`, старых текстур в кэше сессии нет; `HeroShowcase` загружает новые файлы (тесты проверяют размеры 480×519, 64×64, 96×128, 24×24, 48×48).
+
+### 12.4. UI/интеграция
+
+- Новая игра по-прежнему стартует Магнусом из `content/heroes/starter_pool.json` (пул из 1 героя); runtime-запись содержит `class: "Паладин"`, `rarity: "SSR"`, `stars: 5`, `element: "light"`, `roles`, `title: "Щит новой семьи"`, `rpg` (гифф-паладин) и `life` (характер/цели концепта).
+- `HeroShowcase`: `full_art` отображается в боксе 192×208 с `STRETCH_KEEP_ASPECT_CENTERED` (fit-with-aspect, nearest) — без искажения пропорций; `card` 96×128, `icon` 24×24, спрайт 48×48 ×2; заголовок меты: «Щит новой семьи · Паладин · SSR · 5★ · Свет · Танк / Поддержка»; 6 кнопок/анимаций; подпись оверлея обновлена.
+- `GameView`/`AssetLibrary`/кэш текстур — без дублирующих загрузчиков; карточки отряда/коллекции и портрет панели героя показывают новый `portrait.png` (64×64); витрина — новый `full_art.png`/`card.png`/`icon.png`/спрайты.
+- Адаптивность: 800×450 (compact) и 1280×720 / 1920×1080 (wide) проверены тестом `test_hero_showcase` (оверлей вписывается, identity/спрайты загружены) и GUI-запуском Windows (§12.5).
+
+### 12.5. Проверки и базовая линия (фактические результаты)
+
+- **GUI-проверка Windows (реальный запуск, не headless):** новая игра → карточка/панель Магнуса с новым портретом; «Витрина героя» → новый full_art/карточка/иконка/спрайты, статус «Покой · кадр 1/4 · 6 FPS»; переключение idle/attack/skill (+ walk/hurt/death); скриншоты (локально, `preview_screenshots/` в `.gitignore`, не коммитятся): `h2_magnus_new_game.png`, `h2_magnus_showcase_idle.png`, `h2_magnus_showcase_attack.png`, `h2_magnus_showcase_skill.png`, а также `h2_magnus_showcase_walk.png`, `h2_magnus_showcase_hurt.png`, `h2_magnus_showcase_death.png`, `h2_magnus_showcase_compact.png` (800×450). Локальный сейв владельца (`%APPDATA%\Godot\app_userdata\Infinite Tower- Summoner's Path\save_v1.json` и `.bak`) не изменялся (SHA-256 до/после совпал; capture-скрипт использует отдельный `user://h2_magnus_preview.json`).
+- **Полный прогон `tests/test_*.gd`:** **59 наборов — 21639 passed, 0 failed, все exit 0** (было 59/21572 в H1; +67 проверок: `test_authored_heroes` 285, `test_hero_animation` 98, `test_hero_showcase` 75, `test_solo_start` 951, `test_game_flow` 231; `test_save_manager` 222 без изменений).
+- **Целевые наборы:** `test_authored_heroes.gd` **285** (было 226; +59 проверок H2: giff/paladin/SSR/5★, element/roles и нормализация trim, сигнатурные приёмы и цитата владельца, отсутствие старого «магуса», docs/art, полный набор кадров/размеров, гибкий full_art и границы 128..1024/аспект 0.5..2.0/alpha/повреждённый IHDR, опциональность и негативные кейсы мета-полей, H1-сейв Магнуса, валидация stars/element/roles в SaveManager, save/load), `test_hero_animation.gd` **98** (было 94; full_art 480×519, мета в заголовке, view-подпись учитывает class/events), `test_hero_showcase.gd` **75** (было 72; full_art 480×519, fit-with-aspect, бокс 192×208, заголовок), `test_solo_start.gd` **951** (обновлены проверки авторского стартера: Паладин/SSR/гифф/5★/свет; сольный прогон этажей 1–5 проходит), `test_game_flow.gd` **231** (обновлены стартер Паладин/SSR/light).
+- `tools/validate_content.gd -- --check` — exit 0 (`content_version=0.3.0, kinds=[... "heroes" ...], heroes=1, errors=0`); `tools/build_hero_assets.gd -- --check` — exit 0 (40 файлов); `tools/build_placeholder_assets.gd -- --check` — exit 0 (122 PNG); `--import` — exit 0; headless-сцена (обычная, 800×450, 1280×720, 1920×1080) — exit 0 без ERROR/WARNING; `git diff --check` — чисто.
+
+### 12.6. Ограничения и открытые вопросы H2
+
+1. **Стандарт спрайтов:** сохранён H1 (48×48, 4/6/5/6/2/5, anchor (24,46)); концепт-лист `roster_concept.png` предлагает 16×16/32×32 и 4/8/6/8/4/6 — переключение возможно после решения владельца (потребует синхронного изменения генератора, манифеста, валидатора, витрины и тестов). Обоснование сохранения H1: читаемость льва-гиффа с гривой/латами/молотом на 48 px, совместимость с H1-стандартом и тестами.
+2. **Боевая поддержка приёмов:** «Праведный удар» (`spell_searing_smite`) и часть паладинских заклинаний имеют `casting_time: bonus_action` и в текущем `RpgCombatService` не исполняются (TD-43); «Аура стойкости» (`spell_aura_of_vitality`) требует ячеек 3 круга (герой 9+ уровня). Профиль и бой не ломаются; расширение боевой модели (бонусные действия/снижение урона, паладинские способности в `class_abilities`) — отдельная задача TD-43.
+3. **5★ → SSR:** в `SaveManager` нет редкости выше SSR; 5★ хранится отдельным `stars` (1..6) и отображается в витрине.
+4. **Числа:** 165/21/4 (+экипировка) подобраны под текущую боевую модель; концепт-числа 1280/1850, 118/132, 145/178 — из другой шкалы и не переносились буквально.
+5. **Остальные 9 героев** (концепт-лист 10 героев: Лириэль, Кайлен, Серафина, Эйден, Найра, Брунгильда, Райгар, Шайра, Элиана) — после утверждения стандарта и маппинга концепт-листа (ITDS-101/ITDS-100).
+6. **Full art в APK:** 390 КБ (480×519) — компромисс качество/размер; при необходимости уменьшается в `tools/build_hero_assets.gd` (константы `FULL_ART_WIDTH/HEIGHT`).
+7. **H1-сейвы Магнуса:** старый сейв с записью «Магнус-магус» (`class_magus`, SR, 118/26/6) читается без потерь и без разрушительной миграции: запись героя сохраняется как в сейве, витрина строится по текущему контенту H2 (Паладин/SSR/5★) — возможное расхождение «панель героя из сейва vs витрина из контента» задокументировано и покрыто тестом (`_test_h2_save_meta_and_old_h1_magnus_save`); принудительная миграция H1-сейвов не выполнялась (необратимая перезапись данных без решения владельца не допускается).
+8. **Воспроизводимость `--check`:** побайтовое совпадение identity PNG (LANCZOS-ресайз/PNG-энкодер) гарантируется на `Godot_v4.8-stable_win64.exe`; на других версиях движка возможны расхождения — пересобрать инструментом. При записи инструмент удаляет известные устаревшие файлы H1 (`blade_strike.wav`, `cast_arcane.wav` и их `.import`).
+
+### 12.7. Независимый аудит H2 (read-only `auditor`) и исправления
+
+Независимый read-only аудит diff (ветки `feature/magnus-owner-asset-pack` / `feature/itds-61-magnus-owner-asset-pack`) выявил: Critical — нет; High — 1, Medium — 4, Low/Nit — 7. Все findings исправлены до финального прогона/коммита:
+
+- **H-1 (честность отчётов):** на момент аудита полный прогон тестов не был завершён (в документах стояли заглушки-числа), а часть формулировок заявляла «зелёные/готово» → выполнен полный прогон всех 59 наборов на финальном коде; фактические числа и exit-коды внесены во все документы (`§12.5`, `DEVELOPMENT_LOG`, `README`, `ROADMAP_V2`, ITDS `state/*`, `knowledge/*`), заглушки удалены.
+- **M-1 (ссылки на аудит/статусы PR):** добавлен реальный §12.7 (этот раздел); статусы «PR открыт» синхронизированы с фактом после push/создания PR (номера — в `docs/DEVELOPMENT_LOG.md`, этап 46, и шапке `AUTHORED_HEROES.md`).
+- **M-2 (синхронизация документации):** обновлены устаревшие H1-фрагменты: `docs/AUTHORED_HEROES.md` §3.1/§6.3/§8 (`full_art` гибкий, имена эффектов `hammer_strike`/`cast_light`, `content_version 0.3.0`, кредиты H2), `docs/TECHNICAL_SPEC.md` §8.1/§13 (full_art, контент H2, визуал, тесты), `docs/CONTENT_ARCHITECTURE.md` §3.4/§9 (схема H2, счётчики 285/98/75), ITDS `state/DEVELOPMENT_LOG.md` (`content_version=0.3.0`).
+- **M-3 (`_validate_png` decoded/IHDR):** при расхождении размеров декодированного PNG и заголовка теперь добавляется структурированная ошибка `invalid_png` (раньше был молчаливый `return` без alpha-проверки); добавлен негативный тест с повреждённым IHDR (`test_authored_heroes.gd`).
+- **M-4 (нормализация `roles`):** добавлена `_normalized_roles` (trim, только строки, без дублей) в `authored_hero_to_runtime` и `build_authored_hero_view`; `HeroShowcase` ищет подписи стихий/ролей по trim-ключу; тест на `[" tank ", " support"]` (валидация, runtime, view).
+- **L-1 (`view_signature`):** сигнатура витрины теперь учитывает `class` и события анимаций (`type@frame:name`); тесты в `test_hero_animation.gd` (изменение class/events меняет подпись).
+- **L-2 (H1-сейв Магнуса):** добавлен тест загрузки H1-сейва Магнуса (запись сохраняется, витрина — по текущему контенту H2), поведение задокументировано (§12.6 п.7).
+- **L-3 (`SaveManager` и новые поля):** `SaveManager._validate_hero` валидирует `stars` (int 1..6), `element` (непустая строка ≤32) и `roles` (1..3 уникальных непустых строк ≤32, trim) — с негативными тестами и проверкой roundtrip.
+- **L-4 (граничные тесты):** добавлены проверки `full_art` 128×128 / 128×192 (H1) / 1024×1024 / аспект 0.5 / 1025×1025 / аспект < 0.5 / повреждённый IHDR; `roles` 3 роли / нестроковый элемент / пробелы; сигнатура по class/events.
+- **L-5 (инструмент):** `tools/build_hero_assets.gd` при записи удаляет известные устаревшие файлы H1 (`OBSOLETE_FILES`) и документирует зависимость побайтового `--check` от Godot 4.8.
+- **L-6 (`docs/art/magnus/README.md`):** формулировки уточнены: оригинальные файлы пакета без изменений + добавленная памятка проекта `README.md`; README пакета сохранён как `README_owner.md`.
+- **L-7 (прочее):** исправлен устаревший комментарий теста сигнатурных приёмов; в `hero_showcase.gd` добавлен комментарий о синхронизации `ELEMENT_CAPTIONS`/`ROLE_CAPTIONS` с `AUTHORED_ELEMENTS`/`AUTHORED_ROLES` (presentation не зависит от infrastructure); имя ветки `feature/itds-61-magnus-owner-asset-pack` задано владельцем (ID задачи — ITDS-102; ITDS-61 — прежняя задача этапа 3), отмечено в ITDS `state/DECISIONS.md`.
+
+Повторная проверка после исправлений: `tools/validate_content.gd -- --check` exit 0; `tools/build_hero_assets.gd -- --check` exit 0; целевые наборы (`test_authored_heroes` 285, `test_hero_animation` 98, `test_hero_showcase` 75, `test_save_manager` 222, `test_game_flow` 231) — 0 failed; полный прогон — §12.5.

@@ -79,8 +79,10 @@ func _test_show_and_identity(view: Dictionary) -> void:
 	var sprite: Texture2D = showcase.sprite_texture()
 	_check(icon != null and icon.get_size() == Vector2(24, 24), "showcase: icon 24x24 loaded")
 	_check(card != null and card.get_size() == Vector2(96, 128), "showcase: card 96x128 loaded")
-	_check(full_art != null and full_art.get_size() == Vector2(128, 192), "showcase: full_art 128x192 loaded")
+	_check(full_art != null and full_art.get_size() == Vector2(480, 519), "showcase: full_art 480x519 from owner art loaded (got %s)" % (str(full_art.get_size()) if full_art != null else "null"))
 	_check(sprite != null and sprite.get_size() == Vector2(48, 48), "showcase: sprite frame 48x48 loaded")
+	_check(showcase._name_label.text == "Магнус" and showcase._title_label.text.contains("Паладин") and showcase._title_label.text.contains("SSR") and showcase._title_label.text.contains("5★"), "showcase: name/meta shows owner identity (%s / %s)" % [showcase._name_label.text, showcase._title_label.text])
+	_check(showcase._title_label.text.contains("Свет") and showcase._title_label.text.contains("Танк") and showcase._title_label.text.contains("Поддержка"), "showcase: title shows element and roles (%s)" % showcase._title_label.text)
 	_check((fixture["frames"] as Array) == ["idle:0"], "showcase: initial frame_changed idle:0 (%s)" % str(fixture["frames"]))
 	showcase.free()
 
@@ -285,5 +287,13 @@ func _test_large_delta_and_invalid_frames(view: Dictionary) -> void:
 	_check(showcase.view_signature() == HeroShowcase.view_signature_of(view), "view signature: matches same view")
 	var changed: Dictionary = view.duplicate(true)
 	changed["title"] = "Другой титул"
-	_check(showcase.view_signature() != HeroShowcase.view_signature_of(changed), "view signature: changes when view model changes")
+	_check(showcase.view_signature() != HeroShowcase.view_signature_of(changed), "view signature: changes when title changes")
+	showcase.show_hero(changed)
+	var changed_class: Dictionary = view.duplicate(true)
+	changed_class["class"] = "Магус"
+	_check(showcase.view_signature() != HeroShowcase.view_signature_of(changed_class), "view signature: changes when class changes")
+	showcase.show_hero(changed_class)
+	var changed_event: Dictionary = view.duplicate(true)
+	changed_event["animations"]["attack"]["events"] = [{"frame": 3, "type": "hit"}]
+	_check(showcase.view_signature() != HeroShowcase.view_signature_of(changed_event), "view signature: changes when animation events change")
 	showcase.free()

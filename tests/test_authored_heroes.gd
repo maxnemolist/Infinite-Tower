@@ -56,6 +56,7 @@ func _run() -> void:
 	_test_train_resident_guard()
 	_test_runtime_new_game_and_save_roundtrip()
 	_test_legacy_saves_and_dev_tools()
+	_test_h2_save_meta_and_old_h1_magnus_save()
 	_test_authored_view_model()
 	_remove_tree(TEST_DIR)
 	print("\nAuthored heroes tests: %d passed, %d failed" % [_passed, _failed])
@@ -101,8 +102,34 @@ func _test_real_content_and_registry() -> void:
 	_check(ids.size() == 1 and String(ids[0]) == "magnus", "real content: heroes index lists magnus only (%s)" % str(ids))
 	var entity: Dictionary = registry.get_entity("heroes", "magnus")
 	_check(not entity.is_empty() and String(entity.get("id", "")) == "magnus", "real content: get_entity(heroes, magnus)")
-	_check(String(entity.get("name", "")) == "Магнус" and String(entity.get("class", "")) == "Магус", "real content: Magnus name/class")
-	_check(String(entity.get("rarity", "")) == "SR", "real content: Magnus rarity SR")
+	_check(String(entity.get("name", "")) == "Магнус" and String(entity.get("class", "")) == "Паладин", "real content: Magnus name/class")
+	_check(String(entity.get("rarity", "")) == "SSR" and int(entity.get("stars", 0)) == 5, "real content: Magnus rarity SSR / 5 stars")
+	_check(String(entity.get("element", "")) == "light" and (entity.get("roles", []) as Array) == ["tank", "support"], "real content: Magnus element/roles (light, tank/support)")
+	_check(String((entity.get("rpg", {}) as Dictionary).get("race_id", "")) == "race_giff" and String((entity.get("rpg", {}) as Dictionary).get("class_id", "")) == "class_paladin", "real content: Magnus rpg giff paladin")
+	var raw_hero_text := FileAccess.get_file_as_string(REAL_BASE + "/heroes/magnus/hero.json")
+	_check(not raw_hero_text.contains("Магус") and not raw_hero_text.contains("class_magus") and not raw_hero_text.contains("spell_ray_of_frost") and not raw_hero_text.contains("ability_magus") and not raw_hero_text.contains("обуглен"), "real content: old H1 magus Magnus fully replaced in hero.json")
+	for old_check_rel in ["animations/animations.json", "dialogue/introduction.json", "dialogue/personal_story.json"]:
+		var rel_text := FileAccess.get_file_as_string(REAL_BASE + "/heroes/magnus/" + String(old_check_rel))
+		_check(not rel_text.contains("Магус") and not rel_text.contains("class_magus") and not rel_text.contains("обуглен") and not rel_text.contains("переписчик") and not rel_text.contains("Чароборцев"), "real content: no old magus persona in %s" % String(old_check_rel))
+	_check(FileAccess.file_exists(REAL_BASE + "/heroes/magnus/audio/effects/hammer_strike.wav") and FileAccess.file_exists(REAL_BASE + "/heroes/magnus/audio/effects/cast_light.wav"), "real content: hammer/light effects present")
+	_check(not FileAccess.file_exists(REAL_BASE + "/heroes/magnus/audio/effects/blade_strike.wav") and not FileAccess.file_exists(REAL_BASE + "/heroes/magnus/audio/effects/cast_arcane.wav"), "real content: old blade/arcane effects removed")
+	_check(FileAccess.file_exists(REAL_BASE + "/heroes/magnus/audio/voice/line_intro_01.wav") and FileAccess.file_exists(REAL_BASE + "/heroes/magnus/audio/voice/line_battle_01.wav") and FileAccess.file_exists(REAL_BASE + "/heroes/magnus/audio/voice/line_story_01.wav"), "real content: synthesized voice placeholders present")
+	var full_art_path := REAL_BASE + "/heroes/magnus/identity/full_art.png"
+	var full_art_image := Image.new()
+	_check(full_art_image.load_png_from_buffer(FileAccess.get_file_as_bytes(full_art_path)) == OK and full_art_image.get_width() == 480 and full_art_image.get_height() == 519, "real content: full_art 480x519 derived from owner art")
+	_check(FileAccess.file_exists("res://docs/art/magnus/identity/magnus_full_art.png") and FileAccess.file_exists("res://docs/art/magnus/hero.json") and FileAccess.file_exists("res://docs/art/magnus/concept/roster_concept.png"), "real content: owner concept pack preserved under docs/art/magnus")
+	var biography := String((entity.get("identity", {}) as Dictionary).get("biography", ""))
+	_check(biography.contains("Бывший страж торгового союза") and biography.contains("Гильдии Искателей") and biography.contains("семьёй"), "real content: owner biography preserved")
+	var technique_names: Array = []
+	for raw_tech in (entity.get("identity", {}) as Dictionary).get("starting_abilities", {}).get("signature_techniques", []):
+		if typeof(raw_tech) == TYPE_DICTIONARY:
+			technique_names.append("%s:%s" % [String((raw_tech as Dictionary).get("name", "")), String((raw_tech as Dictionary).get("id", ""))])
+	_check(technique_names.has("Щит веры:spell_shield_of_faith") and technique_names.has("Праведный удар:spell_searing_smite") and technique_names.has("Аура стойкости:spell_aura_of_vitality"), "real content: owner signature techniques mapped (%s)" % str(technique_names))
+	var quote_found := false
+	for raw_line in (entity.get("behavior", {}) as Dictionary).get("battle_lines", []):
+		if typeof(raw_line) == TYPE_DICTIONARY and String((raw_line as Dictionary).get("text", "")).contains("Пока я стою — мои спутники в безопасности. Так было, так будет."):
+			quote_found = true
+	_check(quote_found, "real content: owner quote present in battle_lines")
 	_check(registry.errors().is_empty(), "real content: entity load has no errors (%s)" % _codes_summary(registry.errors()))
 	registry.clear_errors()
 	var all_errors: Array = registry.validate_all()
@@ -143,6 +170,7 @@ func _prepare_fixture() -> bool:
 	for rel in tracked:
 		_originals[rel] = FileAccess.get_file_as_bytes(TEST_BASE + "/" + String(rel))
 	_originals["heroes/magnus/identity/portrait.png"] = FileAccess.get_file_as_bytes(TEST_BASE + "/heroes/magnus/identity/portrait.png")
+	_originals["heroes/magnus/identity/full_art.png"] = FileAccess.get_file_as_bytes(TEST_BASE + "/heroes/magnus/identity/full_art.png")
 	_originals["heroes/magnus/sprites/idle/000.png"] = FileAccess.get_file_as_bytes(TEST_BASE + "/heroes/magnus/sprites/idle/000.png")
 	_originals["heroes/magnus/sprites/walk/002.png"] = FileAccess.get_file_as_bytes(TEST_BASE + "/heroes/magnus/sprites/walk/002.png")
 	_originals["heroes/magnus/audio/voice/line_intro_01.wav"] = FileAccess.get_file_as_bytes(TEST_BASE + "/heroes/magnus/audio/voice/line_intro_01.wav")
@@ -303,7 +331,7 @@ func _test_validation_hero_json_errors() -> void:
 	errors = _fixture_hero_errors()
 	_check(_has_code(errors, "starting_abilities_mismatch"), "validate: starting spells must match rpg.known_spells (%s)" % _codes_summary(errors))
 	_restore("heroes/magnus/hero.json")
-	# signature technique references unknown ability
+	# signature technique references unknown spell/ability id
 	data = base.duplicate(true)
 	data["identity"]["starting_abilities"]["signature_techniques"][0]["id"] = "ability_does_not_exist"
 	_write_json("heroes/magnus/hero.json", data)
@@ -330,6 +358,54 @@ func _test_validation_hero_json_errors() -> void:
 	_write_json("heroes/magnus/hero.json", data)
 	errors = _fixture_hero_errors()
 	_check(_has_code(errors, "bad_type"), "validate: costumes must be array (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/hero.json")
+	# H2: опциональные мета-поля stars/element/roles (обратная совместимость и валидация)
+	data = base.duplicate(true)
+	data.erase("stars")
+	data.erase("element")
+	data.erase("roles")
+	_write_json("heroes/magnus/hero.json", data)
+	_check(_fixture_hero_errors().is_empty(), "validate: stars/element/roles are optional (H1-compatible) (%s)" % _codes_summary(_fixture_hero_errors()))
+	_restore("heroes/magnus/hero.json")
+	for meta_case in [
+		{"field": "stars", "value": 0, "code": "bad_value"},
+		{"field": "stars", "value": 7, "code": "bad_value"},
+		{"field": "stars", "value": "5", "code": "bad_value"},
+		{"field": "element", "value": "poison", "code": "bad_value"},
+		{"field": "element", "value": 3, "code": "bad_value"},
+		{"field": "roles", "value": [], "code": "bad_value"},
+		{"field": "roles", "value": ["tank", "berserk"], "code": "bad_value"},
+		{"field": "roles", "value": ["tank", "tank"], "code": "duplicate_id"},
+		{"field": "roles", "value": ["tank", "support", "damage", "control"], "code": "bad_value"},
+	]:
+		data = base.duplicate(true)
+		data[String(meta_case["field"])] = meta_case["value"]
+		_write_json("heroes/magnus/hero.json", data)
+		errors = _fixture_hero_errors()
+		_check(_has_code(errors, String(meta_case["code"])), "validate: %s=%s rejected (%s)" % [String(meta_case["field"]), str(meta_case["value"]), _codes_summary(errors)])
+		_restore("heroes/magnus/hero.json")
+	# H2: roles с пробелами проходят валидацию и нормализуются (trim) в runtime/view.
+	data = base.duplicate(true)
+	data["roles"] = [" tank ", " support"]
+	_write_json("heroes/magnus/hero.json", data)
+	_check(_fixture_hero_errors().is_empty(), "validate: roles with whitespace accepted (%s)" % _codes_summary(_fixture_hero_errors()))
+	var spaced_entity := _read_json("heroes/magnus/hero.json")
+	var spaced_runtime: Dictionary = _loader.authored_hero_to_runtime(spaced_entity, TEST_BASE, _catalogs)
+	_check(bool(spaced_runtime.get("ok", false)) and (spaced_runtime.get("hero", {}) as Dictionary).get("roles", []) == ["tank", "support"], "validate: runtime roles normalized (trim) (%s)" % str((spaced_runtime.get("hero", {}) as Dictionary).get("roles", [])))
+	var spaced_view: Dictionary = _loader.build_authored_hero_view(spaced_entity, TEST_BASE)
+	_check(spaced_view.get("roles", []) == ["tank", "support"], "validate: view roles normalized (trim) (%s)" % str(spaced_view.get("roles", [])))
+	_restore("heroes/magnus/hero.json")
+	# roles: 3 роли допустимы, нестроковый элемент отклоняется
+	data = base.duplicate(true)
+	data["roles"] = ["tank", "support", "control"]
+	_write_json("heroes/magnus/hero.json", data)
+	_check(_fixture_hero_errors().is_empty(), "validate: three roles accepted (%s)" % _codes_summary(_fixture_hero_errors()))
+	_restore("heroes/magnus/hero.json")
+	data = base.duplicate(true)
+	data["roles"] = ["tank", 5]
+	_write_json("heroes/magnus/hero.json", data)
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "bad_value"), "validate: non-string role rejected (%s)" % _codes_summary(errors))
 	_restore("heroes/magnus/hero.json")
 	_check(_fixture_hero_errors().is_empty(), "validate: hero.json restored clean")
 
@@ -365,13 +441,56 @@ func _test_validation_asset_errors() -> void:
 	errors = _fixture_hero_errors()
 	_check(_has_code(errors, "bad_value"), "assets: non-standard identity path rejected (%s)" % _codes_summary(errors))
 	_restore("heroes/magnus/hero.json")
-	# non-standard animations path
-	data = _read_json("heroes/magnus/hero.json")
-	data["assets"]["animations"] = "animations/other.json"
-	_write_json("heroes/magnus/hero.json", data)
+	# H2: full_art — гибкий размер 128..1024 и пропорции 0.5..2.0
+	var too_small := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	too_small.fill(Color(0, 0, 0, 0))
+	too_small.set_pixel(32, 32, Color(1, 1, 1, 1))
+	_write_bytes("heroes/magnus/identity/full_art.png", too_small.save_png_to_buffer())
 	errors = _fixture_hero_errors()
-	_check(_has_code(errors, "bad_value"), "assets: non-standard animations path rejected (%s)" % _codes_summary(errors))
-	_restore("heroes/magnus/hero.json")
+	_check(_has_code(errors, "bad_asset_size"), "assets: too small full_art rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/identity/full_art.png")
+	var bad_aspect := Image.create(128, 400, false, Image.FORMAT_RGBA8)
+	bad_aspect.fill(Color(0, 0, 0, 0))
+	bad_aspect.set_pixel(64, 200, Color(1, 1, 1, 1))
+	_write_bytes("heroes/magnus/identity/full_art.png", bad_aspect.save_png_to_buffer())
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "bad_asset_size"), "assets: full_art bad aspect rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/identity/full_art.png")
+	var square_full := Image.create(256, 256, false, Image.FORMAT_RGBA8)
+	square_full.fill(Color(0, 0, 0, 0))
+	square_full.set_pixel(128, 128, Color(1, 1, 1, 1))
+	_write_bytes("heroes/magnus/identity/full_art.png", square_full.save_png_to_buffer())
+	errors = _fixture_hero_errors()
+	_check(errors.is_empty(), "assets: flexible full_art 256x256 accepted (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/identity/full_art.png")
+	var opaque_full := Image.create(480, 519, false, Image.FORMAT_RGBA8)
+	opaque_full.fill(Color(1, 0, 0, 1))
+	_write_bytes("heroes/magnus/identity/full_art.png", opaque_full.save_png_to_buffer())
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "bad_asset_alpha"), "assets: opaque full_art rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/identity/full_art.png")
+	# Границы гибкого full_art: 128x128, 128x192 (H1), 1024x1024, аспект 0.5 — допустимы.
+	for size_case in [Vector2i(128, 128), Vector2i(128, 192), Vector2i(1024, 1024), Vector2i(128, 256)]:
+		var edge_image := _transparent_probe_image(size_case.x, size_case.y)
+		_write_bytes("heroes/magnus/identity/full_art.png", edge_image.save_png_to_buffer())
+		errors = _fixture_hero_errors()
+		_check(errors.is_empty(), "assets: full_art %dx%d accepted (%s)" % [size_case.x, size_case.y, _codes_summary(errors)])
+		_restore("heroes/magnus/identity/full_art.png")
+	# За пределами: 1025x1025 и аспект < 0.5 (128x257) — отклоняются.
+	for bad_size in [Vector2i(1025, 1025), Vector2i(128, 257)]:
+		var bad_image := _transparent_probe_image(bad_size.x, bad_size.y)
+		_write_bytes("heroes/magnus/identity/full_art.png", bad_image.save_png_to_buffer())
+		errors = _fixture_hero_errors()
+		_check(_has_code(errors, "bad_asset_size"), "assets: full_art %dx%d rejected (%s)" % [bad_size.x, bad_size.y, _codes_summary(errors)])
+		_restore("heroes/magnus/identity/full_art.png")
+	# Повреждённый PNG с валидным заголовком (подменён IHDR без пересчёта CRC): decode должна упасть.
+	var corrupt_bytes := FileAccess.get_file_as_bytes(TEST_BASE + "/heroes/magnus/identity/full_art.png")
+	if corrupt_bytes.size() > 24:
+		corrupt_bytes[19] = int(corrupt_bytes[19]) ^ 0x01
+		_write_bytes("heroes/magnus/identity/full_art.png", corrupt_bytes)
+		errors = _fixture_hero_errors()
+		_check(_has_code(errors, "invalid_png") or _has_code(errors, "bad_asset_size"), "assets: corrupt IHDR full_art rejected (%s)" % _codes_summary(errors))
+		_restore("heroes/magnus/identity/full_art.png")
 	_check(_fixture_hero_errors().is_empty(), "assets: restored clean")
 
 func _test_validation_animation_errors() -> void:
@@ -556,6 +675,12 @@ func _test_validation_kind_orphans_and_paths() -> void:
 	_check(asset_library.texture_from_path("res://content/heroes/magnus/identity/portrait.png") != null, "asset library: safe content path loads")
 	_check(_fixture_hero_errors().is_empty(), "kind/orphans: restored clean")
 
+func _transparent_probe_image(width: int, height: int) -> Image:
+	var img := Image.create(width, height, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	img.set_pixel(width / 2, height / 2, Color(1, 1, 1, 1))
+	return img
+
 func _write_text_at(base_dir: String, rel_path: String, text: String) -> bool:
 	var full := base_dir + "/" + rel_path
 	var dir_err := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(full.get_base_dir()))
@@ -610,7 +735,7 @@ func _test_export_like_runtime_and_pool_filtering() -> void:
 	_check(session.heroes.size() == 1 and String(session.heroes[0].get("id", "")) == "magnus", "export-like: new game creates authored Magnus without raw PNG/WAV (%s)" % (String(session.heroes[0].get("id", "")) if session.heroes.size() == 1 else "no hero"))
 	if session.heroes.size() == 1:
 		_check(String(session.heroes[0].get("content_source", "")) == "authored", "export-like: runtime hero marked authored")
-		_check((session.heroes[0].get("rpg", {}) as Dictionary).get("class_id", "") == "class_magus", "export-like: rpg profile normalized")
+		_check((session.heroes[0].get("rpg", {}) as Dictionary).get("class_id", "") == "class_paladin", "export-like: rpg profile normalized")
 	_check(session.get_authored_starter_pool_ids() == ["magnus"], "pool runtime: unknown and duplicate ids filtered (%s)" % str(session.get_authored_starter_pool_ids()))
 	var view: Dictionary = session.get_authored_hero_view("magnus")
 	_check(bool(view.get("available", false)), "export-like: view available from JSON without raw binaries")
@@ -789,23 +914,24 @@ func _test_runtime_new_game_and_save_roundtrip() -> void:
 		return
 	var hero: Dictionary = session.heroes[0]
 	_check(String(hero.get("id", "")) == "magnus", "runtime: starter is authored Magnus (%s)" % String(hero.get("id", "")))
-	_check(String(hero.get("name", "")) == "Магнус" and String(hero.get("class", "")) == "Магус" and String(hero.get("rarity", "")) == "SR", "runtime: Magnus identity fields")
-	_check(String(hero.get("title", "")) == "Хранитель обугленных страниц", "runtime: authored title kept in runtime record")
+	_check(String(hero.get("name", "")) == "Магнус" and String(hero.get("class", "")) == "Паладин" and String(hero.get("rarity", "")) == "SSR", "runtime: Magnus identity fields")
+	_check(String(hero.get("title", "")) == "Щит новой семьи", "runtime: authored title kept in runtime record")
 	_check(String(hero.get("content_source", "")) == "authored", "runtime: content_source marks authored hero")
 	_check(not hero.has("generation_seed"), "runtime: no generation_seed on authored hero")
 	_check(int(hero.get("level", 0)) == 1 and int(hero.get("xp", -1)) == 0, "runtime: level 1 and xp 0")
-	_check(int(hero.get("hp", 0)) == int(hero.get("max_hp", -1)) and int(hero.get("max_hp", 0)) == 118, "runtime: full hp from hero.json")
-	_check(int(hero.get("attack", 0)) == 26 and int(hero.get("defense", 0)) == 6, "runtime: attack/defense from hero.json")
+	_check(int(hero.get("hp", 0)) == int(hero.get("max_hp", -1)) and int(hero.get("max_hp", 0)) == 165, "runtime: full hp from hero.json")
+	_check(int(hero.get("attack", 0)) == 21 and int(hero.get("defense", 0)) == 4, "runtime: attack/defense from hero.json")
+	_check(int(hero.get("stars", 0)) == 5 and String(hero.get("element", "")) == "light" and (hero.get("roles", []) as Array) == ["tank", "support"], "runtime: optional stars/element/roles mapped")
 	var rpg: Dictionary = hero.get("rpg", {})
-	_check(String(rpg.get("class_id", "")) == "class_magus" and String(rpg.get("race_id", "")) == "race_human", "runtime: rpg class/race")
-	_check(String(rpg.get("subclass_id", "")) == "subclass_magus_orden_charobortsev", "runtime: rpg subclass")
-	_check((rpg.get("known_spells", []) as Array).has("spell_shield") and (rpg.get("abilities", []) as Array).has("ability_magus_runic_ward"), "runtime: rpg spells/abilities from authored set")
+	_check(String(rpg.get("class_id", "")) == "class_paladin" and String(rpg.get("race_id", "")) == "race_giff", "runtime: rpg class/race")
+	_check(String(rpg.get("subclass_id", "")) == "subclass_paladin_devotion", "runtime: rpg subclass")
+	_check((rpg.get("known_spells", []) as Array).has("spell_shield_of_faith") and (rpg.get("known_spells", []) as Array).has("spell_searing_smite") and (rpg.get("abilities", []) as Array).is_empty(), "runtime: rpg spells/abilities from authored set")
 	var life: Dictionary = hero.get("life", {})
 	var bio := String((life.get("personality", {}) as Dictionary).get("bio", ""))
-	_check(bio.contains("переписчик"), "runtime: authored personality bio loaded (%s)" % bio.left(40))
-	_check((life.get("goals", []) as Array).size() == 2, "runtime: authored goals loaded")
+	_check(bio.contains("гифф") and bio.contains("торгового союза"), "runtime: authored personality bio loaded (%s)" % bio.left(40))
+	_check((life.get("goals", []) as Array).size() == 3, "runtime: authored goals loaded")
 	var appearance: Dictionary = hero.get("appearance", {})
-	_check(int(appearance.get("height_cm", 0)) == 186 and String(appearance.get("hair", "")).contains("пепельно"), "runtime: appearance mapped for SaveManager")
+	_check(int(appearance.get("height_cm", 0)) == 212 and String(appearance.get("hair", "")).contains("грива"), "runtime: appearance mapped for SaveManager")
 	# Детерминизм по seed: тот же seed — тот же герой.
 	var again := _new_session(424242)
 	_check(again.heroes.size() == 1 and JSON.stringify(again.heroes[0]) == JSON.stringify(hero), "runtime: same seed gives identical Magnus")
@@ -827,9 +953,10 @@ func _test_runtime_new_game_and_save_roundtrip() -> void:
 	if reloaded.heroes.size() == 1:
 		var reloaded_hero: Dictionary = reloaded.heroes[0]
 		_check(String(reloaded_hero.get("content_source", "")) == "authored", "runtime: authored marker survives save")
-		_check(String(((reloaded_hero.get("life", {}) as Dictionary).get("personality", {}) as Dictionary).get("bio", "")).contains("переписчик"), "runtime: authored life survives save")
-		_check(String(((reloaded_hero.get("rpg", {}) as Dictionary)).get("class_id", "")) == "class_magus", "runtime: rpg survives save")
-		_check(int((reloaded_hero.get("appearance", {}) as Dictionary).get("height_cm", 0)) == 186, "runtime: appearance survives save")
+		_check(String(((reloaded_hero.get("life", {}) as Dictionary).get("personality", {}) as Dictionary).get("bio", "")).contains("гифф"), "runtime: authored life survives save")
+		_check(String(((reloaded_hero.get("rpg", {}) as Dictionary)).get("class_id", "")) == "class_paladin", "runtime: rpg survives save")
+		_check(int((reloaded_hero.get("appearance", {}) as Dictionary).get("height_cm", 0)) == 212, "runtime: appearance survives save")
+		_check(String(reloaded_hero.get("class", "")) == "Паладин" and String(reloaded_hero.get("rarity", "")) == "SSR" and int(reloaded_hero.get("stars", 0)) == 5 and String(reloaded_hero.get("element", "")) == "light" and (reloaded_hero.get("roles", []) as Array) == ["tank", "support"], "runtime: paladin SSR 5-star metadata (stars/element/roles) survives save")
 	_check(reloaded.get_authored_hero_view("magnus").get("available", false), "runtime: reloaded session resolves authored view")
 	_remove_tree(FILE_SAVE_PATH)
 
@@ -872,12 +999,71 @@ class FailingCatalogLoader:
 		last_error = "fake catalog failure"
 		return {}
 
+func _test_h2_save_meta_and_old_h1_magnus_save() -> void:
+	# H1-сейв Магнуса («человек-магус», SR, 118/26/6) читается без потерь: запись
+	# героя сохраняется как в сейве (без разрушительной миграции), а витрина
+	# строится по текущему authored-контенту H2 (гифф-паладин, SSR/5★).
+	var save_path := TEST_DIR + "/h1_magnus_save.json"
+	_remove_tree(save_path)
+	var old_magnus := {
+		"id": "magnus", "name": "Магнус", "class": "Магус", "rarity": "SR",
+		"level": 1, "hp": 118, "max_hp": 118, "attack": 26, "defense": 6, "alive": true, "xp": 0,
+	}
+	var manager = SaveManagerScript.new(save_path)
+	_check(manager.save_game({"heroes": [old_magnus], "reserve": [], "floor": 2, "gold": 150}), "h1 save: legacy-style Magnus save written")
+	var loaded = GameSession.new(save_path)
+	loaded.load_or_create()
+	_check(loaded.heroes.size() == 1 and String(loaded.heroes[0].get("id", "")) == "magnus", "h1 save: old Magnus record loads")
+	if loaded.heroes.size() == 1:
+		_check(String(loaded.heroes[0].get("class", "")) == "Магус" and int(loaded.heroes[0].get("max_hp", 0)) == 118, "h1 save: saved class/stats preserved without destructive migration")
+	var old_view: Dictionary = loaded.get_authored_hero_view("magnus")
+	_check(bool(old_view.get("available", false)) and String(old_view.get("class", "")) == "Паладин" and String(old_view.get("rarity", "")) == "SSR" and int(old_view.get("stars", 0)) == 5, "h1 save: showcase view uses current H2 authored content (%s / %s)" % [String(old_view.get("class", "")), String(old_view.get("rarity", ""))])
+	_remove_tree(save_path)
+	# SaveManager валидирует новые опциональные поля сейва (H2): stars/element/roles.
+	var valid_hero := {
+		"id": "magnus", "name": "Магнус", "class": "Паладин", "rarity": "SSR",
+		"level": 1, "hp": 165, "max_hp": 165, "attack": 21, "defense": 4, "alive": true, "xp": 0,
+		"stars": 5, "element": "light", "roles": ["tank", "support"],
+	}
+	var meta_path := TEST_DIR + "/h2_meta_save.json"
+	for bad_case in [
+		{"label": "stars string", "patch": {"stars": "пять"}},
+		{"label": "stars zero", "patch": {"stars": 0}},
+		{"label": "stars seven", "patch": {"stars": 7}},
+		{"label": "element number", "patch": {"element": 5}},
+		{"label": "element empty", "patch": {"element": "  "}},
+		{"label": "roles string", "patch": {"roles": "tank"}},
+		{"label": "roles empty", "patch": {"roles": []}},
+		{"label": "roles duplicate", "patch": {"roles": ["tank", "tank"]}},
+		{"label": "roles non-string", "patch": {"roles": ["tank", 7]}},
+		{"label": "roles too many", "patch": {"roles": ["tank", "support", "damage", "control"]}},
+	]:
+		_remove_tree(meta_path)
+		var bad_hero: Dictionary = valid_hero.duplicate(true)
+		for key in (bad_case["patch"] as Dictionary).keys():
+			bad_hero[String(key)] = (bad_case["patch"] as Dictionary)[key]
+		var bad_manager = SaveManagerScript.new(meta_path)
+		_check(not bad_manager.save_game({"heroes": [bad_hero], "reserve": [], "floor": 1, "gold": 100}), "meta save: %s rejected" % String(bad_case["label"]))
+	_remove_tree(meta_path)
+	var trimmed_hero: Dictionary = valid_hero.duplicate(true)
+	trimmed_hero["element"] = " light "
+	trimmed_hero["roles"] = [" tank ", "support"]
+	var ok_manager = SaveManagerScript.new(meta_path)
+	_check(ok_manager.save_game({"heroes": [trimmed_hero], "reserve": [], "floor": 1, "gold": 100}), "meta save: valid stars/element/roles accepted")
+	var meta_session = GameSession.new(meta_path)
+	meta_session.load_or_create()
+	if meta_session.heroes.size() == 1:
+		_check(int(meta_session.heroes[0].get("stars", 0)) == 5 and String(meta_session.heroes[0].get("element", "")) == "light" and (meta_session.heroes[0].get("roles", []) as Array) == ["tank", "support"], "meta save: stars/element/roles normalized and persisted (%s)" % str([meta_session.heroes[0].get("element", ""), meta_session.heroes[0].get("roles", [])]))
+	_remove_tree(meta_path)
+
 func _test_authored_view_model() -> void:
 	var session := _new_session(424242)
 	_check(session.get_authored_starter_pool_ids() == ["magnus"] || (session.get_authored_starter_pool_ids().size() == 1 and String(session.get_authored_starter_pool_ids()[0]) == "magnus"), "view: starter pool ids readable")
 	var view: Dictionary = session.get_authored_hero_view("magnus")
 	_check(bool(view.get("available", false)) and String(view.get("hero_id", "")) == "magnus", "view: available for magnus")
-	_check(String(view.get("name", "")) == "Магнус" and String(view.get("title", "")) == "Хранитель обугленных страниц", "view: name/title")
+	_check(String(view.get("name", "")) == "Магнус" and String(view.get("title", "")) == "Щит новой семьи", "view: name/title")
+	_check(String(view.get("class", "")) == "Паладин" and String(view.get("rarity", "")) == "SSR", "view: class/rarity")
+	_check(int(view.get("stars", 0)) == 5 and String(view.get("element", "")) == "light" and (view.get("roles", []) as Array) == ["tank", "support"], "view: stars/element/roles exposed")
 	var identity: Dictionary = view.get("identity", {})
 	for key in ["portrait", "card", "full_art", "icon"]:
 		var path := String(identity.get(key, ""))
@@ -906,7 +1092,7 @@ func _test_authored_view_model() -> void:
 	_check(attack_events.size() == 1 and int((attack_events[0] as Dictionary).get("frame", -1)) == 2 and String((attack_events[0] as Dictionary).get("type", "")) == "hit", "view: attack hit event at frame 2")
 	var dialogue_titles: Dictionary = view.get("dialogue_titles", {})
 	_check(String(dialogue_titles.get("introduction", "")).contains("Знакомство"), "view: introduction title")
-	_check(String(dialogue_titles.get("personal_story", "")).contains("Обугленные страницы"), "view: personal story title")
+	_check(String(dialogue_titles.get("personal_story", "")).contains("Щит новой семьи"), "view: personal story title")
 	var views: Dictionary = session.get_authored_views(["magnus", "h001", "g101"])
 	_check(views.size() == 1 and views.has("magnus"), "view: authored views map filters non-authored ids")
 	var identity_map: Dictionary = session.get_authored_identity_map(["magnus", "h001"])

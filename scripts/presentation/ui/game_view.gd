@@ -542,7 +542,7 @@ func _build_showcase_overlay() -> void:
 	showcase_title_label.clip_text = true
 	title_box.add_child(showcase_title_label)
 	showcase_subtitle_label = Label.new()
-	showcase_subtitle_label.text = "Авторский комплект: identity, спрайты и анимации по манифесту (pixel art, nearest, 48×48)."
+	showcase_subtitle_label.text = "Авторский комплект: identity, спрайты и анимации по манифесту (pixel art, nearest; спрайты 48×48, полный арт из концепта владельца)."
 	showcase_subtitle_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
 	showcase_subtitle_label.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
 	showcase_subtitle_label.clip_text = true
