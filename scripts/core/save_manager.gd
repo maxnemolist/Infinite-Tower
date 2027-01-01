@@ -18,8 +18,14 @@ const TEMP_SUFFIX := ".tmp"
 const REQUIRED_HERO_FIELDS := ["id", "name", "class", "level", "hp", "max_hp", "attack", "defense", "alive", "xp"]
 const HERO_RARITIES := ["N", "R", "SR", "SSR"]
 const HERO_APPEARANCE_FIELDS := ["hair", "eyes", "build", "feature", "height_cm"]
-const MAX_PARTY_SIZE := 5
-const MAX_RESERVE_SIZE := 20
+# Этап N2 (UX-каркас V2.1): активный отряд — 4 героя (лидер + 3 спутника).
+# Старые сейвы с 5 героями не теряют героев: при загрузке/валидации «лишний»
+# герой автоматически переносится в резерв (см. _validate_payload). Резерв
+# увеличен до 21, чтобы старый полный набор 5+20 = 25 героев помещался без
+# потерь (4 + 21).
+const MAX_PARTY_SIZE := 4
+const LEGACY_MAX_PARTY_SIZE := 5
+const MAX_RESERVE_SIZE := 21
 const MAX_GACHA_BANNERS := 64
 const MAX_GACHA_DUPLICATE_KEYS := 256
 const MAX_MISSION_KEYS := 256
@@ -279,8 +285,8 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 	var raw_heroes_array: Array = raw_heroes
 	if raw_heroes_array.is_empty():
 		return _invalid("список героев пуст")
-	if raw_heroes_array.size() > MAX_PARTY_SIZE:
-		return _invalid("в сохранении больше %d героев" % MAX_PARTY_SIZE)
+	if raw_heroes_array.size() > LEGACY_MAX_PARTY_SIZE:
+		return _invalid("в сохранении больше %d героев" % LEGACY_MAX_PARTY_SIZE)
 	var normalized_heroes: Array[Dictionary] = []
 	for index in range(raw_heroes_array.size()):
 		var hero_result := _validate_hero(raw_heroes_array[index], index)
@@ -288,13 +294,29 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 			return _invalid(String(hero_result["error"]))
 		var normalized_hero: Dictionary = hero_result["hero"]
 		normalized_heroes.append(normalized_hero)
+	# Этап N2: лимит активного отряда снижен 5 → 4. Старый сейв с 5 героями
+	# сохраняет всех: герои сверх MAX_PARTY_SIZE переносятся в конец резерва
+	# (без потери данных); порядок отряда не меняется.
+	var carried_over: Array = []
+	while normalized_heroes.size() > MAX_PARTY_SIZE:
+		carried_over.append(normalized_heroes[MAX_PARTY_SIZE])
+		normalized_heroes.remove_at(MAX_PARTY_SIZE)
 	var owned_ids := {}
 	for normalized_hero in normalized_heroes:
 		var normalized_id := String(normalized_hero["id"]).strip_edges()
 		if owned_ids.has(normalized_id):
 			return _invalid("дублирующийся id героя: %s" % normalized_id)
 		owned_ids[normalized_id] = true
-	var reserve_result := _validate_reserve(root.get("reserve", null), owned_ids)
+	var raw_reserve_value: Variant = root.get("reserve", null)
+	if not carried_over.is_empty():
+		var reserve_list: Array = []
+		if typeof(raw_reserve_value) == TYPE_ARRAY:
+			reserve_list = (raw_reserve_value as Array).duplicate()
+		elif raw_reserve_value != null:
+			return _invalid("поле reserve должно быть массивом")
+		reserve_list.append_array(carried_over)
+		raw_reserve_value = reserve_list
+	var reserve_result := _validate_reserve(raw_reserve_value, owned_ids)
 	if not bool(reserve_result["ok"]):
 		return _invalid(String(reserve_result["error"]))
 	var normalized_reserve: Array = reserve_result["reserve"]

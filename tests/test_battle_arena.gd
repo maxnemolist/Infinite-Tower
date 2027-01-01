@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 ## Графическая боевая арена (этап 33): оригинальные процедурные спрайты и фон,
 ## AssetLibrary, раскладка слотов, детерминированная анимация событий боя,
 ## интеграция в UI (idle/бой/финал) и границы слоёв.
@@ -820,7 +820,7 @@ func _test_ui_integration_wide() -> void:
 	_check(is_same(arena.assets, view.assets), "%s: arena shares AssetLibrary with view" % label)
 	var bg_tex: Texture2D = arena.assets.arena_background()
 	_check(bg_tex != null and bg_tex.get_size() == Vector2(720, 240), "%s: arena background texture available" % label)
-	_check((arena.get_units()["heroes"] as Array).size() == 5 and (arena.get_units()["enemies"] as Array).size() == 0, "%s: idle arena previews the party" % label)
+	_check((arena.get_units()["heroes"] as Array).size() == 4 and (arena.get_units()["enemies"] as Array).size() == 0, "%s: idle arena previews the party (4 heroes, limit 4)" % label)
 	_check(str(arena.get_units()["status"]) == "idle", "%s: idle status" % label)
 	var preview_ok := true
 	for unit in (arena.get_units()["heroes"] as Array):
@@ -910,7 +910,7 @@ func _test_ui_integration_wide() -> void:
 	game.save_button.pressed.emit()
 	await process_frame
 	units = arena.get_units()
-	_check((units["enemies"] as Array).is_empty() and (units["heroes"] as Array).size() == 5, "%s: idle preview restored on next action" % label)
+	_check((units["enemies"] as Array).is_empty() and (units["heroes"] as Array).size() == 4, "%s: idle preview restored on next action" % label)
 	_check(arena.effect_count() == 0, "%s: result banner cleared on next action" % label)
 	viewport.queue_free()
 	await process_frame
@@ -977,7 +977,7 @@ func _test_ui_integration_compact() -> void:
 	_check(arena.size.x > 500.0 and arena.size.y >= 131.0, "%s: compact arena laid out (%.1f x %.1f)" % [label, arena.size.x, arena.size.y])
 	_check(view.center_panel.visible and view.center_panel.global_position.y + view.center_panel.size.y <= 450 - 10 + 1, "%s: battle panel inside bottom margin" % label)
 	_check(view.log_box.size.y >= 60.0, "%s: battle log usable height" % label)
-	_check((arena.get_units()["heroes"] as Array).size() == 5, "%s: compact arena shows party preview" % label)
+	_check((arena.get_units()["heroes"] as Array).size() == 4, "%s: compact arena shows party preview" % label)
 	var slot: Dictionary = arena.unit_slot("heroes", 0)
 	_check(not slot.is_empty() and (slot["position"] as Vector2).x > 0.0 and (slot["position"] as Vector2).x < arena.size.x, "%s: compact hero slot inside arena" % label)
 	_check(arena.sprite_height() >= 54.0 and arena.sprite_height() <= 98.0, "%s: compact sprite height in range (%.1f)" % [label, arena.sprite_height()])

@@ -1,4 +1,4 @@
-extends Control
+﻿extends Control
 ## WorldScreen — экран мира поверх основного UI (этап 2A; docs/WORLD_EXPLORATION.md).
 ## Слой: Presentation. Содержит:
 ##  - SubViewport 640×360 (nearest) с миром, выводимый в UI целочисленным
@@ -90,6 +90,15 @@ var _last_prompt_text := ""
 var _paused := false
 # Этап 7a: актёры хаба по расписанию (payload {actors, phase, guild_time}).
 var hub_actors_payload: Dictionary = {"actors": [], "phase": "", "guild_time": 0}
+# Этап N2: автономный хаб — интерактивная сцена без ручного управления.
+# `is_hub_scene` — открыта локация-хаб (camp_foothold); `hub_marker_buttons` —
+# кликабельные маркеры точек хаба текущей комнаты (клик/тап по зданию/маркеру
+# открывает панель точки); `_hub_shell_chrome` — поверх хаба показан UX-каркас
+# (верхняя панель/нижняя навигация), поэтому собственные HUD-подписи мира скрыты.
+var is_hub_scene := false
+var hub_markers_layer: Control
+var hub_marker_buttons: Dictionary = {}
+var _hub_shell_chrome := false
 
 const ACTOR_TALK_RANGE := 36.0
 const ACTOR_TALK_PRIORITY_MARGIN := 8.0
@@ -135,6 +144,15 @@ func _build_ui() -> void:
 	world_viewport.handle_input_locally = false
 	add_child(world_viewport)
 	viewport_rect.texture = world_viewport.get_texture()
+
+	# Этап N2: слой кликабельных маркеров точек хаба (клик/тап по зданию/маркеру).
+	# Добавляется сразу после слоя мира: подписи/диалог/кнопка «Назад» рисуются
+	# поверх маркеров и получают ввод первыми.
+	hub_markers_layer = Control.new()
+	hub_markers_layer.name = "HubMarkers"
+	hub_markers_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hub_markers_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(hub_markers_layer)
 
 	title_label = Label.new()
 	title_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_HEADING)
@@ -243,6 +261,29 @@ func enable_touch_controls(enabled: bool) -> void:
 	_sync_touch_controls_visibility()
 	_update_hud()
 
+## Этап N2: хаб-сцена (camp_foothold) — автономная интерактивная сцена без
+## ручного управления: джойстик/кнопка действия скрыты, ИИ-экспедиция по хабу
+## не бегает (герои/обыватели живут по расписанию), а точки открываются
+## кликом/тапом по маркеру или через меню.
+func hub_scene() -> bool:
+	return is_hub_scene
+
+## Этап N2: UX-каркас (верхняя панель/нижняя навигация) показан поверх хаба —
+## собственные верхние подписи мира и кнопка «Назад» скрываются, подсказка
+## нового управления выводится каркасом.
+func set_hub_shell_chrome(visible_flag: bool) -> void:
+	_hub_shell_chrome = visible_flag
+	if title_label != null:
+		title_label.visible = not visible_flag
+	if room_label != null:
+		room_label.visible = not visible_flag
+	if prompt_label != null:
+		prompt_label.visible = not visible_flag
+	if back_button != null:
+		back_button.visible = not visible_flag
+	_update_hud()
+	_layout_hub_markers()
+
 ## Видимость/активность виртуальных touch-контролов: скрыты на паузе мира
 ## (панель точки хаба/бой/результат), чтобы не перекрывать панель и не
 ## принимать ввод, пока мир приостановлен (этап 52).
@@ -261,7 +302,9 @@ func _sync_observer_hud() -> void:
 	if observer_hud == null:
 		return
 	var dialogue_open := dialogue_panel != null and dialogue_panel.visible
-	var show := is_open() and control_mode == CONTROL_MODE_OBSERVER and not _paused and not dialogue_open
+	# Этап N2: в хабе HUD экспедиции не показывается — хаб не экспедиция;
+	# управление точками идёт маркерами/меню.
+	var show := is_open() and control_mode == CONTROL_MODE_OBSERVER and not _paused and not dialogue_open and not is_hub_scene
 	observer_hud.visible = show
 	if show:
 		observer_hud.layout(size)
@@ -291,6 +334,7 @@ func set_world_paused(value: bool) -> void:
 	# Этап 7a: на паузе мира (панель точки/бой) актёры и пузыри не анимируются.
 	if world_scene != null and is_instance_valid(world_scene) and world_scene.has_method("set_actor_animation_enabled"):
 		world_scene.set_actor_animation_enabled(not value)
+	_update_hub_markers_visibility()
 
 func is_paused() -> bool:
 	return _paused
@@ -381,6 +425,7 @@ func open_world(context: Dictionary) -> bool:
 	world_scene = new_scene
 	_world_id = String(model.get("floor_id", "world"))
 	_location_name = String(model.get("name", _world_id))
+	is_hub_scene = _world_id == "camp_foothold" or String(model.get("kind", "")) == "location" or String(model.get("type", "")) == "camp"
 	title_label.text = _location_name
 	if world_host != null:
 		world_host.attach_host(world_viewport)
@@ -456,6 +501,8 @@ func close_world() -> void:
 	_last_spawn_id = ""
 	_last_blocked_exit = ""
 	_control_mode_explicit = false
+	is_hub_scene = false
+	_clear_hub_markers()
 	observer_paused = false
 	observer_speed_multiplier = 1.0
 	_observer_accum = 0.0
@@ -621,6 +668,11 @@ func _process_observer(delta: float) -> void:
 		if _observer_dialogue_timer <= 0.0:
 			close_dialogue()
 		return
+	# Этап N2: автономный хаб — жизнь гильдии по расписанию (актёры/пузыри
+	# анимируются самой сценой мира), ИИ-экспедиция не запускается: ведущий
+	# остаётся в лагере, точки открываются маркерами/меню.
+	if is_hub_scene:
+		return
 	if observer_paused or director.current_status() != "active":
 		return
 	_observer_accum += delta * observer_speed_multiplier
@@ -716,6 +768,10 @@ func _handle_observer_key(event: InputEvent) -> bool:
 	var key_event: InputEventKey = event as InputEventKey
 	if key_event.ctrl_pressed or key_event.alt_pressed or key_event.meta_pressed:
 		return false
+	# Этап N2: в автономном хабе хоткеи экспедиции (Space/P/F/G/R) не действуют —
+	# только Esc/Backspace (назад) через общий world-адаптер.
+	if is_hub_scene:
+		return input_adapter != null and input_adapter.handle_world_key_event(event)
 	var keycode := key_event.physical_keycode
 	if keycode == KEY_NONE:
 		keycode = key_event.keycode
@@ -944,6 +1000,7 @@ func _enter_current_room(initial: bool) -> void:
 	room_label.text = String(room.get("title", ""))
 	prompt_label.text = ""
 	_last_room_ref = service.current_room_ref()
+	_rebuild_hub_markers()
 	_publish("world_room_entered", {
 		"room_ref": service.current_room_ref(),
 		"room_id": service.current_room_id(),
@@ -962,6 +1019,7 @@ func _on_room_changed(room_model: Dictionary, spawn_id: String = "") -> void:
 	_last_blocked_exit = ""
 	world_scene.apply_room(room_model, service.position())
 	room_label.text = String(room_model.get("title", ""))
+	_rebuild_hub_markers()
 	_hide_dialogue()
 	_refresh_prompt()
 	_observer_room_id = service.current_room_id()
@@ -1070,6 +1128,13 @@ func _update_hud() -> void:
 		return
 	if is_observer_mode():
 		# HUD наблюдателя занимает нижнюю зону; ручная подсказка скрыта.
+		if is_hub_scene:
+			# Этап N2: автономный хаб — подсказка нового управления (клик/тап по
+			# зданию или маркеру). При показанном UX-каркасе подсказка внутри него.
+			hint_label.visible = not _hub_shell_chrome
+			hint_label.text = "Хаб живёт сам: нажмите на здание или маркер, чтобы открыть точку · Esc — меню"
+			_sync_observer_hud()
+			return
 		hint_label.visible = false
 		hint_label.text = "Наблюдатель: Space/P — пауза · F — скорость · G — приоритет · R — отозвать · Esc — назад"
 		_update_observer_hud(true)
@@ -1142,7 +1207,115 @@ func _layout() -> void:
 	touch_controls.layout(screen_size)
 	if observer_hud != null:
 		observer_hud.layout(screen_size)
+	_layout_hub_markers()
 	_layout_dialogue()
+
+# --- Этап N2: кликабельные маркеры точек хаба -----------------------------------
+
+func _clear_hub_markers() -> void:
+	if hub_markers_layer != null:
+		for child in hub_markers_layer.get_children():
+			child.queue_free()
+	hub_marker_buttons.clear()
+
+func _rebuild_hub_markers() -> void:
+	_clear_hub_markers()
+	if not is_open() or not is_hub_scene or world_scene == null or not world_scene.has_method("room_hub_markers"):
+		return
+	if hub_markers_layer == null:
+		return
+	for raw_marker in (world_scene.room_hub_markers() as Array):
+		if typeof(raw_marker) != TYPE_DICTIONARY:
+			continue
+		var marker: Dictionary = raw_marker
+		var location_id := String(marker.get("hub_location_id", "")).strip_edges()
+		if location_id.is_empty() or hub_marker_buttons.has(location_id):
+			continue
+		var marker_name := String(marker.get("name", location_id)).strip_edges()
+		var button := Button.new()
+		button.name = "HubMarker_%s" % location_id
+		button.text = _marker_caption(marker_name)
+		button.tooltip_text = marker_name
+		button.focus_mode = Control.FOCUS_NONE
+		button.custom_minimum_size = Vector2(UiTheme.MIN_TOUCH_TARGET, UiTheme.MIN_TOUCH_TARGET)
+		button.size = Vector2(132.0, float(UiTheme.MIN_TOUCH_TARGET))
+		button.pressed.connect(_on_hub_marker_pressed.bind(location_id))
+		hub_markers_layer.add_child(button)
+		hub_marker_buttons[location_id] = button
+	_layout_hub_markers()
+	_update_hub_markers_visibility()
+
+func _marker_caption(marker_name: String) -> String:
+	var caption := marker_name.strip_edges()
+	if caption.length() > 16:
+		caption = caption.substr(0, 15).strip_edges() + "…"
+	return caption
+
+func _layout_hub_markers() -> void:
+	if not is_open() or world_scene == null or not world_scene.has_method("room_hub_markers"):
+		return
+	var world_size := Vector2(float(PixelScale.WORLD_WIDTH), float(PixelScale.WORLD_HEIGHT))
+	var rect := Rect2(viewport_rect.position, viewport_rect.size)
+	var screen_size := size
+	if screen_size.x <= 1.0 or screen_size.y <= 1.0:
+		screen_size = Vector2(1280.0, 720.0)
+	var marker_width := 132.0 if screen_size.x >= 1040.0 else 108.0
+	for raw_marker in (world_scene.room_hub_markers() as Array):
+		if typeof(raw_marker) != TYPE_DICTIONARY:
+			continue
+		var marker: Dictionary = raw_marker
+		var location_id := String(marker.get("hub_location_id", "")).strip_edges()
+		if not hub_marker_buttons.has(location_id):
+			continue
+		var raw_button: Variant = hub_marker_buttons[location_id]
+		if typeof(raw_button) != TYPE_OBJECT or raw_button == null or not is_instance_valid(raw_button):
+			continue
+		var button: Button = raw_button
+		var world_pos: Vector2 = marker.get("position", Vector2.ZERO) as Vector2
+		var screen_pos := rect.position + Vector2(
+			world_pos.x / world_size.x * rect.size.x,
+			world_pos.y / world_size.y * rect.size.y
+		)
+		var button_height := float(UiTheme.MIN_TOUCH_TARGET)
+		button.size = Vector2(marker_width, button_height)
+		var target := screen_pos - Vector2(marker_width * 0.5, button_height + 6.0)
+		var bottom_reserve := 104.0 if _hub_shell_chrome else 48.0
+		var min_x := rect.position.x + 4.0
+		var max_x := maxf(min_x, rect.position.x + rect.size.x - marker_width - 4.0)
+		var min_y := rect.position.y + (62.0 if _hub_shell_chrome else 8.0)
+		var max_y := maxf(min_y, minf(rect.position.y + rect.size.y, screen_size.y) - bottom_reserve - button_height)
+		button.position = Vector2(clampf(target.x, min_x, max_x), clampf(target.y, min_y, max_y))
+
+func _update_hub_markers_visibility() -> void:
+	for raw_button in hub_marker_buttons.values():
+		if typeof(raw_button) == TYPE_OBJECT and raw_button != null and is_instance_valid(raw_button):
+			(raw_button as Button).visible = is_open() and is_hub_scene and not _paused
+
+## Программный клик по маркеру точки хаба (используется тестами/GUI-сценарием).
+func press_hub_marker(location_id: String) -> bool:
+	var key := location_id.strip_edges()
+	if not hub_marker_buttons.has(key):
+		return false
+	var raw_button: Variant = hub_marker_buttons[key]
+	if typeof(raw_button) != TYPE_OBJECT or raw_button == null or not is_instance_valid(raw_button):
+		return false
+	(raw_button as Button).pressed.emit()
+	return true
+
+func hub_marker_ids() -> Array:
+	var ids: Array = hub_marker_buttons.keys()
+	return ids
+
+func _on_hub_marker_pressed(location_id: String) -> void:
+	if not is_open() or _paused or not is_hub_scene:
+		return
+	var normalized := location_id.strip_edges()
+	if normalized.is_empty():
+		return
+	hub_location_requested.emit(normalized, {"source": "marker"})
+	if normalized == "hub_tower_gate":
+		# Этап N2: клик по Вратам ведёт на этаж 1 (автономная экспедиция N1).
+		travel_requested.emit("floors/floor_001", "")
 
 func _layout_dialogue() -> void:
 	if dialogue_panel == null or not dialogue_panel.visible:

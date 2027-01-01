@@ -1,5 +1,7 @@
 # Хаб-лобби (2D-локация гильдии у подножия Башни)
 
+> **Этап N2 (2027-01-02):** отряд 4 героя (резерв 21); старые 5-геройные сейвы переносят 5-го героя в резерв; основной экран хаба — автономная сцена + HubShell (docs/UX_HUB_MENUS.md), диорама HubLobby — панель точки/legacy-оверлей.
+
 **Статус:** первый вертикальный срез (этап 36, 2026-12-31).
 **Код:** `data/hub_locations.json`, `scripts/infrastructure/hub_loader.gd`, `scripts/domain/hub/hub_service.gd`, `scripts/presentation/hub_formatter.gd`, `scripts/presentation/ui/hub_lobby.gd`, `scripts/presentation/ui/game_view.gd`, `scripts/core/game.gd`, `scripts/application/game_session.gd`, `scripts/core/save_manager.gd`, `scripts/input/input_adapter.gd`, `scripts/presentation/ui/procedural_art.gd`, `scripts/presentation/ui/asset_library.gd`.
 **Тесты:** `tests/test_hub_lobby.gd` (608 проверок), `tests/test_procedural_assets.gd` (1431), `tests/test_adaptive_ui.gd` (248), `tests/test_game_flow.gd` (205).

@@ -751,6 +751,27 @@ func room_hub_points() -> Dictionary:
 		result[hub_id] = item.get("position", Vector2.ZERO) as Vector2
 	return result
 
+## Этап N2: точки хаба текущей комнаты с подписями для кликабельных маркеров
+## (навигация без ручного управления): [{hub_location_id, name, position}].
+func room_hub_markers() -> Array:
+	var result: Array = []
+	for raw_item in (_room.get("objects", []) as Array):
+		if typeof(raw_item) != TYPE_DICTIONARY:
+			continue
+		var item: Dictionary = raw_item
+		var hub_id := String(item.get("hub_location_id", "")).strip_edges()
+		if hub_id.is_empty():
+			continue
+		var marker_name := String(item.get("name", "")).strip_edges()
+		if marker_name.is_empty():
+			marker_name = hub_id
+		result.append({
+			"hub_location_id": hub_id,
+			"name": marker_name,
+			"position": item.get("position", Vector2.ZERO) as Vector2,
+		})
+	return result
+
 func _ensure_actor_bubble_layer() -> void:
 	if _actor_bubble_layer != null and is_instance_valid(_actor_bubble_layer):
 		return

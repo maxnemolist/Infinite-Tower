@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 
 const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
@@ -149,7 +149,7 @@ func _test_restock_ui() -> void:
 	_check(h004_inventory.size() == 1 and int((h004_inventory[0] as Dictionary).get("quantity", 0)) == 1, "restock UI: hero who spent one of two draughts does not get restocked")
 	var saved := _load_saved()
 	var saved_heroes: Array = saved.get("heroes", [])
-	var saved_ok := saved_heroes.size() == 5
+	var saved_ok := saved_heroes.size() == 4
 	if saved_ok:
 		var saved_inventory: Array = (saved_heroes[1]["rpg"] as Dictionary).get("inventory", [])
 		saved_ok = saved_inventory.size() == 1 and String((saved_inventory[0] as Dictionary).get("item_id", "")) == "item_restoration_draught" and int((saved_inventory[0] as Dictionary).get("quantity", 0)) == 1
@@ -185,7 +185,7 @@ func _test_purchase_ui() -> void:
 	var saved := _load_saved()
 	var saved_heroes: Array = saved.get("heroes", [])
 	_check(int(saved.get("gold", -1)) == 50, "purchase UI: gold autosaved")
-	var saved_ok := saved_heroes.size() == 5
+	var saved_ok := saved_heroes.size() == 4
 	if saved_ok:
 		var saved_inventory: Array = (saved_heroes[1]["rpg"] as Dictionary).get("inventory", [])
 		saved_ok = saved_inventory.size() == 1 and String((saved_inventory[0] as Dictionary).get("item_id", "")) == "item_restoration_draught" and int((saved_inventory[0] as Dictionary).get("quantity", 0)) == 2
@@ -253,7 +253,7 @@ func _test_item_ui() -> void:
 	_check(int(saved.get("gold", -1)) == 125, "item UI: sold gold autosaved")
 	var saved_inv_ok := false
 	var saved_heroes: Array = saved.get("heroes", [])
-	if saved_heroes.size() == 5:
+	if saved_heroes.size() == 4:
 		var saved_inv: Array = (saved_heroes[1]["rpg"] as Dictionary).get("inventory", [])
 		saved_inv_ok = saved_inv.is_empty()
 	_check(saved_inv_ok, "item UI: sold inventory autosaved")
@@ -274,7 +274,7 @@ func _test_item_ui() -> void:
 	var saved2 := _load_saved()
 	var saved2_ok := false
 	var saved2_heroes: Array = saved2.get("heroes", [])
-	if saved2_heroes.size() == 5:
+	if saved2_heroes.size() == 4:
 		saved2_ok = (saved2_heroes[0]["rpg"]["inventory"] as Array).is_empty() and int(((saved2_heroes[1]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 1
 	_check(saved2_ok, "item UI: transfer autosaved")
 	# Клавиша V продаёт у выбранного h002 (1 → 0, золото 125 → 150).
@@ -294,20 +294,13 @@ func _test_item_ui() -> void:
 	transfer_key.pressed = true
 	game._unhandled_input(transfer_key)
 	await process_frame
+	# Этап N2: в отряде 4 героя — передача от последнего h004 замыкается на h001.
 	var h004_inv: Array = game.session.heroes[3]["rpg"]["inventory"]
-	var h005_inv: Array = game.session.heroes[4]["rpg"]["inventory"]
-	_check(h004_inv.size() == 1 and int((h004_inv[0] as Dictionary).get("quantity", 0)) == 1, "item UI: keyboard N transfers from selected hero")
-	_check(h005_inv.size() == 1 and int((h005_inv[0] as Dictionary).get("quantity", 0)) == 2, "item UI: keyboard N targets next hero")
-	_check(game.log_box.get_parsed_text().contains("Мира → Бран: передано «Настой восстановления» ×1."), "item UI: keyboard transfer logged")
-	# Замыкание передачи: h005 (2) → h001 (пустой) → 1.
-	game._select_hero("h005")
-	await process_frame
-	game.transfer_button.pressed.emit()
-	await process_frame
 	var h001_wrap_inv: Array = game.session.heroes[0]["rpg"]["inventory"]
-	_check(h001_wrap_inv.size() == 1 and int((h001_wrap_inv[0] as Dictionary).get("quantity", 0)) == 1, "item UI: transfer wraps from last hero to first")
-	_check(game.log_box.get_parsed_text().contains("Бран → Рейн: передано «Настой восстановления» ×1."), "item UI: wrap transfer logged")
-	_check(game._next_transfer_target_id("h005") == "h001" and game._next_transfer_target_id("") == "" and game._next_transfer_target_id(" h005 ") == "h001", "item UI: transfer target resolution (wrap, empty, trimmed)")
+	_check(h004_inv.size() == 1 and int((h004_inv[0] as Dictionary).get("quantity", 0)) == 1, "item UI: keyboard N transfers from selected hero")
+	_check(h001_wrap_inv.size() == 1 and int((h001_wrap_inv[0] as Dictionary).get("quantity", 0)) == 1, "item UI: keyboard N targets next hero with wrap")
+	_check(game.log_box.get_parsed_text().contains("Мира → Рейн: передано «Настой восстановления» ×1."), "item UI: keyboard transfer logged (wrap)")
+	_check(game._next_transfer_target_id("h004") == "h001" and game._next_transfer_target_id("") == "" and game._next_transfer_target_id(" h004 ") == "h001", "item UI: transfer target resolution (wrap, empty, trimmed)")
 	# Нет валидного получателя (у остальных пустые id) → кнопка недоступна.
 	var saved_ids: Array = []
 	for hero in game.session.heroes:
@@ -410,7 +403,7 @@ func _test_consumable_persistence_ui() -> void:
 	_check(int(((game.session.heroes[3]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 2, "consumable UI: unused hero inventory untouched")
 	var saved := _load_saved()
 	var saved_heroes: Array = saved.get("heroes", [])
-	_check(saved_heroes.size() == 5 and (saved_heroes[1]["rpg"]["inventory"] as Array).is_empty(), "consumable UI: spent inventory autosaved")
+	_check(saved_heroes.size() == 4 and (saved_heroes[1]["rpg"]["inventory"] as Array).is_empty(), "consumable UI: spent inventory autosaved")
 	(game.hero_container.get_child(1) as Button).pressed.emit()
 	_check(game.hero_detail_label.text.contains("Инвентарь: —") and not game.hero_detail_label.text.contains("Настой восстановления"), "consumable UI: panel hides depleted inventory")
 	game.queue_free()
@@ -489,7 +482,8 @@ func _test_full_flow() -> void:
 	game.start_in_lobby = false
 	game.upgrade_legacy_save_on_start = false
 	root.add_child(game)
-	_check(game.heroes.size() == 5, "flow: legacy starting party has 5 heroes")
+	# Этап N2: лимит отряда 4 — старый 5-геройный сейв сохраняет всех: h005 в резерве.
+	_check(game.heroes.size() == 4 and game.session.reserve.size() == 1 and String(game.session.reserve[0].get("id", "")) == "h005", "flow: legacy 5-hero save migrated to 4 party + 1 reserve")
 	_check(not game.session.solo_start and not game.session.is_guild_locked(), "flow: legacy save is not solo and guild unlocked")
 	_check(int(game.floor_number) == 1 and int(game.gold) == 100, "flow: starting floor and gold")
 	_check(game.status_label.text == "Этаж 1   •   Золото 100   •   Гильдия: день 0", "flow: legacy status caption unchanged (got '%s')" % game.status_label.text)
@@ -497,7 +491,7 @@ func _test_full_flow() -> void:
 	_check(not game.start_button.disabled, "flow: start enabled initially")
 	_check(game.pause_button.disabled and game.focus_button.disabled and game.speed_button.disabled, "flow: battle controls disabled initially")
 	_check(not game.guild_day_button.disabled, "flow: guild day enabled initially")
-	_check(game.hero_container.get_child_count() == 5, "flow: hero cards rendered")
+	_check(game.hero_container.get_child_count() == 4, "flow: hero cards rendered")
 	_check(game.hero_container.get_child(0) is Button, "flow: hero cards are selectable buttons")
 	_check(game.enemy_container.get_child_count() == 1, "flow: empty enemy placeholder rendered")
 	_check((game.hero_container.get_child(0) as Button).modulate != Color(1, 1, 1), "flow: first hero highlighted initially")
@@ -592,7 +586,7 @@ func _test_full_flow() -> void:
 	_check(not game.pause_button.disabled and not game.focus_button.disabled and not game.speed_button.disabled, "flow: battle controls enabled")
 	(game.hero_container.get_child(2) as Button).pressed.emit()
 	_check(game.selected_hero_id == "h003" and game.hero_detail_label.text.contains("Элвин"), "flow: hero selectable during battle")
-	_check(game.battle != null and game.battle.party.size() == 5, "flow: battle party has 5 heroes")
+	_check(game.battle != null and game.battle.party.size() == 4, "flow: battle party has 4 heroes")
 	_check(game.battle != null and (game.battle.party[0] as Dictionary).has("rpg_equipment") and int((game.battle.party[0] as Dictionary).get("attack", 0)) == 26 and int((game.battle.party[0] as Dictionary).get("defense", 0)) == 9, "flow: battle party applies equipment from RPG catalogs")
 	_check(int(game.heroes[0].get("attack", 0)) == 22 and int(game.heroes[0].get("defense", 0)) == 8 and not game.heroes[0].has("rpg_equipment"), "flow: persistent profile stats untouched by equipment")
 
@@ -608,14 +602,14 @@ func _test_full_flow() -> void:
 	_check(not game.battle.finished, "flow: battle continues after first round")
 	_check(_all_heroes_full(game.heroes), "flow: persistent profile unchanged during battle")
 	_check(_first_damaged_hero(game.battle.party), "flow: battle party takes damage")
-	_check(game.hero_container.get_child_count() == 5, "flow: hero cards remain rendered after round")
+	_check(game.hero_container.get_child_count() == 4, "flow: hero cards remain rendered after round")
 
 	game._on_save()
 	_check(FileAccess.file_exists(SAVE_PATH), "flow: mid-battle save file exists")
 	var mid_save := _load_saved()
 	_check(int(mid_save.get("floor", 0)) == 1 and int(mid_save.get("gold", 0)) == 100, "flow: mid-battle save keeps floor and gold")
 	var mid_heroes: Array = mid_save.get("heroes", [])
-	_check(mid_heroes.size() == 5 and _all_heroes_full(mid_heroes), "flow: mid-battle save contains persistent full-hp profile")
+	_check(mid_heroes.size() == 4 and _all_heroes_full(mid_heroes), "flow: mid-battle save contains persistent full-hp profile")
 
 	var guard := 0
 	while not game.battle.finished and guard < 200:
@@ -639,7 +633,9 @@ func _test_full_flow() -> void:
 	var saved_after := _load_saved()
 	_check(int(saved_after.get("floor", 0)) == 2 and int(saved_after.get("gold", 0)) == 175, "flow: post-battle save has progress")
 	var saved_heroes: Array = saved_after.get("heroes", [])
-	_check(saved_heroes.size() == 5 and _all_heroes_full(saved_heroes), "flow: post-battle save has restored heroes")
+	_check(saved_heroes.size() == 4 and _all_heroes_full(saved_heroes), "flow: post-battle save has restored heroes")
+	var saved_reserve: Array = saved_after.get("reserve", [])
+	_check(saved_reserve.size() == 1 and String(saved_reserve[0].get("id", "")) == "h005" and _all_heroes_full(saved_reserve), "flow: post-battle save keeps migrated reserve hero h005")
 	var all_xp_saved := true
 	for saved_hero in saved_heroes:
 		if typeof(saved_hero) != TYPE_DICTIONARY or int((saved_hero as Dictionary).get("xp", -1)) != 165:
@@ -655,8 +651,9 @@ func _test_full_flow() -> void:
 	reloaded.upgrade_legacy_save_on_start = false
 	root.add_child(reloaded)
 	_check(int(reloaded.floor_number) == 2 and int(reloaded.gold) == 175, "flow: reload restores floor and gold")
-	_check(reloaded.heroes.size() == 5 and _all_heroes_full(reloaded.heroes), "flow: reload restores heroes")
-	_check(reloaded.heroes.size() == 5 and int(reloaded.heroes[0].get("xp", -1)) == 165 and int(reloaded.heroes[0].get("level", 0)) == 1, "flow: reload restores xp and level")
+	_check(reloaded.heroes.size() == 4 and _all_heroes_full(reloaded.heroes), "flow: reload restores heroes")
+	_check(reloaded.session.reserve.size() == 1 and String(reloaded.session.reserve[0].get("id", "")) == "h005", "flow: reload restores migrated reserve hero")
+	_check(reloaded.heroes.size() == 4 and int(reloaded.heroes[0].get("xp", -1)) == 165 and int(reloaded.heroes[0].get("level", 0)) == 1, "flow: reload restores xp and level")
 	_check(not reloaded.battle_running, "flow: reloaded game is idle")
 	# Ожидаемая проверка разведки Лиры (день 1) считается тем же сервисом, без
 	# жёстких roll/total в тесте; строка журнала и золото сверяются динамически.
@@ -712,7 +709,7 @@ func _test_full_flow() -> void:
 	_check(reloaded.session.guild_time == 1, "flow: commander shortcuts do not change guild day")
 	var guild_saved := _load_saved()
 	var guild_saved_heroes: Array = guild_saved.get("heroes", [])
-	_check(guild_saved_heroes.size() == 5 and int((guild_saved_heroes[1]["life"]["goals"] as Array)[0]["progress"]) == 20, "flow: guild day autosaved goal progress")
+	_check(guild_saved_heroes.size() == 4 and int((guild_saved_heroes[1]["life"]["goals"] as Array)[0]["progress"]) == 20, "flow: guild day autosaved goal progress")
 	_check(int(guild_saved.get("guild_time", -1)) == 1, "flow: guild day autosaved guild time")
 	_check(int(guild_saved.get("gold", -1)) == expected_gold_after_guild, "flow: guild day autosaved explore reward gold")
 	reloaded.floor_number = 3

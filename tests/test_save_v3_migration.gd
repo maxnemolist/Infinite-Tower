@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 ## Этап 3 (Save v3): миграция 2→3 без потерь, цепочка 0→1→2→3, идемпотентность,
 ## v3 roundtrip, негативы типов/лимитов/whitelist, будущая версия >3 не
 ## перезаписывается (архив + сообщение), битый JSON/бэкап/rollback.
@@ -189,7 +189,8 @@ func _test_v2_file_load_migrate_save_roundtrip() -> void:
 	_check(manager.last_load_status == SaveManager.LOAD_OK, "v2 roundtrip: v2 file loads via migration")
 	_check(int(first_loaded.get("schema_version", 0)) == 3, "v2 roundtrip: loaded as schema 3")
 	_check(int(first_loaded.get("floor", 0)) == 3 and int(first_loaded.get("gold", 0)) == 250 and int(first_loaded.get("guild_time", 0)) == 2, "v2 roundtrip: scalars preserved")
-	_check((first_loaded.get("heroes", []) as Array).size() == 5 and String(((first_loaded.get("heroes", []) as Array)[0] as Dictionary).get("name", "")) == "Рейн", "v2 roundtrip: heroes preserved")
+	# Этап N2: лимит отряда 4 — 5-й герой v2-сейва переносится в резерв без потери.
+	_check((first_loaded.get("heroes", []) as Array).size() == 4 and (first_loaded.get("reserve", []) as Array).size() == 1 and String(((first_loaded.get("heroes", []) as Array)[0] as Dictionary).get("name", "")) == "Рейн", "v2 roundtrip: heroes preserved (4 party + 1 reserve)")
 	_check(((first_loaded.get("heroes", []) as Array)[0] as Dictionary).has("rpg") and ((first_loaded.get("heroes", []) as Array)[0] as Dictionary).has("life"), "v2 roundtrip: hero rpg/life preserved")
 	_check((first_loaded.get("residents", []) as Array).size() == 1 and (first_loaded.get("gacha", {}) as Dictionary).get("duplicates", {}).has("h001"), "v2 roundtrip: residents/gacha preserved")
 	_check((first_loaded.get("missions", {}) as Dictionary).get("claimed", {}).has("mission_first_victory") and (first_loaded.get("hub", {}) as Dictionary).get("visited", {}).has("hub_tavern"), "v2 roundtrip: missions/hub preserved")

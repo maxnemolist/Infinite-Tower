@@ -1,5 +1,7 @@
 # Обыватели и ремесленники (этап 38): профессии, призыв по категориям, живое лобби, обучение
 
+> **Этап N2 (2027-01-02):** лимит активного отряда 4 и резерв 21 (oster_full: отряд 4 и резерв 21); старые 5-геройные сейвы → 4+резерв.
+
 **Статус:** реализован полный data-driven вертикальный срез (данные → домен → сессия → сохранение → UI → ассеты → тесты), ветка `feature/civilians-professions`.
 **Связанные документы:** `docs/HUB_LOBBY.md`, `docs/GACHA_SUMMON.md`, `docs/MISSION_SYSTEM.md`, `docs/PLACEHOLDER_ASSETS.md`, `docs/UI_VISUAL_LAYER.md`, `docs/BALANCE_PASS.md` (§14), `docs/ECONOMY_SIM.md` (§12), `docs/TECHNICAL_DEBT.md` (TD-51), `docs/DEVELOPMENT_LOG.md`.
 

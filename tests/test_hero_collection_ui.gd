@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 ## TD-45 (срез 2): UI коллекции героев и управления составом отряда —
 ## карточки коллекции, выбор героя резерва, кнопки «Взять в отряд»/«В резерв»,
 ## клавиши E/Q, журнал, автосохранение и блокировка в бою.
@@ -101,8 +101,9 @@ func _test_ui() -> void:
 	_check(not game.session.solo_start and not game.session.is_guild_locked(), "ui: legacy save loads unlocked")
 	# --- Исходное состояние: коллекция = отряд из 5 героев -------------------
 	_check(game.collection_container != null, "ui: collection container exists")
-	_check(game.collection_container.get_child_count() == 5, "ui: collection shows five party heroes")
-	_check(game.collection_summary_label.text == "В отряде: 5 / 5   •   В резерве: 0 / 20   •   Всего героев: 5", "ui: initial collection summary (got '%s')" % game.collection_summary_label.text)
+	# Этап N2: лимит отряда 4 — старый 5-геройный сейв даёт 4 в отряде + h005 в резерве.
+	_check(game.collection_container.get_child_count() == 5, "ui: collection shows 4 party + 1 migrated reserve hero")
+	_check(game.collection_summary_label.text == "В отряде: 4 / 4   •   В резерве: 1 / 21   •   Всего героев: 5", "ui: initial collection summary (got '%s')" % game.collection_summary_label.text)
 	_check(game.promote_button != null and game.promote_button.text == "Взять в отряд", "ui: promote button label")
 	_check(game.demote_button != null and game.demote_button.text == "В резерв", "ui: demote button label")
 	_check(game.promote_button.focus_mode == Control.FOCUS_NONE and game.demote_button.focus_mode == Control.FOCUS_NONE, "ui: roster buttons never take focus")
@@ -112,9 +113,9 @@ func _test_ui() -> void:
 	_check(not game.demote_button.disabled, "ui: demote enabled for selected party hero")
 	_check(not game.buy_button.disabled and not game.praise_button.disabled, "ui: party actions enabled for party hero")
 	var first_card := game.collection_container.get_child(0) as Button
-	var last_party_card := game.collection_container.get_child(4) as Button
+	var last_party_card := game.collection_container.get_child(3) as Button
 	_check(first_card != null and first_card.text.contains("Рейн") and first_card.text.contains("Отряд · место 1"), "ui: first collection card text")
-	_check(last_party_card != null and last_party_card.text.contains("Бран") and last_party_card.text.contains("Отряд · место 5"), "ui: last party collection card text")
+	_check(last_party_card != null and last_party_card.text.contains("Мира") and last_party_card.text.contains("Отряд · место 4"), "ui: last party collection card text (slot 4)")
 	var cards_ok := true
 	for index in range(game.collection_container.get_child_count()):
 		var card := game.collection_container.get_child(index) as Button
@@ -128,9 +129,9 @@ func _test_ui() -> void:
 	game._refresh_ui()
 	await process_frame
 	_check(game.collection_container.get_child_count() == 6, "ui: collection shows reserve hero too")
-	_check(game.collection_summary_label.text == "В отряде: 5 / 5   •   В резерве: 1 / 20   •   Всего героев: 6", "ui: summary after reserve grew (got '%s')" % game.collection_summary_label.text)
+	_check(game.collection_summary_label.text == "В отряде: 4 / 4   •   В резерве: 2 / 21   •   Всего героев: 6", "ui: summary after reserve grew (got '%s')" % game.collection_summary_label.text)
 	var reserve_card := game.collection_container.get_child(5) as Button
-	_check(reserve_card != null and reserve_card.text.contains("Тим") and reserve_card.text.contains("Лучник · N") and reserve_card.text.contains("Резерв · 1"), "ui: reserve collection card text")
+	_check(reserve_card != null and reserve_card.text.contains("Тим") and reserve_card.text.contains("Лучник · N") and reserve_card.text.contains("Резерв · 2"), "ui: reserve collection card text")
 	# --- Выбор героя резерва через карточку коллекции -------------------------
 	reserve_card.pressed.emit()
 	await process_frame
@@ -150,16 +151,16 @@ func _test_ui() -> void:
 	game.input_adapter.send_command(InputAdapter.CMD_PROMOTE_RESERVE)
 	await process_frame
 	var full_log: String = game.log_box.get_parsed_text()
-	_check(full_log.contains("Не удалось взять героя в отряд: отряд заполнен (не больше 5 героев)"), "ui: promote on full party logs failure")
-	_check(game.heroes.size() == 5 and game.session.reserve.size() == 1, "ui: failed promote changes nothing")
+	_check(full_log.contains("Не удалось взять героя в отряд: отряд заполнен (не больше 4 героев)"), "ui: promote on full party logs failure")
+	_check(game.heroes.size() == 4 and game.session.reserve.size() == 2, "ui: failed promote changes nothing")
 	# Q на герое резерва — отказ без изменений.
 	game.log_box.clear()
 	game.input_adapter.send_command(InputAdapter.CMD_DEMOTE_PARTY)
 	await process_frame
 	_check(game.log_box.get_parsed_text().contains("Не удалось перевести героя в резерв: герой уже в резерве"), "ui: demote on reserve hero logs failure")
-	_check(_hero_ids(game.heroes) == ["h001", "h002", "h003", "h004", "h005"] and _hero_ids(game.session.reserve) == ["g101"], "ui: failed demote changes nothing")
+	_check(_hero_ids(game.heroes) == ["h001", "h002", "h003", "h004"] and _hero_ids(game.session.reserve) == ["h005", "g101"], "ui: failed demote changes nothing")
 	# --- id героя с пробелами (после нормализации сейва trim): выбор работает --
-	(game.session.reserve[0] as Dictionary)["id"] = " g101 "
+	(game.session.reserve[1] as Dictionary)["id"] = " g101 "
 	game._refresh_ui()
 	await process_frame
 	(game.collection_container.get_child(5) as Button).pressed.emit()
@@ -167,13 +168,13 @@ func _test_ui() -> void:
 	_check(game.selected_hero_id == "g101", "ui: padded reserve id selected via trimmed card id")
 	_check(game.hero_detail_label.text.contains("Тим"), "ui: padded reserve id resolves to hero detail")
 	_check(game.promote_button.disabled, "ui: promote still disabled for padded reserve id while party full")
-	(game.session.reserve[0] as Dictionary)["id"] = "g101"
+	(game.session.reserve[1] as Dictionary)["id"] = "g101"
 	game._refresh_ui()
 	await process_frame
 	# --- Выбор героя отряда и перевод в резерв --------------------------------
-	(game.hero_container.get_child(4) as Button).pressed.emit()
+	(game.hero_container.get_child(3) as Button).pressed.emit()
 	await process_frame
-	_check(game.selected_hero_id == "h005", "ui: party card selects party hero")
+	_check(game.selected_hero_id == "h004", "ui: party card selects party hero (slot 4)")
 	_check(not game.demote_button.disabled and game.promote_button.disabled, "ui: roster buttons for selected party hero")
 	_check(not game.buy_button.disabled and not game.praise_button.disabled, "ui: party actions enabled again for party hero")
 	# E на герое отряда — отказ без изменений.
@@ -181,64 +182,64 @@ func _test_ui() -> void:
 	game.input_adapter.send_command(InputAdapter.CMD_PROMOTE_RESERVE)
 	await process_frame
 	_check(game.log_box.get_parsed_text().contains("Не удалось взять героя в отряд: герой уже в отряде"), "ui: promote on party hero logs failure")
-	_check(_hero_ids(game.heroes) == ["h001", "h002", "h003", "h004", "h005"], "ui: failed promote on party hero changes nothing")
+	_check(_hero_ids(game.heroes) == ["h001", "h002", "h003", "h004"], "ui: failed promote on party hero changes nothing")
 	game.log_box.clear()
 	game.demote_button.pressed.emit()
 	await process_frame
 	var demote_log: String = game.log_box.get_parsed_text()
-	_check(demote_log.contains("Герой «Бран»: отряд → резерв (в резерве 2)."), "ui: demote line logged")
+	_check(demote_log.contains("Герой «Мира»: отряд → резерв (в резерве 3)."), "ui: demote line logged")
 	_check(demote_log.contains("Прогресс сохранён."), "ui: demote autosaved")
-	_check(_hero_ids(game.heroes) == ["h001", "h002", "h003", "h004"], "ui: party shrinks after demote")
-	_check(_hero_ids(game.session.reserve) == ["g101", "h005"], "ui: hero appended to reserve")
-	_check(game.selected_hero_id == "h005", "ui: selection stays on demoted hero")
-	_check(game.hero_detail_label.text.contains("Бран"), "ui: detail panel shows demoted hero")
-	_check(game.collection_summary_label.text == "В отряде: 4 / 5   •   В резерве: 2 / 20   •   Всего героев: 6", "ui: summary after demote (got '%s')" % game.collection_summary_label.text)
+	_check(_hero_ids(game.heroes) == ["h001", "h002", "h003"], "ui: party shrinks after demote")
+	_check(_hero_ids(game.session.reserve) == ["h005", "g101", "h004"], "ui: hero appended to reserve")
+	_check(game.selected_hero_id == "h004", "ui: selection stays on demoted hero")
+	_check(game.hero_detail_label.text.contains("Мира"), "ui: detail panel shows demoted hero")
+	_check(game.collection_summary_label.text == "В отряде: 3 / 4   •   В резерве: 3 / 21   •   Всего героев: 6", "ui: summary after demote (got '%s')" % game.collection_summary_label.text)
 	var demoted_card := game.collection_container.get_child(5) as Button
-	_check(demoted_card != null and demoted_card.text.contains("Бран") and demoted_card.text.contains("Резерв · 2") and demoted_card.modulate == GameView.HERO_CARD_SELECTED_COLOR, "ui: demoted card rendered at reserve slot 2 and highlighted")
+	_check(demoted_card != null and demoted_card.text.contains("Мира") and demoted_card.text.contains("Резерв · 3") and demoted_card.modulate == GameView.HERO_CARD_SELECTED_COLOR, "ui: demoted card rendered at reserve slot 3 and highlighted")
 	_check(not game.promote_button.disabled and game.demote_button.disabled, "ui: promote enabled for demoted reserve hero, demote disabled")
 	_check(game.buy_button.disabled and game.praise_button.disabled, "ui: party actions disabled for reserve hero after demote")
 	var saved_after_demote: Dictionary = _load_saved()
-	_check(_hero_ids(saved_after_demote.get("heroes", [])) == ["h001", "h002", "h003", "h004"], "ui: demoted party saved")
-	_check(_hero_ids(saved_after_demote.get("reserve", [])) == ["g101", "h005"], "ui: reserve saved after demote")
+	_check(_hero_ids(saved_after_demote.get("heroes", [])) == ["h001", "h002", "h003"], "ui: demoted party saved")
+	_check(_hero_ids(saved_after_demote.get("reserve", [])) == ["h005", "g101", "h004"], "ui: reserve saved after demote")
 	# --- Возврат в отряд (свободный слот) --------------------------------------
 	game.log_box.clear()
 	game.promote_button.pressed.emit()
 	await process_frame
 	var promote_log: String = game.log_box.get_parsed_text()
-	_check(promote_log.contains("Герой «Бран»: резерв → отряд (место 5)."), "ui: promote line logged")
+	_check(promote_log.contains("Герой «Мира»: резерв → отряд (место 4)."), "ui: promote line logged")
 	_check(promote_log.contains("Прогресс сохранён."), "ui: promote autosaved")
-	_check(_hero_ids(game.heroes) == ["h001", "h002", "h003", "h004", "h005"], "ui: hero appended back to party")
-	_check(_hero_ids(game.session.reserve) == ["g101"], "ui: reserve shrinks after promote")
-	_check(game.selected_hero_id == "h005" and not game.demote_button.disabled and game.promote_button.disabled, "ui: roster buttons after promote")
+	_check(_hero_ids(game.heroes) == ["h001", "h002", "h003", "h004"], "ui: hero appended back to party")
+	_check(_hero_ids(game.session.reserve) == ["h005", "g101"], "ui: reserve shrinks after promote")
+	_check(game.selected_hero_id == "h004" and not game.demote_button.disabled and game.promote_button.disabled, "ui: roster buttons after promote")
 	_check(not game.buy_button.disabled and not game.praise_button.disabled, "ui: party actions enabled for promoted hero")
-	_check(game.collection_summary_label.text == "В отряде: 5 / 5   •   В резерве: 1 / 20   •   Всего героев: 6", "ui: summary after promote (got '%s')" % game.collection_summary_label.text)
+	_check(game.collection_summary_label.text == "В отряде: 4 / 4   •   В резерве: 2 / 21   •   Всего героев: 6", "ui: summary after promote (got '%s')" % game.collection_summary_label.text)
 	var saved_after_promote: Dictionary = _load_saved()
-	_check(_hero_ids(saved_after_promote.get("heroes", [])) == ["h001", "h002", "h003", "h004", "h005"], "ui: promoted party saved")
-	_check(_hero_ids(saved_after_promote.get("reserve", [])) == ["g101"], "ui: reserve saved after promote")
+	_check(_hero_ids(saved_after_promote.get("heroes", [])) == ["h001", "h002", "h003", "h004"], "ui: promoted party saved")
+	_check(_hero_ids(saved_after_promote.get("reserve", [])) == ["h005", "g101"], "ui: reserve saved after promote")
 	# --- Клавиши Q (в резерв) и E (в отряд) -----------------------------------
 	game.log_box.clear()
 	game._unhandled_input(_make_key(KEY_Q))
 	await process_frame
 	var key_demote_log: String = game.log_box.get_parsed_text()
-	_check(key_demote_log.contains("Герой «Бран»: отряд → резерв (в резерве 2)."), "ui: Q key demotes selected party hero")
-	_check(_hero_ids(game.heroes) == ["h001", "h002", "h003", "h004"], "ui: Q key changed party")
+	_check(key_demote_log.contains("Герой «Мира»: отряд → резерв (в резерве 3)."), "ui: Q key demotes selected party hero")
+	_check(_hero_ids(game.heroes) == ["h001", "h002", "h003"], "ui: Q key changed party")
 	game.log_box.clear()
 	game._unhandled_input(_make_key(KEY_E))
 	await process_frame
 	var key_promote_log: String = game.log_box.get_parsed_text()
-	_check(key_promote_log.contains("Герой «Бран»: резерв → отряд (место 5)."), "ui: E key promotes selected reserve hero")
-	_check(_hero_ids(game.heroes) == ["h001", "h002", "h003", "h004", "h005"], "ui: E key restored party")
+	_check(key_promote_log.contains("Герой «Мира»: резерв → отряд (место 4)."), "ui: E key promotes selected reserve hero")
+	_check(_hero_ids(game.heroes) == ["h001", "h002", "h003", "h004"], "ui: E key restored party")
 	# --- Обмен через сессию отражается в коллекции -----------------------------
 	var swap_result: Dictionary = game.session.swap_reserve_and_party("g101", "h001")
 	_check(bool(swap_result.get("ok", false)), "ui: session swap ok")
 	game._refresh_ui()
 	await process_frame
-	_check(_hero_ids(game.heroes) == ["g101", "h002", "h003", "h004", "h005"], "ui: party after swap")
-	_check(_hero_ids(game.session.reserve) == ["h001"], "ui: reserve after swap")
+	_check(_hero_ids(game.heroes) == ["g101", "h002", "h003", "h004"], "ui: party after swap")
+	_check(_hero_ids(game.session.reserve) == ["h005", "h001"], "ui: reserve after swap")
 	var swapped_party_card := game.collection_container.get_child(0) as Button
 	var swapped_reserve_card := game.collection_container.get_child(5) as Button
 	_check(swapped_party_card.text.contains("Тим") and swapped_party_card.text.contains("Отряд · место 1"), "ui: swapped reserve hero shown in party slot 1")
-	_check(swapped_reserve_card.text.contains("Рейн") and swapped_reserve_card.text.contains("Резерв · 1"), "ui: swapped party hero shown in reserve slot 1")
+	_check(swapped_reserve_card.text.contains("Рейн") and swapped_reserve_card.text.contains("Резерв · 2"), "ui: swapped party hero shown in reserve slot 2")
 	# --- Блокировка в бою ------------------------------------------------------
 	game.battle_running = true
 	game._refresh_controls()
@@ -256,7 +257,7 @@ func _test_ui() -> void:
 	# Состав боя после смены состава: в бой идут только герои отряда (в порядке слотов).
 	var battle_after_swap = Battle.new(1)
 	battle_after_swap.setup(game.session.heroes, game.floor_number, game.battle_rules, game.session.get_rpg_catalogs())
-	_check(_hero_ids(battle_after_swap.party) == ["g101", "h002", "h003", "h004", "h005"], "ui: battle setup uses updated party composition")
+	_check(_hero_ids(battle_after_swap.party) == ["g101", "h002", "h003", "h004"], "ui: battle setup uses updated party composition")
 	_check(not _hero_ids(battle_after_swap.party).has("h001"), "ui: reserve hero is not included in battle")
 	# --- Перезагрузка сцены с существующим сейвом ------------------------------
 	_check(game.session.save_progress(), "ui: save succeeds before scene reload")
@@ -268,10 +269,10 @@ func _test_ui() -> void:
 	reloaded.upgrade_legacy_save_on_start = false
 	root.add_child(reloaded)
 	await process_frame
-	_check(_hero_ids(reloaded.heroes) == ["g101", "h002", "h003", "h004", "h005"], "reload: party restored")
-	_check(_hero_ids(reloaded.session.reserve) == ["h001"], "reload: reserve restored")
-	_check(reloaded.collection_container.get_child_count() == 6, "reload: collection shows five party and one reserve hero")
-	_check(reloaded.collection_summary_label.text == "В отряде: 5 / 5   •   В резерве: 1 / 20   •   Всего героев: 6", "reload: collection summary restored")
+	_check(_hero_ids(reloaded.heroes) == ["g101", "h002", "h003", "h004"], "reload: party restored")
+	_check(_hero_ids(reloaded.session.reserve) == ["h005", "h001"], "reload: reserve restored")
+	_check(reloaded.collection_container.get_child_count() == 6, "reload: collection shows four party and two reserve heroes")
+	_check(reloaded.collection_summary_label.text == "В отряде: 4 / 4   •   В резерве: 2 / 21   •   Всего героев: 6", "reload: collection summary restored")
 	_check((reloaded.collection_container.get_child(0) as Button).text.contains("Тим") and (reloaded.collection_container.get_child(5) as Button).text.contains("Рейн"), "reload: collection cards show restored order")
 	# Граничные disabled-состояния: полный резерв (20) и последний герой отряда (1).
 	(reloaded.hero_container.get_child(1) as Button).pressed.emit()
@@ -281,7 +282,7 @@ func _test_ui() -> void:
 	for index in range(19):
 		reloaded.session.reserve.append({"id": "r%02d" % index})
 	reloaded._refresh_controls()
-	_check(reloaded.demote_button.disabled, "ui: demote disabled when reserve is full (20)")
+	_check(reloaded.demote_button.disabled, "ui: demote disabled when reserve is full (21)")
 	reloaded.session.reserve.clear()
 	for hero in (JSON.parse_string(saved_reserve_snapshot) as Array):
 		reloaded.session.reserve.append(hero)
@@ -320,7 +321,7 @@ func _test_solo_ui() -> void:
 	var starter_id := String(game.session.heroes[0].get("id", "")) if not game.session.heroes.is_empty() else ""
 	_check(game.collection_container.get_child_count() == 1, "solo ui: collection shows single hero")
 	_check(game.hero_container.get_child_count() == 1, "solo ui: hero list shows single hero")
-	_check(game.collection_summary_label.text == "В отряде: 1 / 5   •   В резерве: 0 / 20   •   Всего героев: 1", "solo ui: collection summary (got '%s')" % game.collection_summary_label.text)
+	_check(game.collection_summary_label.text == "В отряде: 1 / 4   •   В резерве: 0 / 21   •   Всего героев: 1", "solo ui: collection summary (got '%s')" % game.collection_summary_label.text)
 	_check(game.selected_hero_id == starter_id, "solo ui: starter selected by default")
 	_check(game.promote_button.disabled and game.promote_button.text == "Взять в отряд (после этажа 5)", "solo ui: promote disabled with lock caption (%s)" % game.promote_button.text)
 	_check(game.promote_button.tooltip_text == "Откроется после этажа 5", "solo ui: promote tooltip explains lock")

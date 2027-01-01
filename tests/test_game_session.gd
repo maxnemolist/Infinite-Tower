@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 
 const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
 const GameSession = preload("res://scripts/application/game_session.gd")
@@ -72,8 +72,10 @@ func _legacy_session(path: String = TEST_PATH):
 	var session = GameSession.new(path)
 	session.load_or_create()
 	session.heroes.clear()
-	for hero in _legacy_party():
-		session.heroes.append(hero.duplicate(true))
+	# Этап N2: активный отряд — 4 героя (лимит 5→4): h001..h004.
+	var legacy_entries: Array[Dictionary] = _legacy_party()
+	for legacy_index in range(mini(legacy_entries.size(), 4)):
+		session.heroes.append(legacy_entries[legacy_index].duplicate(true))
 	session.solo_start = false
 	session.starter_seed = 0
 	return session
@@ -104,14 +106,30 @@ func _test_new_session_from_content() -> void:
 		if not goals.is_empty():
 			_check(int((goals[0] as Dictionary).get("progress", -1)) == 0, "new session: starter goal starts at 0")
 
+# Этап N2: вариант фикстуры с h005 (Бран) в отряде вместо h004 — для проверок
+# личности/целей/командных действий Брана при лимите отряда 4.
+func _legacy_session_with_bran(path: String = TEST_PATH):
+	var session = GameSession.new(path)
+	session.load_or_create()
+	session.heroes.clear()
+	var legacy_entries: Array[Dictionary] = _legacy_party()
+	for legacy_index in [0, 1, 2, 4]:
+		if legacy_index < legacy_entries.size():
+			session.heroes.append(legacy_entries[legacy_index].duplicate(true))
+	session.solo_start = false
+	session.starter_seed = 0
+	session.floor_number = 1
+	session.gold = 100
+	return session
+
 func _test_legacy_party_session_from_content() -> void:
 	_cleanup()
 	var session = _legacy_session()
-	_check(session.heroes.size() == 5, "legacy session: 5 content heroes loaded")
+	_check(session.heroes.size() == 4, "legacy session: 4 content heroes loaded (party limit 4)")
 	_check(not session.solo_start and session.starter_seed == 0, "legacy session: not a solo start")
 	_check(not session.is_guild_locked(), "legacy session: guild unlocked")
 	_check(session.floor_number == 1 and session.gold == 100, "legacy session: default floor and gold")
-	if session.heroes.size() == 5:
+	if session.heroes.size() == 4:
 		_check(String(session.heroes[0].get("id", "")) == "h001", "legacy session: first hero from data")
 		_check(String(session.heroes[0].get("rarity", "")) == "R", "legacy session: rarity from data")
 		_check(int(session.heroes[0].get("max_hp", 0)) == 145, "legacy session: normalized max_hp")
@@ -124,7 +142,7 @@ func _test_legacy_party_session_from_content() -> void:
 	_check(session.save_progress(), "legacy session: saves with legacy flag")
 	var reloaded = GameSession.new(TEST_PATH)
 	reloaded.load_or_create()
-	_check(reloaded.heroes.size() == 5 and not reloaded.solo_start, "legacy session: reload keeps five heroes and legacy flag")
+	_check(reloaded.heroes.size() == 4 and not reloaded.solo_start, "legacy session: reload keeps four heroes and legacy flag")
 	_cleanup()
 
 func _test_battle_results_and_save() -> void:
@@ -136,7 +154,7 @@ func _test_battle_results_and_save() -> void:
 	_check(int(victory.get("gold_reward", 0)) == 35, "result: victory reward")
 	_check(session.floor_number == 2 and session.gold == 135, "result: victory progress")
 	_check(_all_heroes_full(session.heroes), "result: heroes restored after victory")
-	_check(int(victory.get("life_events_applied", 0)) == 5, "result: life events applied to party")
+	_check(int(victory.get("life_events_applied", 0)) == 4, "result: life events applied to party")
 	_check(int(victory.get("goals_progressed", -1)) == 1, "result: victory progressed only the battle_victory goal")
 	_check(int(victory.get("goals_completed", -1)) == 0, "result: no goal completed in one victory")
 	var first_life: Dictionary = session.heroes[0].get("life", {})
@@ -150,7 +168,7 @@ func _test_battle_results_and_save() -> void:
 	_check(int(defeat.get("gold_reward", -1)) == 0, "result: defeat has no reward")
 	_check(session.floor_number == 2 and session.gold == 135, "result: defeat keeps progress")
 	_check(_all_heroes_full(session.heroes), "result: heroes restored after defeat")
-	_check(int(defeat.get("life_events_applied", 0)) == 5, "result: defeat life events applied")
+	_check(int(defeat.get("life_events_applied", 0)) == 4, "result: defeat life events applied")
 	_check(int(defeat.get("goals_progressed", -1)) == 0, "result: defeat does not progress victory/rest/training goals")
 	var after_defeat_life: Dictionary = session.heroes[0].get("life", {})
 	_check(int((after_defeat_life.get("state", {}) as Dictionary).get("mood", 0)) == 61, "result: defeat changed mood")
@@ -167,7 +185,7 @@ func _test_reload_from_disk() -> void:
 	var second = GameSession.new(TEST_PATH)
 	second.load_or_create()
 	_check(second.floor_number == 2 and second.gold == 135, "reload: floor and gold restored")
-	_check(second.heroes.size() == 5 and _all_heroes_full(second.heroes), "reload: heroes restored")
+	_check(second.heroes.size() == 4 and _all_heroes_full(second.heroes), "reload: heroes restored")
 	_check(second.load_notice.is_empty(), "reload: no warning notice")
 	_check(second.save_manager.revision == 1, "reload: metadata revision loaded")
 	var reloaded_life: Dictionary = second.heroes[0].get("life", {})
@@ -210,7 +228,7 @@ func _test_party_initiatives() -> void:
 	]
 	var before := JSON.stringify(session.heroes)
 	var suggestions: Array[Dictionary] = session.suggest_party_initiatives(options)
-	_check(suggestions.size() == 5, "initiatives: one suggestion per hero")
+	_check(suggestions.size() == 4, "initiatives: one suggestion per hero")
 	_check(String(suggestions[0].get("hero_id", "")) == "h001", "initiatives: first hero id")
 	var first_initiative: Dictionary = suggestions[0].get("initiative", {})
 	_check(String(first_initiative.get("action_id", "")) == "opt_rest", "initiatives: exhausted hero chooses rest")
@@ -238,7 +256,7 @@ func _test_guild_simulation() -> void:
 	var before_rein := JSON.stringify(session.heroes[0]["life"])
 	var report: Dictionary = session.simulate_guild_cycle(1)
 	_check(bool(report.get("ok", false)), "guild: cycle report ok")
-	_check((report.get("events", []) as Array).size() == 5, "guild: event per hero")
+	_check((report.get("events", []) as Array).size() == 4, "guild: event per hero")
 	_check(session.guild_time == 1, "guild: session guild time advanced")
 	_check(JSON.stringify(session.heroes[0]["life"]) != before_rein, "guild: hero life changed by activity")
 	_check(String(lira["life"]["goals"][0]["id"]) == "goal_lira_horizons" and int(lira["life"]["goals"][0]["progress"]) == 20, "guild: explore activity progressed Lira goal")
@@ -410,7 +428,7 @@ func _test_guild_mira_training_and_fallback() -> void:
 	var fallback_report: Dictionary = fallback_session.simulate_guild_cycle(1)
 	_check(bool(fallback_report.get("ok", false)), "fallback: cycle works with built-in activities")
 	_check(fallback_session.guild_activities.size() == 5, "fallback: five built-in activities used")
-	_check((fallback_report.get("events", []) as Array).size() == 5, "fallback: event per hero")
+	_check((fallback_report.get("events", []) as Array).size() == 4, "fallback: event per hero")
 
 func _test_legacy_mira_goal_migration() -> void:
 	_cleanup()
@@ -453,7 +471,7 @@ func _test_guild_time_backup_recovery() -> void:
 func _test_legacy_neutral_life_migrated() -> void:
 	_cleanup()
 	var model = CharacterLifeModel.new()
-	var session = _legacy_session()
+	var session = _legacy_session_with_bran()
 	session.heroes[0]["life"] = model.default_life()
 	var unknown_hero: Dictionary = session.heroes[1].duplicate(true)
 	unknown_hero["id"] = "legacy_x"
@@ -466,7 +484,7 @@ func _test_legacy_neutral_life_migrated() -> void:
 	modified["state"]["mood"] = 30
 	modified["memories"] = [{"type": "victory", "participants": ["h005"], "game_time": 1, "valence": 20, "importance": 10, "context": "legacy_memory"}]
 	modified["relationships"] = {"h001": {"trust": 5, "respect": 0, "affection": 0, "rivalry": 0, "tension": 0, "gratitude": 0}}
-	session.heroes[4]["life"] = modified
+	session.heroes[3]["life"] = modified
 	_check(session.save_progress(), "legacy neutral: legacy-style save written")
 	var loaded = GameSession.new(TEST_PATH)
 	loaded.load_or_create()
@@ -478,7 +496,7 @@ func _test_legacy_neutral_life_migrated() -> void:
 	_check(rein_goals.size() == 1 and String((rein_goals[0] as Dictionary).get("id", "")) == "goal_rein_vanguard", "legacy neutral: content goal migrated")
 	var unknown_life: Dictionary = loaded.heroes[1]["life"]
 	_check(int((unknown_life["personality"]["traits"] as Dictionary).get("courage", -1)) == 50 and (unknown_life["goals"] as Array).is_empty(), "legacy neutral: unknown hero keeps neutral life")
-	var modified_life: Dictionary = loaded.heroes[4]["life"]
+	var modified_life: Dictionary = loaded.heroes[3]["life"]
 	_check(not String((modified_life["personality"] as Dictionary).get("bio", "")).is_empty(), "legacy neutral: modified hero gets content personality")
 	_check(int((modified_life["state"] as Dictionary).get("mood", -1)) == 30, "legacy neutral: saved state mood preserved")
 	_check(int((modified_life["state"] as Dictionary).get("fatigue", -1)) == 0, "legacy neutral: saved state fatigue preserved")
@@ -494,7 +512,7 @@ func _test_legacy_neutral_life_migrated() -> void:
 	var reloaded = GameSession.new(TEST_PATH)
 	reloaded.load_or_create()
 	_check(JSON.stringify(reloaded.heroes) == first_snapshot, "legacy neutral: migration idempotent")
-	_check(String((reloaded.heroes[4]["life"] as Dictionary)["goals"][0]["id"]) == "goal_bran_order", "legacy neutral: content goal for modified hero migrated")
+	_check(String((reloaded.heroes[3]["life"] as Dictionary)["goals"][0]["id"]) == "goal_bran_order", "legacy neutral: content goal for modified hero migrated")
 	_cleanup()
 	var edited = _legacy_session()
 	edited.heroes[0]["life"]["personality"]["traits"]["courage"] = 99
@@ -520,7 +538,7 @@ func _test_legacy_migration_content_failure() -> void:
 	var session = GameSession.new(TEST_PATH)
 	session.hero_content_loader = BrokenContentLoader.new()
 	session.load_or_create()
-	_check(session.heroes.size() == 5, "legacy failure: saved party still loads")
+	_check(session.heroes.size() == 4, "legacy failure: saved party still loads")
 	_check(int((session.heroes[0]["life"]["personality"]["traits"] as Dictionary).get("courage", -1)) == 50, "legacy failure: neutral life kept when content unavailable")
 	_check((session.heroes[0]["life"]["goals"] as Array).is_empty(), "legacy failure: neutral goals kept when content unavailable")
 	_check(session.save_progress(), "legacy failure: session still saves")
@@ -539,14 +557,14 @@ func _test_guild_activities_accessor() -> void:
 	_check(session.guild_activities.size() == 5, "guild accessor: cached on session")
 	_check(activities[0].has("type") and activities[0].has("label") and activities[0].has("id"), "guild accessor: entries usable as initiative options")
 	var suggestions: Array[Dictionary] = session.suggest_party_initiatives(activities)
-	_check(suggestions.size() == 5, "guild accessor: suggestions built from activities")
+	_check(suggestions.size() == 4, "guild accessor: suggestions built from party heroes")
 	var first: Dictionary = suggestions[0].get("initiative", {})
 	_check(not String(first.get("action_id", "")).is_empty() and not String(first.get("explanation", "")).is_empty(), "guild accessor: initiative has action and explanation")
 	_cleanup()
 
 func _test_commander_actions() -> void:
 	_cleanup()
-	var session = _legacy_session()
+	var session = _legacy_session_with_bran()
 	session.guild_time = 3
 	var rein: Dictionary = session.heroes[0]
 	var mood_before := int(rein["life"]["state"]["mood"])
@@ -572,7 +590,7 @@ func _test_commander_actions() -> void:
 	_check(int(rein["life"]["state"]["stress"]) == 22, "commander: reprimand increases stress")
 	_check((rein["life"]["memories"] as Array).size() == 2, "commander: reprimand adds memory")
 	_check(String((rein["life"]["memories"] as Array)[1].get("type", "")) == "injustice", "commander: reprimand memory type")
-	var bran: Dictionary = session.heroes[4]
+	var bran: Dictionary = session.heroes[3]
 	bran["life"]["state"]["fatigue"] = 50
 	bran["life"]["state"]["stress"] = 40
 	var rest: Dictionary = session.apply_commander_action("h005", "rest")
@@ -607,5 +625,5 @@ func _test_commander_actions() -> void:
 	reloaded.load_or_create()
 	_check(int(reloaded.heroes[0]["life"]["state"]["stress"]) == 22, "commander: state persisted")
 	_check((reloaded.heroes[0]["life"]["memories"] as Array).size() == 2, "commander: memories persisted")
-	_check(int((reloaded.heroes[4]["life"]["goals"] as Array)[0]["progress"]) == 25, "commander: goal progress persisted")
+	_check(int((reloaded.heroes[3]["life"]["goals"] as Array)[0]["progress"]) == 25, "commander: goal progress persisted")
 	_cleanup()

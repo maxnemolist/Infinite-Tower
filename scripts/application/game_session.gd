@@ -461,6 +461,7 @@ func load_or_create(upgrade_legacy_pre_v2: bool = false) -> void:
 	for reserve_entry in (loaded.get("reserve", []) as Array):
 		if typeof(reserve_entry) == TYPE_DICTIONARY:
 			reserve.append(reserve_entry)
+	_normalize_party_limit()
 	var loaded_gacha: Variant = loaded.get("gacha_state", null)
 	if typeof(loaded_gacha) == TYPE_DICTIONARY:
 		gacha_state = loaded_gacha
@@ -539,6 +540,16 @@ func save_progress() -> bool:
 ## Детерминированный seed следующего боя (world_seed + этаж + день гильдии).
 func derive_battle_seed() -> int:
 	return SeedPolicy.battle_seed_for(world_seed, floor_number, guild_time)
+
+## Этап N2: инвариант «в отряде не больше MAX_PARTY_SIZE героев». SaveManager
+## уже переносит «лишних» героев старых 5-геройных сейвов в резерв при
+## валидации; эта страховка нужна для сессий, собранных в обход загрузки
+## (тесты/фикстуры): герой не теряется, а встаёт в конец резерва.
+func _normalize_party_limit() -> void:
+	while heroes.size() > SaveManager.MAX_PARTY_SIZE:
+		var extra: Dictionary = heroes[heroes.size() - 1]
+		heroes.remove_at(heroes.size() - 1)
+		reserve.append(extra)
 
 # --- Одиночный старт и сольные этажи ---------------------------------------
 

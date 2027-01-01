@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 
 const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
 const ContentRegistry = preload("res://scripts/infrastructure/content/content_registry.gd")
@@ -133,7 +133,8 @@ func _test_v2_reference_equivalence() -> void:
 	}), "reference: legacy save written")
 	var session = GameSession.new(TEST_PATH)
 	session.load_or_create()
-	_check(session.heroes.size() == 5 and session.floor_number == 3 and session.guild_time == 2, "reference: legacy session loaded")
+	# Этап N2: лимит отряда 4 — 5-й герой старого набора переносится в резерв.
+	_check(session.heroes.size() == 4 and session.reserve.size() == 1 and session.floor_number == 3 and session.guild_time == 2, "reference: legacy session loaded (4 party + 1 reserve)")
 	session.missions_state = {"progress": {"mission_first_victory": 2, "mission_unknown": 1}, "claimed": {"mission_first_victory": true, "mission_unknown": true}}
 	session.hub_state = {"visited": {"hub_tavern": true, "hub_missing": true}, "last_location": "hub_tavern"}
 	session.gacha_state = {"total_pulls": 3, "banners": {"banner_tower_call": {"pulls_since_sr_plus": 2, "pulls_since_ssr": 1}}, "duplicates": {"h001": 1}}
@@ -177,7 +178,19 @@ func _test_v2_reference_equivalence() -> void:
 	var legacy_subset := {}
 	for legacy_key in expected_keys.slice(0, 12):
 		legacy_subset[legacy_key] = repo.captured.get(legacy_key)
-	_check(_canonical(legacy_subset) == _canonical(reference), "reference: 12 v2 fields match pre-refactor v2 fixture")
+	# Этап N2: v2-фикстура содержит 5 героев в отряде; после загрузки с лимитом 4
+	# 5-й герой переносится в резерв — сравниваем с эквивалентным ожиданием.
+	var expected_reference: Dictionary = (reference as Dictionary).duplicate(true)
+	var ref_heroes: Array = expected_reference.get("heroes", []) as Array
+	if ref_heroes.size() > 4:
+		var moved: Array = []
+		while ref_heroes.size() > 4:
+			moved.append(ref_heroes.pop_back())
+		var expected_reserve: Array = expected_reference.get("reserve", []) as Array
+		for index in range(moved.size() - 1, -1, -1):
+			expected_reserve.append(moved[index])
+		expected_reference["reserve"] = expected_reserve
+	_check(_canonical(legacy_subset) == _canonical(expected_reference), "reference: 12 v2 fields match pre-refactor v2 fixture (5th hero moved to reserve)")
 	_check(String(repo.captured.get("content_version", "")) == session.current_content_version() and not String(repo.captured.get("content_version", "")).is_empty(), "reference: v3 content_version from registry")
 	_check(int(repo.captured.get("world_seed", 0)) == session.world_seed and int(repo.captured.get("world_seed", 0)) > 0, "reference: v3 world_seed stored")
 	_check(_canonical(repo.captured.get("exploration", {})) == _canonical(SaveMigrations.default_exploration_state()), "reference: v3 exploration defaults")

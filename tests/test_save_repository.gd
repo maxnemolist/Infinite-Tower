@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 
 const GameSession = preload("res://scripts/application/game_session.gd")
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
@@ -168,7 +168,8 @@ func _test_game_session_with_in_memory_repository() -> void:
 	}
 	var legacy = GameSession.new(TEST_PATH, legacy_repository)
 	legacy.load_or_create()
-	_check(legacy.heroes.size() == 5, "in-memory legacy: five content heroes loaded")
+	# Этап N2: лимит отряда 4 — старый 5-геройный снимок даёт 4 + h005 в резерве.
+	_check(legacy.heroes.size() == 4 and legacy.reserve.size() == 1, "in-memory legacy: five content heroes loaded (4 party + 1 reserve)")
 	_check(not legacy.solo_start and legacy.starter_seed == 0, "in-memory legacy: not a solo start")
 	_check(int(legacy.floor_number) == 2 and int(legacy.gold) == 130, "in-memory legacy: progress restored")
 	_check(not legacy.is_guild_locked(), "in-memory legacy: guild never locked")

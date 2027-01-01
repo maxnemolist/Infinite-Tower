@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 
 const GameSession = preload("res://scripts/application/game_session.gd")
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
@@ -102,10 +102,12 @@ func _content_with(banner: Dictionary, extra_heroes: Dictionary = {}) -> Diction
 # призыв доступен на любом этаже. Новая игра (solo start) создаёт одного
 # сгенерированного героя и блокирует призыв до этажа 6.
 func _apply_legacy_party(session: GameSession) -> void:
+	# Этап N2: активный отряд — 4 героя (лимит 5→4); пятый герой старого
+	# фикстура-отряда не добавляется в сессию (легаси-сейв проверяется отдельно).
 	var party: Array[Dictionary] = HeroContentLoader.new().load_starting_party()
 	session.heroes.clear()
-	for hero in party:
-		session.heroes.append(hero.duplicate(true))
+	for index in range(mini(party.size(), SaveManagerScript.MAX_PARTY_SIZE)):
+		session.heroes.append(party[index].duplicate(true))
 	session.reserve.clear()
 	session.solo_start = false
 	session.starter_seed = 0
@@ -191,8 +193,9 @@ func _test_session_defaults_and_real_content() -> void:
 	_check(legacy_manager.save_game({"heroes": starting_party, "reserve": [], "floor": 1, "gold": 100}), "defaults: legacy save written")
 	var legacy = GameSession.new(TEST_PATH)
 	legacy.load_or_create()
-	_check(legacy.heroes.size() == 5 and not legacy.solo_start and not legacy.is_guild_locked(), "defaults: legacy save keeps five unlocked heroes")
-	_check(String(legacy.heroes[0].get("id", "")) == "h001" and String(legacy.heroes[4].get("id", "")) == "h005", "defaults: legacy party ids")
+	# Этап N2: лимит отряда 4 — старый 5-геройный сейв сохраняет всех (4 в отряде + h005 в резерве).
+	_check(legacy.heroes.size() == 4 and legacy.reserve.size() == 1 and not legacy.solo_start and not legacy.is_guild_locked(), "defaults: legacy save keeps five unlocked heroes (4 party + 1 reserve)")
+	_check(String(legacy.heroes[0].get("id", "")) == "h001" and String(legacy.heroes[3].get("id", "")) == "h004" and String(legacy.reserve[0].get("id", "")) == "h005", "defaults: legacy party ids")
 	_check(legacy.starter_seed == 0 and legacy.floor_number == 1 and legacy.gold == 100, "defaults: legacy save fields")
 
 func _test_save_roundtrip_and_legacy_compat() -> void:
@@ -386,7 +389,7 @@ func _test_summon_failures_and_insufficient_gold() -> void:
 	var before_state := JSON.stringify(session.gacha_state)
 	var failed: Dictionary = session.summon_heroes("", false, 1)
 	_check(not bool(failed.get("ok", true)) and String(failed.get("reason", "")) == "not_enough_gold", "failure: insufficient gold reason")
-	_check(session.gold == 5 and session.reserve.is_empty() and session.heroes.size() == 5, "failure: state unchanged on insufficient gold")
+	_check(session.gold == 5 and session.reserve.is_empty() and session.heroes.size() == 4, "failure: state unchanged on insufficient gold")
 	_check(JSON.stringify(session.gacha_state) == before_state, "failure: gacha state unchanged on insufficient gold")
 	_check((failed.get("results", []) as Array).is_empty() and int(failed.get("count", -1)) == 1 and int(failed.get("total_cost", -1)) == 10, "failure: failure payload shape")
 	session.gold = 100
@@ -411,7 +414,7 @@ func _test_summon_new_hero_and_duplicate() -> void:
 	_check(int(first.get("new_hero_count", 0)) == 1 and int(first.get("duplicate_count", 0)) == 0, "single: first pull is new")
 	_check(int(first.get("duplicate_gold_total", 0)) == 0, "single: no duplicate gold")
 	_check(session.gold == 90 and session.reserve.size() == 1, "single: gold deducted and hero added to reserve")
-	_check(session.heroes.size() == 5, "single: party stays at five")
+	_check(session.heroes.size() == 4, "single: party stays at four (limit 4)")
 	var results: Array = first.get("results", [])
 	_check(results.size() == 1, "single: one result entry")
 	if results.size() == 1:
@@ -456,11 +459,11 @@ func _test_summon_new_hero_joins_open_party_slot() -> void:
 	_cleanup()
 	var banner := _make_banner()
 	var session = _new_session(_content_with(banner))
-	session.heroes.remove_at(4)
+	session.heroes.remove_at(3)
 	session.gold = 50
 	var pull: Dictionary = session.summon_heroes("", false, 9)
 	_check(bool(pull.get("ok", false)), "open slot: pull ok")
-	_check(session.heroes.size() == 5 and String(session.heroes[4].get("id", "")) == "g101", "open slot: hero added to party")
+	_check(session.heroes.size() == 4 and String(session.heroes[3].get("id", "")) == "g101", "open slot: hero added to party")
 	_check(session.reserve.is_empty(), "open slot: reserve stays empty")
 	var entry: Dictionary = (pull.get("results", []) as Array)[0]
 	_check(String(entry.get("storage", "")) == "party", "open slot: storage party reported")

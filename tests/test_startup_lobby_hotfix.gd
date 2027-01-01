@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 
 ## Этап 52 (hotfix V2, «V2: запуск сразу в пространственное лобби, апгрейд
 ## старых сейвов на Магнуса, визуал Магнуса везде, исправление ввода/кнопок
@@ -156,7 +156,7 @@ func _write_legacy_v2_save(path: String, gold: int = 355, floor_number: int = 6)
 	}
 	_write_text(path, JSON.stringify(payload, "\t"))
 
-func _spawn(viewport_size: Vector2i, save_path: String, use_startup: bool = true, use_upgrade: bool = true, seed_value: int = 0) -> Dictionary:
+func _spawn(viewport_size: Vector2i, save_path: String, use_startup: bool = true, use_upgrade: bool = true, seed_value: int = 0, force_manual: bool = false) -> Dictionary:
 	_remove_file(save_path)
 	_remove_file(save_path + ".bak")
 	var viewport := SubViewport.new()
@@ -169,6 +169,9 @@ func _spawn(viewport_size: Vector2i, save_path: String, use_startup: bool = true
 	game.save_manager.save_path = save_path
 	game.start_in_lobby = use_startup
 	game.upgrade_legacy_save_on_start = use_upgrade
+	# Этап N2: ручное управление хабом сохранено debug-флагом force_manual_world
+	# (старые legacy-проверки джойстика/действия); обычная игра — автономный хаб.
+	game.force_manual_world = force_manual
 	if seed_value != 0:
 		game.session.new_game_seed = seed_value
 	viewport.add_child(game)
@@ -464,7 +467,9 @@ func _test_audit_followups() -> void:
 	pool_session.content_registry.configure(pool_missing_root, {})
 	pool_session.load_or_create(true)
 	_check(not pool_session.legacy_upgrade_performed, "H-1: starter pool unavailable -> upgrade skipped")
-	_check(pool_session.heroes.size() == 5 and _hero_id(pool_session.heroes[0]) == "h001" and pool_session.gold == 355, "H-1: legacy game kept unchanged when starter pool unavailable")
+	# Этап N2: лимит отряда 4 — старый 5-геройный сейв сохраняет всех героев
+	# (4 в отряде + 1 в резерве), данные не теряются.
+	_check(pool_session.heroes.size() == 4 and pool_session.reserve.size() == 1 and _hero_id(pool_session.heroes[0]) == "h001" and pool_session.gold == 355, "H-1: legacy game kept unchanged when starter pool unavailable (5 heroes: 4 party + 1 reserve)")
 	_check(_archive_files(pool_path).is_empty(), "H-1: no archive when starter pool unavailable")
 	pool_session.content_registry.configure("res://content", {})
 	_remove_tree(pool_missing_root)
@@ -638,7 +643,7 @@ func _test_legacy_v2_upgrade_session_policy() -> void:
 	legacy_restore.close()
 	var plain = GameSession.new(SESSION_LEGACY)
 	plain.load_or_create()
-	_check(_hero_id(plain.heroes[0]) == "h001" and plain.heroes.size() == 5, "upgrade: load_or_create(false) keeps legacy read compatibility")
+	_check(_hero_id(plain.heroes[0]) == "h001" and plain.heroes.size() == 4 and plain.reserve.size() == 1, "upgrade: load_or_create(false) keeps legacy read compatibility (5 heroes: 4 party + 1 reserve)")
 	_check(plain.gold == 355 and plain.floor_number == 6, "upgrade: load_or_create(false) keeps old progress")
 	_remove_file(SESSION_LEGACY)
 	_remove_archives(SESSION_LEGACY)
@@ -718,7 +723,7 @@ func _test_archive_failure_keeps_original() -> void:
 	var session = GameSession.new("", faulty)
 	session.load_or_create(true)
 	_check(not session.legacy_upgrade_performed, "archive failure: upgrade not performed")
-	_check(session.heroes.size() == 5 and _hero_id(session.heroes[0]) == "h001", "archive failure: legacy roster loaded unchanged")
+	_check(session.heroes.size() == 4 and session.reserve.size() == 1 and _hero_id(session.heroes[0]) == "h001" and _hero_id(session.reserve[0]) == "h005", "archive failure: legacy roster loaded unchanged (5 heroes: 4 party + 1 reserve)")
 	_check(session.gold == 355 and session.floor_number == 6, "archive failure: legacy progress intact")
 	_check(session.legacy_upgrade_archive_path.is_empty(), "archive failure: no archive path reported")
 	_check(session.legacy_upgrade_notice.contains("Не удалось сохранить архив"), "archive failure: warning notice (%s)" % session.legacy_upgrade_notice)
@@ -838,10 +843,10 @@ func _test_legacy_visuals_fallback_parity() -> void:
 	var hero_id := _hero_id(first_hero)
 	var hero_class := String(first_hero.get("class", ""))
 	var hero_rarity := String(first_hero.get("rarity", ""))
-	_check(hero_id == "h001" and game.heroes.size() == 5, "legacy visual: legacy save loaded unchanged (%s)" % hero_id)
+	_check(hero_id == "h001" and game.heroes.size() == 4 and game.session.reserve.size() == 1, "legacy visual: legacy save loaded unchanged (4 party + 1 reserve = 5 heroes) (%s)" % hero_id)
 	var arena = view.battle_arena
 	var expected_battle: Texture2D = assets.battle_hero_texture(hero_id, hero_class, hero_rarity)
-	_check(arena != null and arena._heroes.size() == 5 and is_same(arena._heroes[0].get("sprite", null), expected_battle), "legacy visual: arena keeps procedural battle sprite fallback")
+	_check(arena != null and arena._heroes.size() == 4 and is_same(arena._heroes[0].get("sprite", null), expected_battle), "legacy visual: arena keeps procedural battle sprite fallback")
 	var expected_icon: Texture2D = assets.hero_texture(hero_id, hero_class, hero_rarity)
 	var card: Button = game.hero_container.get_child(0) as Button
 	_check(card != null and is_same(card.icon, expected_icon), "legacy visual: card icon keeps legacy portrait fallback")
@@ -857,7 +862,8 @@ func _test_legacy_visuals_fallback_parity() -> void:
 func _test_lobby_panel_real_clicks_over_world() -> void:
 	for size in [Vector2i(1280, 720), Vector2i(800, 450)]:
 		var label := "wide" if size.x >= 1280 else "compact"
-		var spawned: Dictionary = await _spawn(size, INPUT_SAVE, true, true, 424242)
+		# Этап N2: legacy-панель поверх ручного (debug) мира — force_manual_world.
+		var spawned: Dictionary = await _spawn(size, INPUT_SAVE, true, true, 424242, true)
 		var viewport: SubViewport = spawned["viewport"]
 		var game = spawned["game"]
 		var view = game.view
@@ -924,7 +930,8 @@ func _test_lobby_panel_real_clicks_over_world() -> void:
 # --- 11) Touch-управление мира (джойстик + действие, multi-touch, пауза) -----------
 
 func _test_touch_controls_real_touch_over_world() -> void:
-	var spawned: Dictionary = await _spawn(Vector2i(800, 450), INPUT_SAVE, true, true, 424242)
+	# Этап N2: ручной джойстик/действие в хабе — только по debug-флагу.
+	var spawned: Dictionary = await _spawn(Vector2i(800, 450), INPUT_SAVE, true, true, 424242, true)
 	var viewport: SubViewport = spawned["viewport"]
 	var game = spawned["game"]
 	var view = game.view

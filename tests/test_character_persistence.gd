@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 
 const CharacterLifeService = preload("res://scripts/domain/character/character_life_service.gd")
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
@@ -90,8 +90,9 @@ func _test_content_hero_life_roundtrip() -> void:
 	_check(int(loaded.get("schema_version", 0)) == 3, "roundtrip: schema_version 3")
 	_check(String((loaded.get("exploration", {}) as Dictionary).get("location_ref", "")) == "floors/camp_foothold", "roundtrip: exploration section default present")
 	var loaded_heroes: Array = loaded.get("heroes", [])
-	_check(loaded_heroes.size() == 5, "roundtrip: hero count preserved")
-	if loaded_heroes.size() == 5:
+	# Этап N2: лимит отряда 4 — старый 5-геройный сейв сохраняет 4 в отряде + h005 в резерве.
+	_check(loaded_heroes.size() == 4 and (loaded.get("reserve", []) as Array).size() == 1, "roundtrip: hero count preserved (4 party + 1 reserve)")
+	if loaded_heroes.size() == 4:
 		var loaded_hero: Dictionary = loaded_heroes[0]
 		var life: Dictionary = loaded_hero.get("life", {})
 		_check(not life.is_empty(), "roundtrip: life preserved")

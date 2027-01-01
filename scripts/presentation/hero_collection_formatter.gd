@@ -1,4 +1,4 @@
-extends RefCounted
+﻿extends RefCounted
 
 ## Форматтер коллекции героев и смены состава отряда (presentation, TD-45):
 ## сводка панели коллекции, строки журнала о переводе героя и подписи причин
@@ -12,9 +12,9 @@ const FAILURE_LABELS := {
 	"invalid_hero_id": "не указан герой",
 	"reserve_hero_not_found": "герой не найден в резерве",
 	"party_hero_not_found": "герой не найден в отряде",
-	"party_full": "отряд заполнен (не больше 5 героев)",
+	"party_full": "отряд заполнен (не больше 4 героев)",
 	"party_too_small": "в отряде должен остаться хотя бы один герой",
-	"reserve_full": "резерв заполнен (не больше 20 героев)",
+	"reserve_full": "резерв заполнен (не больше 21 героя)",
 	"hero_already_in_party": "герой уже в отряде",
 	"hero_already_in_reserve": "герой уже в резерве",
 	"duplicate_hero_id": "обнаружены дублирующиеся id героев",
@@ -24,7 +24,9 @@ const FAILURE_LABELS := {
 
 # Сводка коллекции: `В отряде: P / L   •   В резерве: R / L   •   Всего героев: N`.
 # Пустая коллекция — отдельное сообщение.
-func format_panel(entries: Array, party_limit: int = 5, reserve_limit: int = 20) -> String:
+# Этап N2: лимиты по умолчанию — 4 активных героя и 21 резерв (5-геройный
+# старый сейв переносит 5-го героя в резерв; см. SaveManager.MAX_PARTY_SIZE).
+func format_panel(entries: Array, party_limit: int = 4, reserve_limit: int = 21) -> String:
 	var party_count := 0
 	var reserve_count := 0
 	for raw_entry in entries:

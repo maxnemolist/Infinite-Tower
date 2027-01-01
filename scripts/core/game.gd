@@ -1,4 +1,4 @@
-extends Control
+﻿extends Control
 
 const Battle = preload("res://scripts/combat/battle_manager.gd")
 const EncounterContracts = preload("res://scripts/domain/combat/encounter_contracts.gd")
@@ -73,6 +73,12 @@ var _world_battle: Dictionary = {}
 var _world_battle_pending_return := false
 var _world_battle_events: Array = []
 var _last_world_encounter_outcome: Dictionary = {}
+# Этап N2: UX-каркас хаба (HubShell) — обратная связь экранов «Отряд»/«Приключение»/«Гильдия».
+var _hub_shell_message := ""
+var _hub_shell_message_is_error := false
+var _adventure_message := ""
+var _guild_message := ""
+var _catalog_names_cache: Dictionary = {}
 
 var save_manager: SaveManager:
 	get:
@@ -237,6 +243,20 @@ func _notification(what: int) -> void:
 	_on_save()
 
 func _unhandled_input(event: InputEvent) -> void:
+	# Этап N2: открытый экран UX-каркаса хаба («Герой»/«Отряд»/«Приключение»/
+	# «Гильдия»/«Призыв») закрывается Назад/Esc в хаб; ввод миру не уходит.
+	if view != null and view.is_world_visible() and view.hub_shell != null and view.hub_shell.is_shell_visible() and view.hub_shell.has_open_screen():
+		if event is InputEventKey and event.pressed and not (event as InputEventKey).echo:
+			var shell_keycode := (event as InputEventKey).physical_keycode
+			if shell_keycode == KEY_NONE:
+				shell_keycode = (event as InputEventKey).keycode
+			if shell_keycode == KEY_ESCAPE or shell_keycode == KEY_BACKSPACE:
+				_on_hub_shell_back()
+				if is_inside_tree():
+					get_viewport().set_input_as_handled()
+				return
+		if event is InputEventKey:
+			return
 	# Пока открыт мир, ввод идёт в world-контроллер (меню-клавиши не срабатывают).
 	if view != null and view.is_world_visible():
 		# Этап 7a: панель точки хаба поверх мира (мир на паузе) — Esc закрывает панель.
@@ -271,6 +291,15 @@ func _build_ui() -> void:
 		view.world_screen.encounter_requested.connect(_on_world_encounter_requested)
 		view.world_screen.hub_location_requested.connect(_on_world_hub_location_requested)
 		view.world_screen.withdraw_requested.connect(_on_world_withdraw_requested)
+	# Этап N2: сигналы UX-каркаса хаба (навигация/экраны/Party Settings/карта).
+	# Сигналы объявлены в GameView; у HubShell они форвардятся через view.
+	view.hub_shell_nav_requested.connect(_on_hub_shell_nav)
+	view.hub_shell_back_requested.connect(_on_hub_shell_back)
+	view.hub_shell_party_action_requested.connect(_on_hub_shell_party_action)
+	view.hub_shell_hero_selected.connect(_on_hub_shell_hero_selected)
+	view.hub_shell_adventure_launch_requested.connect(_on_hub_shell_adventure_launch)
+	view.hub_shell_guild_action_requested.connect(_on_hub_shell_guild_action)
+	view.hub_shell_summons_legacy_requested.connect(_on_hub_shell_summons_legacy)
 	view.set_gacha_category(gacha_category)
 	# Подписи кнопок призыва/наград зависят от загруженного контента.
 	view.summon_button.text = _summon_button_caption(false)
@@ -356,6 +385,20 @@ func _on_command_requested(command: String, _payload: Dictionary = {}) -> void:
 		InputAdapter.CMD_SAVE:
 			_release_arena_result_hold()
 			_on_save()
+		InputAdapter.CMD_SHELL_HERO, InputAdapter.CMD_SHELL_ADVENTURE, InputAdapter.CMD_SHELL_GUILD, InputAdapter.CMD_SHELL_SUMMONS:
+			var shell_map := {
+				InputAdapter.CMD_SHELL_HERO: "hero",
+				InputAdapter.CMD_SHELL_ADVENTURE: "adventure",
+				InputAdapter.CMD_SHELL_GUILD: "guild",
+				InputAdapter.CMD_SHELL_SUMMONS: "summons"
+			}
+			_on_hub_shell_nav(String(shell_map.get(command, "")))
+		InputAdapter.CMD_SHELL_PARTY:
+			_on_hub_shell_nav("party")
+		InputAdapter.CMD_SHELL_MENU:
+			_on_hub_shell_nav("menu")
+		InputAdapter.CMD_SHELL_BACK:
+			_on_hub_shell_back()
 
 func _refresh_ui() -> void:
 	if view == null:
@@ -382,6 +425,7 @@ func _refresh_ui() -> void:
 	if view.is_hub_visible():
 		_refresh_hub()
 	_refresh_world_hub_actors()
+	_refresh_hub_shell()
 
 # View-модели авторских героев для UI (этап H1): identity-ассеты и манифест
 # анимаций. Пути ресурсов разрешает infrastructure-загрузчик; UI получает
@@ -681,6 +725,7 @@ func _open_hub_panel(location_id: String) -> void:
 	view.clear_hub_log()
 	view.clear_hub_bubbles()
 	view.set_hub_visible(true)
+	_refresh_hub_shell()
 	var wanted := location_id.strip_edges()
 	if wanted.is_empty():
 		wanted = _hub_default_location()
@@ -690,7 +735,13 @@ func _open_hub_panel(location_id: String) -> void:
 		_refresh_hub()
 
 func _close_hub() -> void:
-	if view == null or not view.is_hub_visible():
+	if view == null:
+		return
+	if not view.is_hub_visible():
+		# Этап N2: «Назад»/Esc из старого меню (когда мир закрыт и показана
+		# legacy-панель) возвращает в пространственный хаб с новым каркасом.
+		if start_in_lobby and not view.is_world_visible() and not battle_running and not _world_battle_engaged():
+			_open_spatial_hub()
 		return
 	view.clear_hub_bubbles()
 	view.set_hub_visible(false)
@@ -718,6 +769,7 @@ func _on_world_hub_location_requested(location_id: String, _context: Dictionary 
 		_select_hub_location(normalized, true)
 		return
 	_open_hub_panel(normalized)
+
 
 ## Этап 7a: актёры пространственного хаба для мира (расписание из get_hub_view).
 ## Ведущий герой (тот, кем управляет игрок в мире) не дублируется как актёр;
@@ -1209,15 +1261,15 @@ func _on_battle_finished(victory: bool) -> void:
 	if view != null:
 		view.show_arena_result(victory, cleared_floor)
 
-func _on_guild_day() -> void:
+func _on_guild_day() -> Dictionary:
 	if battle_running:
-		return
+		return {"ok": false, "reason": "battle_running"}
 	_release_arena_result_hold()
 	var report: Dictionary = session.simulate_guild_cycle(1)
 	if not bool(report.get("ok", false)):
 		_append_log("[color=#ff9d9d]Не удалось прожить день в гильдии: %s[/color]" % _guild_failure_label(String(report.get("reason", ""))))
 		_refresh_ui()
-		return
+		return {"ok": false, "reason": String(report.get("reason", ""))}
 	_append_log("[color=#7ed8e8]День гильдии %d[/color]" % session.guild_time)
 	# Обыватели и ремесленники: сводка дневной работы и реплики жителей.
 	var workshops_report: Variant = report.get("workshops", null)
@@ -1277,6 +1329,7 @@ func _on_guild_day() -> void:
 				world_day_events.append(raw_event)
 		if not world_day_events.is_empty() and not view.is_hub_visible():
 			view.world_screen.show_hub_day_bubbles(world_day_events)
+	return {"ok": true, "reason": "", "report": report}
 
 # Баннер выбранной категории призыва («hero»/«civilian») из контента призыва.
 func _banner_for_category(category: String) -> Dictionary:
@@ -1768,10 +1821,12 @@ func _open_world_floor(floor_id: String, spawn_id: String, service_override: Var
 		var raw_hero_life: Variant = (session.heroes[0] as Dictionary).get("life", {})
 		if typeof(raw_hero_life) == TYPE_DICTIONARY:
 			hero_life = raw_hero_life
-	# Этап N1: режим мира. observer (автономная экспедиция/наблюдатель) — по
-	# умолчанию для этажей Башни; camp_foothold в N1 — manual (хаб до N2);
-	# force_manual_world — debug/legacy для старых тестов и отладки.
-	var control_mode := "manual" if (floor_id == "camp_foothold" or force_manual_world) else "observer"
+	# Этап N2: автономный хаб — camp_foothold тоже открывается observer-режимом
+	# (жизнь гильдии без ручного управления: точки открываются маркерами/меню;
+	# ИИ-экспедиция в хабе не запускается — см. WorldScreen._process_observer).
+	# force_manual_world — debug/legacy-флаг ручного управления (старые тесты/отладка);
+	# в обычной игре выключен.
+	var control_mode := "manual" if force_manual_world else "observer"
 	var context := {
 		"model": model,
 		"input_adapter": input_adapter,
@@ -1806,6 +1861,7 @@ func _open_world_floor(floor_id: String, spawn_id: String, service_override: Var
 		if screen_stack.current_id() == "":
 			screen_stack.push("main", {}, view.main_screen_node())
 		screen_stack.push("world", {"world_id": floor_id}, view.world_screen)
+	_refresh_hub_shell()
 	return true
 
 ## Переход между этажами (Врата лагеря -> floor_001, выход из Входного зала -> лагерь
@@ -2167,6 +2223,8 @@ func complete_world_encounter(encounter_ref: String) -> Dictionary:
 func _close_world() -> void:
 	if view == null or not view.is_world_visible():
 		return
+	if view.hub_shell != null:
+		view.hub_shell.close_screen()
 	_sync_world_state()
 	if view.is_hub_visible():
 		view.clear_hub_bubbles()
@@ -2179,6 +2237,438 @@ func _close_world() -> void:
 	if screen_stack.is_empty():
 		screen_stack.push("main", {}, view.main_screen_node())
 	_refresh_ui()
+
+# --- Этап N2: UX-каркас хаба (HubShell) -------------------------------------------
+
+## Показывать ли UX-каркас: только в автономном хабе camp_foothold (observer,
+## не debug-manual), когда открыт экран мира и не открыта панель точки/бой.
+func _should_show_hub_shell() -> bool:
+	if view == null or view.hub_shell == null or view.world_screen == null:
+		return false
+	if not view.is_world_visible():
+		return false
+	if _world_floor_id != "camp_foothold":
+		return false
+	if force_manual_world or view.world_screen.control_mode == "manual":
+		return false
+	if view.is_hub_visible() or _world_battle_engaged():
+		return false
+	if screen_stack.current_id() != "world":
+		return false
+	return true
+
+## Синхронизирует видимость и данные UX-каркаса с текущим состоянием игры.
+func _refresh_hub_shell() -> void:
+	if view == null or view.hub_shell == null:
+		return
+	var shell = view.hub_shell
+	var show := _should_show_hub_shell()
+	if view.world_screen != null:
+		view.world_screen.set_hub_shell_chrome(show)
+	if not show:
+		if shell.is_shell_visible() or shell.has_open_screen():
+			shell.set_shell_visible(false)
+		return
+	if not shell.is_shell_visible():
+		shell.set_shell_visible(true)
+	shell.set_status({
+		"gold": gold,
+		"floor": floor_number,
+		"day": session.guild_time,
+		"solo": session.is_solo_phase(),
+		"guild_locked": session.is_guild_locked()
+	})
+	_refresh_hub_shell_data()
+
+func _refresh_hub_shell_data() -> void:
+	if view == null or view.hub_shell == null:
+		return
+	var shell = view.hub_shell
+	shell.set_party_view(_build_party_view())
+	shell.set_hero_view(_build_hero_shell_view())
+	shell.set_adventure_view(_build_adventure_view())
+	shell.set_guild_view(_build_guild_shell_view())
+	shell.set_summons_view({
+		"guild_locked": session.is_guild_locked(),
+		"lock_hint": session.guild_lock_hint()
+	})
+
+func _hero_record_by_id(hero_id: String) -> Dictionary:
+	var normalized := hero_id.strip_edges()
+	if normalized.is_empty():
+		return {}
+	for hero in heroes:
+		if _hero_id(hero) == normalized:
+			return hero
+	for hero in session.reserve:
+		if _hero_id(hero) == normalized:
+			return hero
+	return {}
+
+func _catalog_entry_name(catalog_name: String, entry_id: String) -> String:
+	var normalized := entry_id.strip_edges()
+	if normalized.is_empty():
+		return ""
+	var cache_key := "%s:%s" % [catalog_name, normalized]
+	if _catalog_names_cache.has(cache_key):
+		return String(_catalog_names_cache[cache_key])
+	var display_name := normalized
+	var catalogs: Dictionary = session.get_rpg_catalogs()
+	var raw: Variant = catalogs.get(catalog_name, null)
+	if typeof(raw) == TYPE_ARRAY:
+		for item in (raw as Array):
+			if typeof(item) != TYPE_DICTIONARY:
+				continue
+			var entry: Dictionary = item
+			if String(entry.get("id", "")).strip_edges() != normalized:
+				continue
+			var entry_name := String(entry.get("name", "")).strip_edges()
+			if not entry_name.is_empty():
+				display_name = entry_name
+			break
+	_catalog_names_cache[cache_key] = display_name
+	return display_name
+
+func _enrich_collection_entry(entry: Dictionary) -> Dictionary:
+	var enriched: Dictionary = entry.duplicate(true)
+	var hero_id := String(enriched.get("hero_id", "")).strip_edges()
+	var hero_class := String(enriched.get("class", "")).strip_edges()
+	var rarity := String(enriched.get("rarity", "")).strip_edges()
+	var hero := _hero_record_by_id(hero_id)
+	enriched["title"] = String(hero.get("title", "")).strip_edges()
+	enriched["stars"] = int(hero.get("stars", 0))
+	enriched["roles"] = hero.get("roles", [])
+	enriched["class_caption"] = _catalog_entry_name("classes", hero_class)
+	enriched["portrait"] = view.hero_portrait_texture(hero_id, hero_class, rarity) if view != null else null
+	return enriched
+
+func _roles_caption(raw_roles: Variant) -> String:
+	var labels: Array[String] = []
+	if typeof(raw_roles) == TYPE_ARRAY:
+		for raw_role in (raw_roles as Array):
+			var role_key := String(raw_role).strip_edges()
+			if role_key.is_empty():
+				continue
+			var caption := role_key
+			match role_key:
+				"tank":
+					caption = "Танк"
+				"support":
+					caption = "Поддержка"
+				"dps":
+					caption = "Урон"
+				"healer":
+					caption = "Лекарь"
+			if not labels.has(caption):
+				labels.append(caption)
+	return " / ".join(labels)
+
+func _build_party_view() -> Dictionary:
+	var party: Array = []
+	var reserve: Array = []
+	for entry in session.get_collection_view():
+		var enriched := _enrich_collection_entry(entry)
+		if bool(entry.get("in_party", false)):
+			party.append(enriched)
+		else:
+			reserve.append(enriched)
+	return {
+		"party": party,
+		"reserve": reserve,
+		"party_max": SaveManager.MAX_PARTY_SIZE,
+		"reserve_max": SaveManager.MAX_RESERVE_SIZE,
+		"selected_hero_id": selected_hero_id,
+		"guild_locked": session.is_guild_locked(),
+		"reserve_full": session.reserve.size() >= SaveManager.MAX_RESERVE_SIZE,
+		"message": _hub_shell_message,
+		"message_is_error": _hub_shell_message_is_error
+	}
+
+func _hero_detail_text(hero: Dictionary) -> String:
+	if hero.is_empty():
+		return "Нет героев."
+	var context := {"heroes": heroes}
+	var initiative := _selected_hero_initiative()
+	if not initiative.is_empty():
+		context["initiative"] = initiative
+	var life_detail := _format_hero_life(hero, context)
+	var rpg_detail := rpg_profile_formatter.format(hero, session.get_rpg_catalogs())
+	return "%s\n\n%s" % [life_detail, rpg_detail]
+
+func _build_hero_shell_view() -> Dictionary:
+	var entries: Array = []
+	var selected: Dictionary = {}
+	for entry in session.get_collection_view():
+		var enriched := _enrich_collection_entry(entry)
+		entries.append(enriched)
+		if String(enriched.get("hero_id", "")).strip_edges() == selected_hero_id:
+			selected = enriched.duplicate(true)
+	if not selected.is_empty():
+		var hero := _hero_record_by_id(selected_hero_id)
+		var class_caption := _catalog_entry_name("classes", String(hero.get("class", "")))
+		var race_caption := ""
+		var raw_rpg: Variant = hero.get("rpg", null)
+		if typeof(raw_rpg) == TYPE_DICTIONARY:
+			race_caption = _catalog_entry_name("races", String((raw_rpg as Dictionary).get("race_id", "")))
+		var meta_parts: Array[String] = []
+		if not race_caption.is_empty():
+			meta_parts.append(race_caption)
+		if not class_caption.is_empty():
+			meta_parts.append(class_caption)
+		var rarity_text := String(hero.get("rarity", ""))
+		if not rarity_text.is_empty():
+			meta_parts.append(rarity_text)
+		var stars_value := int(hero.get("stars", 0))
+		if stars_value > 0:
+			meta_parts.append("%d★" % stars_value)
+		meta_parts.append("Ур. %d" % int(hero.get("level", 1)))
+		meta_parts.append("В отряде" if bool(selected.get("in_party", false)) else "Резерв")
+		var roles_text := _roles_caption(hero.get("roles", []))
+		if not roles_text.is_empty():
+			meta_parts.append("Роли: %s" % roles_text)
+		selected["meta_text"] = " · ".join(meta_parts)
+		var max_hp := int(hero.get("max_hp", selected.get("max_hp", 0)))
+		selected["stats_text"] = "HP %d/%d · АТК %d · ЗАЩ %d" % [
+			int(hero.get("hp", 0)), max_hp,
+			int(hero.get("attack", 0)), int(hero.get("defense", 0))
+		]
+		selected["detail_text"] = _hero_detail_text(hero)
+		selected["authored_view"] = view.authored_view_for(selected_hero_id) if view != null else {}
+	return {"entries": entries, "selected": selected, "message": _hub_shell_message}
+
+func _build_adventure_view() -> Dictionary:
+	var nodes: Array = []
+	var saved_floor := session.get_world_resume_floor_id()
+	for floor_id in session.get_world_floor_ids():
+		var normalized := String(floor_id).strip_edges()
+		if normalized.is_empty() or normalized == "camp_foothold":
+			continue
+		var model_result: Dictionary = session.load_world_model(normalized)
+		if not bool(model_result.get("ok", false)):
+			continue
+		var model: Dictionary = model_result.get("model", {}) if typeof(model_result.get("model", null)) == TYPE_DICTIONARY else {}
+		var floor_name := String(model.get("name", normalized)).strip_edges()
+		var description := String(model.get("description", "")).strip_edges()
+		var difficulty: Dictionary = model.get("difficulty", {}) if typeof(model.get("difficulty", null)) == TYPE_DICTIONARY else {}
+		var tier := int(difficulty.get("tier", 0))
+		var level_hint: Array = difficulty.get("level_hint", []) if typeof(difficulty.get("level_hint", null)) == TYPE_ARRAY else []
+		var difficulty_text := "Сложность: %d" % tier
+		if level_hint.size() >= 2:
+			difficulty_text += " · уровень отряда %d–%d" % [int(level_hint[0]), int(level_hint[1])]
+		var saved_here := normalized == saved_floor
+		var node := {
+			"floor_id": normalized,
+			"name": floor_name,
+			"description": description,
+			"difficulty_text": difficulty_text,
+			"stars_text": "☆☆☆ · 0★",
+			"status_text": ("Сохранение на этаже — можно продолжить" if saved_here else "Первое прохождение") + " · звёзды и забеги — этап N3",
+			"can_launch": true,
+			"launch_label": "Продолжить на этаже" if saved_here else "Отправить отряд",
+			"locked": false
+		}
+		nodes.append(node)
+	# Будущие этажи — визуальные узлы-заглушки «Скоро» (без ложной функциональности).
+	nodes.append({
+		"floor_id": "floor_002",
+		"name": "Этаж 2 — Туманные галереи",
+		"description": "Следующий этаж Башни Завоевателей откроется в будущих обновлениях.",
+		"difficulty_text": "Сложность: —",
+		"stars_text": "☆☆☆ · 0★",
+		"status_text": "Скоро",
+		"can_launch": false,
+		"launch_label": "Скоро",
+		"locked": true
+	})
+	return {"nodes": nodes, "message": _adventure_message, "saved_floor_id": saved_floor}
+
+func _build_guild_shell_view() -> Dictionary:
+	var hub_view: Dictionary = session.get_hub_view()
+	var summary_text := ""
+	if not hub_view.is_empty():
+		var raw_hub: Variant = hub_view.get("hub", {})
+		var raw_summary: Variant = hub_view.get("summary", {})
+		var lines: Array[String] = []
+		lines.append("%s — %s" % [
+			hub_formatter.hub_name(raw_hub if typeof(raw_hub) == TYPE_DICTIONARY else {}),
+			hub_formatter.hub_tagline(raw_hub if typeof(raw_hub) == TYPE_DICTIONARY else {})
+		])
+		if typeof(raw_summary) == TYPE_DICTIONARY:
+			lines.append(hub_formatter.format_summary(raw_summary as Dictionary))
+		lines.append("День гильдии: %d · Отряд: %d/%d · Резерв: %d/%d" % [
+			session.guild_time, heroes.size(), SaveManager.MAX_PARTY_SIZE,
+			session.reserve.size(), SaveManager.MAX_RESERVE_SIZE
+		])
+		summary_text = "\n".join(lines)
+	else:
+		summary_text = "Хаб недоступен: данные точек не загружены."
+	var locations: Array = []
+	if not hub_view.is_empty():
+		var raw_locations: Variant = hub_view.get("locations", [])
+		if typeof(raw_locations) == TYPE_ARRAY:
+			for raw_location in (raw_locations as Array):
+				if typeof(raw_location) != TYPE_DICTIONARY:
+					continue
+				var location_entry: Dictionary = raw_location
+				var location_id := String(location_entry.get("id", "")).strip_edges()
+				if location_id.is_empty():
+					continue
+				locations.append({
+					"id": location_id,
+					"name": hub_formatter.location_name(location_entry),
+					"locked": bool(location_entry.get("locked", false))
+				})
+	return {
+		"summary_text": summary_text,
+		"locations": locations,
+		"guild_locked": session.is_guild_locked(),
+		"lock_hint": session.guild_lock_hint(),
+		"message": _guild_message
+	}
+
+func _on_hub_shell_nav(screen_id: String) -> void:
+	if view == null or view.hub_shell == null:
+		return
+	var normalized := screen_id.strip_edges()
+	if normalized == "menu":
+		# «Меню» — старая main-UI (полный legacy-пульт/настройки/пауза).
+		if view.hub_shell != null:
+			view.hub_shell.close_screen()
+		_close_world()
+		return
+	if not _should_show_hub_shell():
+		return
+	if normalized == "hero" or normalized == "party":
+		if view.hub_shell.current_screen() == normalized:
+			view.hub_shell.close_screen()
+			return
+	_hub_shell_message = ""
+	_hub_shell_message_is_error = false
+	_adventure_message = ""
+	_guild_message = ""
+	_refresh_hub_shell_data()
+	view.hub_shell.open_screen(normalized)
+
+func _on_hub_shell_back() -> void:
+	if view == null or view.hub_shell == null:
+		return
+	if view.hub_shell.has_open_screen():
+		_hub_shell_message = ""
+		_hub_shell_message_is_error = false
+		view.hub_shell.close_screen()
+		return
+	# Без открытого экрана «Назад»/Esc в хабе открывает старое меню (см. _close_world).
+	_close_world()
+
+func _on_hub_shell_hero_selected(hero_id: String) -> void:
+	var normalized := hero_id.strip_edges()
+	if normalized.is_empty():
+		return
+	selected_hero_id = normalized
+	_refresh_ui()
+
+func _on_hub_shell_party_action(action: String, hero_id: String, other_id: String) -> void:
+	if view == null or battle_running or _world_battle_engaged():
+		return
+	_release_arena_result_hold()
+	var normalized_action := action.strip_edges()
+	var normalized_hero := hero_id.strip_edges()
+	var normalized_other := other_id.strip_edges()
+	if normalized_action == "select":
+		if normalized_hero.is_empty():
+			return
+		selected_hero_id = normalized_hero
+		_hub_shell_message = ""
+		_hub_shell_message_is_error = false
+		_refresh_ui()
+		return
+	var result: Dictionary = {}
+	match normalized_action:
+		"promote":
+			result = session.promote_reserve_hero(normalized_hero)
+		"demote":
+			result = session.demote_party_hero(normalized_hero)
+		"swap":
+			result = session.swap_reserve_and_party(normalized_hero, normalized_other)
+		_:
+			return
+	if not bool(result.get("ok", false)):
+		var reason := String(result.get("reason", ""))
+		var failure := hero_collection_formatter.failure_label(reason)
+		_hub_shell_message = "Отказ: %s" % failure
+		_hub_shell_message_is_error = true
+		_append_log("[color=#ff9d9d]Не удалось изменить состав отряда: %s[/color]" % failure)
+		_refresh_ui()
+		return
+	var line := hero_collection_formatter.format_roster_change(result)
+	_hub_shell_message = line if not line.is_empty() else "Состав отряда обновлён."
+	_hub_shell_message_is_error = false
+	if not line.is_empty():
+		_append_log(line)
+	else:
+		_append_log("Состав отряда обновлён.")
+	_log_mission_events(result.get("missions", null))
+	_on_save()
+
+func _on_hub_shell_adventure_launch(floor_id: String) -> void:
+	_launch_adventure_floor(floor_id)
+
+## Запуск автономной экспедиции N1 на этаж из карты приключений («Приключение»).
+func _launch_adventure_floor(floor_id: String) -> void:
+	var normalized := floor_id.strip_edges()
+	if view == null or normalized.is_empty() or battle_running or _world_battle_engaged():
+		return
+	if view.hub_shell != null:
+		view.hub_shell.close_screen()
+	if normalized == "camp_foothold":
+		if not view.is_world_visible():
+			_open_spatial_hub()
+		else:
+			_on_world_travel_requested("floors/camp_foothold", "spawn_from_gate")
+		return
+	if not view.is_world_visible():
+		_open_world(false)
+		if not view.is_world_visible():
+			return
+	_on_world_travel_requested("floors/%s" % normalized, "")
+
+func _on_hub_shell_guild_action(action: String) -> void:
+	if view == null or view.hub_shell == null or battle_running or _world_battle_engaged():
+		return
+	var normalized_action := action.strip_edges()
+	match normalized_action:
+		"guild_day":
+			var day_result: Dictionary = _on_guild_day()
+			if bool(day_result.get("ok", false)):
+				_guild_message = "День гильдии %d прожит." % session.guild_time
+			else:
+				_guild_message = "День гильдии не прожит: %s" % _guild_failure_label(String(day_result.get("reason", "")))
+			_refresh_ui()
+		"hub_panel":
+			view.hub_shell.close_screen()
+			_open_hub()
+		"open_party":
+			if _should_show_hub_shell():
+				_hub_shell_message = ""
+				_hub_shell_message_is_error = false
+				_refresh_hub_shell_data()
+				view.hub_shell.open_screen("party")
+		_:
+			# open_location|<id>: точка хаба из меню «Гильдия» (все 10 точек доступны
+			# из меню, без ручного перемещения по комнатам).
+			if normalized_action.begins_with("open_location|"):
+				var target_location := normalized_action.substr("open_location|".length()).strip_edges()
+				if not target_location.is_empty():
+					view.hub_shell.close_screen()
+					_open_hub_panel(target_location)
+
+func _on_hub_shell_summons_legacy() -> void:
+	if view == null:
+		return
+	if view.hub_shell != null:
+		view.hub_shell.close_screen()
+	# Прежний призыв живёт на legacy-меню (панель управления); открываем его.
+	_close_world()
 
 ## Этап N1: отзыв отряда из экспедиции (кнопка/клавиша наблюдателя). Возврат в
 ## хаб через существующий переход с автосохранением; прогресс не теряется.

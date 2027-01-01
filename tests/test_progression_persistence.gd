@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 
 const GameSession = preload("res://scripts/application/game_session.gd")
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
@@ -87,11 +87,18 @@ func _legacy_party() -> Array[Dictionary]:
 
 # Legacy (pre solo-start) state: 5 fixed content heroes and unlocked guild.
 func _legacy_session():
+	return _legacy_session_with([0, 1, 2, 3])
+
+# Этап N2: активный отряд — 4 героя (лимит 5→4); helper позволяет выбрать
+# четырёх из пяти легаси-героев (например, [0,1,2,4] с h005-паладином).
+func _legacy_session_with(indices: Array):
 	var session = GameSession.new(TEST_PATH)
 	session.load_or_create()
 	session.heroes.clear()
-	for hero in _legacy_party():
-		session.heroes.append(hero.duplicate(true))
+	var legacy_entries: Array[Dictionary] = _legacy_party()
+	for legacy_index in indices:
+		if int(legacy_index) < legacy_entries.size():
+			session.heroes.append(legacy_entries[int(legacy_index)].duplicate(true))
 	session.solo_start = false
 	session.starter_seed = 0
 	return session
@@ -99,14 +106,14 @@ func _legacy_session():
 func _test_victory_xp_and_level_up_persist() -> void:
 	_cleanup()
 	var session = _legacy_session()
-	_check(session.heroes.size() == 5, "xp: new session has five heroes")
+	_check(session.heroes.size() == 4, "xp: new session has four heroes (limit 4)")
 	_check(session.floor_number == 1 and session.gold == 100, "xp: initial floor and gold")
 
 	var first: Dictionary = session.apply_battle_result(true)
 	_check(int(first.get("xp_reward", 0)) == 110, "xp: floor 1 victory grants 110 xp")
-	_check(int(first.get("xp_applied", 0)) == 5, "xp: all five heroes processed")
+	_check(int(first.get("xp_applied", 0)) == 4, "xp: all four heroes processed")
 	_check(int(first.get("level_ups", -1)) == 0, "xp: no level up after first victory")
-	_check((first.get("xp_events", []) as Array).size() == 5, "xp: five xp events reported")
+	_check((first.get("xp_events", []) as Array).size() == 4, "xp: four xp events reported")
 	var first_event := _event_for(first, "h001")
 	_check(bool(first_event.get("ok", false)) and int(first_event.get("xp_gained", 0)) == 110, "xp: h001 event grants 110")
 	_check(int(first_event.get("xp_after", 0)) == 110 and int(first_event.get("level_after", 0)) == 1, "xp: h001 event state")
@@ -118,7 +125,7 @@ func _test_victory_xp_and_level_up_persist() -> void:
 	var raw_after_first := _read_json(TEST_PATH)
 	_check(int(raw_after_first.get("schema_version", 0)) == 3, "xp: save schema 3")
 	var raw_heroes: Array = raw_after_first.get("heroes", [])
-	_check(raw_heroes.size() == 5 and int((raw_heroes[0] as Dictionary).get("xp", -1)) == 110, "xp: xp persisted in file")
+	_check(raw_heroes.size() == 4 and int((raw_heroes[0] as Dictionary).get("xp", -1)) == 110, "xp: xp persisted in file")
 
 	var second: Dictionary = session.apply_battle_result(true)
 	_check(int(second.get("xp_reward", 0)) == 140, "xp: floor 2 victory grants 140 xp")
@@ -126,8 +133,8 @@ func _test_victory_xp_and_level_up_persist() -> void:
 	_check(int(second.get("level_ups", -1)) == 0 and int(_find_hero(session, "h001").get("level", 0)) == 1, "xp: still level 1 at 250 xp")
 	var third: Dictionary = session.apply_battle_result(true)
 	_check(int(third.get("xp_reward", 0)) == 170, "xp: floor 3 victory grants 170 xp")
-	_check(int(third.get("xp_applied", 0)) == 5, "xp: all heroes applied on level up")
-	_check(int(third.get("level_ups", 0)) == 5, "xp: five level ups reported")
+	_check(int(third.get("xp_applied", 0)) == 4, "xp: all heroes applied on level up")
+	_check(int(third.get("level_ups", 0)) == 4, "xp: four level ups reported")
 	for hero in session.heroes:
 		_check(int(hero.get("level", 0)) == 2 and int(hero.get("xp", 0)) == 420, "xp: %s reaches level 2 xp 420" % String(hero.get("id", "")))
 	var h001_event := _event_for(third, "h001")
@@ -139,12 +146,12 @@ func _test_victory_xp_and_level_up_persist() -> void:
 	var h002_event := _event_for(third, "h002")
 	_check((h002_event.get("unlocked_ability_ids", []) as Array).is_empty(), "xp: h002 unlocks nothing at level 2")
 	_check(_abilities(_find_hero(session, "h002")) == ["ability_favored_enemy"], "xp: h002 abilities unchanged")
-	_check(_abilities(_find_hero(session, "h005")) == ["ability_lay_on_hands"], "xp: h005 abilities unchanged")
+	_check(_abilities(_find_hero(session, "h004")) == ["ability_mending_prayer"], "xp: h004 abilities unchanged")
 
 	_check(session.save_progress(), "xp: save after level up succeeds")
 	var reloaded = GameSession.new(TEST_PATH)
 	reloaded.load_or_create()
-	_check(reloaded.heroes.size() == 5, "xp reload: five heroes")
+	_check(reloaded.heroes.size() == 4, "xp reload: four heroes")
 	for hero in reloaded.heroes:
 		_check(int(hero.get("level", 0)) == 2 and int(hero.get("xp", 0)) == 420, "xp reload: %s level 2 xp 420 persisted" % String(hero.get("id", "")))
 	_check(_abilities(_find_hero(reloaded, "h001")) == ["ability_second_wind", "ability_action_surge"], "xp reload: h001 unlocked ability persisted")
@@ -179,15 +186,14 @@ func _test_custom_rules_multi_level_jump_and_max() -> void:
 	}
 	var jump: Dictionary = session.apply_battle_result(true, rules)
 	_check(int(jump.get("xp_reward", 0)) == 6500, "jump: custom xp reward 6500")
-	_check(int(jump.get("xp_applied", 0)) == 5, "jump: all heroes applied")
-	_check(int(jump.get("level_ups", 0)) == 20, "jump: 5 heroes x 4 levels = 20 level ups")
+	_check(int(jump.get("xp_applied", 0)) == 4, "jump: all heroes applied")
+	_check(int(jump.get("level_ups", 0)) == 16, "jump: 4 heroes x 4 levels = 16 level ups")
 	for hero in session.heroes:
 		_check(int(hero.get("level", 0)) == 5 and int(hero.get("xp", 0)) == 6500, "jump: %s reaches level 5 xp 6500" % String(hero.get("id", "")))
 	_check(_abilities(_find_hero(session, "h001")) == ["ability_second_wind", "ability_action_surge", "ability_improved_critical"], "jump: h001 abilities at level 5")
 	_check(_abilities(_find_hero(session, "h002")) == ["ability_favored_enemy", "ability_colossus_slayer", "ability_extra_attack"], "jump: h002 abilities at level 5")
 	_check(_abilities(_find_hero(session, "h003")) == ["ability_arcane_recovery"], "jump: h003 abilities at level 5")
 	_check(_abilities(_find_hero(session, "h004")) == ["ability_mending_prayer", "ability_hearth_ward"], "jump: h004 abilities at level 5")
-	_check(_abilities(_find_hero(session, "h005")) == ["ability_lay_on_hands", "ability_extra_attack"], "jump: h005 abilities at level 5")
 	var h001_event := _event_for(jump, "h001")
 	_check((h001_event.get("asi_levels", []) as Array) == [4], "jump: h001 ASI level 4 reported")
 	var h001_improvements: Array = h001_event.get("ability_score_improvements", [])
@@ -196,12 +202,12 @@ func _test_custom_rules_multi_level_jump_and_max() -> void:
 	_check(int(((_find_hero(session, "h002")["rpg"] as Dictionary)["ability_scores"] as Dictionary).get("DEX", 0)) == 17, "jump: h002 ASI applied to DEX")
 	_check(int(((_find_hero(session, "h003")["rpg"] as Dictionary)["ability_scores"] as Dictionary).get("INT", 0)) == 17, "jump: h003 ASI applied to INT (spellcasting)")
 	_check(int(((_find_hero(session, "h004")["rpg"] as Dictionary)["ability_scores"] as Dictionary).get("WIS", 0)) == 17, "jump: h004 ASI applied to WIS (spellcasting)")
-	_check(int(((_find_hero(session, "h005")["rpg"] as Dictionary)["ability_scores"] as Dictionary).get("STR", 0)) == 17, "jump: h005 ASI applied to STR")
 	_check(int(h001_event.get("next_level_xp", -1)) == 7500 and not bool(h001_event.get("at_max_level", true)), "jump: h001 level 5 not max, next remaining 7500")
 	_check(session.save_progress(), "jump: save at max level succeeds")
 	var reloaded = GameSession.new(TEST_PATH)
 	reloaded.load_or_create()
-	_check(reloaded.heroes.size() == 5 and int(reloaded.heroes[0].get("level", 0)) == 5, "jump reload: level 5 persisted")
+	# h005 (паладин) не входит в отряд из 4: его прогрессия проверяется отдельной сессией ниже.
+	_check(reloaded.heroes.size() == 4 and int(reloaded.heroes[0].get("level", 0)) == 5, "jump reload: level 5 persisted")
 	_check(int((((reloaded.heroes[0]["rpg"] as Dictionary)["ability_scores"]) as Dictionary).get("STR", 0)) == 17, "jump reload: h001 STR 17 persisted")
 	_check(_abilities(_find_hero(reloaded, "h001")) == ["ability_second_wind", "ability_action_surge", "ability_improved_critical"], "jump reload: abilities persisted")
 	var mage_summary: Dictionary = reloaded.get_progression_summary("h003")
@@ -219,7 +225,7 @@ func _test_custom_rules_multi_level_jump_and_max() -> void:
 	# Потолок 20: огромная награда доводит всех до уровня 20, сейв/загрузка сохраняют уровень и ASI.
 	var cap_rules := {"reward_base_gold": 0, "reward_gold_per_floor": 0, "reward_base_xp": 355000, "reward_xp_per_floor": 0}
 	var capped: Dictionary = reloaded_mid.apply_battle_result(true, cap_rules)
-	_check(int(capped.get("xp_reward", 0)) == 355000 and int(capped.get("level_ups", -1)) == 5 * 15, "cap: 355000 xp levels all five heroes to 20 (15 levels each)")
+	_check(int(capped.get("xp_reward", 0)) == 355000 and int(capped.get("level_ups", -1)) == 4 * 15, "cap: 355000 xp levels all four heroes to 20 (15 levels each)")
 	for hero in reloaded_mid.heroes:
 		_check(int(hero.get("level", 0)) == 20 and int(hero.get("xp", 0)) == 362000, "cap: %s reaches level 20 xp 362000" % String(hero.get("id", "")))
 	var h003_cap: Dictionary = _event_for(capped, "h003")
@@ -232,6 +238,13 @@ func _test_custom_rules_multi_level_jump_and_max() -> void:
 	var cap_mage_summary: Dictionary = reloaded_cap.get_progression_summary("h003")
 	_check(int(cap_mage_summary.get("max_level", 0)) == 20 and bool(cap_mage_summary.get("at_max_level", false)) and int(cap_mage_summary.get("proficiency_bonus", 0)) == 6, "cap reload: mage summary max 20, PB 6")
 	_check(int((cap_mage_summary.get("spell_slots", {}) as Dictionary).get("9", 0)) == 1 and int((cap_mage_summary.get("spell_slots", {}) as Dictionary).get("1", 0)) == 4, "cap reload: mage level 20 spell slots")
+	# Этап N2: отряд из 4 — прогрессия h005 (паладин) отдельной сессией [h001,h002,h003,h005].
+	_cleanup()
+	var paladin_session = _legacy_session_with([0, 1, 2, 4])
+	var paladin_jump: Dictionary = paladin_session.apply_battle_result(true, rules)
+	_check(int(paladin_jump.get("xp_applied", 0)) == 4 and int(paladin_jump.get("level_ups", 0)) == 16, "paladin jump: 4 heroes applied, 16 level ups")
+	_check(_abilities(_find_hero(paladin_session, "h005")) == ["ability_lay_on_hands", "ability_extra_attack"], "paladin jump: h005 abilities at level 5")
+	_check(int(((_find_hero(paladin_session, "h005")["rpg"] as Dictionary)["ability_scores"] as Dictionary).get("STR", 0)) == 17, "paladin jump: h005 ASI applied to STR")
 	_cleanup()
 
 func _test_broken_catalogs_skips_progression() -> void:
@@ -254,7 +267,7 @@ func _test_broken_catalogs_skips_progression() -> void:
 func _test_broken_catalogs_both_loaders() -> void:
 	_cleanup()
 	var session = _legacy_session()
-	_check(session.heroes.size() == 5, "both broken: new session loaded")
+	_check(session.heroes.size() == 4, "both broken: new session loaded")
 	session._rpg_loader = BrokenRpgLoader.new()
 	session._rpg_catalogs = {}
 	session.save_manager._rpg_loader = BrokenRpgLoader.new()

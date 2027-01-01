@@ -187,7 +187,8 @@ func _test_legacy_save_fallback_and_disabled_showcase() -> void:
 	root.add_child(game)
 	await process_frame
 	await process_frame
-	_check(game.session.heroes.size() == 5 and String(game.session.heroes[0].get("id", "")) == "h001", "legacy: five fixed heroes loaded")
+	# Этап N2: лимит отряда 4 — старый 5-геройный сейв сохраняет всех (4+1 резерв).
+	_check(game.session.heroes.size() == 4 and game.session.reserve.size() == 1 and String(game.session.heroes[0].get("id", "")) == "h001", "legacy: five fixed heroes loaded (4 party + 1 reserve)")
 	_check(game.view.showcase_button.disabled, "legacy: showcase button disabled without authored hero")
 	_check(game.view.showcase_button.tooltip_text.contains("авторского комплекта"), "legacy: tooltip explains missing authored set (%s)" % game.view.showcase_button.tooltip_text)
 	_check(game.view.hero_detail_portrait.visible and game.view.hero_detail_portrait.texture != null, "legacy: fallback portrait still rendered")
