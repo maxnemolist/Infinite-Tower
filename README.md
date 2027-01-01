@@ -158,7 +158,7 @@ python -X utf8 -m unittest discover -s tests/python -p "test_*.py"
 - **Документы:** `docs/HOMEBREW_CLASSES.md` §11 (способности/шаблоны/призыв/визуал/тесты/аудит/остатки), `HERO_GENERATION`, `GACHA_SUMMON`, `RPG_COMBAT_ADAPTATION`, `BALANCE_PASS` §16, `ECONOMY_SIM` §14, `PLACEHOLDER_ASSETS`, `HUB_LOBBY` (+TD-53), `TECHNICAL_DEBT` (TD-52/TD-53), `ROADMAP`, `DEVELOPMENT_LOG` (этап 7.38), `DEVELOPMENT_WORKFLOW`.
 - **Вторая часть (живое лобби)** — расписания/перемещения жителей день/вечер по `guild_time`, реплики/иконки профессий, события «Дня гильдии» у жителей, `tests/test_hub_life.gd` — вынесена в backlog **TD-53** (`docs/HUB_LOBBY.md`, `docs/TECHNICAL_DEBT.md`, `docs/ROADMAP.md`).
 
-## Этап 44 (этап 1 директивы V2): декомпозиция и фундамент
+## Этап 44 (этап 1 директивы V2, PR #55): декомпозиция и фундамент
 
 - **ContentRegistry:** `scripts/infrastructure/content/content_registry.gd` + `legacy_content_adapter.gd` — единый доступ к контенту поверх существующих 10 загрузчиков `data/*.json` / `data/rpg/*` (ленивые кэши, ошибки, fallback, виртуальные RPG-виды, resolve_ref, validate_all, unload, stats, события); `content/manifest.json` (0.1.0, legacy-пак). `GameSession` больше не содержит файлового I/O и путей `res://data/...` — только фасад-делегаты (тест границ).
 - **Каркасы application-уровня:** `EventBus` (синхронная шина без autoload/сцен; `session.event_bus`), `ScreenStack` и `WorldHost` (готовы к подключению на этапе 2; `main.tscn` и рантайм-поток не менялись).

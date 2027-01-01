@@ -821,7 +821,7 @@
 - **Ограничения:** только документация; реальный графический запуск Windows и запуск на Android-устройстве не выполнялись (headless-среда); плановый `docs/WORLD_BIBLE.md` ещё не создан (этап 8); вопрос названия/канона мира открыт (`docs/ROADMAP_V2.md` §8).
 - **Следующий этап:** **этап 1** директивы (декомпозиция и фундамент: `ContentRegistry` + адаптеры, `EventBus`, `ScreenStack`/`WorldHost`, `SaveApplier`, детерминированный seed) — по правилам `docs/ROADMAP_V2.md` §7 и §9.
 
-## 2027-01-01 — Этап 44 (этап 1 директивы V2): декомпозиция и фундамент (PR этапа 44, ITDS-59)
+## 2027-01-01 — Этап 44 (этап 1 директивы V2): декомпозиция и фундамент (PR #55, ITDS-59)
 
 - **Ветка/PR:** Infinite-Tower `feature/v2-stage1-foundation` от `docs/concept-v2-stage0-architecture` → новый PR с base `docs/concept-v2-stage0-architecture` (стек на PR #54; PR #53/#54 не трогаются; merge в `main` — только с подтверждения владельца). ITDS `feature/itds-59-stage1-foundation` от `feature/itds-58-stage0-architecture` → новый PR с base `feature/itds-58-stage0-architecture` (стек на PR #12).
 - **Задача:** этап 1 директивы V2.0 «Декомпозиция и фундамент» (P0): ContentRegistry + адаптеры, EventBus/ScreenStack/WorldHost, SaveApplier, детерминизм seed, TD-35, удаление неиспользуемого `battle_rules_loader`, тесты и границы слоёв. Поведение существующей игры не меняется; мир/исследование/бой этапа 2+ не начинались.
