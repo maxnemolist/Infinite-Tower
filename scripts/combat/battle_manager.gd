@@ -3,6 +3,7 @@ extends RefCounted
 const CharacterDecisionService = preload("res://scripts/domain/character/character_decision_service.gd")
 const RpgCombatService = preload("res://scripts/domain/rpg/rpg_combat_service.gd")
 const RpgEquipmentService = preload("res://scripts/domain/rpg/rpg_equipment_service.gd")
+const SeedPolicy = preload("res://scripts/infrastructure/seed_policy.gd")
 
 signal battle_event(event: Dictionary)
 signal state_changed
@@ -57,10 +58,13 @@ var rpg_service := RpgCombatService.new()
 var rpg_equipment_service := RpgEquipmentService.new()
 
 func _init(seed_value: int = 0) -> void:
+	# Детерминизм (этап 1, директива V2 §4.4): 0/отсутствие seed не включает
+	# randomize() — используется стабильный DEFAULT_BATTLE_SEED; ненулевой seed
+	# задаёт воспроизводимую последовательность как раньше.
 	if seed_value != 0:
 		rng.seed = seed_value
 	else:
-		rng.randomize()
+		rng.seed = SeedPolicy.DEFAULT_BATTLE_SEED
 
 func setup(source_party: Array[Dictionary], source_floor: int, source_rules: Dictionary = {}, source_rpg_catalogs: Dictionary = {}) -> void:
 	_reset_state()

@@ -1,31 +1,29 @@
 extends RefCounted
 
 const BattleResultService = preload("res://scripts/application/battle_result_service.gd")
-const BattleRulesLoader = preload("res://scripts/infrastructure/battle_rules_loader.gd")
 const CharacterInitiativeService = preload("res://scripts/domain/character/character_initiative_service.gd")
 const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
 const CharacterLifeService = preload("res://scripts/domain/character/character_life_service.gd")
-const GachaContentLoader = preload("res://scripts/infrastructure/gacha_content_loader.gd")
+const ContentRegistry = preload("res://scripts/infrastructure/content/content_registry.gd")
+const EventBus = preload("res://scripts/application/event_bus.gd")
 const HeroGenerator = preload("res://scripts/domain/heroes/hero_generator.gd")
-const HeroGeneratorConfigLoader = preload("res://scripts/infrastructure/hero_generator_config_loader.gd")
 const GachaService = preload("res://scripts/domain/gacha/gacha_service.gd")
 const CivilianService = preload("res://scripts/domain/civilians/civilian_service.gd")
 const CitizenGenerator = preload("res://scripts/domain/civilians/citizen_generator.gd")
-const ProfessionsLoader = preload("res://scripts/infrastructure/professions_loader.gd")
-const GuildActivitiesLoader = preload("res://scripts/infrastructure/guild_activities_loader.gd")
 const GuildSimulationService = preload("res://scripts/domain/guild/guild_simulation_service.gd")
-const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
-const HubLoader = preload("res://scripts/infrastructure/hub_loader.gd")
+# Единственное статическое обращение к загрузчику — чистая функция форматирования
+# текста событий (`render_text`), без файлового I/O; сами данные событий
+# загружаются через ContentRegistry (адаптер `hub_events`).
 const HubEventsLoader = preload("res://scripts/infrastructure/hub_events_loader.gd")
 const HubService = preload("res://scripts/domain/hub/hub_service.gd")
 const MissionService = preload("res://scripts/domain/missions/mission_service.gd")
-const MissionsLoader = preload("res://scripts/infrastructure/missions_loader.gd")
-const RpgCatalogLoader = preload("res://scripts/infrastructure/rpg/rpg_catalog_loader.gd")
 const RpgProfileModel = preload("res://scripts/domain/rpg/rpg_profile_model.gd")
 const RpgProgressionService = preload("res://scripts/domain/rpg/rpg_progression_service.gd")
 const RpgSkillCheckService = preload("res://scripts/domain/rpg/rpg_skill_check_service.gd")
+const SaveApplier = preload("res://scripts/application/save_applier.gd")
 const SaveManager = preload("res://scripts/core/save_manager.gd")
 const SaveRepository = preload("res://scripts/infrastructure/save_repository.gd")
+const SeedPolicy = preload("res://scripts/infrastructure/seed_policy.gd")
 # Commander influence actions map to CharacterLifeService events.
 const COMMANDER_ACTION_EVENTS := {
 	"praise": "commander_praise",
@@ -65,61 +63,26 @@ var save_repository: SaveRepository:
 		else:
 			save_manager = null
 var battle_result_service := BattleResultService.new()
-var battle_rules_loader = BattleRulesLoader.new()
 var character_life_service := CharacterLifeService.new()
 var character_initiative_service := CharacterInitiativeService.new()
 var hero_generator = HeroGenerator.new()
-var hero_generator_config_loader = HeroGeneratorConfigLoader.new()
-var _hero_generator_config: Dictionary = {}
-var _hero_generator_config_error := ""
-var _hero_generator_config_attempted := false
-var _battle_rules: Dictionary = {}
-var _battle_rules_error := ""
-var _battle_rules_attempted := false
 var rpg_progression_service := RpgProgressionService.new()
 var rpg_skill_check_service := RpgSkillCheckService.new()
-var guild_activities_loader = GuildActivitiesLoader.new()
 var guild_simulation_service := GuildSimulationService.new()
-var hero_content_loader = HeroContentLoader.new()
-var gacha_content_loader = GachaContentLoader.new()
 var gacha_service := GachaService.new()
-var missions_loader = MissionsLoader.new()
 var mission_service := MissionService.new()
-var hub_loader = HubLoader.new()
-var hub_events_loader = HubEventsLoader.new()
 var hub_service := HubService.new()
-var professions_loader = ProfessionsLoader.new()
 var civilian_service := CivilianService.new()
 var citizen_generator := CitizenGenerator.new()
 var _life_model := CharacterLifeModel.new()
-var _rpg_loader = RpgCatalogLoader.new()
 var _rpg_model := RpgProfileModel.new()
-var _rpg_catalogs: Dictionary = {}
-var _rpg_catalogs_error := ""
-var _gacha_content: Dictionary = {}
-var _gacha_content_error := ""
-var _gacha_content_attempted := false
-var _missions: Array[Dictionary] = []
-var _missions_error := ""
-var _missions_attempted := false
-var _hub_content: Dictionary = {}
-var _hub_content_error := ""
-var _hub_content_attempted := false
-var _hub_events_content: Dictionary = {}
-var _hub_events_error := ""
-var _hub_events_attempted := false
-var _hub_events_warning_logged := false
+# Application-шина событий и ContentRegistry (этап 1): владелец — сессия, без autoload.
+var event_bus = EventBus.new()
+var content_registry = null
+var save_applier = null
 # История событий «Дня гильдии» у жителей (этап 41): кольцевой буфер
 # последних записей в рамках сессии (не сохраняется, сейвы не меняются).
 var hub_events_history: Array = []
-var _professions_content: Dictionary = {}
-var _professions_error := ""
-var _professions_attempted := false
-var _professions_warning_logged := false
-var _content_lives := {}
-var _content_rpgs := {}
-var _content_heroes_attempted := false
-var _content_loader_owner: Object = null
 var guild_activities: Array[Dictionary] = []
 var guild_time := 0
 var heroes: Array[Dictionary] = []
@@ -138,8 +101,199 @@ var load_notice := ""
 var new_game_seed := 0
 var starter_seed := 0
 var solo_start := false
+# Явный world_seed (этап 1, директива V2): выводится детерминированно из
+# сохранённого starter_seed (schema v2 хранит starter_seed; в v3 — отдельное поле).
+# Все производные seed (бой/призыв) считаются из него, без randomize() по умолчанию.
+var world_seed := SeedPolicy.DEFAULT_WORLD_SEED
+
+# --- Фасады к ContentRegistry (совместимость внутренних полей/загрузчиков) ------
+# Реальные ленивые кэши, ошибки и загрузчики контента живут в ContentRegistry
+# (legacy-адаптеры над 10 загрузчиками `data/*.json` / `data/rpg/*`). Эти
+# свойства — тонкие прокси без собственной логики загрузки/файлового I/O.
+var battle_rules_loader:
+	get:
+		return content_registry.legacy_loader("battle_rules")
+	set(value):
+		content_registry.set_legacy_loader("battle_rules", value)
+var hero_generator_config_loader:
+	get:
+		return content_registry.legacy_loader("hero_generator_config")
+	set(value):
+		content_registry.set_legacy_loader("hero_generator_config", value)
+var guild_activities_loader:
+	get:
+		return content_registry.legacy_loader("guild_activities")
+	set(value):
+		content_registry.set_legacy_loader("guild_activities", value)
+var hero_content_loader:
+	get:
+		return content_registry.legacy_loader("hero_content")
+	set(value):
+		content_registry.set_legacy_loader("hero_content", value)
+var gacha_content_loader:
+	get:
+		return content_registry.legacy_loader("gacha")
+	set(value):
+		content_registry.set_legacy_loader("gacha", value)
+var missions_loader:
+	get:
+		return content_registry.legacy_loader("missions")
+	set(value):
+		content_registry.set_legacy_loader("missions", value)
+var hub_loader:
+	get:
+		return content_registry.legacy_loader("hub")
+	set(value):
+		content_registry.set_legacy_loader("hub", value)
+var hub_events_loader:
+	get:
+		return content_registry.legacy_loader("hub_events")
+	set(value):
+		content_registry.set_legacy_loader("hub_events", value)
+var professions_loader:
+	get:
+		return content_registry.legacy_loader("professions")
+	set(value):
+		content_registry.set_legacy_loader("professions", value)
+var _rpg_loader:
+	get:
+		return content_registry.legacy_loader("rpg_catalogs")
+	set(value):
+		content_registry.set_legacy_loader("rpg_catalogs", value)
+
+var _battle_rules: Dictionary:
+	get:
+		var value: Variant = content_registry.legacy_adapter("battle_rules").peek_data()
+		return value if typeof(value) == TYPE_DICTIONARY else {}
+	set(value):
+		content_registry.set_legacy_data("battle_rules", value)
+var _battle_rules_error: String:
+	get:
+		return content_registry.legacy_error("battle_rules")
+	set(value):
+		content_registry.set_legacy_error("battle_rules", value)
+var _battle_rules_attempted: bool:
+	get:
+		return content_registry.legacy_attempted("battle_rules")
+	set(value):
+		content_registry.set_legacy_attempted("battle_rules", value)
+var _hero_generator_config: Dictionary:
+	get:
+		var value: Variant = content_registry.legacy_adapter("hero_generator_config").peek_data()
+		return value if typeof(value) == TYPE_DICTIONARY else {}
+	set(value):
+		content_registry.set_legacy_data("hero_generator_config", value)
+var _hero_generator_config_error: String:
+	get:
+		return content_registry.legacy_error("hero_generator_config")
+	set(value):
+		content_registry.set_legacy_error("hero_generator_config", value)
+var _hero_generator_config_attempted: bool:
+	get:
+		return content_registry.legacy_attempted("hero_generator_config")
+	set(value):
+		content_registry.set_legacy_attempted("hero_generator_config", value)
+var _rpg_catalogs: Dictionary:
+	get:
+		var value: Variant = content_registry.legacy_adapter("rpg_catalogs").peek_data()
+		return value if typeof(value) == TYPE_DICTIONARY else {}
+	set(value):
+		content_registry.set_legacy_data("rpg_catalogs", value)
+var _rpg_catalogs_error: String:
+	get:
+		return content_registry.legacy_error("rpg_catalogs")
+	set(value):
+		content_registry.set_legacy_error("rpg_catalogs", value)
+var _gacha_content: Dictionary:
+	get:
+		var value: Variant = content_registry.legacy_adapter("gacha").peek_data()
+		return value if typeof(value) == TYPE_DICTIONARY else {}
+	set(value):
+		content_registry.set_legacy_data("gacha", value)
+var _gacha_content_error: String:
+	get:
+		return content_registry.legacy_error("gacha")
+	set(value):
+		content_registry.set_legacy_error("gacha", value)
+var _gacha_content_attempted: bool:
+	get:
+		return content_registry.legacy_attempted("gacha")
+	set(value):
+		content_registry.set_legacy_attempted("gacha", value)
+var _missions: Array[Dictionary]:
+	get:
+		var value: Variant = content_registry.legacy_adapter("missions").peek_data()
+		if typeof(value) != TYPE_ARRAY:
+			return []
+		var result: Array[Dictionary] = []
+		for raw in (value as Array):
+			if typeof(raw) == TYPE_DICTIONARY:
+				result.append(raw)
+		return result
+	set(value):
+		content_registry.set_legacy_data("missions", value)
+var _missions_error: String:
+	get:
+		return content_registry.legacy_error("missions")
+	set(value):
+		content_registry.set_legacy_error("missions", value)
+var _missions_attempted: bool:
+	get:
+		return content_registry.legacy_attempted("missions")
+	set(value):
+		content_registry.set_legacy_attempted("missions", value)
+var _hub_content: Dictionary:
+	get:
+		var value: Variant = content_registry.legacy_adapter("hub").peek_data()
+		return value if typeof(value) == TYPE_DICTIONARY else {}
+	set(value):
+		content_registry.set_legacy_data("hub", value)
+var _hub_content_error: String:
+	get:
+		return content_registry.legacy_error("hub")
+	set(value):
+		content_registry.set_legacy_error("hub", value)
+var _hub_content_attempted: bool:
+	get:
+		return content_registry.legacy_attempted("hub")
+	set(value):
+		content_registry.set_legacy_attempted("hub", value)
+var _hub_events_content: Dictionary:
+	get:
+		var value: Variant = content_registry.legacy_adapter("hub_events").peek_data()
+		return value if typeof(value) == TYPE_DICTIONARY else {}
+	set(value):
+		content_registry.set_legacy_data("hub_events", value)
+var _hub_events_error: String:
+	get:
+		return content_registry.legacy_error("hub_events")
+	set(value):
+		content_registry.set_legacy_error("hub_events", value)
+var _hub_events_attempted: bool:
+	get:
+		return content_registry.legacy_attempted("hub_events")
+	set(value):
+		content_registry.set_legacy_attempted("hub_events", value)
+var _professions_content: Dictionary:
+	get:
+		var value: Variant = content_registry.legacy_adapter("professions").peek_data()
+		return value if typeof(value) == TYPE_DICTIONARY else {}
+	set(value):
+		content_registry.set_legacy_data("professions", value)
+var _professions_error: String:
+	get:
+		return content_registry.legacy_error("professions")
+	set(value):
+		content_registry.set_legacy_error("professions", value)
+var _professions_attempted: bool:
+	get:
+		return content_registry.legacy_attempted("professions")
+	set(value):
+		content_registry.set_legacy_attempted("professions", value)
 
 func _init(save_path: String = "", repository: SaveRepository = null) -> void:
+	content_registry = ContentRegistry.new(event_bus)
+	save_applier = SaveApplier.new(content_registry)
 	if repository != null:
 		save_repository = repository
 		return
@@ -151,6 +305,8 @@ func _init(save_path: String = "", repository: SaveRepository = null) -> void:
 
 func load_or_create() -> void:
 	load_notice = ""
+	# In-memory журнал TD-35 привязан к состоянию текущей загрузки/новой игры.
+	character_life_service.reset_event_ledger()
 	guild_time = 0
 	floor_number = 1
 	gold = 100
@@ -158,110 +314,86 @@ func load_or_create() -> void:
 	solo_start = false
 	reserve.clear()
 	gacha_state = gacha_service.default_state()
-	_gacha_content = {}
-	_gacha_content_error = ""
-	_gacha_content_attempted = false
 	missions_state = mission_service.default_state()
-	_missions = []
-	_missions_error = ""
-	_missions_attempted = false
 	hub_state = hub_service.default_state()
-	_hub_content = {}
-	_hub_content_error = ""
-	_hub_content_attempted = false
-	_hub_events_content = {}
-	_hub_events_error = ""
-	_hub_events_attempted = false
-	_hub_events_warning_logged = false
 	hub_events_history.clear()
 	residents.clear()
 	civilian_state = civilian_service.default_state()
-	_professions_content = {}
-	_professions_error = ""
-	_professions_attempted = false
-	_professions_warning_logged = false
-	_hero_generator_config = {}
-	_hero_generator_config_error = ""
-	_hero_generator_config_attempted = false
-	_battle_rules = {}
-	_battle_rules_error = ""
-	_battle_rules_attempted = false
-	_content_heroes_attempted = false
-	if not is_same(_content_loader_owner, hero_content_loader):
-		_content_lives.clear()
-		_content_rpgs.clear()
-		_content_loader_owner = hero_content_loader
+	# Сброс ленивого кэша контента, который прежний load_or_create сбрасывал
+	# (rpg_catalogs и guild_activities не сбрасывались — семантика сохранена).
+	for kind in ["gacha", "missions", "hub", "hub_events", "professions", "hero_generator_config", "battle_rules", "hero_content"]:
+		content_registry.reset_legacy(kind)
 	var saved: Dictionary = save_repository.load_game()
-	if saved.is_empty():
+	var loaded: Dictionary = save_applier.apply_loaded(saved, save_repository)
+	if not bool(loaded.get("loaded", false)):
 		_create_starting_party()
-		load_notice = _build_load_notice()
+		load_notice = String(loaded.get("load_notice", ""))
+		world_seed = SeedPolicy.world_seed_from_starter(starter_seed)
 		return
 	heroes.clear()
-	var loaded_heroes: Variant = saved.get("heroes", [])
-	if typeof(loaded_heroes) == TYPE_ARRAY:
-		for hero_data in loaded_heroes:
-			if typeof(hero_data) == TYPE_DICTIONARY:
-				var hero: Dictionary = hero_data
-				_migrate_legacy_life(hero)
-				_migrate_legacy_rpg(hero)
-				heroes.append(hero)
-	if heroes.is_empty():
-		_create_starting_party()
-		load_notice = _build_load_notice()
-		return
-	var raw_reserve: Variant = saved.get("reserve", null)
-	if typeof(raw_reserve) == TYPE_ARRAY:
-		for raw_reserve_hero in (raw_reserve as Array):
-			if typeof(raw_reserve_hero) == TYPE_DICTIONARY:
-				reserve.append((raw_reserve_hero as Dictionary).duplicate(true))
-	gacha_state = gacha_service.normalize_state(saved.get("gacha", null))
-	missions_state = mission_service.normalize_state(saved.get("missions", null))
-	hub_state = hub_service.normalize_state(saved.get("hub", null))
-	_load_residents_and_civilian(saved.get("residents", null), saved.get("civilian", null))
-	floor_number = maxi(1, int(saved.get("floor", 1)))
-	gold = maxi(0, int(saved.get("gold", 100)))
-	guild_time = maxi(0, int(saved.get("guild_time", 0)))
-	starter_seed = maxi(0, int(saved.get("starter_seed", 0)))
-	var raw_solo_start: Variant = saved.get("solo_start", false)
-	solo_start = bool(raw_solo_start) if typeof(raw_solo_start) == TYPE_BOOL else false
-	if save_repository.last_load_status == SaveRepository.LOAD_RECOVERED_FROM_BACKUP:
-		load_notice = _build_load_notice()
+	for hero_entry in (loaded.get("heroes", []) as Array):
+		if typeof(hero_entry) == TYPE_DICTIONARY:
+			heroes.append(hero_entry)
+	reserve.clear()
+	for reserve_entry in (loaded.get("reserve", []) as Array):
+		if typeof(reserve_entry) == TYPE_DICTIONARY:
+			reserve.append(reserve_entry)
+	var loaded_gacha: Variant = loaded.get("gacha_state", null)
+	if typeof(loaded_gacha) == TYPE_DICTIONARY:
+		gacha_state = loaded_gacha
+	var loaded_missions: Variant = loaded.get("missions_state", null)
+	if typeof(loaded_missions) == TYPE_DICTIONARY:
+		missions_state = loaded_missions
+	var loaded_hub: Variant = loaded.get("hub_state", null)
+	if typeof(loaded_hub) == TYPE_DICTIONARY:
+		hub_state = loaded_hub
+	residents.clear()
+	for resident_entry in (loaded.get("residents", []) as Array):
+		if typeof(resident_entry) == TYPE_DICTIONARY:
+			residents.append(resident_entry)
+	var loaded_civilian: Variant = loaded.get("civilian_state", null)
+	if typeof(loaded_civilian) == TYPE_DICTIONARY:
+		civilian_state = loaded_civilian
+	floor_number = int(loaded.get("floor_number", 1))
+	gold = int(loaded.get("gold", 100))
+	guild_time = int(loaded.get("guild_time", 0))
+	starter_seed = int(loaded.get("starter_seed", 0))
+	solo_start = bool(loaded.get("solo_start", false))
+	load_notice = String(loaded.get("load_notice", ""))
+	world_seed = SeedPolicy.world_seed_from_starter(starter_seed)
 
 func save_progress() -> bool:
-	return save_repository.save_game({
+	var saved_ok: bool = save_repository.save_game(save_applier.build_snapshot({
 		"heroes": heroes,
 		"reserve": reserve,
-		"gacha": gacha_state,
-		"missions": _missions_state_for_save(),
-		"hub": _hub_state_for_save(),
-		"residents": _residents_for_save(),
-		"civilian": _civilian_state_for_save(),
-		"floor": floor_number,
+		"gacha_state": gacha_state,
+		"missions_state": missions_state,
+		"hub_state": hub_state,
+		"residents": residents,
+		"civilian_state": civilian_state,
+		"floor_number": floor_number,
 		"gold": gold,
 		"guild_time": guild_time,
 		"starter_seed": starter_seed,
 		"solo_start": solo_start
-	})
+	}))
+	if saved_ok:
+		event_bus.publish("save_completed", {"ok": true, "error": ""})
+	else:
+		event_bus.publish("save_failed", {"ok": false, "error": String(save_repository.last_save_error)})
+	return saved_ok
+
+## Детерминированный seed следующего боя (world_seed + этаж + день гильдии).
+func derive_battle_seed() -> int:
+	return SeedPolicy.battle_seed_for(world_seed, floor_number, guild_time)
 
 # --- Одиночный старт и сольные этажи ---------------------------------------
 
 ## Правила боя (data/battle_rules.json): ленивая загрузка и кэш. Используются
 ## для рубежа сольных этажей (`solo_floor_limit`).
 func _get_battle_rules() -> Dictionary:
-	if _battle_rules_attempted:
-		return _battle_rules
-	var loaded: Dictionary = battle_rules_loader.load_rules()
-	if not loaded.is_empty():
-		_battle_rules = loaded
-		_battle_rules_attempted = true
-		_battle_rules_error = ""
-		return _battle_rules
-	var rules_error := String(battle_rules_loader.last_error).strip_edges()
-	_battle_rules_error = rules_error if not rules_error.is_empty() else "правила боя недоступны"
-	push_warning("Battle rules unavailable (%s); using built-in fallback rules." % _battle_rules_error)
-	# Fallback согласован с гейтингом и сольными наградами (этапы 1..5).
-	_battle_rules = BattleRulesLoader.fallback_rules()
-	return _battle_rules
+	var loaded: Variant = content_registry.legacy_data("battle_rules")
+	return loaded if typeof(loaded) == TYPE_DICTIONARY else {}
 
 func get_battle_rules() -> Dictionary:
 	return _get_battle_rules().duplicate(true)
@@ -316,69 +448,11 @@ func get_solo_start_view() -> Dictionary:
 		"lock_hint": guild_lock_hint()
 	}
 
-# Состояние заданий для записи в сейв: при доступном контенте неизвестные id
-# (не входящие в текущий каталог) отбрасываются, чтобы ограничение
-# `SaveManager.MAX_MISSION_KEYS` не могло быть превышено при добавлении
-# прогресса по известным заданиям. Если контент недоступен, состояние
-# возвращается как есть (новые события/награды в этом случае не применяются).
-func _missions_state_for_save() -> Dictionary:
-	var missions := _get_missions()
-	if missions.is_empty():
-		return missions_state
-	var known_ids := {}
-	for mission in missions:
-		var mission_id := String(mission.get("id", "")).strip_edges()
-		if not mission_id.is_empty():
-			known_ids[mission_id] = true
-	var progress := {}
-	var raw_progress: Variant = missions_state.get("progress", {})
-	if typeof(raw_progress) == TYPE_DICTIONARY:
-		for key in (raw_progress as Dictionary).keys():
-			var mission_id := String(key).strip_edges()
-			if known_ids.has(mission_id):
-				progress[mission_id] = int((raw_progress as Dictionary)[key])
-	var claimed := {}
-	var raw_claimed: Variant = missions_state.get("claimed", {})
-	if typeof(raw_claimed) == TYPE_DICTIONARY:
-		for key in (raw_claimed as Dictionary).keys():
-			var mission_id := String(key).strip_edges()
-			if known_ids.has(mission_id) and bool((raw_claimed as Dictionary)[key]):
-				claimed[mission_id] = true
-	return {"progress": progress, "claimed": claimed}
-
 # --- Хаб-лобби (2D-локация гильдии у подножия Башни) ----------------------
 
-# Состояние хаба для записи в сейв: при доступном контенте неизвестные id
-# точек отбрасываются (visited/last_location), чтобы состояние не росло от
-# посторонних ключей; при недоступном контенте возвращается нормализованная
-# копия. Лимит ключей SaveManager.MAX_HUB_KEYS соблюдается.
-func _hub_state_for_save() -> Dictionary:
-	var normalized := hub_service.normalize_state(hub_state)
-	var content := _get_hub_content()
-	if content.is_empty():
-		return normalized
-	var locations: Array = content.get("locations", [])
-	if locations.is_empty():
-		return normalized
-	var known_ids := {}
-	for raw_location in locations:
-		if typeof(raw_location) != TYPE_DICTIONARY:
-			continue
-		var location_id := String((raw_location as Dictionary).get("id", "")).strip_edges()
-		if not location_id.is_empty():
-			known_ids[location_id] = true
-	var visited := {}
-	var raw_visited: Dictionary = normalized["visited"]
-	for location_id in raw_visited.keys():
-		if known_ids.has(location_id) and visited.size() < SaveManager.MAX_HUB_KEYS:
-			visited[location_id] = true
-	var last_location := String(normalized["last_location"])
-	if not known_ids.has(last_location):
-		last_location = ""
-	return {"visited": visited, "last_location": last_location}
-
-# Контент хаба (data/hub_locations.json): ленивая загрузка и кэш; наружу
-# отдаётся глубокая копия. При ошибке — пустой словарь, текст в get_hub_error().
+# Контент хаба (data/hub_locations.json): ленивая загрузка и кэш через
+# ContentRegistry (адаптер `hub`); наружу отдаётся глубокая копия.
+# При ошибке — пустой словарь, текст в get_hub_error().
 func get_hub_content() -> Dictionary:
 	return _get_hub_content().duplicate(true)
 
@@ -387,25 +461,13 @@ func get_hub_error() -> String:
 	return _hub_content_error
 
 func _get_hub_content() -> Dictionary:
-	if _hub_content_attempted:
-		return _hub_content
-	var loaded: Variant = hub_loader.load_hub()
-	if typeof(loaded) == TYPE_DICTIONARY and not (loaded as Dictionary).is_empty():
-		_hub_content = (loaded as Dictionary).duplicate(true)
-		_hub_content_attempted = true
-		_hub_content_error = ""
-		return _hub_content
-	_hub_content = {}
-	var loader_error := String(hub_loader.last_error).strip_edges()
-	if loader_error.is_empty():
-		loader_error = "каталог хаба недоступен"
-	_hub_content_error = loader_error
-	push_warning("Hub content unavailable: %s" % _hub_content_error)
-	return _hub_content
+	var loaded: Variant = content_registry.legacy_data("hub")
+	return loaded if typeof(loaded) == TYPE_DICTIONARY else {}
 
 # Контент событий «Дня гильдии» у жителей (data/hub_events.json): ленивая
-# загрузка и кэш; наружу отдаётся глубокая копия. При ошибке — пустой словарь,
-# текст в get_hub_events_error(); ошибка не кэшируется (как у заданий/призыва).
+# загрузка и кэш через ContentRegistry (адаптер `hub_events`, индекс профессий
+# берётся адаптером из реестра); наружу отдаётся глубокая копия. При ошибке —
+# пустой словарь, текст в get_hub_events_error().
 func get_hub_events_content() -> Dictionary:
 	return _get_hub_events_content().duplicate(true)
 
@@ -414,27 +476,8 @@ func get_hub_events_error() -> String:
 	return _hub_events_error
 
 func _get_hub_events_content() -> Dictionary:
-	if _hub_events_attempted:
-		return _hub_events_content
-	var professions_index := _professions_index()
-	var loaded: Variant = hub_events_loader.load_events(HubEventsLoader.DEFAULT_PATH, professions_index)
-	if typeof(loaded) == TYPE_DICTIONARY and not (loaded as Dictionary).is_empty():
-		_hub_events_content = (loaded as Dictionary).duplicate(true)
-		_hub_events_attempted = true
-		_hub_events_error = ""
-		_hub_events_warning_logged = false
-		return _hub_events_content
-	_hub_events_content = {}
-	var loader_error := String(hub_events_loader.last_error).strip_edges()
-	if loader_error.is_empty():
-		loader_error = "каталог событий хаба недоступен"
-	_hub_events_error = loader_error
-	# Ошибка не кэшируется (повторная попытка при следующем обращении), но
-	# предупреждение пишется один раз за сессию: get_hub_view вызывается часто.
-	if not _hub_events_warning_logged:
-		_hub_events_warning_logged = true
-		push_warning("Hub events content unavailable: %s" % _hub_events_error)
-	return _hub_events_content
+	var loaded: Variant = content_registry.legacy_data("hub_events")
+	return loaded if typeof(loaded) == TYPE_DICTIONARY else {}
 
 # История событий «Дня гильдии» у жителей за текущую сессию (последние
 # `HUB_EVENTS_HISTORY_LIMIT` записей; копия). В сохранение не входит.
@@ -721,23 +764,8 @@ func get_professions_error() -> String:
 	return _professions_error
 
 func _get_professions_content() -> Dictionary:
-	if _professions_attempted:
-		return _professions_content
-	var loaded: Variant = professions_loader.load_professions()
-	if typeof(loaded) == TYPE_DICTIONARY and not (loaded as Dictionary).is_empty():
-		_professions_content = (loaded as Dictionary).duplicate(true)
-		_professions_attempted = true
-		_professions_error = ""
-		return _professions_content
-	_professions_content = {}
-	var loader_error := String(professions_loader.last_error).strip_edges()
-	if loader_error.is_empty():
-		loader_error = "каталог профессий недоступен"
-	_professions_error = loader_error
-	if not _professions_warning_logged:
-		_professions_warning_logged = true
-		push_warning("Professions content unavailable: %s" % _professions_error)
-	return _professions_content
+	var loaded: Variant = content_registry.legacy_data("professions")
+	return loaded if typeof(loaded) == TYPE_DICTIONARY else {}
 
 func _professions_index() -> Dictionary:
 	var content := _get_professions_content()
@@ -820,119 +848,6 @@ func _class_names_map() -> Dictionary:
 		if not class_id.is_empty() and not class_title.is_empty():
 			names[class_id] = class_title
 	return names
-
-# Загрузка жителей и назначений из сейва: структурно уже проверено SaveManager;
-# неизвестные контенту профессии/точки отфильтровываются (если контент
-# доступен). При недоступном контенте данные сохраняются как есть.
-func _load_residents_and_civilian(raw_residents: Variant, raw_civilian: Variant) -> void:
-	residents.clear()
-	var professions_index := _professions_index()
-	var seen_ids := {}
-	if typeof(raw_residents) == TYPE_ARRAY:
-		for raw_entry in (raw_residents as Array):
-			var validated: Dictionary = civilian_service.validate_resident_record(raw_entry)
-			if not bool(validated["ok"]):
-				continue
-			var resident: Dictionary = validated["resident"]
-			if not professions_index.is_empty():
-				var content_check: Dictionary = civilian_service.validate_with_content(resident, professions_index)
-				if not bool(content_check["ok"]):
-					continue
-			var resident_id := String(resident.get("id", "")).strip_edges()
-			if resident_id.is_empty() or seen_ids.has(resident_id):
-				continue
-			seen_ids[resident_id] = true
-			residents.append(resident)
-	civilian_state = civilian_service.normalize_state(raw_civilian)
-	if professions_index.is_empty():
-		return
-	# Неизвестные контенту назначения отфильтровываются без обращения к контенту
-	# хаба: допустима только рабочая точка профессии жителя. Проверка слотов
-	# выполняется при сохранении/назначении (когда контент хаба доступен).
-	var assignments: Dictionary = (civilian_state["assignments"] as Dictionary)
-	var filtered := {}
-	for key in assignments.keys():
-		var citizen_id := String(key).strip_edges()
-		var location_id := String(assignments[key]).strip_edges()
-		if not seen_ids.has(citizen_id):
-			continue
-		var resident_index := _resident_index_of(citizen_id)
-		if resident_index < 0:
-			continue
-		var resident: Dictionary = residents[resident_index]
-		var profession_id := String(resident.get("profession_id", "")).strip_edges()
-		if not professions_index.has(profession_id):
-			continue
-		var profession: Dictionary = professions_index[profession_id]
-		if String(profession.get("hub_location", "")).strip_edges() != location_id:
-			continue
-		filtered[citizen_id] = location_id
-	civilian_state = {"assignments": filtered}
-
-# Жители для записи в сейв: при доступном контенте профессий остаются только
-# записи, валидные для контента (неизвестные id отфильтровываются).
-func _residents_for_save() -> Array:
-	var professions_index := _professions_index()
-	var result: Array = []
-	var seen_ids := {}
-	for resident in residents:
-		var validated: Dictionary = civilian_service.validate_resident_record(resident)
-		if not bool(validated["ok"]):
-			continue
-		var normalized: Dictionary = validated["resident"]
-		if not professions_index.is_empty():
-			var content_check: Dictionary = civilian_service.validate_with_content(normalized, professions_index)
-			if not bool(content_check["ok"]):
-				continue
-		var resident_id := String(normalized.get("id", "")).strip_edges()
-		if resident_id.is_empty() or seen_ids.has(resident_id):
-			continue
-		seen_ids[resident_id] = true
-		result.append(normalized)
-		# Не обрезаем жителей по контентному лимиту при сохранении (иначе
-		# снижение max_residents в контенте молча теряло бы жителей); предел —
-		# только жёсткий лимит схемы SaveManager.
-		if result.size() >= SaveManager.MAX_RESIDENTS:
-			break
-	return result
-
-# Состояние назначений для сейва: только известные жители и рабочие точки
-# профессий (при доступном контенте), не более лимита слотов.
-func _civilian_state_for_save() -> Dictionary:
-	var normalized := civilian_service.normalize_state(civilian_state)
-	var raw_assignments: Dictionary = normalized["assignments"]
-	if raw_assignments.is_empty():
-		return {"assignments": {}}
-	var professions_index := _professions_index()
-	var locations_index := _hub_locations_index()
-	if professions_index.is_empty() or locations_index.is_empty():
-		return {"assignments": raw_assignments.duplicate(true)}
-	var filtered := {}
-	for key in raw_assignments.keys():
-		var citizen_id := String(key).strip_edges()
-		var location_id := String(raw_assignments[key]).strip_edges()
-		var resident_index := _resident_index_of(citizen_id)
-		if resident_index < 0:
-			continue
-		if not locations_index.has(location_id):
-			continue
-		var location: Dictionary = locations_index[location_id]
-		var work_slots := maxi(0, int(location.get("work_slots", 0)))
-		if work_slots <= 0:
-			continue
-		var resident: Dictionary = residents[resident_index]
-		var profession_id := String(resident.get("profession_id", "")).strip_edges()
-		if not professions_index.has(profession_id):
-			continue
-		var profession: Dictionary = professions_index[profession_id]
-		if String(profession.get("hub_location", "")).strip_edges() != location_id:
-			continue
-		if civilian_service.assigned_count_at(filtered, location_id) >= work_slots:
-			continue
-		if filtered.size() >= SaveManager.MAX_CITIZEN_ASSIGNMENTS:
-			break
-		filtered[citizen_id] = location_id
-	return {"assignments": filtered}
 
 func _resident_index_of(citizen_id: String) -> int:
 	var normalized_id := citizen_id.strip_edges()
@@ -1290,7 +1205,7 @@ func summon_civilians(banner_id: String = "", multi: bool = false, seed: int = 0
 		return result
 	var used_seed := seed
 	if used_seed == 0:
-		used_seed = _generate_gacha_seed()
+		used_seed = _generate_gacha_seed(resolved_banner_id)
 	var roll: Dictionary = gacha_service.roll_batch(banner, gacha_state, pull_count, used_seed)
 	if not bool(roll.get("ok", false)):
 		result["reason"] = "roll_failed"
@@ -2972,7 +2887,10 @@ func _resolve_guild_skill_checks(report: Dictionary) -> void:
 
 func get_guild_activities() -> Array[Dictionary]:
 	_ensure_guild_activities()
-	return guild_activities
+	var result: Array[Dictionary] = []
+	for activity in guild_activities:
+		result.append(activity.duplicate(true))
+	return result
 
 # Applies one commander influence action (praise/reprimand/rest) to a selected hero through
 # CharacterLifeService. The hero profile is mutated only when the event was validated and
@@ -3029,21 +2947,8 @@ func get_gacha_content() -> Dictionary:
 	return _get_gacha_content().duplicate(true)
 
 func _get_gacha_content() -> Dictionary:
-	if _gacha_content_attempted:
-		return _gacha_content
-	var loaded: Variant = gacha_content_loader.load_content()
-	if typeof(loaded) == TYPE_DICTIONARY and not (loaded as Dictionary).is_empty():
-		_gacha_content = loaded
-		_gacha_content_attempted = true
-		_gacha_content_error = ""
-	else:
-		_gacha_content = {}
-		var loader_error := String(gacha_content_loader.last_error).strip_edges()
-		if loader_error.is_empty():
-			loader_error = "каталог призыва недоступен"
-		_gacha_content_error = loader_error
-		push_warning("Gacha content unavailable: %s" % _gacha_content_error)
-	return _gacha_content
+	var loaded: Variant = content_registry.legacy_data("gacha")
+	return loaded if typeof(loaded) == TYPE_DICTIONARY else {}
 
 # Призыв героев (Gacha / Summon), вертикальный срез:
 # - `multi=false` — одиночный призыв (`cost_gold`), `multi=true` — пакетный
@@ -3115,7 +3020,7 @@ func summon_heroes(banner_id: String = "", multi: bool = false, seed: int = 0) -
 		return result
 	var used_seed := seed
 	if used_seed == 0:
-		used_seed = _generate_gacha_seed()
+		used_seed = _generate_gacha_seed(resolved_banner_id)
 	var roll: Dictionary = gacha_service.roll_batch(banner, gacha_state, pull_count, used_seed)
 	if not bool(roll.get("ok", false)):
 		result["reason"] = "roll_failed"
@@ -3532,11 +3437,14 @@ func _find_gacha_banner(content: Dictionary, banner_id: String, category: String
 			return {}
 	return {}
 
-func _generate_gacha_seed() -> int:
-	var generated := int(Time.get_ticks_usec()) ^ (int(randi()) << 1)
-	if generated == 0:
-		generated = 1
-	return generated
+## Детерминированный seed призыва при `seed == 0` (world_seed + баннер + число
+## призывов + день гильдии; без Time/randi — директива V2 §4.4).
+func _generate_gacha_seed(banner_id: String = "") -> int:
+	var total_pulls := 0
+	var raw_total: Variant = gacha_state.get("total_pulls", 0)
+	if typeof(raw_total) == TYPE_INT or typeof(raw_total) == TYPE_FLOAT:
+		total_pulls = int(raw_total)
+	return SeedPolicy.gacha_seed_for(world_seed, banner_id, total_pulls, guild_time)
 
 # Контент заданий гильдии (data/missions.json): ленивая загрузка и кэш.
 # При ошибке возвращает пустой список; текст ошибки — в get_missions_error();
@@ -3553,26 +3461,14 @@ func get_missions_error() -> String:
 	return _missions_error
 
 func _get_missions() -> Array[Dictionary]:
-	if _missions_attempted:
-		return _missions
-	var loaded: Variant = missions_loader.load_missions()
-	if typeof(loaded) == TYPE_ARRAY and not (loaded as Array).is_empty():
-		var normalized: Array[Dictionary] = []
-		for raw_mission in (loaded as Array):
-			if typeof(raw_mission) == TYPE_DICTIONARY:
-				normalized.append((raw_mission as Dictionary).duplicate(true))
-		if not normalized.is_empty():
-			_missions = normalized
-			_missions_attempted = true
-			_missions_error = ""
-			return _missions
-	_missions = []
-	var loader_error := String(missions_loader.last_error).strip_edges()
-	if loader_error.is_empty():
-		loader_error = "каталог заданий недоступен"
-	_missions_error = loader_error
-	push_warning("Missions content unavailable: %s" % _missions_error)
-	return _missions
+	var loaded: Variant = content_registry.legacy_data("missions")
+	if typeof(loaded) != TYPE_ARRAY:
+		return []
+	var result: Array[Dictionary] = []
+	for raw_mission in (loaded as Array):
+		if typeof(raw_mission) == TYPE_DICTIONARY:
+			result.append(raw_mission)
+	return result
 
 # Представление заданий для UI/тестов: список с прогрессом, статусом
 # завершения и доступностью награды (пустой, если контент недоступен).
@@ -3713,6 +3609,9 @@ func _find_hero(hero_id: String) -> Dictionary:
 			return hero
 	return {}
 
+## RPG-каталоги: контракт «только чтение» (возвращается живой кэш без глубокой
+## копии — каталоги ~8.8 МиБ, копия на каждый вызов недопустима по памяти/времени;
+## так было и до этапа 1). Вызывающие не мутируют результат.
 func get_rpg_catalogs() -> Dictionary:
 	return _get_rpg_catalogs()
 
@@ -3741,150 +3640,20 @@ func _progression_summary_failure(reason: String, message: String) -> Dictionary
 		"spell_slots": {}
 	}
 
-# Saves created before the Character Life foundation get a neutral default life from SaveManager.
-# Match such heroes to data/heroes.json by id and restore the authored personality, goals and
-# (when still untouched) state, while preserving any progress/memories the legacy save already has.
-# Saves created on the TD-31 branch may contain Mira's goal with the old "shared_training"
-# trigger; her goal now follows the solo/guild "training" activity event.
-func _migrate_legacy_life(hero: Dictionary) -> void:
-	_migrate_neutral_placeholder_life(hero)
-	_migrate_legacy_goal_triggers(hero)
-
-func _migrate_neutral_placeholder_life(hero: Dictionary) -> void:
-	var raw_life: Variant = hero.get("life", null)
-	if typeof(raw_life) != TYPE_DICTIONARY:
-		return
-	var life: Dictionary = (raw_life as Dictionary).duplicate(true)
-	if not _life_model.is_neutral_placeholder(life):
-		return
-	var hero_id := String(hero.get("id", "")).strip_edges()
-	if hero_id.is_empty():
-		return
-	var content_life := _content_life_for_hero(hero_id)
-	if content_life.is_empty():
-		return
-	var raw_content_personality: Variant = content_life.get("personality", null)
-	var raw_content_goals: Variant = content_life.get("goals", null)
-	var raw_content_state: Variant = content_life.get("state", null)
-	if typeof(raw_content_personality) != TYPE_DICTIONARY or typeof(raw_content_goals) != TYPE_ARRAY or typeof(raw_content_state) != TYPE_DICTIONARY:
-		push_warning("Legacy life migration skipped for %s: content life has unexpected structure" % hero_id)
-		return
-	var default_life: Dictionary = _life_model.default_life()
-	var merged: Dictionary = life.duplicate(true)
-	merged["personality"] = (raw_content_personality as Dictionary).duplicate(true)
-	merged["goals"] = (raw_content_goals as Array).duplicate(true)
-	if (life.get("state", {}) as Dictionary) == (default_life["state"] as Dictionary):
-		merged["state"] = (raw_content_state as Dictionary).duplicate(true)
-	var validation := _life_model.validate(merged, hero_id)
-	if not bool(validation["ok"]):
-		push_warning("Legacy life migration failed for %s: %s" % [hero_id, String(validation["error"])])
-		return
-	hero["life"] = validation["life"]
-
-func _ensure_content_heroes() -> void:
-	if _content_heroes_attempted:
-		return
-	_content_heroes_attempted = true
-	var content_heroes: Variant = hero_content_loader.load_starting_party()
-	if typeof(content_heroes) != TYPE_ARRAY or (content_heroes as Array).is_empty():
-		return
-	for content_hero in (content_heroes as Array):
-		if typeof(content_hero) != TYPE_DICTIONARY:
-			continue
-		var content_id := String((content_hero as Dictionary).get("id", ""))
-		if content_id.is_empty():
-			continue
-		var raw_life: Variant = (content_hero as Dictionary).get("life", null)
-		if typeof(raw_life) == TYPE_DICTIONARY:
-			var life_validation := _life_model.validate(raw_life, content_id)
-			if bool(life_validation["ok"]):
-				_content_lives[content_id] = (life_validation["life"] as Dictionary).duplicate(true)
-			else:
-				push_warning("Hero content life for %s is invalid: %s" % [content_id, String(life_validation["error"])])
-		var raw_rpg: Variant = (content_hero as Dictionary).get("rpg", null)
-		if typeof(raw_rpg) == TYPE_DICTIONARY and not (raw_rpg as Dictionary).is_empty():
-			_content_rpgs[content_id] = (raw_rpg as Dictionary).duplicate(true)
-
-func _content_life_for_hero(hero_id: String) -> Dictionary:
-	_ensure_content_heroes()
-	if _content_lives.has(hero_id):
-		return (_content_lives[hero_id] as Dictionary).duplicate(true)
-	return {}
-
 func _get_rpg_catalogs() -> Dictionary:
-	if not _rpg_catalogs.is_empty():
-		return _rpg_catalogs
-	var loaded: Dictionary = _rpg_loader.load_all()
-	if loaded.is_empty():
-		_rpg_catalogs_error = _rpg_loader.last_error
-		return {}
-	_rpg_catalogs = loaded
-	_rpg_catalogs_error = ""
-	return _rpg_catalogs
-
-func _content_rpg_for_hero(hero_id: String) -> Dictionary:
-	_ensure_content_heroes()
-	if _content_rpgs.has(hero_id):
-		return (_content_rpgs[hero_id] as Dictionary).duplicate(true)
-	return {}
-
-# Legacy saves (schema v1) have no hero.rpg block; restore the authored RPG profile
-# from data/heroes.json by hero id the same way legacy life is restored. Unknown ids
-# and saves that already carry a non-empty rpg are left untouched. Restored profiles
-# are validated against the RPG catalogs at the hero level; invalid content is skipped.
-func _migrate_legacy_rpg(hero: Dictionary) -> void:
-	var raw_existing: Variant = hero.get("rpg", null)
-	if raw_existing != null:
-		if not (typeof(raw_existing) == TYPE_DICTIONARY and (raw_existing as Dictionary).is_empty()):
-			return
-		hero.erase("rpg")
-	var hero_id := String(hero.get("id", "")).strip_edges()
-	if hero_id.is_empty():
-		return
-	var content_rpg := _content_rpg_for_hero(hero_id)
-	if content_rpg.is_empty():
-		return
-	var catalogs := _get_rpg_catalogs()
-	if catalogs.is_empty():
-		push_warning("Legacy rpg migration skipped for %s: RPG catalogs unavailable (%s)" % [hero_id, _rpg_catalogs_error])
-		return
-	var hero_level: Variant = hero.get("level", 1)
-	var validation: Dictionary = _rpg_model.validate(content_rpg, catalogs, hero_level, "hero %s rpg" % hero_id)
-	if not bool(validation["ok"]):
-		push_warning("Legacy rpg migration skipped for %s: %s" % [hero_id, String(validation["error"])])
-		return
-	hero["rpg"] = (validation["profile"] as Dictionary).duplicate(true)
-
-func _migrate_legacy_goal_triggers(hero: Dictionary) -> void:
-	var raw_life: Variant = hero.get("life", null)
-	if typeof(raw_life) != TYPE_DICTIONARY:
-		return
-	var raw_goals: Variant = (raw_life as Dictionary).get("goals", null)
-	if typeof(raw_goals) != TYPE_ARRAY:
-		return
-	for goal in (raw_goals as Array):
-		if typeof(goal) != TYPE_DICTIONARY:
-			continue
-		if String(goal.get("id", "")) != "goal_mira_care":
-			continue
-		if String(goal.get("trigger", "")) == "shared_training":
-			goal["trigger"] = "training"
+	var loaded: Variant = content_registry.legacy_data("rpg_catalogs")
+	return loaded if typeof(loaded) == TYPE_DICTIONARY else {}
 
 func _ensure_guild_activities() -> void:
 	if not guild_activities.is_empty():
 		return
-	var loaded: Array[Dictionary] = guild_activities_loader.load_activities()
-	if not loaded.is_empty():
-		guild_activities = loaded
+	var loaded: Variant = content_registry.legacy_data("guild_activities")
+	if typeof(loaded) != TYPE_ARRAY or (loaded as Array).is_empty():
 		return
-	push_warning("Guild activities failed (%s); using built-in fallback." % guild_activities_loader.last_error)
-	guild_activities = [
-		{"id": "guild_rest", "type": "rest", "label": "Отдых", "description": "Восстановить силы."},
-		{"id": "guild_training", "type": "training", "label": "Тренировка", "description": "Поддержать боевую форму."},
-		{"id": "guild_study", "type": "study", "label": "Учёба", "description": "Изучать записи и руны."},
-		{"id": "guild_social", "type": "social", "label": "Общение", "description": "Провести время с товарищами."},
-		{"id": "guild_explore", "type": "explore", "label": "Разведка", "description": "Исследовать окрестности."}
-	]
+	guild_activities.clear()
+	for raw_activity in (loaded as Array):
+		if typeof(raw_activity) == TYPE_DICTIONARY:
+			guild_activities.append(raw_activity)
 
 # Новая игра: ровно один СЛУЧАЙНО СГЕНЕРИРОВАННЫЙ герой (не из фиксированного
 # ростера h001–h005/g101–g104). Seed выбирается случайно (или инъектируется
@@ -3916,7 +3685,7 @@ func _create_starting_party() -> void:
 			starter_hero = fallback_hero
 	if starter_hero.is_empty():
 		# Последний рубеж: минимальная валидная запись героя без RPG-блока.
-		starter_hero = _make_hero("hero_00000001", "Путник", "Воин", 100, 12, 5)
+		starter_hero = SaveApplier.make_hero("hero_00000001", "Путник", "Воин", 100, 12, 5)
 		starter_hero["rarity"] = "N"
 		starter_hero["life"] = _life_model.default_life()
 	heroes.append(starter_hero)
@@ -3927,42 +3696,10 @@ func _generate_new_game_seed() -> int:
 	if new_game_seed != 0:
 		var forced := absi(new_game_seed) & 0x7fffffff
 		return forced if forced != 0 else 1
-	var generated := int(Time.get_ticks_usec()) ^ (int(randi()) << 1) ^ absi(int(randi()))
-	generated = generated & 0x7fffffff
-	if generated == 0:
-		generated = 1
-	return generated
+	# Единственное место с энтропией: явное создание новой игры (результат
+	# сохраняется в starter_seed, из него выводится world_seed).
+	return SeedPolicy.new_game_entropy_seed(int(Time.get_ticks_usec()), int(randi()), int(randi()))
 
 func _get_hero_generator_config() -> Dictionary:
-	if _hero_generator_config_attempted:
-		return _hero_generator_config
-	var loaded: Dictionary = hero_generator_config_loader.load_config()
-	if not loaded.is_empty():
-		_hero_generator_config = loaded
-		_hero_generator_config_attempted = true
-		_hero_generator_config_error = ""
-		return _hero_generator_config
-	_hero_generator_config = {}
-	var loader_error := String(hero_generator_config_loader.last_error).strip_edges()
-	_hero_generator_config_error = loader_error if not loader_error.is_empty() else "конфигурация генератора недоступна"
-	push_warning("Hero generator config unavailable: %s" % _hero_generator_config_error)
-	return _hero_generator_config
-
-func _build_load_notice() -> String:
-	match save_repository.last_load_status:
-		SaveRepository.LOAD_RECOVERED_FROM_BACKUP:
-			return "[color=#f6cf83]Основное сохранение отсутствует или повреждено — загружена резервная копия.[/color]"
-		SaveRepository.LOAD_CORRUPT, SaveRepository.LOAD_INVALID_STRUCTURE:
-			if save_repository.last_archived_path != "":
-				return "[color=#ff9d9d]Сохранение повреждено и не может быть загружено. Копия файла сохранена: %s. Начата новая игра.[/color]" % save_repository.last_archived_path
-			return "[color=#ff9d9d]Сохранение повреждено и не может быть загружено. Начата новая игра.[/color]"
-		SaveRepository.LOAD_UNSUPPORTED_VERSION:
-			if save_repository.last_archived_path != "":
-				return "[color=#f6cf83]Версия сохранения %d не поддерживается. Копия файла сохранена: %s. Начата новая игра.[/color]" % [save_repository.last_found_version, save_repository.last_archived_path]
-			return "[color=#f6cf83]Версия сохранения %d не поддерживается. Начата новая игра.[/color]" % save_repository.last_found_version
-		SaveRepository.LOAD_READ_ERROR:
-			return "[color=#ff9d9d]Не удалось прочитать сохранение. Начата новая игра.[/color]"
-	return ""
-
-func _make_hero(id: String, hero_name: String, hero_class: String, hp: int, attack: int, defense: int) -> Dictionary:
-	return {"id": id, "name": hero_name, "class": hero_class, "level": 1, "hp": hp, "max_hp": hp, "attack": attack, "defense": defense, "alive": true, "xp": 0}
+	var loaded: Variant = content_registry.legacy_data("hero_generator_config")
+	return loaded if typeof(loaded) == TYPE_DICTIONARY else {}

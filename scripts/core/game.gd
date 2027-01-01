@@ -1,7 +1,6 @@
 extends Control
 
 const Battle = preload("res://scripts/combat/battle_manager.gd")
-const BattleRulesLoader = preload("res://scripts/infrastructure/battle_rules_loader.gd")
 const CivilianFormatter = preload("res://scripts/presentation/civilian_formatter.gd")
 const EventLogFormatter = preload("res://scripts/presentation/event_log_formatter.gd")
 const GameSession = preload("res://scripts/application/game_session.gd")
@@ -17,7 +16,6 @@ const SaveManager = preload("res://scripts/core/save_manager.gd")
 var battle: Battle
 var session := GameSession.new()
 var input_adapter := InputAdapter.new()
-var battle_rules_loader := BattleRulesLoader.new()
 var civilian_formatter := CivilianFormatter.new()
 var event_log_formatter := EventLogFormatter.new()
 var hero_collection_formatter := HeroCollectionFormatter.new()
@@ -29,7 +27,8 @@ var view: GameView
 var battle_rules: Dictionary = {}
 var battle_running := false
 var battle_speed := 1.0
-# Seed боя: 0 — случайный (обычная игра), ненулевой — детерминированный (тесты/реплеи).
+# Seed боя: 0 — выводится детерминированно из session.world_seed + этаж + день
+# гильдии (SeedPolicy; без randomize()); ненулевой — явный override (тесты/реплеи).
 var battle_seed := 0
 var selected_hero_id := ""
 # Выбранная точка хаба-лобби (id из data/hub_locations.json).
@@ -771,7 +770,10 @@ func _on_start_battle() -> void:
 		view.clear_hub_log()
 		view.clear_hub_bubbles()
 	_arena_hold_result = false
-	battle = Battle.new(battle_seed)
+	var battle_seed_value := battle_seed
+	if battle_seed_value == 0:
+		battle_seed_value = session.derive_battle_seed()
+	battle = Battle.new(battle_seed_value)
 	battle.setup(heroes, floor_number, battle_rules, session.get_rpg_catalogs())
 	battle.battle_event.connect(_on_battle_event)
 	battle.state_changed.connect(_on_battle_state_changed)
