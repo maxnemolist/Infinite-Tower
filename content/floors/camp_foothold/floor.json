@@ -1,4 +1,4 @@
-{
+﻿{
   "schema_version": 1,
   "id": "camp_foothold",
   "kind": "location",
@@ -8,7 +8,7 @@
   "difficulty": {
     "tier": 0,
     "party_size_min": 1,
-    "party_size_max": 5,
+    "party_size_max": 4,
     "level_hint": [1, 1]
   },
   "links": {

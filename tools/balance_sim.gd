@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 
 ## Офлайн-симулятор баланса (не входит в runtime/export).
 ## Запуск: Godot --headless --path . --script res://tools/balance_sim.gd [-- --solo --class=<id>]
@@ -82,7 +82,11 @@ func _init() -> void:
 		printerr("balance_sim: heroes load failed: %s" % hero_loader.last_error)
 		quit(1)
 		return
-	_run_group(seeds, max_floors, no_consumables, rules, catalogs, base_heroes)
+	# Этап N2: активный отряд — 4 героя (лимит 5→4).
+	var party: Array[Dictionary] = []
+	for index in range(mini(base_heroes.size(), 4)):
+		party.append(base_heroes[index])
+	_run_group(seeds, max_floors, no_consumables, rules, catalogs, party)
 	quit(0)
 
 func _xp_reward_for_floor(rules: Dictionary, floor_number: int) -> int:

@@ -768,6 +768,10 @@ func _handle_observer_key(event: InputEvent) -> bool:
 	var key_event: InputEventKey = event as InputEventKey
 	if key_event.ctrl_pressed or key_event.alt_pressed or key_event.meta_pressed:
 		return false
+	# Этап N2: в автономном хабе хоткеи экспедиции (Space/P/F/G/R) не действуют —
+	# только Esc/Backspace (назад) через общий world-адаптер.
+	if is_hub_scene:
+		return input_adapter != null and input_adapter.handle_world_key_event(event)
 	var keycode := key_event.physical_keycode
 	if keycode == KEY_NONE:
 		keycode = key_event.keycode

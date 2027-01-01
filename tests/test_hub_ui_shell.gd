@@ -267,6 +267,25 @@ func _test_guild_and_summons_and_menu() -> void:
 	await process_frame
 	await process_frame
 	_check(not view.is_hub_visible() and shell.is_shell_visible(), "guild: closing hub panel returns to shell")
+	# Все 10 точек хаба доступны из меню «Гильдия» (клик/тап по точке открывает существующую панель).
+	shell.nav_buttons["guild"].pressed.emit()
+	await process_frame
+	var location_buttons := 0
+	for raw_key in shell.guild_buttons.keys():
+		if String(raw_key).begins_with("location|"):
+			location_buttons += 1
+	_check(location_buttons >= 10, "guild: all hub points listed as menu buttons (%d)" % location_buttons)
+	_check(shell.guild_buttons.has("location|hub_forge"), "guild: remote hub point forge available from menu")
+	if shell.guild_buttons.has("location|hub_forge"):
+		shell.guild_buttons["location|hub_forge"].pressed.emit()
+		await process_frame
+		await process_frame
+		_check(view.is_hub_visible() and game.hub_selected_location == "hub_forge", "guild: menu location opens existing point panel (%s)" % game.hub_selected_location)
+		_check(not shell.is_shell_visible(), "guild: shell hidden while point panel from menu open")
+		game.input_adapter.send_command(InputAdapter.CMD_CLOSE_HUB, {})
+		await process_frame
+		await process_frame
+		_check(not view.is_hub_visible() and shell.is_shell_visible(), "guild: closing point panel from menu returns to hub shell")
 	# Призыв: экран-каркас, переход к прежнему призыву (legacy-меню), без N3-валюты.
 	shell.nav_buttons["summons"].pressed.emit()
 	await process_frame

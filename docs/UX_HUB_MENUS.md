@@ -194,6 +194,6 @@
 
 ## 10. Фактические результаты прогона (этап 55)
 
-- Полный набор: **86 наборов — 25 866 passed, 0 failed** (новые: `test_hub_ui_shell.gd` 120, `test_party_settings.gd` 63, `test_adventure_map.gd` 33, `test_hero_screen.gd` 39; базовая линия N1 — 82 / 25 630).
+- Полный набор: **86 наборов — 25 871 passed, 0 failed** (новые: `test_hub_ui_shell.gd` 120, `test_party_settings.gd` 63, `test_adventure_map.gd` 33, `test_hero_screen.gd` 39; базовая линия N1 — 82 / 25 630).
 - Проверки: `--import`, `validate_content -- --check` (`0.5.0`, `errors=0`), `build_world_assets`/`build_hero_assets`/`build_placeholder_assets` `--check`, headless-сцена 4 разрешений (800×450, 1280×720, 1920×1080, 2340×1080) — exit 0; `git diff --check` чисто.
 - GUI Windows: 7 скриншотов `preview_screenshots/n2_*.png` (реальный запуск, отдельный сейв, изолированный `APPDATA`).

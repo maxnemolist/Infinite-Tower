@@ -1,5 +1,7 @@
 # ROADMAP — INFINITE TOWER: Summoner's Path
 
+> **Этап N2 (2027-01-02):** V2.1: отряд 4 героя (резерв 21), старые 5-геройные сейвы → 4+резерв; призыв за золото — legacy до N3.
+
 **Статус:** рабочая дорожная карта автономной разработки.  
 **Обновлено:** 2026-12-31.  
 **Основа:** `docs/TECHNICAL_SPEC.md`, `docs/ARCHITECTURE.md`, `docs/SPRINT_01.md`, `docs/AUDIT_REPORT.md`, `docs/TECHNICAL_DEBT.md`.

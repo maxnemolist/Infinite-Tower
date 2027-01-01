@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 
 ## Офлайн-симулятор кампании с экономикой (runtime его не использует; при
 ## создании export_presets.cfg исключить tools/* и tests/* через exclude_filter).
@@ -200,8 +200,9 @@ func _run(seeds: int, max_floors: int) -> bool:
 		var session = GameSession.new("", MemorySaveRepository.new())
 		session.load_or_create()
 		session.heroes.clear()
-		for legacy_hero in legacy_party:
-			session.heroes.append(legacy_hero.duplicate(true))
+		# Этап N2: активный отряд — 4 героя (MAX_PARTY_SIZE).
+		for legacy_index in range(mini(legacy_party.size(), 4)):
+			session.heroes.append(legacy_party[legacy_index].duplicate(true))
 		session.reserve.clear()
 		session.solo_start = false
 		session.starter_seed = 0
@@ -550,7 +551,8 @@ func _summon_until_party_full(session, seed_offset: int, summon_counter: int) ->
 	var price := _summon_price(session)
 	if price <= 0:
 		return 0
-	while steps < SOLO_MAX_SUMMON_STEPS and session.heroes.size() < 5 and int(session.gold) >= price:
+	# Этап N2: добираем активный отряд до 4 героев (MAX_PARTY_SIZE); далее призыв идёт в резерв.
+	while steps < SOLO_MAX_SUMMON_STEPS and session.heroes.size() < 4 and int(session.gold) >= price:
 		steps += 1
 		var summon_seed := SOLO_SUMMON_SEED_BASE + seed_offset * 100 + summon_counter + steps - 1
 		var result: Dictionary = session.summon_heroes("", false, summon_seed)

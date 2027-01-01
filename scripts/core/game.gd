@@ -1,4 +1,4 @@
-extends Control
+﻿extends Control
 
 const Battle = preload("res://scripts/combat/battle_manager.gd")
 const EncounterContracts = preload("res://scripts/domain/combat/encounter_contracts.gd")
@@ -1261,15 +1261,15 @@ func _on_battle_finished(victory: bool) -> void:
 	if view != null:
 		view.show_arena_result(victory, cleared_floor)
 
-func _on_guild_day() -> void:
+func _on_guild_day() -> Dictionary:
 	if battle_running:
-		return
+		return {"ok": false, "reason": "battle_running"}
 	_release_arena_result_hold()
 	var report: Dictionary = session.simulate_guild_cycle(1)
 	if not bool(report.get("ok", false)):
 		_append_log("[color=#ff9d9d]Не удалось прожить день в гильдии: %s[/color]" % _guild_failure_label(String(report.get("reason", ""))))
 		_refresh_ui()
-		return
+		return {"ok": false, "reason": String(report.get("reason", ""))}
 	_append_log("[color=#7ed8e8]День гильдии %d[/color]" % session.guild_time)
 	# Обыватели и ремесленники: сводка дневной работы и реплики жителей.
 	var workshops_report: Variant = report.get("workshops", null)
@@ -1329,6 +1329,7 @@ func _on_guild_day() -> void:
 				world_day_events.append(raw_event)
 		if not world_day_events.is_empty() and not view.is_hub_visible():
 			view.world_screen.show_hub_day_bubbles(world_day_events)
+	return {"ok": true, "reason": "", "report": report}
 
 # Баннер выбранной категории призыва («hero»/«civilian») из контента призыва.
 func _banner_for_category(category: String) -> Dictionary:
@@ -2501,8 +2502,25 @@ func _build_guild_shell_view() -> Dictionary:
 		summary_text = "\n".join(lines)
 	else:
 		summary_text = "Хаб недоступен: данные точек не загружены."
+	var locations: Array = []
+	if not hub_view.is_empty():
+		var raw_locations: Variant = hub_view.get("locations", [])
+		if typeof(raw_locations) == TYPE_ARRAY:
+			for raw_location in (raw_locations as Array):
+				if typeof(raw_location) != TYPE_DICTIONARY:
+					continue
+				var location_entry: Dictionary = raw_location
+				var location_id := String(location_entry.get("id", "")).strip_edges()
+				if location_id.is_empty():
+					continue
+				locations.append({
+					"id": location_id,
+					"name": hub_formatter.location_name(location_entry),
+					"locked": bool(location_entry.get("locked", false))
+				})
 	return {
 		"summary_text": summary_text,
+		"locations": locations,
 		"guild_locked": session.is_guild_locked(),
 		"lock_hint": session.guild_lock_hint(),
 		"message": _guild_message
@@ -2620,8 +2638,11 @@ func _on_hub_shell_guild_action(action: String) -> void:
 	var normalized_action := action.strip_edges()
 	match normalized_action:
 		"guild_day":
-			_on_guild_day()
-			_guild_message = "День гильдии %d прожит." % session.guild_time
+			var day_result: Dictionary = _on_guild_day()
+			if bool(day_result.get("ok", false)):
+				_guild_message = "День гильдии %d прожит." % session.guild_time
+			else:
+				_guild_message = "День гильдии не прожит: %s" % _guild_failure_label(String(day_result.get("reason", "")))
 			_refresh_ui()
 		"hub_panel":
 			view.hub_shell.close_screen()
@@ -2632,6 +2653,14 @@ func _on_hub_shell_guild_action(action: String) -> void:
 				_hub_shell_message_is_error = false
 				_refresh_hub_shell_data()
 				view.hub_shell.open_screen("party")
+		_:
+			# open_location|<id>: точка хаба из меню «Гильдия» (все 10 точек доступны
+			# из меню, без ручного перемещения по комнатам).
+			if normalized_action.begins_with("open_location|"):
+				var target_location := normalized_action.substr("open_location|".length()).strip_edges()
+				if not target_location.is_empty():
+					view.hub_shell.close_screen()
+					_open_hub_panel(target_location)
 
 func _on_hub_shell_summons_legacy() -> void:
 	if view == null:

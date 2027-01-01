@@ -432,6 +432,15 @@ func set_summons_view(view: Dictionary) -> void:
 	if _current_screen == "summons":
 		_build_summons_screen()
 
+func _reset_dynamic_refs() -> void:
+	party_slot_buttons.clear()
+	party_demote_buttons.clear()
+	party_swap_buttons.clear()
+	reserve_promote_buttons.clear()
+	reserve_card_buttons.clear()
+	adventure_launch_buttons.clear()
+	guild_buttons.clear()
+
 func _clear_content() -> void:
 	for child in _screen_content.get_children():
 		if child == _hero_showcase:
@@ -474,6 +483,7 @@ func _build_hero_screen() -> void:
 	_clear_content()
 	_hero_collection_row = null
 	_hero_selected_box = null
+	_reset_dynamic_refs()
 	var entries: Array = _hero_view.get("entries", []) as Array
 	var selected: Dictionary = _hero_view.get("selected", {}) if typeof(_hero_view.get("selected", null)) == TYPE_DICTIONARY else {}
 	var heading := Label.new()
@@ -604,6 +614,11 @@ func _make_card_button(text: String, portrait: Variant) -> Button:
 
 func _build_party_screen() -> void:
 	_clear_content()
+	party_slot_buttons.clear()
+	party_demote_buttons.clear()
+	party_swap_buttons.clear()
+	reserve_promote_buttons.clear()
+	reserve_card_buttons.clear()
 	_party_slots_row = null
 	_party_reserve_row = null
 	_party_summary_label = Label.new()
@@ -800,6 +815,7 @@ func _cycle_sort_mode() -> void:
 
 func _build_adventure_screen() -> void:
 	_clear_content()
+	adventure_launch_buttons.clear()
 	_adventure_nodes_row = null
 	var intro := Label.new()
 	intro.text = "Отправьте отряд на этаж — экспедиция идёт автономно, вы наблюдаете и отдаёте приказы. Звёзды и забеги — этап N3 (пока 0★ и пометка «первое прохождение»)."
@@ -874,6 +890,7 @@ func _build_adventure_screen() -> void:
 
 func _build_guild_screen() -> void:
 	_clear_content()
+	guild_buttons.clear()
 	_guild_summary_label = Label.new()
 	_guild_summary_label.name = "GuildSummaryLabel"
 	_guild_summary_label.text = String(_guild_view.get("summary_text", ""))
@@ -902,6 +919,32 @@ func _build_guild_screen() -> void:
 	var party_button := _make_screen_action_button("Состав отряда (4 слота)", "open_party", false)
 	row.add_child(party_button)
 	guild_buttons["open_party"] = party_button
+	var locations_heading := Label.new()
+	locations_heading.text = "ТОЧКИ ХАБА (все 10 точек доступны из меню; в пространственной сцене маркеры — в текущей комнате)"
+	locations_heading.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
+	locations_heading.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
+	locations_heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_screen_content.add_child(locations_heading)
+	var locations_row := HFlowContainer.new()
+	locations_row.name = "GuildHubLocationsRow"
+	locations_row.add_theme_constant_override("h_separation", 6)
+	locations_row.add_theme_constant_override("v_separation", 6)
+	_screen_content.add_child(locations_row)
+	for raw_location in (_guild_view.get("locations", []) as Array):
+		if typeof(raw_location) != TYPE_DICTIONARY:
+			continue
+		var location_entry: Dictionary = raw_location
+		var location_id := String(location_entry.get("id", "")).strip_edges()
+		if location_id.is_empty():
+			continue
+		var location_button := Button.new()
+		location_button.name = "GuildLocation_%s" % location_id
+		location_button.text = String(location_entry.get("name", location_id))
+		location_button.focus_mode = Control.FOCUS_NONE
+		location_button.custom_minimum_size = Vector2(120.0, float(UiTheme.MIN_TOUCH_TARGET))
+		location_button.pressed.connect(func() -> void: guild_action_requested.emit("open_location|%s" % location_id))
+		locations_row.add_child(location_button)
+		guild_buttons["location|%s" % location_id] = location_button
 	var hint := Label.new()
 	hint.text = "Панель хаба — существующая панель точек: призыв, таверна, лавка, задания, шатёр, кузница, кухня, мастерская, лазарет, Врата."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
