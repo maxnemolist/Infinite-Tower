@@ -1,6 +1,6 @@
 # Save System v3 (этап 3 директивы V2)
 
-**Статус:** выполнен (этап 49 / ITDS-105, ветка игры `feature/v2-stage3-saves-v3` от `feature/v2-stage2b-floor-001`, PR открыт, в `main` не слит).
+**Статус:** выполнен (этап 49 / ITDS-105, ветка игры `feature/v2-stage3-saves-v3` от `feature/v2-stage2b-floor-001`, PR #60 открыт, в `main` не слит).
 **Контракт:** `docs/ARCHITECTURE.md` §3.7, `docs/CONTENT_ARCHITECTURE.md` §7.4, `docs/WORLD_EXPLORATION.md` §8.
 **Код:** `scripts/infrastructure/save_migrations.gd` (`LATEST_SCHEMA_VERSION = 3`), `scripts/core/save_manager.gd` (валидация/запись/бэкап; остаётся в `core`, перенос в `infrastructure` отложен — TD-61), `scripts/application/save_applier.gd` (снапшот/применение), `scripts/application/game_session.gd` (состояние сессии и мира), `scripts/domain/exploration/exploration_service.gd` (`restore_persisted_state`), `scripts/core/game.gd` (синхронизация мира/автосохранения/продолжение).
 
