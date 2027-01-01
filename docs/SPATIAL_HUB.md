@@ -252,7 +252,7 @@ legacy/fallback-панель.
 старое, а должно было сразу загрузиться лобби», «персонаж старый, хоть Магнус добавлен»,
 «кнопки переключения в лобби не работают». Ветки: игра `feature/v2-startup-lobby-hotfix`
 от `feature/v2-stage7a-spatial-hub`, ITDS `feature/itds-67-startup-lobby-hotfix` от
-`feature/itds-66-stage7a-spatial-hub`; PR открыты (base — stage7a), не слиты.
+`feature/itds-66-stage7a-spatial-hub`; PR #63 (игра) и ITDS PR #21 открыты (base — stage7a), не слиты.
 
 - **Старт сразу в лобби.** `game.gd._ready` после загрузки/новой игры открывает
   пространственное лобби (`_open_startup_lobby` → `_open_world()`): сохранение с
