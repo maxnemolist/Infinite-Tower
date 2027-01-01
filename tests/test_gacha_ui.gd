@@ -143,7 +143,7 @@ func _test_ui() -> void:
 	_check(int(saved.get("gold", -1)) == int(game.gold), "ui: gold autosaved")
 	var saved_reserve: Array = saved.get("reserve", [])
 	_check(saved_reserve.size() == game.session.reserve.size(), "ui: reserve autosaved")
-	_check(saved_reserve.size() <= 4, "ui: reserve holds only new gacha heroes")
+	_check(saved_reserve.size() <= 1, "ui: reserve holds only new gacha heroes")
 	if saved_reserve.size() == 1:
 		_check(log_text.contains("новый герой"), "ui: new hero logged when reserve grew")
 	if not (saved_gacha.get("duplicates", {}) as Dictionary).is_empty():
@@ -178,7 +178,19 @@ func _test_ui() -> void:
 	_check(multi_log.contains("Прогресс сохранён."), "ui: multi summon autosaved")
 	_check(int(game.session.gacha_state.get("total_pulls", 0)) == 11, "ui: total pulls 11 after multi")
 	_check(game.heroes.size() == 5, "ui: party still five heroes")
-	_check(game.session.reserve.size() <= 4, "ui: reserve only new heroes from pool")
+	# Пул «Зов Башни» — 15 героев: после одиночного и пакетного призыва в резерве
+	# может оказаться до 11 новых уникальных героев (не из отряда).
+	var reserve_ids := {}
+	var reserve_unique := true
+	for reserve_hero in game.session.reserve:
+		var reserve_id := String(reserve_hero.get("id", ""))
+		if reserve_id.is_empty() or reserve_ids.has(reserve_id):
+			reserve_unique = false
+		reserve_ids[reserve_id] = true
+		for party_hero in game.session.heroes:
+			if String(party_hero.get("id", "")) == reserve_id:
+				reserve_unique = false
+	_check(game.session.reserve.size() <= 11 and reserve_unique, "ui: reserve only new heroes from pool")
 	var saved_multi: Dictionary = _load_saved()
 	_check(int((saved_multi.get("gacha", {}) as Dictionary).get("total_pulls", 0)) == 11, "ui: multi pulls persisted")
 	_check((saved_multi.get("reserve", []) as Array).size() == game.session.reserve.size(), "ui: reserve persisted after multi")

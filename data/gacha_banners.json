@@ -5,23 +5,87 @@
       "id": "banner_tower_call",
       "category": "hero",
       "name": "Зов Башни",
-      "description": "Постоянный призыв героев, откликнувшихся на зов Башни. Гарантирует редкого героя не реже, чем раз в 10 призывов.",
+      "description": "Постоянный призыв героев, откликнувшихся на зов Башни, включая хоумбрю-классы с dnd.su. Гарантирует редкого героя не реже, чем раз в 10 призывов.",
       "cost_gold": 100,
       "multi_pull_count": 10,
       "multi_pull_cost_gold": 900,
-      "rarity_rates": {"N": 50, "R": 35, "SR": 12, "SSR": 3},
-      "pity": {"sr_plus_pulls": 10, "ssr_pulls": 80},
-      "duplicate_gold": {"N": 10, "R": 25, "SR": 75, "SSR": 250},
+      "rarity_rates": {
+        "N": 50,
+        "R": 35,
+        "SR": 12,
+        "SSR": 3
+      },
+      "pity": {
+        "sr_plus_pulls": 10,
+        "ssr_pulls": 80
+      },
+      "duplicate_gold": {
+        "N": 10,
+        "R": 25,
+        "SR": 75,
+        "SSR": 250
+      },
       "pool": [
-        {"hero_id": "g101", "rarity": "N"},
-        {"hero_id": "h001", "rarity": "R"},
-        {"hero_id": "h002", "rarity": "R"},
-        {"hero_id": "h005", "rarity": "R"},
-        {"hero_id": "g102", "rarity": "R"},
-        {"hero_id": "h003", "rarity": "SR"},
-        {"hero_id": "h004", "rarity": "SR"},
-        {"hero_id": "g103", "rarity": "SR"},
-        {"hero_id": "g104", "rarity": "SSR"}
+        {
+          "hero_id": "g101",
+          "rarity": "N"
+        },
+        {
+          "hero_id": "g105",
+          "rarity": "N"
+        },
+        {
+          "hero_id": "g102",
+          "rarity": "R"
+        },
+        {
+          "hero_id": "g106",
+          "rarity": "R"
+        },
+        {
+          "hero_id": "g108",
+          "rarity": "R"
+        },
+        {
+          "hero_id": "h001",
+          "rarity": "R"
+        },
+        {
+          "hero_id": "h002",
+          "rarity": "R"
+        },
+        {
+          "hero_id": "h005",
+          "rarity": "R"
+        },
+        {
+          "hero_id": "g103",
+          "rarity": "SR"
+        },
+        {
+          "hero_id": "g107",
+          "rarity": "SR"
+        },
+        {
+          "hero_id": "g109",
+          "rarity": "SR"
+        },
+        {
+          "hero_id": "h003",
+          "rarity": "SR"
+        },
+        {
+          "hero_id": "h004",
+          "rarity": "SR"
+        },
+        {
+          "hero_id": "g104",
+          "rarity": "SSR"
+        },
+        {
+          "hero_id": "g110",
+          "rarity": "SSR"
+        }
       ]
     },
     {
@@ -32,17 +96,44 @@
       "cost_gold": 50,
       "multi_pull_count": 10,
       "multi_pull_cost_gold": 450,
-      "rarity_rates": {"N": 70, "R": 30},
-      "pity": {"sr_plus_pulls": 10, "ssr_pulls": 0},
+      "rarity_rates": {
+        "N": 70,
+        "R": 30
+      },
+      "pity": {
+        "sr_plus_pulls": 10,
+        "ssr_pulls": 0
+      },
       "pity_rarity": "R",
-      "duplicate_gold": {"N": 5, "R": 10},
+      "duplicate_gold": {
+        "N": 5,
+        "R": 10
+      },
       "pool": [
-        {"profession_id": "prof_cook", "rarity": "N"},
-        {"profession_id": "prof_carpenter", "rarity": "N"},
-        {"profession_id": "prof_merchant", "rarity": "N"},
-        {"profession_id": "prof_storyteller", "rarity": "N"},
-        {"profession_id": "prof_blacksmith", "rarity": "R"},
-        {"profession_id": "prof_herbalist", "rarity": "R"}
+        {
+          "profession_id": "prof_cook",
+          "rarity": "N"
+        },
+        {
+          "profession_id": "prof_carpenter",
+          "rarity": "N"
+        },
+        {
+          "profession_id": "prof_merchant",
+          "rarity": "N"
+        },
+        {
+          "profession_id": "prof_storyteller",
+          "rarity": "N"
+        },
+        {
+          "profession_id": "prof_blacksmith",
+          "rarity": "R"
+        },
+        {
+          "profession_id": "prof_herbalist",
+          "rarity": "R"
+        }
       ]
     }
   ]

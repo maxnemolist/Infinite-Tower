@@ -66,31 +66,42 @@ func _test_full_composition() -> void:
 	_check((_catalogs["abilities"] as Array).size() == 6, "composition: 6 abilities")
 	_check((_catalogs["skills"] as Array).size() == 18, "composition: 18 skills")
 	_check((_catalogs["races"] as Array).size() == 87, "composition: 87 races")
-	_check((_catalogs["classes"] as Array).size() == 21, "composition: 21 classes (5 base + 16 dnd.su)")
-	_check((_catalogs["subclasses"] as Array).size() == 121, "composition: 121 subclasses (3 base + 118 dnd.su)")
+	_check((_catalogs["classes"] as Array).size() == 36, "composition: 36 classes (5 base + 16 dnd.su + 15 homebrew)")
+	_check((_catalogs["subclasses"] as Array).size() == 241, "composition: 241 subclasses (3 base + 118 dnd.su + 120 homebrew)")
 	_check((_catalogs["backgrounds"] as Array).size() == 86, "composition: 86 backgrounds")
+	_check((_catalogs["class_abilities"] as Array).size() == 22, "composition: 22 class abilities (10 base + 12 homebrew)")
 	_check((_catalogs["spells"] as Array).size() == 528, "composition: 528 spells")
 	_check((_catalogs["items"] as Array).size() == 929, "composition: 929 items")
 	_check((_catalogs["monsters"] as Array).size() == 2675, "composition: 2675 monsters")
 	_check((_catalogs["conditions"] as Array).size() == 20, "composition: 20 conditions")
 	_check((_catalogs["feats"] as Array).size() == 105, "composition: 105 feats")
-	_check((_catalogs["manifest"]["sources"] as Array).size() == 3, "composition: three manifest sources")
+	_check((_catalogs["manifest"]["sources"] as Array).size() == 4, "composition: four manifest sources")
 	var dndsu_counts := {}
+	var homebrew_counts := {}
 	for catalog_name in ["races", "classes", "subclasses", "backgrounds", "spells", "items", "monsters", "conditions", "feats"]:
 		var count := 0
+		var hb_count := 0
 		for entry in (_catalogs[catalog_name] as Array):
-			if (entry.get("tags", []) as Array).has("dndsu"):
+			var entry_tags: Array = (entry as Dictionary).get("tags", [])
+			if entry_tags.has("dndsu"):
 				count += 1
+			if entry_tags.has("homebrew"):
+				hb_count += 1
 		dndsu_counts[catalog_name] = count
+		homebrew_counts[catalog_name] = hb_count
 	_check(int(dndsu_counts["spells"]) == 502, "composition: 502 imported spells")
 	_check(int(dndsu_counts["items"]) == 901, "composition: 901 imported items")
 	_check(int(dndsu_counts["monsters"]) == 2657, "composition: 2657 imported monsters")
-	_check(int(dndsu_counts["classes"]) == 16, "composition: 16 imported classes")
-	_check(int(dndsu_counts["subclasses"]) == 118, "composition: 118 imported subclasses")
+	_check(int(dndsu_counts["classes"]) == 31, "composition: 16 official + 15 homebrew imported classes")
+	_check(int(dndsu_counts["subclasses"]) == 238, "composition: 118 official + 120 homebrew imported subclasses")
 	_check(int(dndsu_counts["races"]) == 78, "composition: 78 imported races/subraces")
 	_check(int(dndsu_counts["backgrounds"]) == 76, "composition: 76 imported backgrounds")
 	_check(int(dndsu_counts["conditions"]) == 8, "composition: 8 imported conditions")
 	_check(int(dndsu_counts["feats"]) == 105, "composition: 105 imported feats")
+	_check(int(homebrew_counts["classes"]) == 15, "composition: 15 homebrew classes")
+	_check(int(homebrew_counts["subclasses"]) == 120, "composition: 120 homebrew subclasses")
+	for other_catalog in ["races", "backgrounds", "spells", "items", "monsters", "conditions", "feats"]:
+		_check(int(homebrew_counts[other_catalog]) == 0, "composition: homebrew tag only on classes/subclasses (%s)" % other_catalog)
 
 func _test_catalog_invariants() -> void:
 	var bracket_names: Array = []
@@ -183,9 +194,29 @@ func _test_imported_mechanics() -> void:
 	var paladin: Dictionary = classes.get("class_paladin", {})
 	_check(String(paladin.get("hit_die", "")) == "1d10" and String(paladin.get("spellcasting_ability", "")) == "CHA", "classes: paladin d10 CHA")
 	_check(classes.has("class_expert_sidekick") and classes.has("class_spellcaster_sidekick") and classes.has("class_warrior_sidekick"), "classes: sidekick classes imported")
+	var alchemist: Dictionary = classes.get("class_alchemist", {})
+	_check(String(alchemist.get("name", "")) == "Алхимик" and String(alchemist.get("hit_die", "")) == "1d6", "homebrew: alchemist d6")
+	_check((alchemist.get("saving_throws", []) as Array) == ["DEX", "INT"] and (alchemist.get("skill_choices", {}) as Dictionary).get("choose", 0) == 3, "homebrew: alchemist saves and skills")
+	_check((alchemist.get("tags", []) as Array).has("homebrew") and String(alchemist.get("source_url", "")).ends_with("/homebrew/class/395-alchemist/"), "homebrew: alchemist tags and source_url")
+	_check((alchemist.get("feature_table", []) as Array).size() == 20 and ((alchemist.get("feature_table", []) as Array)[0] as Dictionary).get("features", []) == ["Бомбы", "Естествоиспытатель"], "homebrew: alchemist feature table")
+	_check(String(alchemist.get("starting_equipment", "")).contains("Кожаный доспех") or String(alchemist.get("starting_equipment", "")).to_lower().contains("кожаный доспех"), "homebrew: alchemist equipment")
+	_check((alchemist.get("ability_ids", []) as Array).has("ability_alchemist_acid_bomb") and (alchemist.get("ability_ids", []) as Array).has("ability_alchemist_healing_salve"), "homebrew: alchemist signature abilities")
+	var shaman: Dictionary = classes.get("class_shaman", {})
+	_check(String(shaman.get("spellcasting_ability", "")) == "WIS" and (shaman.get("spell_ids", []) as Array).has("spell_cure_wounds"), "homebrew: shaman WIS spell list")
+	var sanguine: Dictionary = classes.get("class_blood_hunter", {})
+	_check((sanguine.get("ability_ids", []) as Array).has("ability_blood_hunter_crimson_rite"), "homebrew: blood hunter signature ability")
+	var lingering: Dictionary = classes.get("class_the_lingering_soul", {})
+	_check((lingering.get("saving_throws", []) as Array) == ["CON"] and (lingering.get("proficiencies", []) as Array).is_empty(), "homebrew: lingering soul source-faithful saves/proficiencies")
+	var abilities_catalog := _index(_catalogs["class_abilities"])
+	var crimson_rite: Dictionary = abilities_catalog.get("ability_blood_hunter_crimson_rite", {})
+	_check((crimson_rite.get("effects", []) as Array).size() == 2 and String(((crimson_rite.get("effects", []) as Array)[0] as Dictionary).get("type", "")) == "self_damage" and int(((crimson_rite.get("effects", []) as Array)[0] as Dictionary).get("amount", 0)) == 4, "homebrew: crimson rite self_damage effect")
 	var subclasses := _index(_catalogs["subclasses"])
 	var evocation: Dictionary = subclasses.get("subclass_wizard_evocation", {})
 	_check(String(evocation.get("class_id", "")) == "class_wizard", "subclasses: evocation belongs to wizard")
+	var amorist: Dictionary = subclasses.get("subclass_alchemist_amorist", {})
+	_check(String(amorist.get("class_id", "")) == "class_alchemist" and (amorist.get("tags", []) as Array).has("homebrew"), "homebrew: alchemist subclass imported")
+	var course_binder: Dictionary = subclasses.get("subclass_shaman_curse_binder", {})
+	_check(String(course_binder.get("class_id", "")) == "class_shaman", "homebrew: shaman subclass imported")
 	var backgrounds := _index(_catalogs["backgrounds"])
 	var sailor: Dictionary = backgrounds.get("background_sailor", {})
 	_check((sailor.get("skill_ids", []) as Array).has("skill_athletics") and (sailor.get("skill_ids", []) as Array).has("skill_perception"), "backgrounds: sailor athletics+perception")
@@ -209,6 +240,10 @@ func _test_imported_mechanics() -> void:
 	_check((level_one_slots.get("class_warlock", {}) as Dictionary) == {"1": 1}, "progression: warlock level 1 pact slot")
 	_check((levels[4]["spell_slots"].get("class_paladin", {}) as Dictionary) == {"1": 4, "2": 2}, "progression: paladin level 5 slots")
 	_check((levels[19]["spell_slots"].get("class_wizard", {}) as Dictionary).size() == 9, "progression: wizard level 20 slots 1..9")
+	_check((level_one_slots.get("class_shaman", {}) as Dictionary).is_empty(), "progression: shaman level 1 has no slots (source)")
+	_check((levels[1]["spell_slots"].get("class_shaman", {}) as Dictionary) == {"1": 2}, "progression: shaman level 2 half-caster slots")
+	_check((level_one_slots.get("class_stargazer", {}) as Dictionary) == {"1": 2}, "progression: stargazer level 1 adapted full-caster slots")
+	_check((level_one_slots.get("class_magus", {}) as Dictionary).is_empty() and (levels[1]["spell_slots"].get("class_magus", {}) as Dictionary) == {"1": 2}, "progression: magus half-caster slots")
 
 func _test_imported_shield_battle() -> void:
 	# Приоритет реакции: spell_warding_veil выбирается раньше остальных (даже

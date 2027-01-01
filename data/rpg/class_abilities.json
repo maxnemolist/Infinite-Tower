@@ -189,6 +189,251 @@
         "shadow_master",
         "offense"
       ]
+    },
+    {
+      "id": "ability_alchemist_acid_bomb",
+      "name": "Кислотная бомба",
+      "description": "Действием алхимик бросает нестабильную колбу: выбранная цель получает урон базовой атаки плюс 2d6 кислотного взрыва. Два применения до длительного отдыха.",
+      "activation": "action",
+      "uses_per_rest": 2,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "damage_bonus",
+          "value": "2d6"
+        }
+      ],
+      "adaptation": "Адаптация dnd.su: бомбы алхимика сведены к активной способности «база обычной атаки + 2d6» по выбранной цели (как атакующие заклинания среза); расходует действие; 2 применения до отдыха.",
+      "tags": [
+        "homebrew",
+        "alchemist",
+        "offense"
+      ]
+    },
+    {
+      "id": "ability_alchemist_healing_salve",
+      "name": "Целебная мазь",
+      "description": "Действием алхимик накладывает мазь на себя и восстанавливает 1d8 здоровья. Два применения до длительного отдыха.",
+      "activation": "action",
+      "uses_per_rest": 2,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "heal",
+          "value": "1d8"
+        }
+      ],
+      "adaptation": "Зелья и мази алхимика адаптированы как лечащая способность действия (1d8, 2 применения); цель — сам герой (модель боя без выбора союзника).",
+      "tags": [
+        "homebrew",
+        "alchemist",
+        "healing"
+      ]
+    },
+    {
+      "id": "ability_blood_hunter_crimson_rite",
+      "name": "Алый обряд",
+      "description": "Действием кровавый охотник платит 4 HP и проводит обряд кровью: выбранная цель получает урон базовой атаки плюс 2d6. Два применения до длительного отдыха.",
+      "activation": "action",
+      "uses_per_rest": 2,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "self_damage",
+          "amount": 4
+        },
+        {
+          "type": "damage_bonus",
+          "value": "2d6"
+        }
+      ],
+      "adaptation": "Жертва здоровьем из dnd.su (потеря HP ради усиления) сведена к 4 HP (не ниже 1 HP — обряд не убивает героя) и базе атаки + 2d6; расходует действие; 2 применения до отдыха.",
+      "tags": [
+        "homebrew",
+        "blood_hunter",
+        "offense"
+      ]
+    },
+    {
+      "id": "ability_blood_hunter_blood_curse",
+      "name": "Проклятие крови",
+      "description": "Бонусным действием кровавый охотник проклинает выбранного врага: цель получает состояние «Испуг» (помеха на броски атаки) на 10 раундов. Одно применение до длительного отдыха.",
+      "activation": "bonus_action",
+      "uses_per_rest": 1,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "condition_apply",
+          "value": "condition_frightened"
+        }
+      ],
+      "adaptation": "Проклятия крови адаптированы как наложение состояния condition_frightened из каталога (помеха атак цели, 10 раундов); бонусное действие; 1 применение до отдыха.",
+      "tags": [
+        "homebrew",
+        "blood_hunter",
+        "control"
+      ]
+    },
+    {
+      "id": "ability_shaman_healing_totem",
+      "name": "Целебный тотем",
+      "description": "Действием шаман пробуждает целебный тотем и восстанавливает 1d6 здоровья. Два применения до длительного отдыха.",
+      "activation": "action",
+      "uses_per_rest": 2,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "heal",
+          "value": "1d6"
+        }
+      ],
+      "adaptation": "Тотемы шамана адаптированы как лечащая способность действия (1d6, 2 применения); цель — сам герой.",
+      "tags": [
+        "homebrew",
+        "shaman",
+        "healing"
+      ]
+    },
+    {
+      "id": "ability_shaman_spirit_ward",
+      "name": "Дух-хранитель",
+      "description": "Бонусным действием шаман призывает духа-хранителя: накладывается состояние «Под защитой» (+2 к защите) на 10 раундов. Два применения до длительного отдыха.",
+      "activation": "bonus_action",
+      "uses_per_rest": 2,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "condition_apply",
+          "value": "condition_shielded"
+        }
+      ],
+      "adaptation": "Дух-хранитель адаптирован через состояние condition_shielded (+2 защиты, 10 раундов); бонусное действие; цель — сам герой.",
+      "tags": [
+        "homebrew",
+        "shaman",
+        "defense"
+      ]
+    },
+    {
+      "id": "ability_warlord_command_strike",
+      "name": "Приказ: удар",
+      "description": "Бонусным действием воевода отдаёт приказ, и герой наносит дополнительную атаку по выбранной цели в этот же ход. Одно применение до длительного отдыха.",
+      "activation": "bonus_action",
+      "uses_per_rest": 1,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "action_grant",
+          "value": "extra_action",
+          "amount": 1
+        }
+      ],
+      "adaptation": "Тактика воеводы адаптирована как дополнительная атака (как «Рывок действия») с бонусным действием; 1 применение до отдыха.",
+      "tags": [
+        "homebrew",
+        "warlord",
+        "tempo"
+      ]
+    },
+    {
+      "id": "ability_warlord_tactical_stance",
+      "name": "Тактическая стойка",
+      "description": "Пассивно: воевода держит строй и получает +2 к защите.",
+      "activation": "passive",
+      "uses_per_rest": 0,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "defense_bonus",
+          "amount": 2
+        }
+      ],
+      "adaptation": "Лидерская стойка адаптирована как пассивный бонус защиты +2 (эффект defense_bonus, учитывается в эффективной защите героя).",
+      "tags": [
+        "homebrew",
+        "warlord",
+        "defense"
+      ]
+    },
+    {
+      "id": "ability_stargazer_fate_seal",
+      "name": "Печать судьбы",
+      "description": "Действием звездочёт предсказывает врагу недоброе: выбранная цель получает состояние «Испуг» (помеха на броски атаки) на 10 раундов. Два применения до длительного отдыха.",
+      "activation": "action",
+      "uses_per_rest": 2,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "condition_apply",
+          "value": "condition_frightened"
+        }
+      ],
+      "adaptation": "Предсказание/контроль звездочёта адаптированы через состояние condition_frightened из каталога (помеха атак цели, 10 раундов); действие; 2 применения до отдыха.",
+      "tags": [
+        "homebrew",
+        "stargazer",
+        "control"
+      ]
+    },
+    {
+      "id": "ability_stargazer_astral_ward",
+      "name": "Звёздный оберег",
+      "description": "Бонусным действием звездочёт окружает себя созвездием-щитом: накладывается состояние «Под защитой» (+2 к защите) на 10 раундов. Два применения до длительного отдыха.",
+      "activation": "bonus_action",
+      "uses_per_rest": 2,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "condition_apply",
+          "value": "condition_shielded"
+        }
+      ],
+      "adaptation": "Звёздный оберег адаптирован через состояние condition_shielded (+2 защиты, 10 раундов); бонусное действие; цель — сам герой.",
+      "tags": [
+        "homebrew",
+        "stargazer",
+        "defense"
+      ]
+    },
+    {
+      "id": "ability_magus_arcane_strike",
+      "name": "Тайный выпад",
+      "description": "Действием магус вливает магию в удар: выбранная цель получает урон базовой атаки плюс 2d6. Два применения до длительного отдыха.",
+      "activation": "action",
+      "uses_per_rest": 2,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "damage_bonus",
+          "value": "2d6"
+        }
+      ],
+      "adaptation": "Боевая магия магуса адаптирована как активная способность «база обычной атаки + 2d6» по выбранной цели; действие; 2 применения до отдыха.",
+      "tags": [
+        "homebrew",
+        "magus",
+        "offense"
+      ]
+    },
+    {
+      "id": "ability_magus_runic_ward",
+      "name": "Рунная защита",
+      "description": "Пассивно: рунная вязь на экипировке магуса даёт +1 к защите.",
+      "activation": "passive",
+      "uses_per_rest": 0,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "defense_bonus",
+          "amount": 1
+        }
+      ],
+      "adaptation": "Магическая защита магуса адаптирована как пассивный бонус защиты +1 (defense_bonus в эффективной защите).",
+      "tags": [
+        "homebrew",
+        "magus",
+        "defense"
+      ]
     }
   ]
 }

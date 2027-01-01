@@ -34,3 +34,7 @@ user_data/
 # export_presets.cfg is tracked project configuration; keep signing keys,
 # keystore passwords and credentials outside the repository.
 # Godot 4.4+ .uid files are part of project resources and are tracked.
+
+# Python bytecode cache (tools/dndsu_import.py, tests/python)
+__pycache__/
+*.pyc

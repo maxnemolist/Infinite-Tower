@@ -132,6 +132,19 @@ func format_battle_event(event: Dictionary) -> String:
 				ability_line += " Восстановлено HP: %d." % heal_value
 			elif slot_restored > 0:
 				ability_line += " Восстановлена ячейка заклинаний: %d (уровень %d)." % [slot_restored, int(event.get("slot_level", 1))]
+			else:
+				var ability_damage := int(event.get("damage", 0))
+				if ability_damage > 0:
+					var ability_target := String(event.get("target", "")).strip_edges()
+					if ability_target.is_empty():
+						ability_target = "Цель"
+					ability_line += " %s получает %d урона." % [ability_target, ability_damage]
+				var self_damage := int(event.get("self_damage", 0))
+				if self_damage > 0:
+					ability_line += " Цена: %d HP." % self_damage
+				var condition_name := String(event.get("condition_name", "")).strip_edges()
+				if not condition_name.is_empty():
+					ability_line += " Состояние: «%s»." % condition_name
 			var ability_explanation := String(event.get("explanation", "")).strip_edges()
 			if not ability_explanation.is_empty():
 				ability_line += " %s" % ability_explanation

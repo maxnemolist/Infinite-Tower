@@ -502,8 +502,12 @@ func _test_legacy_saves_still_work() -> void:
 	_check(bool(lone_summon.get("ok", false)) and lone_session.heroes.size() == 2, "legacy lone save: summon works")
 	# Старый сейв с 9 героями (5 в отряде + 4 в резерве, как после призывов).
 	var reserve_loader = HeroContentLoader.new()
-	var reserve_heroes: Array[Dictionary] = reserve_loader.load_hero_templates("res://data/gacha_heroes.json")
-	_check(reserve_heroes.size() == 4, "legacy nine-hero save: four gacha templates for reserve")
+	var all_templates: Array[Dictionary] = reserve_loader.load_hero_templates("res://data/gacha_heroes.json")
+	var reserve_heroes: Array[Dictionary] = []
+	for template_hero in all_templates:
+		if ["g101", "g102", "g103", "g104"].has(String(template_hero.get("id", ""))):
+			reserve_heroes.append(template_hero)
+	_check(reserve_heroes.size() == 4, "legacy nine-hero save: four gacha templates (g101-g104) for reserve")
 	var manager_c = SaveManagerScript.new(TEST_PATH_B)
 	_check(manager_c.save_game({"heroes": party, "reserve": reserve_heroes, "floor": 4, "gold": 200}), "legacy nine-hero save: written")
 	var nine_session = GameSession.new(TEST_PATH_B)

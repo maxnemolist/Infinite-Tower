@@ -36,6 +36,10 @@ from pathlib import Path
 BASE_URL = "https://dnd.su"
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) ITDS-Content-Import/1.0"
 TAG = "dndsu"
+HOMEBREW_TAG = "homebrew"
+HOMEBREW_LISTING = "/homebrew/class/"
+HOMEBREW_CLASS_PREFIX = "/homebrew/class/"
+POLITE_DELAY_SECONDS = 1.0
 FETCH_RETRIES = 3
 FETCH_WORKERS = 16
 FETCHED_AT = "2026-12-31"
@@ -315,7 +319,7 @@ SPELL_OVERRIDES = {
         "area_radius_ft": 0, "effects": [], "tags_extra": ["utility"],
     },
 }
-# caster spell slot model: full, half, half_up, pact, none
+# caster spell slot model: full, half, half_up, pact, pact_delayed, none
 CLASS_SLOT_MODEL = {
     "bard": "full",
     "cleric": "full",
@@ -327,6 +331,136 @@ CLASS_SLOT_MODEL = {
     "artificer": "half_up",
     "warlock": "pact",
     "spellcaster-sidekick": "full",
+    # Homebrew (этап 39): списки заклинаний среза — только уровни 0–1, поэтому
+    # ячейки выше 1 уровня без upcast-механики были бы недоступны. Адаптация:
+    # шаман — полукастер (ячейки 1 уровня со 2 уровня, как в источнике),
+    # звездочёт — полный кастер (в источнике 1 ячейка на 1 уровне — в срезе 2),
+    # магус — полукастер (совпадает с таблицей источника).
+    "shaman": "half",
+    "stargazer": "full",
+    "magus": "half",
+}
+# Играбельные хоумбрю-классы (этап 39): сигнатурные способности из
+# data/rpg/class_abilities.json и (для кастеров) адаптированные списки заклинаний
+# уровня 0–1 из data/rpg/spells.json. Остальные хоумбрю-классы импортируются
+# справочно (ability_ids пуст, без кастера) до следующих этапов.
+HOMEBREW_PLAYABLE = {
+    "class_alchemist": {
+        "ability_ids": [
+            "ability_alchemist_acid_bomb",
+            "ability_alchemist_healing_salve",
+        ],
+    },
+    "class_blood_hunter": {
+        "ability_ids": [
+            "ability_blood_hunter_crimson_rite",
+            "ability_blood_hunter_blood_curse",
+        ],
+    },
+    "class_shaman": {
+        "ability_ids": [
+            "ability_shaman_healing_totem",
+            "ability_shaman_spirit_ward",
+        ],
+        "spellcasting_ability": "WIS",
+        "spell_ids": [
+            "spell_cure_wounds",
+            "spell_entangle",
+            "spell_frostbite",
+            "spell_ray_of_frost",
+            "spell_sacred_flame",
+            "spell_thunderwave",
+        ],
+    },
+    "class_warlord": {
+        "ability_ids": [
+            "ability_warlord_command_strike",
+            "ability_warlord_tactical_stance",
+        ],
+    },
+    "class_stargazer": {
+        "ability_ids": [
+            "ability_stargazer_fate_seal",
+            "ability_stargazer_astral_ward",
+        ],
+        "spellcasting_ability": "WIS",
+        "spell_ids": [
+            "spell_frostbite",
+            "spell_guiding_bolt",
+            "spell_magic_missile",
+            "spell_ray_of_frost",
+            "spell_sacred_flame",
+            "spell_shield",
+        ],
+    },
+    "class_magus": {
+        "ability_ids": [
+            "ability_magus_arcane_strike",
+            "ability_magus_runic_ward",
+        ],
+        "spellcasting_ability": "INT",
+        "spell_ids": [
+            "spell_frostbite",
+            "spell_magic_missile",
+            "spell_ray_of_frost",
+            "spell_shield",
+            "spell_shocking_grasp",
+            "spell_thunderwave",
+        ],
+    },
+}
+# Резервные кости хитов хоумбрю-классов (если карточка не распарсилась).
+HOMEBREW_HIT_DIE = {
+    "alchemist": 6,
+    "blood-hunter": 10,
+    "shaman": 8,
+    "stargazer": 8,
+    "warlord": 8,
+    "jaeger": 8,
+    "the-lingering-soul": 6,
+    "mystic": 8,
+    "magus": 10,
+    "alternate-fighter": 10,
+    "alternate-monk": 10,
+    "savant": 8,
+    "runekeeper": 8,
+    "alternate-barbarian": 12,
+    "alternate-rogue": 8,
+}
+# Явные пометки адаптации для отдельных хоумбрю-классов (метаданные среза).
+HOMEBREW_CLASS_ADAPTATIONS = {
+    "class_stargazer": (
+        "Владение оружием в источнике: простое оружие и скимитары; в схеме среза "
+        "скимитары отражены категорией weapons_martial (пулы генератора используют "
+        "простое оружие), см. docs/HOMEBREW_CLASSES.md."
+    ),
+    "class_warlord": (
+        "В источнике перечислены конкретные воинские оружия (длинные луки, длинные "
+        "и короткие мечи, рапиры, ручные арбалеты, скимитары); в схеме среза они "
+        "отражены категорией weapons_martial."
+    ),
+    "class_the_lingering_soul": (
+        "В источнике один спасбросок (Телосложение) и нет владений доспехами и "
+        "оружием; для homebrew-классов схема допускает 1–2 спасброска и пустые "
+        "proficiencies."
+    ),
+}
+HOMEBREW_SAVE_FALLBACK = {
+    "alchemist": ["DEX", "INT"],
+    "blood-hunter": ["DEX", "INT"],
+    "shaman": ["WIS", "CHA"],
+    "stargazer": ["WIS", "CHA"],
+    "warlord": ["WIS", "CHA"],
+    "jaeger": ["DEX", "INT"],
+    "the-lingering-soul": ["CON"],
+    "mystic": ["INT", "WIS"],
+    "magus": ["CON", "INT"],
+    "alternate-fighter": ["STR", "CON"],
+    "alternate-monk": ["STR", "DEX"],
+    "savant": ["INT", "WIS"],
+    "runekeeper": ["INT", "WIS"],
+    "alternate-barbarian": ["STR", "CON"],
+    "alternate-rogue": ["DEX", "INT"],
 }
 LANGUAGE_MAP = {
     "общ": "common",
@@ -373,6 +507,13 @@ class Cache:
         self.allow_network = allow_network
         self.directory.mkdir(parents=True, exist_ok=True)
         self.errors: list[str] = []
+        self._last_network_at = 0.0
+
+    def _wait_polite(self) -> None:
+        """Пауза между одиночными сетевыми запросами (вежливый обход)."""
+        elapsed = time.monotonic() - self._last_network_at
+        if self._last_network_at > 0.0 and elapsed < POLITE_DELAY_SECONDS:
+            time.sleep(POLITE_DELAY_SECONDS - elapsed)
 
     def get(self, path: str) -> str:
         file_path = self.directory / cache_key(path)
@@ -381,7 +522,9 @@ class Cache:
         if not self.allow_network:
             self.errors.append(f"cache miss: {path}")
             return ""
+        self._wait_polite()
         data = fetch_url(BASE_URL + path)
+        self._last_network_at = time.monotonic()
         if data is None:
             self.errors.append(f"fetch failed: {path}")
             return ""
@@ -414,6 +557,26 @@ class Cache:
                 if not ok:
                     self.errors.append(f"fetch failed: {p}")
 
+    def get_many_polite(self, paths: list[str]) -> None:
+        """Последовательная загрузка с паузой >= 1 с между сетевыми запросами
+        (для раздела /homebrew/class/: 15 страниц + список)."""
+        for p in paths:
+            fp = self.directory / cache_key(p)
+            if fp.is_file():
+                continue
+            if not self.allow_network:
+                self.errors.append(f"cache miss: {p}")
+                continue
+            self._wait_polite()
+            data = fetch_url(BASE_URL + p)
+            self._last_network_at = time.monotonic()
+            if data is None:
+                self.errors.append(f"fetch failed: {p}")
+                continue
+            tmp = fp.with_suffix(".tmp")
+            tmp.write_bytes(data)
+            os.replace(tmp, fp)
+
 
 def discover_paths(cache: Cache) -> list[str]:
     sitemap = cache.get("/sitemap.xml")
@@ -432,6 +595,44 @@ def discover_paths(cache: Cache) -> list[str]:
             if match.rstrip("/") != "/" + section and "/homebrew/" not in match:
                 paths.append(match)
     paths.append("/articles/mechanics/27-conditions/")
+    return sorted(set(paths))
+
+
+def discover_homebrew_class_paths(cache: Cache) -> list[str]:
+    """Список страниц раздела «Классы Homebrew» (/homebrew/class/...).
+
+    Основной источник — страница-список /homebrew/class/ (15 классов);
+    sitemap.xml — резерв, если список недоступен (в sitemap часть адресов
+    записана с подчёркиваниями, нормализуем к дефисам страницы-списка).
+    """
+    listing = cache.get(HOMEBREW_LISTING)
+    paths: list[str] = []
+    if listing:
+        for href in re.findall(r"href=['\"](/homebrew/class/[^'\"#?]+)['\"]", listing):
+            path = href.strip()
+            if not path.endswith("/"):
+                path += "/"
+            if path == HOMEBREW_LISTING:
+                continue
+            paths.append(path)
+    if not paths:
+        sitemap = cache.get("/sitemap.xml")
+        for loc in re.findall(r"<loc>([^<]+)</loc>", sitemap):
+            if "/homebrew/class/" not in loc:
+                continue
+            p = loc[len(BASE_URL):] if loc.startswith(BASE_URL) else loc
+            slug = p.strip("/").split("/")[-1].replace("_", "-")
+            candidate = f"{HOMEBREW_CLASS_PREFIX}{slug}/"
+            if candidate != HOMEBREW_LISTING:
+                paths.append(candidate)
+        if paths:
+            # Резервный sitemap сработал: ошибка отсутствия страницы-списка не
+            # должна быть фатальной (build проверяет cache.errors).
+            listing_errors = {
+                f"cache miss: {HOMEBREW_LISTING}",
+                f"fetch failed: {HOMEBREW_LISTING}",
+            }
+            cache.errors = [error for error in cache.errors if error not in listing_errors]
     return sorted(set(paths))
 
 
@@ -2062,6 +2263,463 @@ def parse_subclasses(cache: Cache, paths: list[str], base: list[dict], class_slu
     return imported
 
 
+# ----------------------------- homebrew classes -----------------------------
+
+HOMEBREW_DISCLAIMER_MARKERS = (
+    "не является официальным продуктом",
+    "данный материал",
+    "данный класс был взят",
+    "wizards of the coast",
+    "dungeons & dragons",
+)
+
+
+def _homebrew_class_id(path: str) -> tuple[str, str]:
+    """URL-слаг страницы хоумбрю-класса → (class_id, url_slug)."""
+    raw = path.strip("/").split("/")[-1]
+    slug = re.sub(r"^\d+-", "", raw).replace("_", "-").strip("-")
+    return f"class_{slug.replace('-', '_')}", slug
+
+
+def parse_feature_table(page: str) -> tuple[list[dict], bool]:
+    """Таблица умений класса по уровням из HTML-таблицы dnd.su.
+
+    Возвращает (feature_table[20], complete): записи `{level, features}` для
+    каждого уровня 1..20. Ищется таблица с заголовком «Уровень» и строками
+    уровней (вторая ячейка — бонус мастерства вида `+2`); подзаголовочные
+    строки вроде «1 | 2 | 3 | 4 | 5» (уровни ячеек магуса) отбрасываются.
+    """
+    fallback = [{"level": level, "features": []} for level in range(1, 21)]
+    chosen_rows: list[list[str]] | None = None
+    chosen_features_index = -1
+    for table_html in re.findall(r"<table[\s\S]*?</table>", page):
+        rows: list[list[str]] = []
+        for tr in re.findall(r"<tr[\s\S]*?</tr>", table_html):
+            cells = [
+                one_line(strip_tags(cell))
+                for cell in re.findall(r"<t[dh][^>]*>([\s\S]*?)</t[dh]>", tr)
+            ]
+            if cells:
+                rows.append(cells)
+        if not rows:
+            continue
+        header_text = " ".join(rows[0])
+        if "Уровень" not in header_text:
+            continue
+        features_index = -1
+        for index, cell in enumerate(rows[0]):
+            if "Умения" in cell:
+                features_index = index
+                break
+        if features_index < 0:
+            continue
+        level_rows: list[list[str]] = []
+        for row in rows[1:]:
+            if len(row) < 2:
+                continue
+            if not re.fullmatch(r"\d{1,2}", row[0].strip()):
+                continue
+            level_no = int(row[0].strip())
+            if level_no < 1 or level_no > 20:
+                continue
+            if not re.match(r"^\+\s*\d+", row[1].strip()):
+                continue
+            level_rows.append(row)
+        if len(level_rows) >= 1:
+            chosen_rows = level_rows
+            chosen_features_index = features_index
+            break
+    if chosen_rows is None:
+        return fallback, False
+    table = [{"level": level, "features": []} for level in range(1, 21)]
+    seen_levels: set[int] = set()
+    for row in chosen_rows:
+        level_no = int(row[0].strip())
+        if level_no in seen_levels:
+            continue
+        seen_levels.add(level_no)
+        raw_features = (
+            row[chosen_features_index]
+            if chosen_features_index < len(row)
+            else ""
+        )
+        raw_features = raw_features.strip(" .")
+        features: list[str] = []
+        if raw_features and raw_features not in ("—", "-", "–"):
+            for part in re.split(r"\s*,\s*", raw_features):
+                name = one_line(part).strip(" .;")
+                if name and name not in features:
+                    features.append(name)
+        table[level_no - 1] = {"level": level_no, "features": features}
+    complete = len(seen_levels) == 20
+    return table, complete
+
+
+def parse_homebrew_proficiencies(flat: str) -> list[str]:
+    """Владения хоумбрю-класса (доспехи/оружие/щиты) из блока «ВЛАДЕНИЕ»."""
+    prof: list[str] = []
+    armor_match = re.search(r"Доспехи\s*:\s*(.*?)(?=\s*Оружие\s*:|\s*Инструменты\s*:|\s*Спасброски\s*:|\n|$)", flat)
+    armor_text = (armor_match.group(1) if armor_match else "").lower()
+    if "все доспех" in armor_text:
+        prof.extend(["armor_light", "armor_medium", "armor_heavy"])
+    else:
+        if "лёгк" in armor_text or "легк" in armor_text:
+            prof.append("armor_light")
+        if "средн" in armor_text:
+            prof.append("armor_medium")
+        if "тяж" in armor_text:
+            prof.append("armor_heavy")
+    if "щит" in armor_text:
+        prof.append("shield")
+    weapon_match = re.search(r"Оружие\s*:\s*(.*?)(?=\s*Инструменты\s*:|\s*Спасброски\s*:|\n|$)", flat)
+    weapon_text = (weapon_match.group(1) if weapon_match else "").lower()
+    if "прост" in weapon_text:
+        prof.append("weapons_simple")
+    martial_markers = (
+        "воинск", "маршальск", "длинные мечи", "короткие мечи", "рапиры",
+        "длинные луки", "короткие луки", "ручные арбалеты", "скимитар",
+        "боевые молоты", "древковое", "секир", "двуручн", "алебард", "глеф",
+    )
+    if any(marker in weapon_text for marker in martial_markers):
+        prof.append("weapons_martial")
+    return list(dict.fromkeys(prof))
+
+
+def parse_homebrew_equipment(page: str, hits_region: str = "") -> str:
+    """Строка снаряжения из блока «СНАРЯЖЕНИЕ» (краткая выдержка).
+
+    Основной путь — HTML-список `<ul>` сразу после заголовка «СНАРЯЖЕНИЕ»
+    (обрывается на `</ul>`; описание инструментов в `additionalInfo` и
+    следующие классовые умения не попадают). Если списка нет — плоский
+    fallback с отсечением по строке «N-й уровень, ...».
+    """
+    index = page.find("СНАРЯЖЕНИЕ")
+    if index >= 0:
+        segment = page[index: index + 8000]
+        ul_match = re.search(r"<ul[^>]*>([\s\S]*?)</ul>", segment)
+        if ul_match:
+            items: list[str] = []
+            for li_html in re.findall(r"<li[^>]*>([\s\S]*?)</li>", ul_match.group(1)):
+                text = one_line(strip_tags(li_html)).strip(" .;")
+                if text:
+                    items.append(text)
+            tail = segment[ul_match.end():]
+            add_idx = tail.find('class="additionalInfo"')
+            if add_idx >= 0:
+                tail = tail[:add_idx]
+            next_heading = re.search(r"<h[23][^>]*>", tail)
+            if next_heading:
+                tail = tail[:next_heading.start()]
+            for paragraph_html in re.findall(r"<p[^>]*>([\s\S]*?)</p>", tail)[:2]:
+                text = one_line(strip_tags(paragraph_html)).strip()
+                lower = text.lower()
+                if text and ("альтернатив" in lower or "откажетесь" in lower):
+                    items.append(text)
+            if items:
+                return clip(" • ".join(items), 700)
+    if not hits_region:
+        if index < 0:
+            return ""
+        hits_region = strip_tags(page[max(0, index - 200): index + 4000])
+    index = hits_region.find("СНАРЯЖЕНИЕ")
+    if index < 0:
+        return ""
+    text = hits_region[index + len("СНАРЯЖЕНИЕ"):]
+    cut = re.search(r"\n[^\n]{1,80}\n\s*\d+\s*[-–]?й?\s*уровень\s*,", text)
+    if cut:
+        text = text[:cut.start()]
+    else:
+        cut = re.search(r"\n\s*\d+\s*[-–]?й?\s*уровень\s*,", text)
+        if cut:
+            text = text[:cut.start()]
+    lines = [one_line(line).strip(" .") for line in text.split("\n")]
+    lines = [line for line in lines if line and line not in ("—", "-")]
+    return clip(" • ".join(lines), 700)
+
+
+def parse_homebrew_description(page: str) -> str:
+    """Краткое описание класса: первый содержательный абзац после card-title
+    (без дисклеймеров издательства и навигационного меню)."""
+    title_match = re.search(
+        r'<h2[^>]*class=["\'][^"\']*card-title[^"\']*["\'][^>]*>([\s\S]*?)</h2>',
+        page,
+    )
+    start = title_match.end() if title_match else 0
+    window = page[start:start + 18000]
+    for paragraph_html in re.findall(r"<p[^>]*>([\s\S]*?)</p>", window):
+        text = one_line(strip_tags(paragraph_html)).strip()
+        lower = text.lower()
+        if len(text) < 60 or len(text) > 1200:
+            continue
+        if any(marker in lower for marker in HOMEBREW_DISCLAIMER_MARKERS):
+            continue
+        if "классовые умения" in lower and len(text) < 400:
+            continue
+        if text.count(" ") < 8:
+            continue
+        return clip(text, 900)
+    return ""
+
+
+def parse_homebrew_classes(
+    cache: Cache,
+    hb_paths: list[str],
+    base: list[dict],
+    ru_skills: dict[str, str],
+) -> tuple[list[dict], dict[str, str]]:
+    """Парсит /homebrew/class/* в записи каталога classes.
+
+    Возвращает (entries, path→class_id). Поля: название, hit die, спасброски,
+    навыки (выбор), владения, снаряжение, таблица умений по уровням, теги
+    `dndsu` + `homebrew`, `source_url`; для играбельных классов из
+    HOMEBREW_PLAYABLE добавляются ability_ids и (кастерам) spellcasting_ability
+    + spell_ids.
+    """
+    imported: list[dict] = []
+    path_to_class: dict[str, str] = {}
+    base_ids = existing_ids(base)
+    stats = {
+        "pages": len(hb_paths),
+        "imported": 0,
+        "source_collisions": 0,
+        "parse_failed": 0,
+        "empty_title": 0,
+        "feature_table_complete": 0,
+        "feature_table_incomplete": 0,
+        "saves_fallback": 0,
+        "skills_fallback": 0,
+    }
+    for path in hb_paths:
+        page = cache.get(path)
+        if not page:
+            stats["parse_failed"] += 1
+            continue
+        class_id, url_slug = _homebrew_class_id(path)
+        class_name = ""
+        name_en = ""
+        title_match = re.search(
+            r'<h2[^>]*class=["\'][^"\']*card-title[^"\']*["\'][^>]*>([\s\S]*?)</h2>',
+            page,
+        )
+        if title_match:
+            class_name, name_en = split_title(strip_tags(title_match.group(1)))
+        if not class_name:
+            h1_match = re.search(
+                r"<h1[^>]*class=['\"]center-page_title['\"][^>]*>\s*<a[^>]*>([\s\S]*?)</a>",
+                page,
+            )
+            if h1_match:
+                class_name = one_line(strip_tags(h1_match.group(1)))
+        if not class_name:
+            stats["empty_title"] += 1
+            continue
+        class_name = one_line(class_name).strip(" .")
+        if class_id in base_ids:
+            stats["source_collisions"] += 1
+            path_to_class[path] = class_id
+            continue
+        # Контент статьи: от заголовка страницы до комментариев.
+        start = page.find("center-page_title")
+        if start < 0:
+            start = 0
+        end = page.find("comments-block", start)
+        if end < 0:
+            end = page.find("</main>", start)
+        if end < 0:
+            end = len(page)
+        article = re.sub(r"<script[\s\S]*?</script>", " ", page[start:end], flags=re.I)
+        article = re.sub(r"<style[\s\S]*?</style>", " ", article, flags=re.I)
+        flat = strip_tags(article)
+        hit_match = re.search(r"Кость\s*[Хх]итов\s*:?\s*1\s*[кk]\s*(\d+)", flat)
+        hit_sides = int(hit_match.group(1)) if hit_match else 0
+        if hit_sides not in (6, 8, 10, 12):
+            hit_sides = HOMEBREW_HIT_DIE.get(url_slug, 0)
+        if not hit_sides:
+            stats["parse_failed"] += 1
+            continue
+        hit_die = f"1d{hit_sides}"
+        # Регион блока «Хиты/владение/снаряжение» — от строки «Кость хитов».
+        if hit_match:
+            hits_region = flat[hit_match.start(): hit_match.start() + 2600]
+        else:
+            hits_region = flat[:2600]
+        saves_match = re.search(
+            r"Спасброски\s*:\s*([^\n]+?)(?=\s*Навыки\s*:|\n|$)",
+            hits_region,
+        )
+        saves: list[str] = []
+        if saves_match:
+            for part in re.split(r"\s*[,;]\s*|\s+и\s+", saves_match.group(1)):
+                key = part.strip().strip(".").lower()
+                if key in ABILITY_MAP:
+                    saves.append(ABILITY_MAP[key])
+        saves = list(dict.fromkeys(saves))[:2]
+        if not saves:
+            stats["saves_fallback"] += 1
+            saves = list(HOMEBREW_SAVE_FALLBACK.get(url_slug, ["STR", "CON"]))
+        skills_match = re.search(
+            r"Навыки\s*:\s*([^\n]+)",
+            hits_region,
+        )
+        skills_text = skills_match.group(1) if skills_match else ""
+        choose = 2
+        choose_match = re.search(
+            r"Выберите\s+(один|одну|два|две|три|четыре|пять|шесть|\d+)",
+            skills_text,
+            flags=re.I,
+        )
+        if choose_match:
+            word = choose_match.group(1).lower()
+            choose = {
+                "один": 1, "одну": 1, "два": 2, "две": 2, "три": 3,
+                "четыре": 4, "пять": 5, "шесть": 6,
+            }.get(word, 2)
+            if word.isdigit():
+                choose = max(1, min(6, int(word)))
+        table, table_complete = parse_feature_table(page)
+        if table_complete:
+            stats["feature_table_complete"] += 1
+        else:
+            stats["feature_table_incomplete"] += 1
+        description = parse_homebrew_description(page)
+        if not description:
+            description = (
+                "Хоумбрю-класс «%s» (dnd.su, раздел «Классы Homebrew»): "
+                "кость хитов %s." % (class_name, hit_die)
+            )
+        entry: dict = {
+            "id": class_id,
+            "name": class_name,
+            "description": description,
+            "hit_die": hit_die,
+            "saving_throws": saves,
+            "_skills_text": skills_text,
+            "_choose": choose,
+            "proficiencies": parse_homebrew_proficiencies(hits_region),
+            "starting_equipment": parse_homebrew_equipment(page, hits_region),
+            "feature_table": table,
+            "spell_ids": [],
+            "ability_ids": [],
+            "source_url": BASE_URL + path,
+            "tags": [TAG, HOMEBREW_TAG],
+        }
+        adaptation = HOMEBREW_CLASS_ADAPTATIONS.get(class_id)
+        if adaptation:
+            entry["adaptation"] = adaptation
+        playable = HOMEBREW_PLAYABLE.get(class_id)
+        if playable:
+            entry["ability_ids"] = list(playable.get("ability_ids", []))
+            casting = playable.get("spellcasting_ability")
+            if casting:
+                entry["spellcasting_ability"] = casting
+                entry["spell_ids"] = sorted(set(playable.get("spell_ids", [])))
+        lower_skills_text = skills_text.lower()
+        if not any(name and name in lower_skills_text for name in ru_skills):
+            stats["skills_fallback"] += 1
+        resolve_skill_options([entry], ru_skills)
+        imported.append(entry)
+        path_to_class[path] = class_id
+        stats["imported"] += 1
+    IMPORT_STATS["homebrew_classes"] = stats
+    return imported, path_to_class
+
+
+HOMEBREW_SUBCLASS_SKIP_LABEL_PREFIXES = (
+    "список", "варианты", "использование", "чудовищные", "псионические",
+    "опьянение", "чертежи", "пайки", "руны", "о рунах",
+)
+
+
+def parse_homebrew_subclasses(
+    cache: Cache,
+    hb_paths: list[str],
+    base: list[dict],
+    path_to_class: dict[str, str],
+    class_names: dict[str, str],
+) -> list[dict]:
+    """Подклассы (архетипы/ордена/традиции) хоумбрю-классов из меню страниц."""
+    base_by_id = {e["id"]: e for e in base}
+    imported: list[dict] = []
+    used_ids: set[str] = set(base_by_id.keys())
+    stats = {
+        "pages": len(hb_paths),
+        "imported": 0,
+        "skipped_entries": 0,
+        "empty_title": 0,
+        "parse_failed": 0,
+    }
+    for path in hb_paths:
+        page = cache.get(path)
+        if not page:
+            stats["parse_failed"] += 1
+            continue
+        class_id = path_to_class.get(path)
+        if not class_id:
+            stats["parse_failed"] += 1
+            continue
+        class_short = class_id[len("class_"):]
+        class_name = class_names.get(class_id, class_id)
+        seen_menu: set[tuple[str, str]] = set()
+        for match in re.finditer(
+            r"<li[^>]*data-parent=['\"]([^'\"]+)['\"][^>]*>\s*<a href=['\"]#([^'\"]+)['\"][^>]*>([\s\S]*?)</a>",
+            page,
+        ):
+            parent, anchor, label_html = match.group(1), match.group(2), match.group(3)
+            if (parent, anchor) in seen_menu:
+                continue
+            seen_menu.add((parent, anchor))
+            label = one_line(strip_tags(label_html)).strip()
+            parent_lower = parent.lower()
+            anchor_lower = anchor.lower()
+            label_lower = label.lower()
+            if not label:
+                stats["skipped_entries"] += 1
+                continue
+            if parent_lower in ("class-features", "class_features") or anchor_lower == parent_lower:
+                stats["skipped_entries"] += 1
+                continue
+            if parent_lower.startswith("dopolnitelnye") or "variant" in anchor_lower:
+                stats["skipped_entries"] += 1
+                continue
+            if anchor_lower.startswith(("feature.", "ua.", "hb.", "mhh.", "unofficial")):
+                stats["skipped_entries"] += 1
+                continue
+            if any(label_lower.startswith(prefix) for prefix in HOMEBREW_SUBCLASS_SKIP_LABEL_PREFIXES):
+                stats["skipped_entries"] += 1
+                continue
+            if "список" in label_lower or "варианты" in label_lower or "использование" in label_lower:
+                stats["skipped_entries"] += 1
+                continue
+            anchor_tail = anchor.split(".")[-1]
+            slug_part = slugify(anchor_tail)
+            if not slug_part:
+                slug_part = slugify(label)
+            if not slug_part:
+                slug_part = "option"
+            sub_id = f"subclass_{class_short}_{slug_part}"
+            suffix = 2
+            while sub_id in used_ids:
+                sub_id = f"subclass_{class_short}_{slug_part}_{suffix}"
+                suffix += 1
+            used_ids.add(sub_id)
+            entry = {
+                "id": sub_id,
+                "name": label,
+                "description": (
+                    "Хоумбрю-подкласс класса «%s» (dnd.su, раздел «Классы Homebrew»)."
+                    % class_name
+                ),
+                "class_id": class_id,
+                "ability_ids": [],
+                "source_url": "%s%s#%s" % (BASE_URL, path, anchor),
+                "tags": [TAG, HOMEBREW_TAG],
+            }
+            imported.append(entry)
+            stats["imported"] += 1
+    IMPORT_STATS["homebrew_subclasses"] = stats
+    return imported
+
+
 # ----------------------------- progression slots -----------------------------
 
 FULL_CASTER_SLOTS = {
@@ -2157,13 +2815,18 @@ def _stage(label: str, fn, *args):
 def build(output_dir: Path, cache: Cache, allow_network: bool, snapshot_date: str = FETCHED_AT) -> dict[str, bytes]:
     started = time.time()
     IMPORT_STATS.clear()
+    hb_paths = _stage("homebrew/discover", discover_homebrew_class_paths, cache)
+    _stage("homebrew/fetch", cache.get_many_polite, hb_paths)
+    if cache.errors:
+        raise RuntimeError("; ".join(cache.errors[:5]))
     paths = discover_paths(cache)
     if cache.errors:
         raise RuntimeError("; ".join(cache.errors[:5]))
     cache.get_many(paths)
     if cache.errors:
         raise RuntimeError("; ".join(cache.errors[:5]))
-    print(f"[dndsu_import] cache/discover: {time.time() - started:.1f}s ({len(paths)} pages)", file=sys.stderr, flush=True)
+    paths = sorted(set(paths + hb_paths))
+    print(f"[dndsu_import] cache/discover: {time.time() - started:.1f}s ({len(paths)} pages, {len(hb_paths)} homebrew classes)", file=sys.stderr, flush=True)
     ru_skills, tip_skills = base_skill_map(output_dir)
     RU_SKILL_CACHE.clear()
     RU_SKILL_CACHE.update(ru_skills)
@@ -2183,6 +2846,49 @@ def build(output_dir: Path, cache: Cache, allow_network: bool, snapshot_date: st
                 # иначе пара spell_ids/spellcasting_ability невалидна.
                 entry.pop("spellcasting_ability", None)
     imported_subclasses = _stage("subclasses", parse_subclasses, cache, paths, bases["subclasses"], class_slug)
+    hb_classes, hb_path_to_class = _stage(
+        "homebrew_classes", parse_homebrew_classes, cache, hb_paths, class_base, ru_skills
+    )
+    if hb_paths:
+        hb_stats = IMPORT_STATS.get("homebrew_classes", {})
+        if (
+            hb_stats.get("parse_failed", 0)
+            or hb_stats.get("empty_title", 0)
+            or hb_stats.get("feature_table_incomplete", 0)
+            or hb_stats.get("skills_fallback", 0)
+        ):
+            raise RuntimeError(
+                "homebrew class parsing incomplete: %s"
+                % json.dumps(hb_stats, ensure_ascii=False)
+            )
+        for hb_entry in hb_classes:
+            if not hb_entry.get("starting_equipment"):
+                raise RuntimeError(
+                    "homebrew class %s has empty starting_equipment" % hb_entry["id"]
+                )
+            table = hb_entry.get("feature_table", [])
+            if len(table) != 20 or not any(row.get("features") for row in table):
+                raise RuntimeError(
+                    "homebrew class %s has incomplete feature_table" % hb_entry["id"]
+                )
+            options = (hb_entry.get("skill_choices") or {}).get("options") or []
+            if not options:
+                raise RuntimeError(
+                    "homebrew class %s has no skill options" % hb_entry["id"]
+                )
+    final_spell_ids = {str(e.get("id")) for e in bases["spells"]} | {str(e.get("id")) for e in spell_imported}
+    for hb_entry in hb_classes:
+        unknown_spells = [sid for sid in hb_entry.get("spell_ids", []) if sid not in final_spell_ids]
+        if unknown_spells:
+            raise RuntimeError(
+                "homebrew class %s references unknown spells: %s"
+                % (hb_entry["id"], ", ".join(unknown_spells))
+            )
+    hb_class_names = {str(e["id"]): str(e["name"]) for e in hb_classes}
+    hb_subclasses = _stage(
+        "homebrew_subclasses", parse_homebrew_subclasses, cache, hb_paths,
+        bases["subclasses"], hb_path_to_class, hb_class_names,
+    )
     imported_races = _stage("races", parse_races, cache, paths, bases["races"], ru_skills)
     imported_backgrounds = _stage("backgrounds", parse_backgrounds, cache, paths, bases["backgrounds"], ru_skills, tip_skills)
     imported_feats = _stage("feats", parse_feats, cache, paths, bases["feats"])
@@ -2195,8 +2901,8 @@ def build(output_dir: Path, cache: Cache, allow_network: bool, snapshot_date: st
     final_entries["skills"] = load_json(output_dir / "skills.json")["entries"]
     final_entries["class_abilities"] = base_entries(output_dir / "class_abilities.json", "class_abilities")
     final_entries["races"] = merge_entries(bases["races"], imported_races)
-    final_entries["classes"] = merge_entries(bases["classes"], imported_classes)
-    final_entries["subclasses"] = merge_entries(bases["subclasses"], imported_subclasses)
+    final_entries["classes"] = merge_entries(bases["classes"], imported_classes + hb_classes)
+    final_entries["subclasses"] = merge_entries(bases["subclasses"], imported_subclasses + hb_subclasses)
     final_entries["backgrounds"] = merge_entries(bases["backgrounds"], imported_backgrounds)
     final_entries["spells"] = merge_entries(bases["spells"], spell_imported)
     final_entries["items"] = merge_entries(bases["items"], imported_items)
@@ -2228,17 +2934,19 @@ def build(output_dir: Path, cache: Cache, allow_network: bool, snapshot_date: st
             "sha256": hashlib.sha256(raw).hexdigest(),
         })
     previous_manifest = load_json(output_dir / "manifest.json")
-    sources = list(previous_manifest.get("sources", []))
-    # keep DND_Master_AI + RealmAI, add/refresh dnd.su source
-    existing_dndsu = [s for s in sources if s.get("name") == "dnd.su"]
-    if existing_dndsu:
-        sources = [s for s in sources if s.get("name") != "dnd.su"]
-        dndsu_source = existing_dndsu[0]
-    else:
-        dndsu_source = {
-            "name": "dnd.su",
-            "repository": "https://dnd.su",
-        }
+    previous_sources = list(previous_manifest.get("sources", []))
+    # keep DND_Master_AI + RealmAI; заново добавляем источники dnd.su (официальный
+    # и homebrew) в стабильном порядке, чтобы пересборка была идемпотентной.
+    existing_dndsu = [s for s in previous_sources if s.get("name") == "dnd.su"]
+    existing_hb = [s for s in previous_sources if s.get("name") == "dnd.su homebrew"]
+    sources = [
+        s for s in previous_sources
+        if s.get("name") not in ("dnd.su", "dnd.su homebrew")
+    ]
+    dndsu_source = existing_dndsu[0] if existing_dndsu else {
+        "name": "dnd.su",
+        "repository": "https://dnd.su",
+    }
     dndsu_source["rights"] = (
         "Owner decision 2026-12-31: the owner explicitly authorized taking all "
         "information from https://dnd.su as a reference source for the project. "
@@ -2248,11 +2956,26 @@ def build(output_dir: Path, cache: Cache, allow_network: bool, snapshot_date: st
         "third-party rights/attribution remain with their respective holders."
     )
     dndsu_source["commit"] = f"snapshot-{snapshot_date}"
-    # keep order: DND_Master_AI, RealmAI, dnd.su
     sources.append(dndsu_source)
+    hb_source = existing_hb[0] if existing_hb else {
+        "name": "dnd.su homebrew",
+        "repository": "https://dnd.su/homebrew/class/",
+    }
+    hb_source["repository"] = "https://dnd.su/homebrew/class/"
+    hb_source["rights"] = (
+        "Owner decision 2026-12-31: https://dnd.su is allowed as a reference source. "
+        "Homebrew class pages (/homebrew/class/..., 15 classes and their subclasses) "
+        "were imported offline by tools/dndsu_import.py with polite sequential "
+        "crawling (>=1s pause, cache outside the repository) and adapted into the "
+        "INFINITE TOWER catalog schema; descriptions are short reference excerpts; "
+        "not a runtime dependency; third-party rights/attribution remain with their "
+        "respective holders (homebrew authors are credited on the source pages)."
+    )
+    hb_source["commit"] = f"snapshot-{snapshot_date}"
+    sources.append(hb_source)
     manifest = {
         "schema_version": 1,
-        "content_version": "2.0.0",
+        "content_version": "2.1.0",
         "generated_by": "tools/dndsu_import.py (base: tools/dnd_convert.py)",
         "sources": sources,
         "catalogs": catalog_summaries,
@@ -2269,6 +2992,8 @@ def build(output_dir: Path, cache: Cache, allow_network: bool, snapshot_date: st
             "monsters": len(imported_monsters),
             "conditions": len(imported_conditions),
             "feats": len(imported_feats),
+            "homebrew_classes": len(hb_classes),
+            "homebrew_subclasses": len(hb_subclasses),
         },
         "total": {name: len(final_entries[name]) for name in final_entries},
         "stats": {key: dict(value) if isinstance(value, dict) else value for key, value in IMPORT_STATS.items()},

@@ -56,7 +56,7 @@ func _cleanup() -> void:
 
 func _test_generator_contract() -> void:
 	var specs: Array[Dictionary] = ProceduralArt.asset_specs()
-	_check(specs.size() == 92, "specs: 9 heroes + 3 enemies + 1 background + 41 icons + 9 battle heroes + 3 battle enemies + 1 arena background + 1 hub background + 12 citizen portraits + 12 citizen sprites (got %d)" % specs.size())
+	_check(specs.size() == 104, "specs: 15 heroes + 3 enemies + 1 background + 41 icons + 15 battle heroes + 3 battle enemies + 1 arena background + 1 hub background + 12 citizen portraits + 12 citizen sprites (got %d)" % specs.size())
 	var paths: Dictionary = {}
 	var kind_counts: Dictionary = {}
 	for spec in specs:
@@ -74,11 +74,11 @@ func _test_generator_contract() -> void:
 			continue
 		_check(image.get_width() == int(spec["width"]) and image.get_height() == int(spec["height"]), "specs: size %dx%d for %s" % [int(spec["width"]), int(spec["height"]), path])
 		_check(image.get_format() == Image.FORMAT_RGBA8, "specs: RGBA8 format for %s" % path)
-	_check(int(kind_counts.get("hero", 0)) == 9, "specs: 9 hero portraits")
+	_check(int(kind_counts.get("hero", 0)) == 15, "specs: 15 hero portraits (9 base + 6 homebrew)")
 	_check(int(kind_counts.get("enemy", 0)) == 3, "specs: 3 enemy portraits")
 	_check(int(kind_counts.get("background", 0)) == 1, "specs: 1 tower background")
 	_check(int(kind_counts.get("icon", 0)) == 41, "specs: 41 icons (30 base + 11 stage 38)")
-	_check(int(kind_counts.get("battle_hero", 0)) == 9, "specs: 9 battle hero sprites")
+	_check(int(kind_counts.get("battle_hero", 0)) == 15, "specs: 15 battle hero sprites (9 base + 6 homebrew)")
 	_check(int(kind_counts.get("battle_enemy", 0)) == 3, "specs: 3 battle enemy sprites")
 	_check(int(kind_counts.get("arena_background", 0)) == 1, "specs: 1 arena background")
 	_check(int(kind_counts.get("hub_background", 0)) == 1, "specs: 1 hub background")
@@ -145,13 +145,13 @@ func _test_determinism_and_variety() -> void:
 		var img: Image = ProceduralArt.hero_portrait(String(params["id"]), String(params["class"]), String(params["rarity"]))
 		var key := _sha256_bytes(img.get_data())
 		hero_hashes[key] = true
-	_check(hero_hashes.size() == ProceduralArt.HERO_SPECS.size(), "variety: all 9 content hero portraits unique")
+	_check(hero_hashes.size() == ProceduralArt.HERO_SPECS.size(), "variety: all 15 content hero portraits unique")
 	# Классы дают разные силуэты даже при одинаковой редкости.
 	var class_hashes: Dictionary = {}
-	for kind in ["Воин", "Лучник", "Маг", "Поддержка", "Страж", "Неизвестный"]:
+	for kind in ["Воин", "Лучник", "Маг", "Поддержка", "Страж", "Алхимик", "Кровавый охотник", "Шаман", "Воевода", "Звездочёт", "Магус", "Неизвестный"]:
 		var img: Image = ProceduralArt.hero_portrait("probe", kind, "R")
 		class_hashes[_sha256_bytes(img.get_data())] = true
-	_check(class_hashes.size() == 6, "variety: six class silhouettes distinct")
+	_check(class_hashes.size() == 12, "variety: twelve class silhouettes distinct (5 base + 6 homebrew + fallback)")
 	# Fallback для неизвестного героя детерминирован и отличим от контентных.
 	var unknown1: Image = ProceduralArt.hero_portrait("unknown_x", "Воин", "R")
 	var unknown2: Image = ProceduralArt.hero_portrait("unknown_x", "Воин", "R")
@@ -237,13 +237,13 @@ func _test_manifest_and_files() -> void:
 	var manifest: Dictionary = parsed
 	_check(int(manifest.get("schema_version", 0)) == 1, "manifest: schema_version 1")
 	_check(String(manifest.get("generator", "")) == "tools/build_placeholder_assets.gd", "manifest: generator recorded")
-	_check(int(manifest.get("asset_count", -1)) == 92, "manifest: asset_count 92")
+	_check(int(manifest.get("asset_count", -1)) == 104, "manifest: asset_count 104")
 	var entries_by_path: Dictionary = {}
 	if typeof(manifest.get("assets", null)) == TYPE_ARRAY:
 		for entry in (manifest["assets"] as Array):
 			if typeof(entry) == TYPE_DICTIONARY:
 				entries_by_path[String((entry as Dictionary).get("path", ""))] = entry
-	_check(entries_by_path.size() == 92, "manifest: 92 unique entries")
+	_check(entries_by_path.size() == 104, "manifest: 104 unique entries")
 	for spec in ProceduralArt.asset_specs():
 		var path := String(spec["path"])
 		_check(FileAccess.file_exists(path), "files: exists %s" % path)
@@ -284,7 +284,7 @@ func _test_content_sync() -> void:
 				"class": String(hero.get("class", "")),
 				"rarity": String(hero.get("rarity", "")),
 			}
-	_check(expected.size() == 9, "sync: 9 content heroes in data (got %d)" % expected.size())
+	_check(expected.size() == 15, "sync: 15 content heroes in data (got %d)" % expected.size())
 	_check(ProceduralArt.HERO_SPECS.size() == expected.size(), "sync: HERO_SPECS covers all content heroes")
 	for spec in ProceduralArt.HERO_SPECS:
 		var hero_id := String(spec["id"])
@@ -356,7 +356,7 @@ func _test_asset_library() -> void:
 		_check(texture.get_size() == Vector2(96, 96), "library: hero %s size 96" % hero_id)
 		var expected: Image = ProceduralArt.hero_portrait(hero_id, String(params["class"]), String(params["rarity"]))
 		_check(_images_visually_equal(texture.get_image(), expected), "library: hero %s pixels match generator (disk PNG)" % hero_id)
-	_check(library.disk_load_count() == 9 and library.fallback_count() == 0, "library: all 9 heroes loaded from disk without fallback")
+	_check(library.disk_load_count() == 15 and library.fallback_count() == 0, "library: all 15 heroes loaded from disk without fallback")
 	# Кеш: тот же экземпляр текстуры, счётчик загрузок не растёт.
 	var before := library.cached_entry_count()
 	var h001_a: Texture2D = library.hero_texture("h001", "Воин", "R")
