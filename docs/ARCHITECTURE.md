@@ -1,4 +1,316 @@
-# Архитектура v2.0 — INFINITE TOWER
+# Архитектура — INFINITE TOWER
+
+**Обновлено (этап 0, 2027-01-01):** актуализировано под **FINAL V2 DEVELOPMENT DIRECTIVE** (решение владельца, §10 «Архитектурные слои») и `docs/CONCEPT_V2.md`.
+**Состав документа:**
+- **Часть I (§1–§9)** — целевая архитектура V2: 10 слоёв, границы, контракты и интерфейсы, поток управления, карта существующих классов, план постепенной декомпозиции `GameSession`/`game.gd`. Это **цель**: ничего из нереализованного не считается существующим (факт — `docs/CONCEPT_ALIGNMENT_AUDIT.md`).
+- **Часть II** — прежняя «Архитектура v2.0» (слои прототипа и хронология этапов 0–41). Она остаётся фактическим описанием текущего кода; при расхождении с Частью I приоритет у Части I как цели развития.
+
+Код на этапе 0 не менялся. Связанные документы: `docs/CONTENT_ARCHITECTURE.md` (Content System), `docs/ROADMAP_V2.md` (этапы 0–10 и вертикальный срез), `docs/TECHNICAL_SPEC.md` (требования), `docs/TECHNICAL_DEBT.md` (TD-54+).
+
+---
+
+# Часть I. Целевая архитектура V2
+
+## 1. Принципы и границы слоёв
+
+1. **Слои (директива §10):** RPG Identity, Character Life, Autonomous Character AI, Combat Simulation, Exploration, Guild Life, Narrative, Content System, Save System, Presentation.
+2. **Существующие классы декомпозируются и переиспользуются**, а не переписываются: ядро (RPG-каталоги и модели, Character Life, детерминированные доменные сервисы, боевые механики и сохранения) сохраняется; новые слои (Exploration, Narrative) и инфраструктура (Content System, Save System v3) добавляются рядом и подключаются постепенно через адаптеры.
+3. **Без масштабного рефакторинга без функциональной необходимости**: перенос класса/методов допускается, когда он требуется очередным этапом (мира, сохранений, боя, ИИ, Narrative), и сопровождается зелёной регрессией всех наборов.
+4. **Правила зависимостей (цель):**
+   - `Presentation` (UI, сцены мира, форматтеры, визуал/аудио) → `Application` (контроллеры, сценарии, мапперы view-данных) → `Domain` + `Content System` + `Save System`.
+   - `Domain` (RPG Identity, Character Life, Autonomous AI, Combat Simulation, Exploration-правила, Guild Life, Narrative-правила) — **чистые `RefCounted`**, детерминированные, без `Node`, `FileAccess`, UI, сети, часов и скрытого RNG; вход не мутируется (или мутация — только через явный сервис/результат).
+   - `Content System` — только данные и валидация; ничего не знает о доменных классах; отдаёт копии/только-чтение.
+   - `Save System` — DTO/словари и миграции; не хранит ссылки на `Node`; единственная точка изменения постоянных состояний героев/мира — `SaveApplier`/application-сервисы.
+   - `Chart`/`Autonomous AI` получает **снимок состояния** (контекст) и seed; не читает сцену/UI/файлы.
+   - `Narrative` — данные + детерминированный сервис условий/эффектов; Presentation показывает сцены; эффекты применяются через application (`NarrativeEffectsApplier`) к Character Life/флагам/журналу.
+5. **Композиция:** без автозагрузок (autoload). Корневой контроллер (сейчас `scripts/core/game.gd`) собирает зависимости и владеет `ContentRegistry`, сессией, `ScreenStack`/`WorldHost` (этап 1) и адаптерами Presentation.
+
+## 2. Слои: назначение, границы, существующие классы
+
+| Слой | Отвечает за | Не отвечает за | Зависит от | Существующие классы → статус |
+|---|---|---|---|---|
+| **RPG Identity** | народ, класс, специализация, предыстория, 6 характеристик, навыки, владения, способности, заклинания, экипировка, уровни 1–20, прогрессия, проверки вне боя, d20-механики | личность/память/отношения; визуал; выбор действия в бою | Content System (каталоги), Character Life — нет | `RpgProfileModel` (391), `RpgProgressionService` (550), `RpgCombatService` (789), `RpgEquipmentService` (100), `RpgSkillCheckService` (223), `RpgCatalogLoader` (1946) → **сохранить**; каталоги через `ContentRegistry`-адаптер (`RpgCatalogAdapter`) |
+| **Character Life** | личность (9 черт/7 ценностей), состояние (7 шкал), цели, память (до 20), отношения (до 8), инициативы, события жизни | боевые числа; визуал | RPG Identity — нет (связь через данные героя) | `CharacterLifeModel` (344), `CharacterLifeService` (360), `CharacterInitiativeService` (146) → **сохранить**; добавить идемпотентность `event_id` (TD-35) и влияние на все решения (TD-55) |
+| **Autonomous Character AI** | выбор цели/способности/заклинания/расходника/позиции/помощи союзнику/отступления; учёт личности, состояния, памяти, отношений, целей, приказов; объяснимый отказ | исполнение действий/урон; визуал | снимок боя/мира, Character Life, RPG Identity, приказы | `CharacterDecisionService` (921) → **обернуть/расширить** в `DecisionContext → DecisionResult` + `AiArbiter` + `AutonomyPolicy` (этап 6); `GuildSimulationService`/`CharacterInitiativeService` дают внебоевые решения |
+| **Combat Simulation** | позиционная модель (ряды/слоты или сетка), дистанции, роли, угрозы, ходы/раунды, урон/лечение/состояния/спасброски, формирование состава встречи из `EncounterRequest`, события боя, вражеский ИИ существ по данным | визуализация; изменение профиля героя; выбор контента | Content System (встречи/существа/способности), AI, RPG Identity (данные героя) | `BattleManager` (1685) → **сохранить ядро**, перенести в `domain/combat`, добавить позиционный режим за флагом правил, `EncounterBuilder`, события `intent_decided`/`position_changed`; `BattleResultService` (49) → **сохранить/расширить**; `BattleArena` — Presentation |
+| **Exploration** | пространственные данные (локации/комнаты/переходы/объекты), перемещение и коллизии ведущего героя (доменная модель шага), взаимодействия/проверки, триггеры встреч, визиты/флаги, смена ведущего героя (архитектурно) | визуализация карты/спрайтов; диалоговые тексты | Content System (`floors/*`, `environments/*`), Character Life/RPG (проверки), Narrative (сцены), Combat (встречи) | **нет** (только `HubLobby`-оверлей и `HubService`) → **создать** (этапы 2, 4, 5): `ExplorationService` (домен), `WorldLoader`/`FloorContentLoader`, сцены `scenes/world/*`, `PlayerController`, `WorldHost` |
+| **Guild Life** | лагерь как пространство, расписания/занятия/NPC/герои в пространстве, инициативы и просьбы с выбором, отношения, события дня, «Завершить день», подготовка к приключениям | рендер сцены; Narrative-тексты (ссылки) | Character Life, Content System (`floors/camp_*`, `npcs/*`), Narrative | `GuildSimulationService` (189), `HubService` (340), `CivilianService` (513), `CitizenGenerator` (388), `MissionService` (395), `GachaService` (267) → **сохранить**; оркестрация из `GameSession` → `GuildLifeCoordinator`; `HubLobby` → fallback-вид; пространственный лагерь — этап 7 |
+| **Narrative** | мир/лор, диалоги, выборы, флаги, события, главы, личные истории, кодекс, слухи, загадка Башни; условия/эффекты | отображение сцены (Presentation); мутации `life` напрямую (через эффекты-события) | Content System (`dialogue/*`, `narrative/*`), Character Life (эффекты), флаги/журнал | **нет** → **создать** (этап 8): `NarrativeLoader` + `NarrativeService` (домен), `SceneView` (Presentation), `data/narrative/*`/`content/**/dialogue/*` |
+| **Content System** | манифест, индексы, загрузчики, валидатор, ссылки, версии форматов, кэш, ошибки | игровая логика; UI | файловая система (только в infrastructure) | 10 загрузчиков `scripts/infrastructure/*` → **обернуть** `ContentRegistry` + адаптеры; кэши из `GameSession` → **перенести** (этап 1); см. `docs/CONTENT_ARCHITECTURE.md` |
+| **Save System** | схема (v3+), сериализация, валидация, миграции `0→1→2→3…`, backup/rollback, политика downgrade, `SaveApplier` (единая точка применения к сессии) | бизнес-правила наград/боя; UI | DTO/словари; миграции — чистые функции | `SaveRepository` (26), `SaveMigrations` (60), `SaveManager` (901, сейчас `scripts/core`) → **перенести в `infrastructure`** (этап 1), расширить схемой v3 (этап 3), application-часть (`_prepare_payload`/shaping) → `SaveApplier`/маппер |
+| **Presentation** | UI (адаптивный wide/compact), сцены мира и боя, форматтеры текста, визуал/анимации/звук, ввод | правила игры; доступ к файлам/сессии напрямую | Application (view-данные, команды) | `GameView` (1214), `BattleArena` (1322), `HubLobby` (1341), `ProceduralArt` (3983), `AssetLibrary` (310), `UiTheme` (135), `UiLayout` (112), 7 форматтеров (1924), `InputAdapter` (95), `game.gd` (1348) → **сохранить каркас**; `game.gd` → контроллер/фасад + `CommandRouter`, `HubController`, `BattleFlow` (этап 1–6); визуал/аудио из Content System (`CharacterVisual`, `AudioDirector` — этапы 2/9) |
+
+**Поток данных (цель):** `content/*` → `ContentRegistry` → application-сервисы (сессия/координаторы) → доменные классы; события домена → application → Presentation (view-данные/сигналы). Обратно: `InputAdapter` → команды → `CommandRouter` → application → домен → событие/результат → view.
+
+## 3. Контракты и интерфейсы между слоями
+
+Ниже — **целевые** словарные контракты (GDScript `Dictionary`, как в существующем коде; имена полей могут уточняться на этапе реализации с сохранением смысла). Все контракты — данные, без ссылок на `Node`.
+
+### 3.1 `EncounterRequest` (Exploration → Combat)
+
+```json
+{
+  "request_id": "enc_floor_001_encounter_001",
+  "encounter_ref": "floors/floor_001/encounters/encounter_001",
+  "location_ref": "floors/floor_001",
+  "room_ref": "floors/floor_001/rooms/room_003",
+  "trigger_id": "trigger_ambush",
+  "party": ["<hero_id>", "..."],
+  "leader_id": "<hero_id>",
+  "seed": 123456789,
+  "world_seed": 987654321,
+  "flags": { "sneaked_up": true },
+  "modifiers": { "initiative_bonus": 2, "surprised": false },
+  "context": { "guild_day": 3, "floor": 1 }
+}
+```
+
+Кто формирует: `ExplorationService`/`EncounterTrigger` (application) при срабатывании `trigger` комнаты/объекта; читает `encounter_ref` из Content System; `seed` выводится детерминированно (`world_seed`, `encounter_ref`, число уже сыгранных встреч) — не `randomize()`.
+
+### 3.2 `EncounterResult` (Combat → Application)
+
+```json
+{
+  "request_id": "…",
+  "outcome": "victory | defeat | retreat | aborted",
+  "rounds": 7,
+  "elapsed_seconds": 12.5,
+  "party": [ { "hero_id": "…", "hp_after": 9, "alive": true } ],
+  "enemies_defeated": 3,
+  "events": [ { "type": "intent_decided", "actor_id": "…", "intent": "…", "reason": "…", "explanation": "…", "scores": {} } ],
+  "orders": [ { "order": "focus_target", "target_ref": "enemy:1", "issued_round": 1, "refusals": [] } ],
+  "consumables_used": { "item_restoration_draught": 2 },
+  "seed": 123456789,
+  "encounter_ref": "floors/floor_001/encounters/encounter_001"
+}
+```
+
+Потребитель: `BattleOutcomeApplier` (application): `BattleResultService` (награды: золото/этаж/опыт), `CharacterLifeService.apply_event` (победа/поражение, память, цели, отношения), задания, флаги, `on_victory`/`on_defeat` из контента встречи, разблокировки; затем возврат в Exploration в исходную комнату/позицию. Идемпотентность: повторная обработка одного `request_id` не дублирует награды/память (состояние «обработано» фиксируется в сессии/сейве).
+
+### 3.3 Приказы (`CombatOrder`, 5 типов)
+
+```json
+{ "id": "order_1", "type": "focus_target", "target_ref": "enemy:2", "issued_by": "player", "round": 1 }
+```
+
+| Тип (`type`) | Смысл | Как влияет на решения (веса, а не приказ) | Обязательные поля |
+|---|---|---|---|
+| `focus_target` | атаковать приоритетную цель | +вес цели/атакующих способностей по `target_ref`; герой может выбрать другую цель, если это объяснимо (например, защита крит. союзника) | `target_ref` |
+| `protect_ally` | защищать союзника | +вес помощи/защиты/контроля вокруг `ally_hero_id`; позиция — ближе к союзнику, если роль позволяет | `ally_hero_id` |
+| `hold_position` | удерживать позицию | запрет добровольного перехода в другую позицию; +вес обороны/дальней атаки; разрешено смещение при угрозе/приказе отступить | `slot_ref`/текущая позиция |
+| `retreat_regroup` | отступить/перегруппироваться | +вес отхода/дальней позиции/лечения; условие выхода из боя, если допускается встречей | необязательные `rally_slot` |
+| `free_tactics` | свободная тактика с общими приоритетами | модификаторы `priorities` (`offense`, `defense`, `support`, `focus_lowest_hp`, …) без жёсткой цели | `priorities` (словарь) |
+
+Общие правила: приказ действует с `round` до отмены/нового приказа или до конца боя; приказ **меняет веса** в `DecisionContext` (не переопределяет действие жёстко); `AutonomyPolicy` ограничивает: не более 1 отказа на героя за бой, отказ запрещён при критической ситуации (`hp < 20%` — приказ исполняется), отказ обязан иметь `reason`/`explanation` и пишется событием `order_refused` + память (например, `refused_order`)/журнал; **случайный саботаж запрещён** (отказ — только детерминированное правило по чертам/состоянию/отношениям/обстоятельствам). «Как герой понял приказ» (`order_interpreted`) — в журнал/UI.
+
+### 3.4 `DecisionContext` → `DecisionResult` (Autonomous Character AI)
+
+```json
+"context": {
+  "actor": { "hero_id": "…", "life": { "…": "…" }, "rpg": { "…": "…" } },
+  "self_state": { "hp": 9, "max_hp": 14, "conditions": ["condition_shielded"], "resources": { "spell_slots": { "1": 1 } } },
+  "allies": [ { "id": "…", "hp": 3, "max_hp": 12, "role": "support", "relationship": { "trust": 70 } } ],
+  "enemies": [ { "id": "enemy:1", "hp": 18, "threat": 0.7, "role": "skirmisher", "position": "front", "distance": 1 } ],
+  "battle": { "round": 2, "phase": "heroes", "grid": { "rows": 2, "cols": 3 }, "timer": 0.0 },
+  "orders": [ { "type": "hold_position", "slot_ref": "back_2" } ],
+  "options": [ { "kind": "attack", "target_id": "enemy:1" }, { "kind": "ability", "id": "ability_second_wind" }, { "kind": "move", "slot_ref": "front_1" } ],
+  "policy": { "max_refusals_per_battle": 1, "critical_hp_percent": 20 },
+  "seed": 42
+}
+```
+
+```json
+"result": {
+  "intent": "attack | ability | spell | consumable | move | defend | help_ally | retreat | hold",
+  "action": "attack",
+  "target_id": "enemy:1",
+  "ally_id": null,
+  "slot_ref": null,
+  "reason": "finish_target",
+  "explanation": "Цель ранена (3 HP) и я помню прошлое поражение — добиваю.",
+  "scores": { "finish_target": 88.5, "protect_wounded_ally": 61.0 },
+  "order_followed": true,
+  "order_refusal": null,
+  "memory_used": ["life.memory:defeat@floor_1"],
+  "deterministic_key": "h001|attack|enemy:1|round2"
+}
+```
+
+Требования: одинаковый `context` + `seed` → одинаковый `result`; `reason`/`explanation`/`scores` обязательны для всех решений (или `reason` + пустые `scores` для тривиальных); `intent_decided` эмитится в события боя и журнал; два героя одного класса с разными личностью/состоянием/памятью/отношениями дают разные видимые решения.
+
+### 3.5 События (`EventBus`, этап 1)
+
+`EventBus` — лёгкая шина application-уровня (`RefCounted`, без autoload; экземпляр передаётся сервисам/контроллерам; подписка/отписка; синхронная доставка в порядке подписки; никаких сцен внутри).
+
+| Событие | Источник | Полезная нагрузка (минимум) | Потребители |
+|---|---|---|---|
+| `content_loaded` / `content_error` | Content System | `kind`, `id`, `error` | лог, UI-индикаторы |
+| `world_room_entered` | Exploration | `room_ref`, `spawn_id`, `from_room_ref` | Narrative (сцены входа), Guild Life, сохранение |
+| `world_object_interacted` | Exploration | `object_id`, `action`, `result` | Journal, Narrative, Reward |
+| `world_transition_requested` | Exploration | `to_ref`, `exit_id` | WorldHost |
+| `flag_changed` | Narrative/World | `flag`, `value`, `source` | Narrative, Quest/Journal |
+| `encounter_requested` | Exploration | `EncounterRequest` | WorldHost/Combat |
+| `encounter_finished` | Combat/Application | `EncounterResult` | Journal, Save, Narrative |
+| `order_issued` / `order_refused` | Application/Combat | `order`, `hero_id`, `reason` | журнал/UI |
+| `intent_decided` | AI/Combat | `actor_id`, `intent`, `reason`, `explanation`, `scores` | журнал/арена/память |
+| `dialogue_started` / `dialogue_finished` | Narrative | `scene_id`, `choice_id`, `effects` | журнал, Character Life |
+| `day_finished` | Guild Life | `guild_day`, `report` | сохранение, Narrative |
+| `save_completed` / `save_failed` | Save System | `ok`, `error` | UI |
+| `hero_leader_changed` | Exploration/Application | `hero_id` | Presentation (управляемый герой) |
+
+Правило: события — уведомления; бизнес-правила не зависят от наличия подписчиков.
+
+### 3.6 `ContentRegistry` (API — см. `docs/CONTENT_ARCHITECTURE.md` §7.2)
+
+Кратко: `configure(base_dir, ctx)`, `load_manifest()`, `read_index(kind)`, `has(kind,id)`, `get_entity(kind,id)` / `require_entity`, `list_ids(kind)`, `get_index(kind,name)`, `resolve_ref(ref)`, `validate_all()`, `errors()`, `last_error()`, `unload(kind)`, `stats()`. Игровые системы не содержат путей `res://data/...`/`res://content/...`.
+
+### 3.7 Save System v3 — секции
+
+Существующая схема v2 (факт): 12 корневых полей `heroes, reserve, gacha, missions, hub, residents, civilian, floor, gold, guild_time, starter_seed, solo_start`; `SaveManager` строго валидирует и применяет whitelist (`_prepare_payload`/`_validate_payload`), `SaveMigrations.LATEST_SCHEMA_VERSION = 2`, `schema_version > 2` → архивирование/отказ.
+
+Целевая схема **v3** (этап 3; перечень секций — контракт, поля уточняются тестами):
+
+```json
+{
+  "schema_version": 3,
+  "content_version": "0.1.0",
+  "heroes": [ … ], "reserve": [ … ], "gacha": {…}, "missions": {…}, "hub": {…}, "residents": [ … ], "civilian": {…},
+  "floor": 1, "gold": 100, "guild_time": 0, "starter_seed": 0, "solo_start": false,
+  "world_seed": 987654321,
+  "exploration": {
+    "location_ref": "floors/camp_foothold",
+    "room_ref": "floors/camp_foothold/rooms/room_center",
+    "position": { "x": 0.0, "y": 0.0 }, "facing": "down",
+    "leader_hero_id": "h001",
+    "visited_locations": ["floors/camp_foothold"],
+    "rooms": { "floors/floor_001/rooms/room_001": { "visited": true, "cleared": false } },
+    "objects": { "floors/floor_001/objects/object_003": { "state": "open", "consumed": true } },
+    "encounters_done": ["floors/floor_001/encounters/encounter_001"],
+    "flags": { "met_gatekeeper": true }
+  },
+  "narrative": { "flags": {…}, "seen": ["scene_id"], "codex": ["codex_entry_id"], "arc": "prologue", "hero_beats": { "h001": ["intro_done"] } },
+  "npcs": { "floors/floor_001/npcs/npc_001": { "met": true, "talk_count": 2 } },
+  "presentation": { "visual_costumes": { "h001": "default" }, "locale": "ru", "settings": { "audio_master": 1.0 } }
+}
+```
+
+Ключи состояний — канонические ``<kind>/<id>``: локации/этажи `floors/<floor_id>`, комнаты `floors/<floor_id>/rooms/<room_id>`, объекты `floors/<floor_id>/objects/<object_id>`, NPC `floors/<floor_id>/npcs/<npc_id>`, встречи `floors/<floor_id>/encounters/<encounter_id>`; объект/NPC в контенте задаёт `persistence_id` ровно в такой форме (см. `docs/CONTENT_ARCHITECTURE.md` §5.2).
+
+Правила: `exploration`/`world_seed`/`narrative` закладываются в v3 сразу (пустые значения по умолчанию) — чтобы не расширять схему «тихо» повторно; миграция `2→3` добавляет дефолты, не теряя данные; whitelist `SaveManager` расширяется одновременно с версией; неизвестные id контента в `exploration`/`objects` не приводят к удалению данных (см. `CONTENT_ARCHITECTURE.md` §7.4); downgrade-политика: при `schema_version > supported` файл не перезаписывается (архив + сообщение, не молчаливая потеря); backup/rollback сохраняются.
+
+### 3.8 Exploration-контракты (этап 2)
+
+```json
+"LocationState": { "location_ref": "floors/floor_001", "current_room_ref": "…", "room_states": {…}, "flags": {…}, "discovered": {…} }
+"MoveIntent": { "dx": 0.0, "dy": 1.0, "dt": 0.016 }
+"InteractionResult": { "ok": true, "reason": "…", "action": "open", "grants": {…}, "opens_room_ref": null, "starts_dialogue_ref": null, "starts_encounter_ref": null, "events": [ … ] }
+"TransitionResult": { "ok": true, "to_ref": "…", "spawn_id": "…", "requires_load": true, "reason": null }
+```
+
+Движение/коллизии: доменная модель шага/скольжения по данным коллизий (тайлы/прямоугольники) — тестируема headless (1000 шагов → эталонная позиция); `CharacterBody2D` в сцене — тонкий адаптер, применяющий намерения и синхронизирующий позицию. Смена ведущего героя: `leader_hero_id` хранится в `exploration`; Presentation меняет управляемого персонажа без влияния на `life`/RPG.
+
+## 4. Поток управления игровым циклом (цель)
+
+```text
+Старт
+  game.gd (контроллер-композиция)
+    ├─ ContentRegistry: load_manifest → (лениво) индексы
+    ├─ SaveRepository.load_game() → SaveMigrations.migrate → SaveApplier.apply → сессия
+    ├─ ScreenStack/WorldHost: WorldScene (лагерь) + UI-оверлеи
+    └─ InputAdapter: команды (меню) + world-команды (движение/действие)
+
+Исследование (кадр)
+  InputAdapter (δx, δy, action) → ExplorationService (домен: шаг/коллизии/переходы/триггеры)
+    ├─ переход → TransitionRequest → WorldHost загружает комнату/локацию из ContentRegistry
+    ├─ взаимодействие → InteractionResult → Reward/Narrative/Flag → SaveApplier (отложенная запись)
+    ├─ триггер встречи → EncounterRequest → WorldHost переключает на бой
+    └─ приближение к NPC/герою → Dialogue/реплика (Narrative) → эффекты → Character Life
+
+Бой
+  EncounterRequest → EncounterBuilder (Content: creatures/variants) → BattleManager (позиции/раунды)
+    ├─ каждый ход: DecisionContext → AiArbiter → DecisionResult → событие intent_decided → исполнение
+    ├─ приказ игрока: order_issued → модификаторы весов → (редко) order_refused с причиной
+    └─ конец: EncounterResult → BattleOutcomeApplier (награды/память/отношения/цели/флаги/задания)
+         → возврат в Exploration (та же комната/позиция) → автосохранение
+
+Гильдия (пространство)
+  Расписания/NPC: HubService + GuildSimulationService (домен) → WorldScene actors
+    ├─ диалоги/просьбы/инициативы (Narrative + Character Life) → выбор → последствия
+    └─ «Завершить день» (объект/зона в лагере) → simulate_guild_cycle → day_finished → новый день/расписания
+
+Сохранение
+  SaveApplier.snapshot() → SaveManager.prepare/validate (whitelist v3) → SaveRepository.save_game()
+  Загрузка: SaveRepository.load_game() → migrate → validate → SaveApplier.apply → восстановление view
+```
+
+Детерминизм: `new_game_seed` создаётся при новой игре один раз (ввод/`Time`/RNG — только здесь, по явному действию); `world_seed` сохраняется; все последующие выборы RNG выводятся из `world_seed` + стабильные ключи (ref встречи/сцены/героя) — **никакого `randomize()` в бою/мире/диалогах по умолчанию** (сейчас `battle_seed=0` → `randomize()`, `game.gd:33`, `battle_manager.gd:59–63` — исправляется на этапе 1).
+
+## 5. Карта «существующий класс → целевой слой и действие»
+
+| Файл (строк) | Слой | Действие | Этап |
+|---|---|---:|---|
+| `domain/rpg/*` (5 файлов) + `infrastructure/rpg/rpg_catalog_loader.gd` | RPG Identity / Content | Сохранить; доступ через `ContentRegistry` (`RpgCatalogAdapter`) | 1 |
+| `domain/character/character_life_model.gd` (344), `character_life_service.gd` (360), `character_initiative_service.gd` (146) | Character Life | Сохранить; идемпотентность событий; влияние на все решения/диалоги | 1/6/8 |
+| `domain/character/character_decision_service.gd` (921) | Autonomous AI | Обернуть в `DecisionContext → DecisionResult` + `AiArbiter`/`AutonomyPolicy`; `choose_*` сохранить как адаптеры | 6 |
+| `combat/battle_manager.gd` (1685) | Combat Simulation | Ядро сохранить; перенести в `domain/combat`; позиционный режим за флагом; `EncounterBuilder`; `intent_decided` | 1/4/5 |
+| `application/battle_result_service.gd` (49) | Combat/Application | Сохранить; расширить последствиями (память/цели/флаги) | 4/6 |
+| `domain/guild/guild_simulation_service.gd` (189), `domain/hub/hub_service.gd` (340), `domain/civilians/*` (901), `domain/missions/mission_service.gd` (395), `domain/gacha/gacha_service.gd` (267) | Guild Life | Сохранить; оркестрация из `GameSession` → `GuildLifeCoordinator`/`CitizensService`/`MissionsApplication` | 1/7 |
+| `domain/heroes/hero_generator.gd` (936) + `infrastructure/hero_generator_config_loader.gd` | RPG Identity/Content | Сохранить; конфиг через реестр; герои-контент в `content/heroes` | 1/2 |
+| `infrastructure/*` загрузчики (11 файлов) | Content System | Обернуть адаптерами `ContentRegistry`; новые `Hero/Creature/FloorContentLoader` | 1/2 |
+| `core/save_manager.gd` (901), `infrastructure/save_migrations.gd`, `save_repository.gd` | Save System | Перенести в `infrastructure/save/`; схема v3 + миграция 2→3; `SaveApplier` — в application | 1/3 |
+| `application/game_session.gd` (3968) | Application | Декомпозировать (§6): контент → реестр, сейв-мапперы, экономика, гильдия, жители, отряд, задания | 1–7 |
+| `core/game.gd` (1348) | Presentation/Application | Контроллер-композиция + `CommandRouter`, `HubController`, `BattleFlow`; убрать неиспользуемый `battle_rules_loader` | 1–6 |
+| `presentation/ui/game_view.gd` (1214), `hub_lobby.gd` (1341), `battle_arena.gd` (1322) | Presentation | Сохранить; `HubLobby` → fallback; новые `WorldScene`/`WorldHost`/`SceneView` рядом | 2/7/8 |
+| `presentation/ui/procedural_art.gd` (3983), `asset_library.gd` (310) | Presentation/Content | Плейсхолдеры/fallback сохранить; контентный резолвер `CharacterVisual`/`AudioDirector` поверх | 2/9 |
+| 7 форматтеров `presentation/*.gd` (1924), `ui_theme.gd`, `ui_layout.gd`, `input/input_adapter.gd` | Presentation | Сохранить; `InputAdapter` + world-команды (этап 2); форматтеры — для журнала/сцен | 2/8 |
+| **новое** `domain/exploration/`, `scenes/world/`, `application/world_host.gd`, `presentation/ui/dialogue_view` | Exploration/Narrative/Presentation | Создать | 2/4/8 |
+| **новое** `domain/character_ai/`, `domain/combat/placement`, `domain/narrative/` | AI/Combat/Narrative | Создать | 5/6/8 |
+| `tools/*` | вне runtime | Оставить; новые `tools/validate_content.gd` (этап 2) | 2 |
+
+## 6. План постепенной декомпозиции `GameSession` (~3968 строк) и `game.gd` (~1348)
+
+Факт: `game_session.gd` — 132 функции (56 публичных, 76 приватных), без сигналов; `game.gd` — 69 функций (2 публичных), 19 вызовов `_on_save()`, 28 геттеров-делегатов к `view`. План — по функциональной необходимости **следующего** этапа; каждый шаг — отдельный PR, без изменения поведения, с зелёными 51 наборами.
+
+| Шаг | Когда (этап) | Что выносится | Почему необходимо | Критерии приёмки |
+|---:|---:|---|---|---|
+| 1 | 1 | **ContentRegistry** (27 методов загрузки/кэша контента: `_get_battle_rules`, `_get_hub_content`, `_get_hub_events_content`, `_get_professions_content`, `_get_gacha_content`, `_get_missions`, `_get_rpg_catalogs`, `_ensure_content_heroes`, `_ensure_guild_activities`, `_get_hero_generator_config`, индексы) | Мир/Narrative/Content System требуют единого доступа без god object | Все 51 набор exit 0; `get_*` возвращают те же ключи/копии/ошибки; `GameSession` не содержит файлового I/O и `DEFAULT_PATH`-знаний; тест границ слоя |
+| 2 | 1 или 3 | **SaveApplier/SessionSaveMapper**: shaping сейва (`save_progress`, `_prepare_payload`-часть сессии), миграции `life`/`rpg` при загрузке, `_build_load_notice`, `_make_hero`, нормализация состояний | v3 и `navigation`/`exploration` требуют единой точки снапшота/применения; закрывает TD-61/TD-60 | JSON сейва v2 идентичен эталону; `test_game_session`, `test_*_persistence`, `test_save_*` без изменения ожиданий |
+| 3 | 4 (или раньше по нужде) | **InventoryEconomyService**: `buy_item`/`sell_item`/`transfer_item`/`grant_item`, общие хелперы, списание/пополнение расходников, проверки int32 | Последствия боя/награды/лавка в мире | Те же `reason`/поля результата; атомарность и порядок списания сохранены; тесты зелёные |
+| 4 | 2–4 | **World/Exploration/Encounter координаторы**: `EncounterCoordinator` (`BattleOutcomeApplier`), `GuildLifeCoordinator` (`simulate_guild_cycle`: 2910–2971, активности, проверки, задания, выработка жителей, события хаба) | Мир должен вызывать день/встречу/последствия без сессии-монолита | `test_game_session`, `test_guild_simulation_service`, `test_hub_life`, `test_rpg_skill_check_service` зелёные |
+| 5 | 7 | **CitizensService** (26 методов), **RosterService** (13), **MissionsApplication** (6), view-мапперы `get_collection_view`/`get_missions_view`/`get_hub_view` → presentation-мапперы | Пространственная гильдия и NPC | Тесты коллекции/заданий/обывателей зелёные; view-контракты сохранены |
+| 6 | 1–2 | **`game.gd` → контроллер-композиция + `CommandRouter`** (`match` из 21 ветки `CMD_*`), **`HubController`** (484–764), **`BattleFlow`** (766–932 + 419–483); удалить неиспользуемый `battle_rules_loader` | Ввод мира/сцены требуют разделения «команды меню» и «world-команды» | `test_adaptive_ui`, `test_battle_arena`, `test_hub_lobby`, `test_game_flow`, `test_progression_ui` зелёные; headless smoke exit 0 |
+| 7 | 5–6 | `BattleManager` → `domain/combat/`; `CharacterDecisionService` → `domain/character_ai/` (`AiArbiter`), старые методы — адаптеры | Позиционный бой и ИИ | Старые `test_battle_manager`/`test_rpg_combat`/`test_character_decision_service` зелёные; новые тесты позиций/ИИ |
+
+**Порядок и безопасность:**
+- Шаги 1–2 наиболее безопасны (делегирование без изменения поведения) — делаются первыми (этап 1).
+- Шаг 6 трогает тесты, проверяющие **исходный текст** файлов: `test_adaptive_ui.gd` (`game.gd` содержит `GameView`, не содержит конструкторов узлов; `game_view.gd` не содержит `GameSession`/`save_manager`/`scripts/application/`), `test_battle_arena.gd` (`game.gd` содержит `sync_arena_roster`/`play_arena_event`/`show_arena_result`/`sync_arena_state`), `test_hub_lobby.gd` (`game.gd` содержит `HubFormatter`/`_refresh_hub`/`_hub_action_disabled`), `test_hub_life.gd` (`game_session.gd` содержит `HubEventsLoader` и `func _build_hub_schedule`, не содержит `HubLobby`). При переносе — обновлять эти проверки в том же PR осознанно, сохраняя смысл (границы слоёв), и фиксировать в описании PR.
+- Точки мутации (`heroes`, `reserve`, `residents`, `gacha_state`, `missions_state`, `hub_state`, `civilian_state`, `floor_number`, `gold`) публичны и читаются UI/тестами: при выносе — сохранять доступ через сессию (ссылки/геттеры на те же объекты), не копировать.
+- Пути `scripts/core/save_manager.gd` (34 файла, из них 20 в `tests`, включая `tests/faulty_save_manager.gd`, а также `game.gd:15` и `game_session.gd:27`) и `scripts/infrastructure/hero_content_loader.gd` (44 файла, из них 30 в `tests`) подключаются через `preload(...)`: перенос/переименование файла требует шима по старому пути или механического обновления всех путей в том же PR.
+- 13 тестовых файлов упоминают `main.tscn`: 12 монтируют сцену и зависят от порядка `_ready` (`input_adapter → load → battle_rules → view`), 1 (`test_project_settings`) проверяет настройки проекта — сохранять порядок и настройки.
+- Обработчики `game.gd` повторяют шаблон «проверка состояния → `session.*` → лог ошибки → `_refresh_ui`/`_on_save`» (19 вызовов `_on_save`): при выносе в `CommandRouter` — единый декоратор команды (проверка/выполнение/лог/refresh/save), поведение и строки журнала не менять.
+
+## 7. Риски архитектуры (сводно)
+
+| Риск | Митигация |
+|---|---|
+| «Большой взрыв» при вводе `Node2D`-мира в чисто UI-проект | `WorldHost`/`ScreenStack` рядом с `main.tscn`; `main.tscn` остаётся точкой входа; поэтапность; регрессия после каждого шага |
+| Рефакторинг `BattleManager`/`CharacterDecisionService` задевает десятки тестов | флаги правил, тонкие адаптеры, старые публичные методы и события сохраняются |
+| `GameSession` как центр притяжения | шаги 1–2 до добавления мира (иначе монолит) |
+| Скрытая случайность (физика/кадры/`randomize()`) | доменная модель шагов/позиций; seed в состоянии; запрет `randomize()` по умолчанию; тесты эквивалентности |
+| Несовместимость сейвов | v3 + миграция 2→3 + downgrade-политика + backup/rollback + тесты |
+| Производительность Android | ленивый контент, атласы, бюджеты и бенчмарки (этапы 2/9) |
+| Хрупкие тесты по исходному тексту | список известных мест и правило «менять осознанно в том же PR» |
+
+## 8. Открытые архитектурные решения (уточняются на этапах)
+
+- Точные имена/файлы: `WorldHost`/`ScreenStack`/`EventBus` (этап 1), `domain/character_ai` (этап 6), `domain/combat/encounter_builder.gd` (этап 4).
+- Модель позиций: ряды × слоты или сетка (рекомендация — ряды/слоты 2–3 ряда на сторону как первый шаг, гибкая структура для развития; этап 5).
+- Формат `animations/animations.json` и размеры кадров — уточняется на этапе 2/9 (`CONTENT_ARCHITECTURE.md` §7.5).
+- Где живёт лагерь в контентной модели (`content/floors/camp_foothold/` или отдельный `locations/`-вид) — этап 2; в этом документе — через `floors`-модель пространства.
+
+---
+
+# Часть II. Архитектура прототипа (v2.0, историческая справка; фактическое описание текущего кода)
 
 ## Принцип
 Единая кодовая база Godot для Windows и Android. Игровое ядро не зависит от платформы, типа ввода, backend и UI.
