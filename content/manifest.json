@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "content_version": "0.1.0",
+  "kinds": [],
+  "packs": [
+    {
+      "name": "legacy_data",
+      "description": "Существующие data/*.json и data/rpg/* доступны через legacy-адаптеры ContentRegistry; перенос сущностей в content/ выполняется на этапах 2-10 (docs/CONTENT_ARCHITECTURE.md §8).",
+      "legacy": true
+    }
+  ],
+  "credits": []
+}
