@@ -33,7 +33,16 @@
     "class_shaman",
     "class_warlord",
     "class_stargazer",
-    "class_magus"
+    "class_magus",
+    "class_mystic",
+    "class_jaeger",
+    "class_runekeeper",
+    "class_savant",
+    "class_alternate_barbarian",
+    "class_alternate_fighter",
+    "class_alternate_monk",
+    "class_alternate_rogue",
+    "class_the_lingering_soul"
   ],
   "race_ids": [
     "race_human",
@@ -219,7 +228,16 @@
     "Тайра",
     "Годвин",
     "Астерия",
-    "Ксандр"
+    "Ксандр",
+    "Нирея",
+    "Таврин",
+    "Бромир",
+    "Селла",
+    "Громар",
+    "Дагрин",
+    "Риан",
+    "Летта",
+    "Морвейн"
   ],
   "personality": {
     "bios": [
@@ -823,6 +841,354 @@
       "ability_pool": [
         "ability_magus_arcane_strike",
         "ability_magus_runic_ward"
+      ],
+      "ability_pick": 2
+    },
+    "class_mystic": {
+      "base_hp": 92,
+      "base_attack": 20,
+      "base_defense": 4,
+      "ability_priority": [
+        "INT",
+        "WIS",
+        "DEX",
+        "CON",
+        "CHA",
+        "STR"
+      ],
+      "weapon_pool": [
+        "item_dagger",
+        "item_quarterstaff",
+        "item_mace",
+        "item_spear"
+      ],
+      "armor_pool": [
+        "item_leather_armor",
+        "item_studded_leather"
+      ],
+      "trinket_pool": [
+        "item_scout_lantern",
+        "item_backpack",
+        "item_rope",
+        "item_bedroll",
+        "item_rations"
+      ],
+      "spell_pool": [],
+      "guaranteed_spells": [],
+      "spell_pick": 0,
+      "ability_pool": [
+        "ability_mystic_psychic_blade",
+        "ability_mystic_mind_barrier"
+      ],
+      "ability_pick": 2
+    },
+    "class_jaeger": {
+      "base_hp": 100,
+      "base_attack": 23,
+      "base_defense": 5,
+      "ability_priority": [
+        "DEX",
+        "INT",
+        "CON",
+        "WIS",
+        "STR",
+        "CHA"
+      ],
+      "weapon_pool": [
+        "item_scout_bow",
+        "item_longbow",
+        "item_guard_blade",
+        "item_shortsword",
+        "item_rapier",
+        "item_handaxe"
+      ],
+      "armor_pool": [
+        "item_leather_armor",
+        "item_studded_leather",
+        "item_half_plate"
+      ],
+      "trinket_pool": [
+        "item_scout_lantern",
+        "item_backpack",
+        "item_rope",
+        "item_bedroll",
+        "item_rations"
+      ],
+      "spell_pool": [],
+      "guaranteed_spells": [],
+      "spell_pick": 0,
+      "ability_pool": [
+        "ability_jaeger_aimed_shot",
+        "ability_jaeger_beast_companion"
+      ],
+      "ability_pick": 2
+    },
+    "class_runekeeper": {
+      "base_hp": 100,
+      "base_attack": 21,
+      "base_defense": 6,
+      "ability_priority": [
+        "INT",
+        "WIS",
+        "CON",
+        "STR",
+        "DEX",
+        "CHA"
+      ],
+      "weapon_pool": [
+        "item_warhammer",
+        "item_mace",
+        "item_spear",
+        "item_guard_blade",
+        "item_handaxe",
+        "item_quarterstaff"
+      ],
+      "armor_pool": [
+        "item_leather_armor",
+        "item_studded_leather",
+        "item_half_plate",
+        "item_guard_shield"
+      ],
+      "trinket_pool": [
+        "item_scout_lantern",
+        "item_backpack",
+        "item_rope",
+        "item_bedroll",
+        "item_rations"
+      ],
+      "spell_pool": [],
+      "guaranteed_spells": [],
+      "spell_pick": 0,
+      "ability_pool": [
+        "ability_runekeeper_rune_of_flame",
+        "ability_runekeeper_rune_of_warding"
+      ],
+      "ability_pick": 2
+    },
+    "class_savant": {
+      "base_hp": 96,
+      "base_attack": 22,
+      "base_defense": 4,
+      "ability_priority": [
+        "INT",
+        "WIS",
+        "DEX",
+        "CON",
+        "CHA",
+        "STR"
+      ],
+      "weapon_pool": [
+        "item_shortsword",
+        "item_rapier",
+        "item_dagger",
+        "item_quarterstaff",
+        "item_scout_bow"
+      ],
+      "armor_pool": [
+        "item_leather_armor",
+        "item_studded_leather"
+      ],
+      "trinket_pool": [
+        "item_scout_lantern",
+        "item_backpack",
+        "item_rope",
+        "item_bedroll",
+        "item_rations"
+      ],
+      "spell_pool": [],
+      "guaranteed_spells": [],
+      "spell_pick": 0,
+      "ability_pool": [
+        "ability_savant_analytic_strike",
+        "ability_savant_predictive_ward"
+      ],
+      "ability_pick": 2
+    },
+    "class_alternate_barbarian": {
+      "base_hp": 150,
+      "base_attack": 22,
+      "base_defense": 6,
+      "ability_priority": [
+        "STR",
+        "CON",
+        "DEX",
+        "WIS",
+        "CHA",
+        "INT"
+      ],
+      "weapon_pool": [
+        "item_greataxe",
+        "item_greatsword",
+        "item_warhammer",
+        "item_handaxe",
+        "item_spear",
+        "item_shortsword"
+      ],
+      "armor_pool": [
+        "item_leather_armor",
+        "item_studded_leather",
+        "item_half_plate"
+      ],
+      "trinket_pool": [
+        "item_scout_lantern",
+        "item_backpack",
+        "item_rope",
+        "item_bedroll",
+        "item_rations"
+      ],
+      "spell_pool": [],
+      "guaranteed_spells": [],
+      "spell_pick": 0,
+      "ability_pool": [
+        "ability_alt_barbarian_rage",
+        "ability_alt_barbarian_frenzied_blow"
+      ],
+      "ability_pick": 2
+    },
+    "class_alternate_fighter": {
+      "base_hp": 136,
+      "base_attack": 23,
+      "base_defense": 8,
+      "ability_priority": [
+        "STR",
+        "CON",
+        "DEX",
+        "WIS",
+        "CHA",
+        "INT"
+      ],
+      "weapon_pool": [
+        "item_guard_blade",
+        "item_greatsword",
+        "item_warhammer",
+        "item_spear",
+        "item_shortsword",
+        "item_rapier"
+      ],
+      "armor_pool": [
+        "item_leather_armor",
+        "item_studded_leather",
+        "item_half_plate",
+        "item_chain_mail"
+      ],
+      "trinket_pool": [
+        "item_scout_lantern",
+        "item_backpack",
+        "item_rope",
+        "item_bedroll",
+        "item_rations"
+      ],
+      "spell_pool": [],
+      "guaranteed_spells": [],
+      "spell_pick": 0,
+      "ability_pool": [
+        "ability_alt_fighter_second_wind",
+        "ability_alt_fighter_power_strike"
+      ],
+      "ability_pick": 2
+    },
+    "class_alternate_monk": {
+      "base_hp": 120,
+      "base_attack": 24,
+      "base_defense": 5,
+      "ability_priority": [
+        "DEX",
+        "STR",
+        "WIS",
+        "CON",
+        "INT",
+        "CHA"
+      ],
+      "weapon_pool": [
+        "item_shortsword",
+        "item_quarterstaff",
+        "item_spear",
+        "item_dagger",
+        "item_scout_bow"
+      ],
+      "armor_pool": [],
+      "trinket_pool": [
+        "item_scout_lantern",
+        "item_backpack",
+        "item_rope",
+        "item_bedroll",
+        "item_rations"
+      ],
+      "spell_pool": [],
+      "guaranteed_spells": [],
+      "spell_pick": 0,
+      "ability_pool": [
+        "ability_alt_monk_flurry",
+        "ability_alt_monk_breath_ward"
+      ],
+      "ability_pick": 2
+    },
+    "class_alternate_rogue": {
+      "base_hp": 104,
+      "base_attack": 25,
+      "base_defense": 5,
+      "ability_priority": [
+        "DEX",
+        "INT",
+        "CON",
+        "CHA",
+        "WIS",
+        "STR"
+      ],
+      "weapon_pool": [
+        "item_rapier",
+        "item_shortsword",
+        "item_dagger",
+        "item_scout_bow",
+        "item_handaxe"
+      ],
+      "armor_pool": [
+        "item_leather_armor",
+        "item_studded_leather"
+      ],
+      "trinket_pool": [
+        "item_scout_lantern",
+        "item_backpack",
+        "item_rope",
+        "item_bedroll",
+        "item_rations"
+      ],
+      "spell_pool": [],
+      "guaranteed_spells": [],
+      "spell_pick": 0,
+      "ability_pool": [
+        "ability_alt_rogue_sneak_strike",
+        "ability_alt_rogue_evasion"
+      ],
+      "ability_pick": 2
+    },
+    "class_the_lingering_soul": {
+      "base_hp": 84,
+      "base_attack": 21,
+      "base_defense": 4,
+      "ability_priority": [
+        "CHA",
+        "CON",
+        "DEX",
+        "WIS",
+        "INT",
+        "STR"
+      ],
+      "weapon_pool": [],
+      "armor_pool": [],
+      "trinket_pool": [
+        "item_scout_lantern",
+        "item_backpack",
+        "item_rope",
+        "item_bedroll",
+        "item_rations"
+      ],
+      "spell_pool": [],
+      "guaranteed_spells": [],
+      "spell_pick": 0,
+      "ability_pool": [
+        "ability_lingering_soul_phantom_call",
+        "ability_lingering_soul_spectral_form"
       ],
       "ability_pick": 2
     }

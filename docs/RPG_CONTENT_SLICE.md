@@ -213,3 +213,8 @@ python tools/dnd_convert.py --source <DND_Master_AI> --check
 **Загрузчик:** необязательные `starting_equipment`/`feature_table`/`source_url` у классов и `source_url` у подклассов; для `homebrew`-классов допустимы 1–2 спасброска и пустые `proficiencies` (источник: «Неупокоенная душа»); `self_damage` (`amount` 1..50) допустим только в `class_abilities`.
 
 **Проверки:** `dndsu_import.py --no-network --check` — exit 0; Python-тесты фикстур и каталогов `tests/python/test_dndsu_import_homebrew.py` (13 тестов); Godot `tests/test_homebrew_classes.gd` (1573 проверки), обновлены `test_rpg_catalog_loader.gd` (4246), `test_dndsu_import.gd` (132), `test_hero_generator.gd` (176). Полный состав и адаптации — `docs/HOMEBREW_CLASSES.md`.
+
+## Обновление этапа 40 (все 15 хоумбрю-классов играбельны)
+
+- data/rpg/class_abilities.json — **40 записей** (10 базовых + 30 хоумбрю; +18 способностей 9 классов этапа 40), новых типов эффектов нет; classes.json — 36 классов (у всех 15 хоумбрю заполнены `ability_ids`, новые 9 — не кастеры, spell_ids: []); subclasses.json — 241; progression.json не менялся; manifest.json перегенерирован (dndsu_import.py --no-network --check exit 0), content_version 2.1.0.
+- Каталоги/загрузчик/боевой runtime: RpgCatalogLoader без изменений схемы; RpgCombatService расширены списки поддерживаемых способностей; детали — docs/HOMEBREW_CLASSES.md §11, docs/RPG_COMBAT_ADAPTATION.md (этап 40).

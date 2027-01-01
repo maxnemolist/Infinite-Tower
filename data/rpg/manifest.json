@@ -68,7 +68,7 @@
       "file": "classes.json",
       "schema_version": 1,
       "entry_count": 36,
-      "sha256": "b13a5d2d3924c0b41f808e0a6fb6152768241bff8fd55ebb13165efc85424391"
+      "sha256": "c1b98812b0b3df09eb5f53440ba90e214c5c308f6182e9453c5200387e109b31"
     },
     {
       "catalog": "subclasses",
@@ -88,8 +88,8 @@
       "catalog": "class_abilities",
       "file": "class_abilities.json",
       "schema_version": 1,
-      "entry_count": 22,
-      "sha256": "af50737db203af126ff2faa430c1d6ccc9dbb96d18b34ea97fe3d209a9d2d889"
+      "entry_count": 40,
+      "sha256": "6317c7de6ef03f928b56187f211d8812ff4f384d7b66bf47f240c1fdff49b9ba"
     },
     {
       "catalog": "spells",

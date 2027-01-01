@@ -11,8 +11,8 @@ const SaveManagerScript = preload("res://scripts/core/save_manager.gd")
 const TEST_DIR := "user://hero_generator_tests"
 const TEST_SAVE_PATH := "user://hero_generator_tests/generated_starter.json"
 const SEED_COUNT := 250
-const FIXED_ROSTER_IDS := ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104", "g105", "g106", "g107", "g108", "g109", "g110"]
-const FIXED_ROSTER_NAMES := ["Рейн", "Лира", "Элвин", "Мира", "Бран", "Тим", "Кай", "Ная", "Вейла", "Сольвей", "Роган", "Тайра", "Годвин", "Астерия", "Ксандр"]
+const FIXED_ROSTER_IDS := ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104", "g105", "g106", "g107", "g108", "g109", "g110", "g111", "g112", "g113", "g114", "g115", "g116", "g117", "g118", "g119"]
+const FIXED_ROSTER_NAMES := ["Рейн", "Лира", "Элвин", "Мира", "Бран", "Тим", "Кай", "Ная", "Вейла", "Сольвей", "Роган", "Тайра", "Годвин", "Астерия", "Ксандр", "Нирея", "Таврин", "Бромир", "Селла", "Громар", "Дагрин", "Риан", "Летта", "Морвейн"]
 
 var _passed := 0
 var _failed := 0
@@ -90,10 +90,10 @@ func _test_config_loader() -> void:
 	_check(weights.size() == 2, "config: two rarity weights (N/R)")
 	_check(String((weights[0] as Dictionary).get("rarity", "")) == "N" and String((weights[1] as Dictionary).get("rarity", "")) == "R", "config: rarities N and R only")
 	var class_ids: Array = config.get("class_ids", [])
-	_check(class_ids.size() == 11, "config: five base + six homebrew playable classes")
+	_check(class_ids.size() == 20, "config: five base + fifteen homebrew playable classes")
 	for class_id in ["class_warrior", "class_archer", "class_mage", "class_support", "class_guardian"]:
 		_check(class_ids.has(class_id), "config: class %s listed" % class_id)
-	for class_id in ["class_alchemist", "class_blood_hunter", "class_shaman", "class_warlord", "class_stargazer", "class_magus"]:
+	for class_id in ["class_alchemist", "class_blood_hunter", "class_shaman", "class_warlord", "class_stargazer", "class_magus", "class_mystic", "class_jaeger", "class_runekeeper", "class_savant", "class_alternate_barbarian", "class_alternate_fighter", "class_alternate_monk", "class_alternate_rogue", "class_the_lingering_soul"]:
 		_check(class_ids.has(class_id), "config: homebrew class %s listed" % class_id)
 	_check((config.get("race_ids", []) as Array).size() == 7, "config: seven core races")
 	_check((config.get("background_ids", []) as Array).size() == 10, "config: ten original backgrounds")
@@ -348,7 +348,9 @@ func _test_generation_validity_and_diversity() -> void:
 		# Владения
 		var proficiencies: Array = rpg.get("proficiencies", [])
 		var class_proficiencies: Array = class_entry.get("proficiencies", [])
-		if proficiencies.is_empty() or proficiencies.size() != class_proficiencies.size():
+		# Homebrew-класс может не иметь владений (например, «Неупокоенная душа»):
+		# пустой список допустим только если он пуст и у класса-источника.
+		if proficiencies.size() != class_proficiencies.size() or (proficiencies.is_empty() and not class_proficiencies.is_empty()):
 			all_schema_ok = false
 			printerr("FAIL: seed %d proficiencies mismatch" % seed_value)
 		for proficiency in proficiencies:
@@ -470,8 +472,8 @@ func _test_generation_validity_and_diversity() -> void:
 	_check(all_valid, "seeds %d..%d: 100%% heroes generated and valid" % [1, SEED_COUNT])
 	_check(all_schema_ok, "seeds %d..%d: schema/content invariants hold for every hero" % [1, SEED_COUNT])
 	_check(ids.size() == SEED_COUNT, "diversity: all %d generated ids unique (got %d)" % [SEED_COUNT, ids.size()])
-	_check(classes_seen.size() == 11, "diversity: all eleven classes occur (got %d)" % classes_seen.size())
-	for class_display in ["Воин", "Лучник", "Маг", "Поддержка", "Страж", "Алхимик", "Кровавый охотник", "Шаман", "Воевода", "Звездочёт", "Магус"]:
+	_check(classes_seen.size() == 20, "diversity: all twenty classes occur (got %d)" % classes_seen.size())
+	for class_display in ["Воин", "Лучник", "Маг", "Поддержка", "Страж", "Алхимик", "Кровавый охотник", "Шаман", "Воевода", "Звездочёт", "Магус", "Мистик", "Егерь", "Хранитель рун", "Савант", "Альтернативный Варвар", "Альтернативный Воин", "Альтернативный монах", "Альтернативный Плут", "Неупокоенная душа"]:
 		_check(classes_seen.has(class_display), "diversity: class %s occurs" % class_display)
 	_check(races_seen.size() >= 5, "diversity: at least five different races occur (got %d)" % races_seen.size())
 	_check(backgrounds_seen.size() >= 6, "diversity: at least six different backgrounds occur (got %d)" % backgrounds_seen.size())

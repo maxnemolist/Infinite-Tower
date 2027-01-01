@@ -284,6 +284,15 @@ class HomebrewRepositoryCatalogTests(unittest.TestCase):
             "class_warlord": (["ability_warlord_command_strike", "ability_warlord_tactical_stance"], None),
             "class_stargazer": (["ability_stargazer_fate_seal", "ability_stargazer_astral_ward"], "WIS"),
             "class_magus": (["ability_magus_arcane_strike", "ability_magus_runic_ward"], "INT"),
+            "class_mystic": (["ability_mystic_psychic_blade", "ability_mystic_mind_barrier"], None),
+            "class_jaeger": (["ability_jaeger_aimed_shot", "ability_jaeger_beast_companion"], None),
+            "class_runekeeper": (["ability_runekeeper_rune_of_flame", "ability_runekeeper_rune_of_warding"], None),
+            "class_savant": (["ability_savant_analytic_strike", "ability_savant_predictive_ward"], None),
+            "class_alternate_barbarian": (["ability_alt_barbarian_rage", "ability_alt_barbarian_frenzied_blow"], None),
+            "class_alternate_fighter": (["ability_alt_fighter_second_wind", "ability_alt_fighter_power_strike"], None),
+            "class_alternate_monk": (["ability_alt_monk_flurry", "ability_alt_monk_breath_ward"], None),
+            "class_alternate_rogue": (["ability_alt_rogue_sneak_strike", "ability_alt_rogue_evasion"], None),
+            "class_the_lingering_soul": (["ability_lingering_soul_phantom_call", "ability_lingering_soul_spectral_form"], None),
         }
         for class_id, (ability_ids, casting) in playable.items():
             entry = classes[class_id]

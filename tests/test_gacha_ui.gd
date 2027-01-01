@@ -178,7 +178,7 @@ func _test_ui() -> void:
 	_check(multi_log.contains("Прогресс сохранён."), "ui: multi summon autosaved")
 	_check(int(game.session.gacha_state.get("total_pulls", 0)) == 11, "ui: total pulls 11 after multi")
 	_check(game.heroes.size() == 5, "ui: party still five heroes")
-	# Пул «Зов Башни» — 15 героев: после одиночного и пакетного призыва в резерве
+	# Пул «Зов Башни» — 24 героя: после одиночного и пакетного призыва в резерве
 	# может оказаться до 11 новых уникальных героев (не из отряда).
 	var reserve_ids := {}
 	var reserve_unique := true

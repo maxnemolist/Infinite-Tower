@@ -189,7 +189,7 @@ func _test_real_catalogs() -> void:
 	_check((data["classes"] as Array).size() == 36, "real: 36 classes (5 base + 16 dnd.su + 15 homebrew)")
 	_check((data["subclasses"] as Array).size() == 241, "real: 241 subclasses (3 base + 118 dnd.su + 120 homebrew)")
 	_check((data["backgrounds"] as Array).size() == 86, "real: 86 backgrounds")
-	_check((data["class_abilities"] as Array).size() == 22, "real: 22 class abilities (10 base + 12 homebrew)")
+	_check((data["class_abilities"] as Array).size() == 40, "real: 40 class abilities (10 base + 30 homebrew)")
 	_check((data["spells"] as Array).size() == 528, "real: 528 spells")
 	_check((data["items"] as Array).size() == 929, "real: 929 items")
 	_check((data["monsters"] as Array).size() == 2675, "real: 2675 monsters")
@@ -340,7 +340,7 @@ func _test_real_catalogs() -> void:
 			_check(String(subclass_entry.get("source_url", "")).begins_with("https://dnd.su/homebrew/class/"), "homebrew subclass %s: source_url" % String(subclass_entry["id"]))
 	_check(homebrew_classes.size() == 15, "homebrew: 15 classes")
 	_check(homebrew_subclasses == 120, "homebrew: 120 subclasses")
-	for playable_id in ["class_alchemist", "class_blood_hunter", "class_shaman", "class_warlord", "class_stargazer", "class_magus"]:
+	for playable_id in ["class_alchemist", "class_blood_hunter", "class_shaman", "class_warlord", "class_stargazer", "class_magus", "class_mystic", "class_jaeger", "class_runekeeper", "class_savant", "class_alternate_barbarian", "class_alternate_fighter", "class_alternate_monk", "class_alternate_rogue", "class_the_lingering_soul"]:
 		_check(classes.has(playable_id), "homebrew playable class %s present" % playable_id)
 		if classes.has(playable_id):
 			_check((classes[playable_id]["ability_ids"] as Array).size() >= 1, "homebrew playable %s: abilities" % playable_id)

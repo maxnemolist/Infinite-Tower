@@ -72,6 +72,21 @@ const SUPPORTED_ABILITY_IDS := [
 	"ability_stargazer_fate_seal",
 	"ability_stargazer_astral_ward",
 	"ability_magus_arcane_strike",
+	# Homebrew-классы (этап 40): оставшиеся 9 играбельных классов.
+	"ability_mystic_psychic_blade",
+	"ability_mystic_mind_barrier",
+	"ability_jaeger_aimed_shot",
+	"ability_runekeeper_rune_of_flame",
+	"ability_savant_analytic_strike",
+	"ability_alt_barbarian_rage",
+	"ability_alt_barbarian_frenzied_blow",
+	"ability_alt_fighter_second_wind",
+	"ability_alt_fighter_power_strike",
+	"ability_alt_monk_flurry",
+	"ability_alt_rogue_sneak_strike",
+	"ability_alt_rogue_evasion",
+	"ability_lingering_soul_phantom_call",
+	"ability_lingering_soul_spectral_form",
 ]
 const PASSIVE_ABILITY_IDS := [
 	"ability_colossus_slayer",
@@ -81,6 +96,11 @@ const PASSIVE_ABILITY_IDS := [
 	# Homebrew-классы (этап 39): пассивные сигнатурные способности.
 	"ability_warlord_tactical_stance",
 	"ability_magus_runic_ward",
+	# Homebrew-классы (этап 40): пассивные сигнатурные способности.
+	"ability_jaeger_beast_companion",
+	"ability_runekeeper_rune_of_warding",
+	"ability_savant_predictive_ward",
+	"ability_alt_monk_breath_ward",
 ]
 
 var _profile_model = RpgProfileModel.new()

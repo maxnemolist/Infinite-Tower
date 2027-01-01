@@ -85,6 +85,42 @@
         {
           "hero_id": "g110",
           "rarity": "SSR"
+        },
+        {
+          "hero_id": "g114",
+          "rarity": "N"
+        },
+        {
+          "hero_id": "g116",
+          "rarity": "N"
+        },
+        {
+          "hero_id": "g112",
+          "rarity": "R"
+        },
+        {
+          "hero_id": "g115",
+          "rarity": "R"
+        },
+        {
+          "hero_id": "g117",
+          "rarity": "R"
+        },
+        {
+          "hero_id": "g118",
+          "rarity": "R"
+        },
+        {
+          "hero_id": "g111",
+          "rarity": "SR"
+        },
+        {
+          "hero_id": "g113",
+          "rarity": "SR"
+        },
+        {
+          "hero_id": "g119",
+          "rarity": "SSR"
         }
       ]
     },

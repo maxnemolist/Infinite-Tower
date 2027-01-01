@@ -69,7 +69,7 @@ func _test_full_composition() -> void:
 	_check((_catalogs["classes"] as Array).size() == 36, "composition: 36 classes (5 base + 16 dnd.su + 15 homebrew)")
 	_check((_catalogs["subclasses"] as Array).size() == 241, "composition: 241 subclasses (3 base + 118 dnd.su + 120 homebrew)")
 	_check((_catalogs["backgrounds"] as Array).size() == 86, "composition: 86 backgrounds")
-	_check((_catalogs["class_abilities"] as Array).size() == 22, "composition: 22 class abilities (10 base + 12 homebrew)")
+	_check((_catalogs["class_abilities"] as Array).size() == 40, "composition: 40 class abilities (10 base + 30 homebrew)")
 	_check((_catalogs["spells"] as Array).size() == 528, "composition: 528 spells")
 	_check((_catalogs["items"] as Array).size() == 929, "composition: 929 items")
 	_check((_catalogs["monsters"] as Array).size() == 2675, "composition: 2675 monsters")
