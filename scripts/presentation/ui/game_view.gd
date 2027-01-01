@@ -119,6 +119,9 @@ var save_button: Button
 
 # --- Хаб-лобби (2D-локация гильдии, этап 36) ---------------------------------
 var hub_toggle_button: Button
+# Этап 7a: корень/отступы оверлея хаба в host (над миром) + сама панель.
+var hub_root: Control
+var hub_root_margin: MarginContainer
 var hub_overlay: PanelContainer
 var hub_title_label: Label
 var hub_tagline_label: Label
@@ -165,9 +168,11 @@ func build(host_control: Control, adapter) -> void:
 	_apply_mobile_display_scale()
 	_build_margin_and_header()
 	_build_columns()
-	_build_hub_overlay()
 	_build_showcase_overlay()
 	_build_world_screen()
+	# Этап 7a: панель хаба строится после мира — она может открываться поверх
+	# пространственного хаба (мир на паузе), поэтому лежит в корне host.
+	_build_hub_overlay()
 	if not host.resized.is_connected(_on_host_resized):
 		host.resized.connect(_on_host_resized)
 	# В режиме `stretch/expand` логический размер host не меняется при
@@ -677,9 +682,22 @@ func is_world_visible() -> bool:
 ## точками, панель выбранной точки (описание, жители, кнопки действий,
 ## журнал обратной связи). Скрыт по умолчанию; показывает `set_hub_visible`.
 func _build_hub_overlay() -> void:
+	# Этап 7a: корень оверлея — полноэкранный Control в host (над миром), с
+	# внутренними отступами раскладки (зеркалят margin), чтобы панель хаба
+	# открывалась и из меню, и поверх пространственного хаба без сдвигов.
+	hub_root = Control.new()
+	hub_root.name = "HubOverlayRoot"
+	hub_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hub_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	host.add_child(hub_root)
+	hub_root_margin = MarginContainer.new()
+	hub_root_margin.name = "HubOverlayMargin"
+	hub_root_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hub_root_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hub_root.add_child(hub_root_margin)
 	hub_overlay = PanelContainer.new()
 	hub_overlay.visible = false
-	margin.add_child(hub_overlay)
+	hub_root_margin.add_child(hub_overlay)
 	var overlay_margin := MarginContainer.new()
 	overlay_margin.add_theme_constant_override("margin_left", 12)
 	overlay_margin.add_theme_constant_override("margin_right", 12)
@@ -1036,6 +1054,11 @@ func apply_viewport_size(viewport_size: Vector2, safe_area: Rect2i = Rect2i(), s
 	margin.add_theme_constant_override("margin_right", int(insets.get("right", base_margins["horizontal"])))
 	margin.add_theme_constant_override("margin_top", int(insets.get("top", base_margins["vertical"])))
 	margin.add_theme_constant_override("margin_bottom", int(insets.get("bottom", base_margins["vertical"])))
+	if hub_root_margin != null:
+		hub_root_margin.add_theme_constant_override("margin_left", int(insets.get("left", base_margins["horizontal"])))
+		hub_root_margin.add_theme_constant_override("margin_right", int(insets.get("right", base_margins["horizontal"])))
+		hub_root_margin.add_theme_constant_override("margin_top", int(insets.get("top", base_margins["vertical"])))
+		hub_root_margin.add_theme_constant_override("margin_bottom", int(insets.get("bottom", base_margins["vertical"])))
 	_apply_layout_mode(viewport_size)
 
 ## Безопасная область текущего дисплея в пикселях экрана (пустые Rect2i,

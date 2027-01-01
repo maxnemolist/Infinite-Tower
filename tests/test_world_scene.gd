@@ -116,8 +116,8 @@ func _test_scene_build_and_structure() -> void:
 	_check(scene.props_root().get_child_count() == (center_room.get("props", []) as Array).size(), "scene: all props built (%d)" % scene.props_root().get_child_count())
 	for prop in scene.props_root().get_children():
 		_check(prop is Sprite2D and (prop as Sprite2D).texture != null, "scene: prop has texture (%s)" % prop.name)
-	_check(scene.interactable_ids() == ["object_campfire", "object_notice_board", "object_signpost", "object_tent"], "scene: interactable ids (%s)" % str(scene.interactable_ids()))
-	_check(scene.interactable_area_count() == 4, "scene: 4 interactable Area2D zones")
+	_check(scene.interactable_ids() == ["object_campfire", "object_notice_board", "object_signpost", "object_summon_circle", "object_tent"], "scene: interactable ids (%s)" % str(scene.interactable_ids()))
+	_check(scene.interactable_area_count() == 5, "scene: 5 interactable Area2D zones (этап 7a: + Круг Призыва)")
 	for holder in scene.interactables_root().get_children():
 		_check(String(holder.get_meta("persistence_id", "")) != "", "scene: holder persistence meta")
 		var has_area := false
@@ -134,8 +134,8 @@ func _test_scene_build_and_structure() -> void:
 	for child in walls.get_children():
 		_check(child is CollisionShape2D and (child as CollisionShape2D).shape is RectangleShape2D, "scene: wall collider is rectangle shape")
 	# Зоны переходов.
-	_check(scene.zone_area_count() == 1, "scene: one exit zone in camp center")
-	_check(scene.zones_root().get_child_count() == 1 and String(scene.zones_root().get_child(0).get_meta("exit_id", "")) == "exit_north", "scene: exit_north zone meta")
+	_check(scene.zone_area_count() == 3, "scene: three exit zones in camp center (этап 7a)")
+	_check(scene.zones_root().get_child_count() == 3 and String(scene.zones_root().get_child(0).get_meta("exit_id", "")) == "exit_north" and String(scene.zones_root().get_child(1).get_meta("exit_id", "")) == "exit_west" and String(scene.zones_root().get_child(2).get_meta("exit_id", "")) == "exit_east", "scene: exit zones meta (north/west/east)")
 	# Камера.
 	var camera: Camera2D = scene.camera_node()
 	_check(camera != null, "scene: Camera2D exists")

@@ -140,7 +140,7 @@ func _test_environment_assets() -> void:
 		unique_cells[Vector2i(col, row)] = true
 	_check(unique_cells.size() == tiles.size(), "assets: tile atlas cells unique")
 	var sprites: Dictionary = env.get("sprites", {})
-	_check(sprites.size() == 10, "assets: 10 environment sprites declared")
+	_check(sprites.size() == 19, "assets: 19 environment sprites declared (10 базовых + 9 хаба, этап 7a)")
 	for raw_key in sprites.keys():
 		var path := "res://content/" + String(sprites[raw_key])
 		_check(FileAccess.file_exists(path), "assets: sprite %s exists" % String(raw_key))

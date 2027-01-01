@@ -7,6 +7,7 @@ extends SceneTree
 ## и кнопка действия, возврат кнопкой «Назад» и повторное открытие.
 
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
+const InputAdapter = preload("res://scripts/input/input_adapter.gd")
 const SaveManagerScript = preload("res://scripts/core/save_manager.gd")
 
 const NEW_GAME_SEED := 424242
@@ -152,7 +153,7 @@ func _test_wide_flow() -> void:
 	ws.set_layout_override(Vector2.ZERO)
 	_check(ws.applied_scale == 2.0 and ws.viewport_rect.size == Vector2(1280, 720), "wide: layout override reset restores x2")
 	_check(ws.title_label.text == "Приют Подножия", "wide: location title (%s)" % ws.title_label.text)
-	_check(ws.room_label.text == "Приют Подножия", "wide: room label (%s)" % ws.room_label.text)
+	_check(ws.room_label.text == "Площадь Приюта", "wide: room label (%s)" % ws.room_label.text)
 	_check(ws.hint_label.text.contains("WASD") and ws.hint_label.text.contains("E — действие") and ws.hint_label.text.contains("Esc"), "wide: keyboard hints (%s)" % ws.hint_label.text)
 	_check(not ws.touch_enabled(), "wide: touch controls hidden on desktop/headless")
 	_check(ws.world_scene.current_room_id() == "room_camp_center", "wide: world scene in camp center")
@@ -261,13 +262,15 @@ func _test_wide_flow() -> void:
 	_check(not bad_open and ws.last_error == "world_scene_invalid", "wide: invalid world scene rejected (%s)" % ws.last_error)
 	_check(not ws.is_open() and not game.view.is_world_visible() and game.screen_stack.current_id() == "main", "wide: failed open leaves menu state intact")
 	_check(not game.input_adapter.is_world_active(), "wide: failed open does not leave world input mode")
-	# Меню снова работает (хаб открывается).
+	# Меню снова работает: этап 7a — «Хаб» открывает пространственный хаб (мир).
 	game.hub_toggle_button.pressed.emit()
 	await process_frame
-	_check(game.view.is_hub_visible(), "wide: menu UI works after leaving world (hub opens)")
-	game.hub_toggle_button.pressed.emit()
 	await process_frame
-	_check(not game.view.is_hub_visible(), "wide: hub closes")
+	_check(game.view.is_world_visible() and ws.is_open(), "wide: menu UI works after leaving world (hub opens spatial hub)")
+	game._unhandled_input(_key(KEY_ESCAPE, true))
+	await process_frame
+	await process_frame
+	_check(not game.view.is_world_visible(), "wide: spatial hub closes by Escape")
 	# Повторное открытие (этап 3): сохранённая в сессии комната/позиция/флаги
 	# исследования восстанавливаются; выход по Escape.
 	game.world_toggle_button.pressed.emit()
@@ -360,6 +363,14 @@ func _test_compact_touch_flow() -> void:
 	_check(ws.dialogue_panel.visible, "compact: dialogue visible after touch action")
 	_check(ws.dialogue_text().contains("записки"), "compact: notice board dialogue (%s)" % ws.dialogue_text())
 	_check(ws.service.has_flag("read_notice_board"), "compact: notice board flag set by touch action")
+	# Этап 7a: Доска заказов — точка хаба (hub_mission_board): в сольной фазе
+	# открывается панель точки с подсказкой «Откроется после этажа 5», мир на паузе.
+	_check(game.view.is_hub_visible() and game.hub_selected_location == "hub_mission_board", "compact: notice board opens hub panel for hub_mission_board (%s)" % game.hub_selected_location)
+	_check(ws.is_paused(), "compact: world paused while hub panel is open")
+	_check(ws.dialogue_text().contains("записки") and game.view.hub_location_desc_label.text.contains("Откроется после этажа 5"), "compact: hub panel shows locked hint (got '%s')" % game.view.hub_location_desc_label.text)
+	game.input_adapter.send_command(InputAdapter.CMD_CLOSE_HUB)
+	await process_frame
+	_check(not game.view.is_hub_visible() and not ws.is_paused(), "compact: closing hub panel resumes world on same position")
 	game._unhandled_input(_touch(1, action_center, false))
 	await process_frame
 	_check(ws.dialogue_panel.position.x >= 0.0 and ws.dialogue_panel.position.x + ws.dialogue_panel.size.x <= 800.0, "compact: dialogue panel inside screen horizontally (x %.1f w %.1f)" % [ws.dialogue_panel.position.x, ws.dialogue_panel.size.x])

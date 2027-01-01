@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "object_forge",
+  "type": "building",
+  "name": "Кузница",
+  "description": "Каменная кузница с трубой, пылающим горном, наковальней на пне и стойкой заготовок.",
+  "sprite_key": "forge",
+  "persistence_id": "floors/camp_foothold/objects/object_forge",
+  "hub_location_id": "hub_forge",
+  "interaction": {
+    "prompt": "Подойти к кузнице",
+    "action": "activate",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["visited_forge"] },
+    "lines": [
+      "В горне гудит жар, на наковальне остывает свежая заготовка.",
+      "Кузнец берёт заказы и учит новичков держать инструмент в руках."
+    ],
+    "repeat_lines": [
+      "Искры из горна взлетают к трубе."
+    ],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "ready" }
+}

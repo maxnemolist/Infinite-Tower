@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "object_merchant",
+  "type": "building",
+  "name": "Лавка «Медный Гвоздь»",
+  "description": "Прилавок под полосатым навесом с вывеской-гвоздём: настои, склянки и честный торг.",
+  "sprite_key": "merchant",
+  "persistence_id": "floors/camp_foothold/objects/object_merchant",
+  "hub_location_id": "hub_merchant",
+  "interaction": {
+    "prompt": "Подойти к лавке «Медный Гвоздь»",
+    "action": "open",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["visited_merchant"] },
+    "lines": [
+      "На прилавке ровными рядами стоят настои, за прилавком звякает кошель.",
+      "Здесь покупают и продают лечебные настои, а ещё передают припасы товарищам."
+    ],
+    "repeat_lines": [
+      "Медный гвоздь на вывеске тихо скрипит на ветру."
+    ],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "ready" }
+}

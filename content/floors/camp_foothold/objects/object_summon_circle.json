@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "object_summon_circle",
+  "type": "building",
+  "name": "Круг Призыва",
+  "description": "Мерцающий рунный круг с обелиском-фокусом на площади Приюта. Отсюда откликаются на Зов Башни новые герои.",
+  "sprite_key": "summon_circle",
+  "persistence_id": "floors/camp_foothold/objects/object_summon_circle",
+  "hub_location_id": "hub_summon_circle",
+  "interaction": {
+    "prompt": "Подойти к Кругу Призыва",
+    "action": "activate",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["examined_summon_circle"] },
+    "lines": [
+      "Руны на камне тихо переливаются бирюзой: Круг Призыва готов ответить на Зов Башни.",
+      "Отсюда можно призвать нового героя — если гильдия уже открыта."
+    ],
+    "repeat_lines": [
+      "Круг Призыва ровно гудит в ожидании новых имён."
+    ],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "ready" }
+}

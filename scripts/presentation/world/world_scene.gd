@@ -11,6 +11,8 @@ extends Node2D
 ## Сцена не читает файлы и не знает о GameSession: получает модель, AssetLibrary
 ## и view-модель героя через configure().
 
+const ActorBubbleLayer = preload("res://scripts/presentation/world/actor_bubble_layer.gd")
+
 const TILE_SIZE := 16
 const TILE_SOURCE_ID := 0
 const INTERACT_AREA_RADIUS := 20.0
@@ -24,6 +26,50 @@ var hero_name := ""
 
 const FALLBACK_FRAME_SIZE := Vector2i(24, 32)
 const FALLBACK_ANCHOR := Vector2(12.0, 32.0)
+
+# --- Этап 7a: живые актёры хаба (герои/обыватели по расписанию) --------------------
+# Актёр — лёгкий AnimatedSprite2D-узел (24×32, nearest) в координатах мира; позиция
+# и анимация детерминированы (id/фаза) и не зависят от домена/сессии.
+const ACTOR_TALK_RANGE := 36.0
+const ACTOR_PATROL_HALF_SPAN := 8.0
+const ACTOR_PATROL_SPEED := 10.0
+const ACTOR_BUBBLE_TTL := 4.5
+const ACTOR_BUBBLE_FADE := 0.7
+const ACTOR_AUTO_BUBBLE_INTERVAL := 5.5
+const ACTOR_MAX_BUBBLES := 3
+const ACTOR_BUBBLE_MAX_TEXT := 120
+# Слоты вокруг точки хаба (смещения от позиции объекта; детерминированный перебор).
+const ACTOR_HUB_OFFSETS := [
+	Vector2(-30.0, 22.0), Vector2(30.0, 22.0), Vector2(-48.0, 28.0), Vector2(48.0, 28.0),
+	Vector2(0.0, 30.0), Vector2(-20.0, 38.0), Vector2(20.0, 38.0)
+]
+const ACTOR_MOOD_THRESHOLDS := [0, 25, 45, 70, 90]
+const ACTOR_MOOD_LABELS := ["подавленное", "тревожное", "ровное", "бодрое", "восторженное"]
+# Палитры профессий обывателей (оригинальные, в духе палитр ProceduralArt:
+# повар/плотник/торговец/сказитель/кузнец/травник + fallback).
+const CITIZEN_ACTOR_PALETTES := {
+	"cook": {"primary": Color("e8dcc0"), "accent": Color("b8483a"), "dark": Color("5a3c26")},
+	"carpenter": {"primary": Color("b07a46"), "accent": Color("c39a66"), "dark": Color("5a3c26")},
+	"merchant": {"primary": Color("c39a66"), "accent": Color("f0bf4a"), "dark": Color("5a3c26")},
+	"storyteller": {"primary": Color("3a5a8a"), "accent": Color("f0bf4a"), "dark": Color("263c61")},
+	"blacksmith": {"primary": Color("4c525e"), "accent": Color("f7a02c"), "dark": Color("17211c")},
+	"herbalist": {"primary": Color("4f8a4a"), "accent": Color("63a455"), "dark": Color("1c3f26")}
+}
+const CITIZEN_ACTOR_FALLBACK_PALETTE := {"primary": Color("6a727e"), "accent": Color("f0bf4a"), "dark": Color("17211c")}
+const HERO_ACTOR_TINTS := [Color("3a5a8a"), Color("7a4a8a"), Color("3a7a5a"), Color("8a5a3a"), Color("5a6a7a")]
+
+var hub_actors_payload: Dictionary = {"actors": [], "phase": "", "guild_time": 0}
+var _actor_entries: Array = []
+var _actor_bubble_layer = null
+var _actor_time := 0.0
+var _auto_bubble_timer := 0.0
+var _auto_bubble_index := 0
+var _active_bubbles: Array = []
+var _actor_signature := ""
+var _actors_built := false
+var _actors_auto_process := true
+var _hub_marker_texture: ImageTexture = null
+var _last_bubble_signature := ""
 
 var _room: Dictionary = {}
 var _tileset: TileSet = null
@@ -62,6 +108,8 @@ func configure(context: Dictionary) -> void:
 		hero_view = raw_view
 	hero_id = String(context.get("hero_id", ""))
 	hero_name = String(context.get("hero_name", ""))
+	# Этап 7a: актёры хаба (расписание) приходят из application-слоя готовыми данными.
+	_set_hub_actor_payload(context.get("hub_actors", {}))
 	# Повторная конфигурация (другое окружение/герой) пересобирает ресурсы с нуля.
 	_tileset = null
 	_built = false
@@ -181,13 +229,17 @@ func _build_fallback_frames(sprite: AnimatedSprite2D) -> void:
 	sprite.sprite_frames = frames
 
 func _fallback_tint() -> Color:
-	var palette := [Color("3a5a8a"), Color("7a4a8a"), Color("3a7a5a"), Color("8a5a3a"), Color("5a6a7a")]
 	if hero_id.is_empty():
-		return palette[0]
+		return HERO_ACTOR_TINTS[0]
+	return _fallback_tint_for(hero_id)
+
+func _fallback_tint_for(actor_id: String) -> Color:
+	if actor_id.is_empty():
+		return HERO_ACTOR_TINTS[0]
 	var hash_value := 0
-	for index in range(hero_id.length()):
-		hash_value = (hash_value * 31 + hero_id.unicode_at(index)) & 0x7fffffff
-	return palette[hash_value % palette.size()]
+	for index in range(actor_id.length()):
+		hash_value = (hash_value * 31 + actor_id.unicode_at(index)) & 0x7fffffff
+	return HERO_ACTOR_TINTS[hash_value % HERO_ACTOR_TINTS.size()]
 
 func _fallback_frame(walking: bool, tint: Color, phase: int) -> ImageTexture:
 	var image := Image.create(FALLBACK_FRAME_SIZE.x, FALLBACK_FRAME_SIZE.y, false, Image.FORMAT_RGBA8)
@@ -256,6 +308,8 @@ func apply_room(room_model: Dictionary, player_position: Variant = null) -> void
 	elif player_body() != null:
 		_sync_camera(player_body().position)
 		_apply_animation(false)
+	# Этап 7a: актёры хаба для новой комнаты (по расписанию, у объектов с hub_location_id).
+	_rebuild_actors()
 
 func room_model() -> Dictionary:
 	return _room
@@ -421,6 +475,17 @@ func _build_interactables(room_model: Dictionary) -> void:
 			var sprite := _make_anchor_sprite(_sprite_texture(String(item.get("sprite_key", ""))))
 			sprite.name = "Sprite"
 			holder.add_child(sprite)
+			# Этап 7a: маркер точки хаба над зданием (ромб-указатель с подсказкой).
+			if not String(item.get("hub_location_id", "")).strip_edges().is_empty():
+				var marker := Sprite2D.new()
+				marker.name = "HubMarker"
+				marker.texture = _hub_marker()
+				marker.centered = true
+				marker.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+				var sprite_height: float = float(sprite.texture.get_height()) if sprite.texture != null else 16.0
+				marker.position = Vector2(0.0, -sprite_height - 8.0)
+				marker.set_meta("hub_marker", true)
+				holder.add_child(marker)
 			var area := Area2D.new()
 			area.name = "Area2D"
 			area.collision_layer = 0
@@ -512,6 +577,25 @@ func _make_anchor_sprite(texture: Texture2D) -> Sprite2D:
 		sprite.offset = Vector2(0.0, -texture.get_height() * 0.5)
 	return sprite
 
+## Маркер точки хаба (7×7: тёмный контур, золотой ромб, бирюзовая искра).
+func _hub_marker() -> ImageTexture:
+	if _hub_marker_texture != null:
+		return _hub_marker_texture
+	var image := Image.create(7, 7, false, Image.FORMAT_RGBA8)
+	image.fill(Color(0, 0, 0, 0))
+	var gold := Color("f0bf4a")
+	var teal := Color("6fe3e8")
+	var outline := Color("17211c")
+	for y in range(7):
+		for x in range(7):
+			var dist := absi(x - 3) + absi(y - 3)
+			if dist <= 3:
+				image.set_pixel(x, y, outline if dist == 3 else gold)
+	image.set_pixel(3, 3, teal)
+	image.set_pixel(2, 2, Color("ffe27a"))
+	_hub_marker_texture = ImageTexture.create_from_image(image)
+	return _hub_marker_texture
+
 func _sprite_texture(sprite_key: String) -> Texture2D:
 	if sprite_key.is_empty() or assets == null or not assets.has_method("texture_from_path"):
 		return null
@@ -593,3 +677,619 @@ func interactable_ids() -> Array:
 		ids.append(String(child.get_meta("interactable_id", "")))
 	ids.sort()
 	return ids
+
+# --- Этап 7a: живые актёры хаба (вид сверху, по расписанию) ------------------------
+
+func _process(delta: float) -> void:
+	if not is_inside_tree() or not _actors_auto_process:
+		return
+	if _actor_entries.is_empty() and _active_bubbles.is_empty():
+		return
+	advance_actors(delta)
+
+## Включает/выключает автоматическое продвижение анимации актёров в `_process`
+## (тесты вызывают `advance_actors(delta)` вручную для детерминизма).
+func set_actor_animation_enabled(enabled: bool) -> void:
+	_actors_auto_process = enabled
+
+func _make_actor_signature(payload: Dictionary) -> String:
+	var parts: Array[String] = [String(payload.get("phase", "")), str(int(payload.get("guild_time", 0)))]
+	for raw in (payload.get("actors", []) as Array):
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var actor: Dictionary = raw
+		parts.append("%s|%s|%s|%s|%d|%s|%s|%s|%s|%s" % [
+			String(actor.get("kind", "")), String(actor.get("id", "")),
+			String(actor.get("location_id", "")), String(actor.get("activity", "")), int(actor.get("mood", 60)),
+			String(actor.get("name", "")), String(actor.get("profession_name", "")),
+			String(actor.get("class", "")), String(actor.get("rarity", "")), String(actor.get("quote", ""))
+		])
+	return "\n".join(parts)
+
+func _normalize_actor_payload(raw: Variant) -> Dictionary:
+	var actors: Array = []
+	var phase := ""
+	var guild_time := 0
+	if typeof(raw) == TYPE_DICTIONARY:
+		var source: Dictionary = raw
+		phase = String(source.get("phase", ""))
+		guild_time = int(source.get("guild_time", 0))
+		var raw_actors: Variant = source.get("actors", [])
+		if typeof(raw_actors) == TYPE_ARRAY:
+			for raw_actor in (raw_actors as Array):
+				if typeof(raw_actor) == TYPE_DICTIONARY:
+					actors.append((raw_actor as Dictionary).duplicate(true))
+	return {"actors": actors, "phase": phase, "guild_time": guild_time}
+
+func _set_hub_actor_payload(raw: Variant) -> void:
+	hub_actors_payload = _normalize_actor_payload(raw)
+	_actor_signature = _make_actor_signature(hub_actors_payload)
+	_actors_built = false
+
+## Обновляет список актёров хаба (расписание из сессии). Возвращает true, если
+## состав/фаза изменились и узлы перестроены.
+func set_hub_actors(raw: Variant) -> bool:
+	var payload := _normalize_actor_payload(raw)
+	var signature := _make_actor_signature(payload)
+	if signature == _actor_signature and _actors_built:
+		return false
+	hub_actors_payload = payload
+	_actor_signature = signature
+	_rebuild_actors()
+	return true
+
+## Точки хаба текущей комнаты: {hub_location_id: Vector2 позиции объекта}.
+func room_hub_points() -> Dictionary:
+	var result := {}
+	for raw_item in (_room.get("objects", []) as Array):
+		if typeof(raw_item) != TYPE_DICTIONARY:
+			continue
+		var item: Dictionary = raw_item
+		var hub_id := String(item.get("hub_location_id", "")).strip_edges()
+		if hub_id.is_empty():
+			continue
+		result[hub_id] = item.get("position", Vector2.ZERO) as Vector2
+	return result
+
+func _ensure_actor_bubble_layer() -> void:
+	if _actor_bubble_layer != null and is_instance_valid(_actor_bubble_layer):
+		return
+	_actor_bubble_layer = ActorBubbleLayer.new()
+	_actor_bubble_layer.name = "ActorBubbles"
+	add_child(_actor_bubble_layer)
+
+func _clear_actor_nodes() -> void:
+	_actors_built = false
+	for entry in _actor_entries:
+		var node: Variant = (entry as Dictionary).get("node", null)
+		if node != null and is_instance_valid(node):
+			if (node as Node).get_parent() != null:
+				(node as Node).get_parent().remove_child(node)
+			(node as Node).queue_free()
+	_actor_entries.clear()
+	_active_bubbles.clear()
+	_sync_bubble_layer()
+
+func _rebuild_actors() -> void:
+	_clear_actor_nodes()
+	if not is_inside_tree():
+		return
+	var entities := entities_root()
+	if entities == null:
+		return
+	_ensure_actor_bubble_layer()
+	var points := room_hub_points()
+	if points.is_empty():
+		_actors_built = true
+		return
+	var occupancy: Array = []
+	for raw_actor in (hub_actors_payload.get("actors", []) as Array):
+		if typeof(raw_actor) != TYPE_DICTIONARY:
+			continue
+		var actor: Dictionary = raw_actor
+		var location_id := String(actor.get("location_id", "")).strip_edges()
+		if not points.has(location_id):
+			continue
+		var anchor := _pick_actor_anchor(actor, points[location_id] as Vector2, points, occupancy)
+		if anchor == Vector2.INF:
+			continue
+		occupancy.append(anchor)
+		var entry := _build_actor_entry(actor, location_id, anchor)
+		if entry.is_empty():
+			continue
+		var node: Node2D = Node2D.new()
+		node.name = "Actor_%s_%s" % [String(entry.get("kind", "")), String(entry.get("id", ""))]
+		node.position = anchor
+		var sprite := AnimatedSprite2D.new()
+		sprite.name = "Sprite"
+		sprite.centered = true
+		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		sprite.sprite_frames = _actor_frames_for(String(entry.get("kind", "")), actor)
+		sprite.offset = Vector2(FALLBACK_FRAME_SIZE.x * 0.5 - FALLBACK_ANCHOR.x, FALLBACK_FRAME_SIZE.y * 0.5 - FALLBACK_ANCHOR.y)
+		if sprite.sprite_frames != null and sprite.sprite_frames.has_animation("idle"):
+			sprite.play("idle")
+		node.add_child(sprite)
+		entities.add_child(node)
+		entry["node"] = node
+		entry["sprite"] = sprite
+		_actor_entries.append(entry)
+	_actors_built = true
+	_apply_actor_positions()
+
+func _pick_actor_anchor(actor: Dictionary, hub_position: Vector2, points: Dictionary, occupancy: Array) -> Vector2:
+	var actor_id := String(actor.get("id", ""))
+	var count := ACTOR_HUB_OFFSETS.size()
+	var start := 0
+	if not actor_id.is_empty():
+		start = _actor_hash(actor_id) % count
+	for step in range(count):
+		var offset: Vector2 = ACTOR_HUB_OFFSETS[(start + step) % count]
+		var candidate := hub_position + offset
+		if not _actor_spot_free(candidate, hub_position, points, occupancy):
+			continue
+		return candidate
+	return Vector2.INF
+
+func _actor_spot_free(candidate: Vector2, hub_position: Vector2, points: Dictionary, occupancy: Array, min_hub_distance: float = 18.0) -> bool:
+	if candidate.distance_to(hub_position) < min_hub_distance:
+		return false
+	var bounds: Rect2 = _room.get("bounds_px", Rect2())
+	var foot := Rect2(candidate.x - 6.0, candidate.y - 10.0, 12.0, 10.0)
+	if not bounds.encloses(foot):
+		return false
+	for raw_solid in (_room.get("solids", []) as Array):
+		if foot.intersects(raw_solid as Rect2):
+			return false
+	for raw_point_id in points.keys():
+		var other_point: Vector2 = points[raw_point_id] as Vector2
+		if candidate.distance_to(other_point) < 14.0:
+			return false
+	for raw_used in occupancy:
+		if candidate.distance_to(raw_used as Vector2) < 16.0:
+			return false
+	return true
+
+func _actor_hash(text: String) -> int:
+	var h := 2166136261
+	for index in range(text.length()):
+		h = h ^ text.unicode_at(index)
+		h = (h * 16777619) & 0xFFFFFFFF
+	return h & 0xFFFFFFFF
+
+func _build_actor_entry(actor: Dictionary, location_id: String, anchor: Vector2) -> Dictionary:
+	var kind := String(actor.get("kind", "citizen")).strip_edges()
+	if kind != "hero" and kind != "citizen":
+		kind = "citizen"
+	var actor_id := String(actor.get("id", "")).strip_edges()
+	if actor_id.is_empty():
+		return {}
+	var actor_name := String(actor.get("name", "")).strip_edges()
+	if actor_name.is_empty():
+		actor_name = actor_id
+	var key := "%s|%s" % [kind, actor_id]
+	var entry := {
+		"key": key,
+		"kind": kind,
+		"id": actor_id,
+		"name": actor_name,
+		"class": String(actor.get("class", "")).strip_edges(),
+		"rarity": String(actor.get("rarity", "")).strip_edges(),
+		"profession_id": String(actor.get("profession_id", "")).strip_edges(),
+		"profession_name": String(actor.get("profession_name", "")).strip_edges(),
+		"icon": String(actor.get("icon", "")).strip_edges(),
+		"activity": String(actor.get("activity", "")).strip_edges(),
+		"quote": String(actor.get("quote", "")).strip_edges(),
+		"mood": clampi(int(actor.get("mood", 60)), 0, 100),
+		"location_id": location_id,
+		"anchor": anchor,
+		"position": anchor,
+		"node": null,
+		"sprite": null,
+		"patrol": false,
+		"moving": false,
+		"flip": false,
+		"phase_offset": float(_actor_hash(actor_id + "|phase") % 1000) / 1000.0 * 3.0,
+	}
+	var half := ACTOR_PATROL_HALF_SPAN
+	var points := room_hub_points()
+	if _actor_spot_free(anchor + Vector2(-half, 0.0), anchor, points, [], 0.0) and _actor_spot_free(anchor + Vector2(half, 0.0), anchor, points, [], 0.0):
+		entry["patrol"] = true
+	return entry
+
+func _profession_kind(profession_id: String, icon: String) -> String:
+	var source := profession_id.strip_edges().to_lower()
+	if source.is_empty():
+		source = icon.strip_edges().to_lower()
+	if source.begins_with("prof_"):
+		source = source.substr(5)
+	return source
+
+func _actor_frames_for(kind: String, actor: Dictionary) -> SpriteFrames:
+	var frames := SpriteFrames.new()
+	if frames.has_animation("default"):
+		frames.remove_animation("default")
+	frames.add_animation("idle")
+	frames.set_animation_speed("idle", 3.0)
+	frames.set_animation_loop("idle", true)
+	frames.add_animation("walk")
+	frames.set_animation_speed("walk", 7.0)
+	frames.set_animation_loop("walk", true)
+	if kind == "hero":
+		var tint := _fallback_tint_for(String(actor.get("id", "")))
+		frames.add_frame("idle", _fallback_frame(false, tint, 0))
+		frames.add_frame("idle", _fallback_frame(false, tint, 1))
+		frames.add_frame("walk", _fallback_frame(true, tint, 0))
+		frames.add_frame("walk", _fallback_frame(true, tint, 1))
+		return frames
+	var prof_kind := _profession_kind(String(actor.get("profession_id", "")), String(actor.get("icon", "")))
+	var palette: Dictionary = CITIZEN_ACTOR_PALETTES.get(prof_kind, CITIZEN_ACTOR_FALLBACK_PALETTE)
+	var rarity := String(actor.get("rarity", "N")).strip_edges().to_upper()
+	for phase in range(2):
+		frames.add_frame("idle", _citizen_actor_frame(prof_kind, palette, rarity, false, phase))
+		frames.add_frame("walk", _citizen_actor_frame(prof_kind, palette, rarity, true, phase))
+	return frames
+
+func _citizen_actor_frame(prof_kind: String, palette: Dictionary, rarity: String, walking: bool, phase: int) -> ImageTexture:
+	var image := Image.create(FALLBACK_FRAME_SIZE.x, FALLBACK_FRAME_SIZE.y, false, Image.FORMAT_RGBA8)
+	image.fill(Color(0, 0, 0, 0))
+	var outline := Color("17211c")
+	var skin := Color("d8a878")
+	var primary: Color = palette.get("primary", Color("6a727e"))
+	var accent: Color = palette.get("accent", Color("f0bf4a"))
+	var dark: Color = palette.get("dark", Color("17211c"))
+	# Тень под ногами.
+	for x in range(5, 19):
+		image.set_pixel(x, 31, Color(0.04, 0.06, 0.08, 0.45))
+	# Ноги/обувь.
+	var left_lift := 1 if (walking and phase == 0) else 0
+	var right_lift := 1 if (walking and phase == 1) else 0
+	for y in range(25, 31):
+		for x in range(7, 11):
+			if y < 29 + left_lift:
+				image.set_pixel(x, y, dark if y < 27 else outline)
+		for x in range(13, 17):
+			if y < 29 + right_lift:
+				image.set_pixel(x, y, dark if y < 27 else outline)
+	# Торс/фартук.
+	for y in range(13, 26):
+		var bob := 1 if (not walking and phase == 1 and y < 20) else 0
+		for x in range(5 + bob, 19 - bob):
+			var color := primary
+			if x >= 9 and x <= 14 and y >= 14 and y <= 24:
+				color = accent
+			if x == 5 + bob or x == 18 - bob or y == 13 or y == 25:
+				color = outline
+			image.set_pixel(x, y, color)
+	# Пояс и руки.
+	for x in range(6, 18):
+		image.set_pixel(x, 21, dark)
+	image.set_pixel(4, 17, primary)
+	image.set_pixel(4, 18, skin)
+	image.set_pixel(19, 17, primary)
+	image.set_pixel(19, 18, skin)
+	# Голова.
+	for y in range(5, 13):
+		for x in range(8, 16):
+			var color := skin
+			if x == 8 or x == 15 or y == 5 or y == 12:
+				color = outline
+			image.set_pixel(x, y, color)
+	image.set_pixel(10, 9, outline)
+	image.set_pixel(13, 9, outline)
+	# Головной убор по профессии.
+	match prof_kind:
+		"cook":
+			for x in range(8, 16):
+				for y in range(2, 6):
+					image.set_pixel(x, y, Color("f2ecd8") if y > 2 else outline)
+		"blacksmith":
+			for x in range(8, 16):
+				image.set_pixel(x, 5, dark)
+				image.set_pixel(x, 6, outline)
+		"herbalist":
+			for x in range(9, 15):
+				image.set_pixel(x, 4, accent)
+			image.set_pixel(11, 3, accent)
+		"merchant":
+			for x in range(8, 16):
+				image.set_pixel(x, 4, accent)
+				image.set_pixel(x, 5, dark)
+		"carpenter":
+			for x in range(9, 15):
+				image.set_pixel(x, 4, primary)
+				image.set_pixel(x, 5, dark)
+		"storyteller":
+			for x in range(7, 17):
+				image.set_pixel(x, 4, primary)
+			image.set_pixel(7, 5, primary)
+			image.set_pixel(16, 5, primary)
+		_:
+			for x in range(9, 15):
+				image.set_pixel(x, 4, dark)
+	if rarity == "R":
+		image.set_pixel(19, 10, accent)
+		image.set_pixel(20, 10, accent)
+	return ImageTexture.create_from_image(image)
+
+func _actor_state_position(entry: Dictionary, time: float) -> Vector2:
+	var anchor: Vector2 = entry.get("anchor", Vector2.ZERO) as Vector2
+	if not bool(entry.get("patrol", false)):
+		return anchor
+	var span := ACTOR_PATROL_HALF_SPAN
+	var period := 4.0 * span / ACTOR_PATROL_SPEED
+	var phase_time := fmod(time + float(entry.get("phase_offset", 0.0)), period)
+	if phase_time < 0.0:
+		phase_time += period
+	var half_period := period * 0.5
+	if phase_time < half_period:
+		return Vector2(anchor.x - span + ACTOR_PATROL_SPEED * phase_time, anchor.y)
+	return Vector2(anchor.x + span - ACTOR_PATROL_SPEED * (phase_time - half_period), anchor.y)
+
+func _apply_actor_positions() -> void:
+	for raw_entry in _actor_entries:
+		var entry: Dictionary = raw_entry
+		var node: Variant = entry.get("node", null)
+		var sprite: Variant = entry.get("sprite", null)
+		var pos := _actor_state_position(entry, _actor_time)
+		var previous: Vector2 = entry.get("position", pos) as Vector2
+		var moving := bool(entry.get("patrol", false)) and absf(pos.x - previous.x) > 0.0001
+		entry["position"] = pos
+		entry["moving"] = moving
+		if node != null and is_instance_valid(node):
+			(node as Node2D).position = pos
+		if sprite != null and is_instance_valid(sprite) and (sprite as AnimatedSprite2D).sprite_frames != null:
+			var anim_sprite: AnimatedSprite2D = sprite
+			var target := "walk" if moving else "idle"
+			if anim_sprite.animation != target and anim_sprite.sprite_frames.has_animation(target):
+				anim_sprite.play(target)
+			if bool(entry.get("patrol", false)):
+				var anchor: Vector2 = entry.get("anchor", Vector2.ZERO) as Vector2
+				anim_sprite.flip_h = pos.x < anchor.x - 0.01
+		if _active_bubbles.is_empty():
+			continue
+		for raw_bubble in _active_bubbles:
+			if typeof(raw_bubble) == TYPE_DICTIONARY and String((raw_bubble as Dictionary).get("key", "")) == String(entry.get("key", "")):
+				(raw_bubble as Dictionary)["anchor"] = pos + Vector2(0.0, -34.0)
+				break
+	_sync_bubble_layer()
+
+## Продвигает детерминированную анимацию/патрулирование актёров и время жизни
+## реплик. Принимает только конечные положительные значения.
+func advance_actors(delta: float) -> void:
+	if not is_finite(delta) or delta <= 0.0:
+		return
+	_actor_time += delta
+	_auto_bubble_timer += delta
+	_apply_actor_positions()
+	for raw_bubble in _active_bubbles:
+		if typeof(raw_bubble) == TYPE_DICTIONARY:
+			(raw_bubble as Dictionary)["remaining"] = float((raw_bubble as Dictionary).get("remaining", 0.0)) - delta
+	_active_bubbles = _active_bubbles.filter(func(item: Variant) -> bool: return typeof(item) == TYPE_DICTIONARY and float((item as Dictionary).get("remaining", 0.0)) > 0.0)
+	if _auto_bubble_timer >= ACTOR_AUTO_BUBBLE_INTERVAL and not _actor_entries.is_empty():
+		_auto_bubble_timer = 0.0
+		_show_next_auto_bubble()
+	_sync_bubble_layer()
+
+func _show_next_auto_bubble() -> void:
+	if _actor_entries.is_empty():
+		return
+	var count := _actor_entries.size()
+	for step in range(count):
+		var index := (_auto_bubble_index + step) % count
+		var entry: Dictionary = _actor_entries[index]
+		var quote := String(entry.get("quote", "")).strip_edges()
+		if quote.is_empty():
+			continue
+		_auto_bubble_index = (index + 1) % count
+		show_actor_bubble(String(entry.get("key", "")), quote, ACTOR_BUBBLE_TTL)
+		return
+
+func _sync_bubble_layer() -> void:
+	if _actor_bubble_layer == null or not is_instance_valid(_actor_bubble_layer):
+		return
+	var rect_bounds: Rect2 = _room.get("bounds_px", Rect2(0.0, 0.0, 640.0, 360.0))
+	# Пузыри держим в видимой области камеры (чтобы не уезжали за экран/под HUD).
+	var view_bounds := rect_bounds
+	var camera := camera_node()
+	if camera != null and camera.position != Vector2.ZERO:
+		var camera_rect := Rect2(camera.position - WORLD_VIEW_HALF, WORLD_VIEW_HALF * 2.0)
+		if camera_rect.intersects(rect_bounds):
+			view_bounds = camera_rect.intersection(rect_bounds)
+		else:
+			view_bounds = camera_rect
+	var prepared: Array = []
+	var stack_shift := 0.0
+	# Нижний отступ — под подсказки HUD, верхний — под строку заголовка/кнопку «Назад».
+	var top_inset := 30.0
+	var bottom_inset := 30.0
+	var box_size := Vector2(116.0, 56.0)
+	for raw_bubble in _active_bubbles:
+		if typeof(raw_bubble) != TYPE_DICTIONARY:
+			continue
+		var bubble: Dictionary = raw_bubble
+		var anchor: Vector2 = bubble.get("anchor", Vector2.ZERO) as Vector2
+		var box := Rect2(anchor.x - box_size.x * 0.5, anchor.y - 34.0 - stack_shift, box_size.x, box_size.y)
+		var min_x := view_bounds.position.x + 4.0
+		var max_x := maxf(min_x, view_bounds.end.x - box.size.x - 4.0)
+		var min_y := view_bounds.position.y + top_inset
+		var max_y := maxf(min_y, view_bounds.end.y - box.size.y - bottom_inset)
+		box.position.x = clampf(box.position.x, min_x, max_x)
+		box.position.y = clampf(box.position.y, min_y, max_y)
+		# Не накладываем пузыри друг на друга при клампинге у края: сдвигаем вниз.
+		for raw_other in prepared:
+			var other_rect: Rect2 = (raw_other as Dictionary).get("rect", Rect2()) as Rect2
+			if box.intersects(other_rect):
+				box.position.y = minf(max_y, other_rect.end.y + 2.0)
+		stack_shift += box_size.y + 2.0
+		var copy := bubble.duplicate(true)
+		copy["rect"] = box
+		prepared.append(copy)
+	# Перерисовываем слой только при изменении (иначе лишние queue_redraw каждый кадр).
+	var layer_signature := str(prepared)
+	if layer_signature == _last_bubble_signature:
+		return
+	_last_bubble_signature = layer_signature
+	_actor_bubble_layer.set_bubbles(prepared)
+
+func _find_actor_entry(key_or_id: String) -> Dictionary:
+	var wanted := key_or_id.strip_edges()
+	if wanted.is_empty():
+		return {}
+	for raw_entry in _actor_entries:
+		var entry: Dictionary = raw_entry
+		if String(entry.get("key", "")) == wanted or String(entry.get("id", "")) == wanted:
+			return entry
+	return {}
+
+func _mood_label(mood: int) -> String:
+	var value := clampi(mood, 0, 100)
+	var label := String(ACTOR_MOOD_LABELS[0])
+	for index in range(ACTOR_MOOD_THRESHOLDS.size()):
+		if value >= int(ACTOR_MOOD_THRESHOLDS[index]):
+			label = String(ACTOR_MOOD_LABELS[index])
+	return label
+
+func _actor_header(entry: Dictionary) -> String:
+	var role := String(entry.get("profession_name", "")).strip_edges()
+	if role.is_empty():
+		role = String(entry.get("class", "")).strip_edges()
+	if role.is_empty():
+		role = "Житель" if String(entry.get("kind", "")) == "citizen" else "Герой"
+	return "%s · %s · настроение: %s" % [String(entry.get("name", "")), role, _mood_label(int(entry.get("mood", 60)))]
+
+## Показывает всплывающую реплику над актёром (не более ACTOR_MAX_BUBBLES).
+## Пустой текст — реплика актёра из расписания (`quote`).
+func show_actor_bubble(key_or_id: String, text: String = "", ttl: float = ACTOR_BUBBLE_TTL) -> bool:
+	var entry := _find_actor_entry(key_or_id)
+	if entry.is_empty():
+		return false
+	var line := text.strip_edges()
+	if line.is_empty():
+		line = String(entry.get("quote", "")).strip_edges()
+	if line.is_empty():
+		return false
+	if line.length() > ACTOR_BUBBLE_MAX_TEXT:
+		line = line.substr(0, ACTOR_BUBBLE_MAX_TEXT - 1) + "…"
+	var key := String(entry.get("key", ""))
+	var lifetime := ttl if is_finite(ttl) and ttl > 0.0 else ACTOR_BUBBLE_TTL
+	var position_now: Vector2 = entry.get("position", entry.get("anchor", Vector2.ZERO)) as Vector2
+	var bubble := {
+		"key": key,
+		"header": _actor_header(entry),
+		"text": line,
+		"remaining": lifetime,
+		"ttl": lifetime,
+		"anchor": position_now + Vector2(0.0, -34.0),
+	}
+	var replaced := false
+	for index in range(_active_bubbles.size()):
+		if typeof(_active_bubbles[index]) == TYPE_DICTIONARY and String((_active_bubbles[index] as Dictionary).get("key", "")) == key:
+			_active_bubbles[index] = bubble
+			replaced = true
+			break
+	if not replaced:
+		_active_bubbles.append(bubble)
+	while _active_bubbles.size() > ACTOR_MAX_BUBBLES:
+		_active_bubbles.pop_front()
+	_sync_bubble_layer()
+	return true
+
+## Реплики событий «Дня гильдии» над актёрами текущей комнаты (события отчёта:
+## `citizen_id`/`hero_id` + `text`). Не более ACTOR_MAX_BUBBLES.
+func show_day_bubbles(raw_events: Variant) -> int:
+	if typeof(raw_events) != TYPE_ARRAY:
+		return 0
+	var shown := 0
+	for raw_event in (raw_events as Array):
+		if shown >= ACTOR_MAX_BUBBLES:
+			break
+		if typeof(raw_event) != TYPE_DICTIONARY:
+			continue
+		var event: Dictionary = raw_event
+		var text := String(event.get("text", "")).strip_edges()
+		if text.is_empty():
+			continue
+		var key := ""
+		var citizen_id := String(event.get("citizen_id", "")).strip_edges()
+		var hero_id := String(event.get("hero_id", "")).strip_edges()
+		if not citizen_id.is_empty():
+			key = "citizen|%s" % citizen_id
+		elif not hero_id.is_empty():
+			key = "hero|%s" % hero_id
+		if key.is_empty():
+			continue
+		if show_actor_bubble(key, text, ACTOR_BUBBLE_TTL):
+			shown += 1
+	return shown
+
+func clear_actor_bubbles() -> void:
+	_active_bubbles.clear()
+	_sync_bubble_layer()
+
+func active_actor_bubbles() -> Array:
+	var result: Array = []
+	for raw_bubble in _active_bubbles:
+		if typeof(raw_bubble) == TYPE_DICTIONARY:
+			result.append((raw_bubble as Dictionary).duplicate(true))
+	return result
+
+## Сводка актёров текущей комнаты (для тестов/UI): без узлов.
+func actor_entries() -> Array:
+	var result: Array = []
+	for raw_entry in _actor_entries:
+		var entry: Dictionary = raw_entry
+		result.append({
+			"key": String(entry.get("key", "")),
+			"kind": String(entry.get("kind", "")),
+			"id": String(entry.get("id", "")),
+			"name": String(entry.get("name", "")),
+			"profession_id": String(entry.get("profession_id", "")),
+			"location_id": String(entry.get("location_id", "")),
+			"activity": String(entry.get("activity", "")),
+			"quote": String(entry.get("quote", "")),
+			"mood": int(entry.get("mood", 60)),
+			"position": entry.get("position", Vector2.ZERO),
+			"anchor": entry.get("anchor", Vector2.ZERO),
+			"moving": bool(entry.get("moving", false)),
+			"patrol": bool(entry.get("patrol", false)),
+		})
+	return result
+
+## Ближайший актёр в радиусе (для подсказки/разговора по E). {} — никого.
+func nearest_actor(point: Vector2, max_distance: float = ACTOR_TALK_RANGE) -> Dictionary:
+	if not is_finite(point.x) or not is_finite(point.y) or max_distance <= 0.0:
+		return {}
+	var best := {}
+	var best_distance := max_distance
+	for raw_entry in _actor_entries:
+		var entry: Dictionary = raw_entry
+		var position_now: Vector2 = entry.get("position", entry.get("anchor", Vector2.ZERO)) as Vector2
+		var distance := point.distance_to(position_now)
+		if distance > best_distance + 0.0001:
+			continue
+		if not best.is_empty() and distance > float(best.get("distance", best_distance)) + 0.0001:
+			continue
+		best = {
+			"key": String(entry.get("key", "")),
+			"id": String(entry.get("id", "")),
+			"kind": String(entry.get("kind", "")),
+			"name": String(entry.get("name", "")),
+			"quote": String(entry.get("quote", "")),
+			"mood": int(entry.get("mood", 60)),
+			"activity": String(entry.get("activity", "")),
+			"profession_name": String(entry.get("profession_name", "")),
+			"class": String(entry.get("class", "")),
+			"header": _actor_header(entry),
+			"distance": distance,
+		}
+		best_distance = distance
+	return best
+
+func actor_talk_text(actor_key: String) -> String:
+	var entry := _find_actor_entry(actor_key)
+	if entry.is_empty():
+		return ""
+	var quote := String(entry.get("quote", "")).strip_edges()
+	if quote.is_empty():
+		quote = "…"
+	return "%s\n«%s»" % [_actor_header(entry), quote]

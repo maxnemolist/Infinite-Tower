@@ -6,11 +6,13 @@
   "tileset_ref": "environments/env_camp_foothold",
   "rooms": [
     "floors/camp_foothold/rooms/room_camp_center",
-    "floors/camp_foothold/rooms/room_gate_path"
+    "floors/camp_foothold/rooms/room_gate_path",
+    "floors/camp_foothold/rooms/room_tavern_market",
+    "floors/camp_foothold/rooms/room_craft_row"
   ],
   "entry": {
     "room_ref": "floors/camp_foothold/rooms/room_camp_center",
     "spawn_id": "spawn_entry"
   },
-  "content_notes": "Пространственные данные комнат хранятся в rooms/<id>.json (слои тайлов, коллизии, спавны, переходы, объекты, NPC); map.json — каркас карты этажа/локации."
+  "content_notes": "Пространственные данные комнат хранятся в rooms/<id>.json (слои тайлов, коллизии, спавны, переходы, объекты, NPC); map.json — каркас карты этапа/локации. Этап 7a: 4 комнаты хаба (площадь, тропа к Вратам, таверна/лавка, ремесленный ряд)."
 }

@@ -6,6 +6,7 @@
   "description": "Древние каменные Врата с тусклыми рунами. За ними ждут этажи Башни.",
   "sprite_key": "gate",
   "persistence_id": "floors/camp_foothold/objects/object_gate",
+  "hub_location_id": "hub_tower_gate",
   "interaction": {
     "prompt": "Войти в Башню",
     "action": "enter",

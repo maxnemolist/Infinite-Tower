@@ -86,7 +86,16 @@
     "notice_board": "environments/env_camp_foothold/sprites/notice_board.png",
     "signpost": "environments/env_camp_foothold/sprites/signpost.png",
     "chest": "environments/env_camp_foothold/sprites/chest.png",
-    "npc_gatekeeper": "environments/env_camp_foothold/sprites/npc_gatekeeper.png"
+    "npc_gatekeeper": "environments/env_camp_foothold/sprites/npc_gatekeeper.png",
+    "summon_circle": "environments/env_camp_foothold/sprites/summon_circle.png",
+    "tavern": "environments/env_camp_foothold/sprites/tavern.png",
+    "merchant": "environments/env_camp_foothold/sprites/merchant.png",
+    "kitchen": "environments/env_camp_foothold/sprites/kitchen.png",
+    "forge": "environments/env_camp_foothold/sprites/forge.png",
+    "workshop": "environments/env_camp_foothold/sprites/workshop.png",
+    "infirmary": "environments/env_camp_foothold/sprites/infirmary.png",
+    "lamp_post": "environments/env_camp_foothold/sprites/lamp_post.png",
+    "flag_pole": "environments/env_camp_foothold/sprites/flag_pole.png"
   },
   "palette": [
     "#17211c",
