@@ -53,7 +53,7 @@
 | `flags` | `{}` | ≤ 512; ключ — непустая строка ≤ 64, значение строго `true` (мировые флаги, общие для локаций) |
 | `discovered` | `{}` | ≤ 512; ключ `floors/<floor>/rooms/<room>` → `true` |
 | `triggers` | `{}` | ≤ 512; ключ `floors/<floor>/triggers/<trigger_id>` → `true` (одноразовые триггеры) |
-| `encounters` | `{}` | ≤ 256; ключ `floors/<floor>/encounters/<id>`; значение `{triggered: bool, cleared: bool, trigger_ref: string≤160}` |
+| `encounters` | `{}` | ≤ 256; ключ `floors/<floor>/encounters/<id>`; значение `{triggered: bool, cleared: bool, trigger_ref: string≤160[, attempts: int 0..1000000]}` (`attempts` — аддитивное поле этапа 4: счётчик попыток встречи, пишется при > 0; при отсутствии/0 не выводится, старые v3-сейвы валидны) |
 | `reward_claims` | `{}` | ≤ 512; ключ `floors/<floor>/rewards/<id>` → `true` (полученные награды/сундуки) |
 | `world_items` | `{}` | ≤ 256; ключ `id` (`[a-z0-9_]` ≤ 64); значение `{id, name (≤128), category (≤32), quantity (int>=1)}`, `id` совпадает с ключом |
 
@@ -178,3 +178,13 @@
 - Полный прогон всех `tests/test_*.gd`: **70 наборов — 23948 passed, 0 failed, все exit 0** (было 68 / 23347 на 2B).
 - `--import` exit 0; `tools/validate_content.gd -- --check` exit 0 (`content_version=0.5.0, heroes=1, floors=2, environments=2, creatures=3, errors=0`); `build_world_assets --check` (36), `build_placeholder_assets --check` (122), `build_hero_assets --check` (40) exit 0; headless-сцена (обычная, 800×450, 1280×720, 1920×1080) exit 0 без ERROR/WARNING; `git diff --check` чисто.
 - GUI Windows (реальный запуск в окне, отдельный сейв `user://s3_preview.json`): `preview_screenshots/s3_save_crystal.png` (сохранение у Кристалла), `s3_after_reload_floor.png` (после перезапуска процесса: floor_001, коридоры, позиция (272,150), флаги/сундук/предметы восстановлены, повторный сундук «Сундук пуст.»), `s3_loaded_camp.png` (возврат в лагерь); сейв владельца `save_v1.json`/`.bak` восстановлен побайтно, SHA-256 до/после совпадает (`82C063EB…`, `C63D3718…`). Скриншоты не коммитятся (`preview_screenshots/` в `.gitignore`).
+
+---
+
+## 12. Этап 4 — поле `attempts` для встреч (без v4)
+
+- Схема остаётся `schema_version = 3`; миграция `2→3` не изменялась. В `exploration.encounters[<ref>]` добавлено необязательное аддитивное поле `attempts` (целое 0..1 000 000; при 0/отсутствии не сериализуется). Валидатор `SaveManager._validate_exploration_encounters` принимает `attempts` только как целое (`bool`/строка/дробное/отрицательное/>1e6 отклоняются), нормализует запись обратно в `{triggered, cleared, trigger_ref[, attempts]}`.
+- Назначение: детерминированный seed встречи `SeedPolicy.encounter_seed_for(world_seed, ref, seed_salt, attempt)`; первая попытка — `attempt = attempts + 1`; после победы `attempts` фиксируется, `cleared=true` + `encounters_done`; после поражения `attempts` фиксируется, `cleared=false/triggered=false`, встреча остаётся доступной для повтора с `attempt+1` и новым seed (в т.ч. после загрузки сохранения).
+- Победа: `flags` (on_victory + награда + `floor_cleared`), `reward_claims`/`world_items` (однократно), `encounters_done`; Character Life-события идемпотентны по `event_id` (`encounter:<ref>:battle:win[:attempt]` / `:lose[:attempt]`), in-memory журнал применённых `EncounterResult` сбрасывается при загрузке, повторная победа после загрузки отклоняется по `cleared` (`already_cleared`) без наград/XP/памяти.
+- Неизвестные id контента в `encounters`/`encounters_done` по-прежнему безопасны (структурная валидация, не удалаются).
+- Тесты: `test_save_v3_migration` (344: invalid/valid `attempts`), `test_battle_outcome` (111: save/load `attempts`, cleared, повтор), `test_world_persistence` (175: `attempts=1` в автосохранении после встречи), `test_encounter_trigger` (103: retry после загрузки attempts=2).

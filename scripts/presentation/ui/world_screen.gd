@@ -63,6 +63,7 @@ var _last_blocked_exit := ""
 var layout_override_physical_size := Vector2.ZERO
 var _location_name := ""
 var _last_prompt_text := ""
+var _paused := false
 
 func _init() -> void:
 	visible = false
@@ -205,11 +206,40 @@ func touch_enabled() -> bool:
 func is_open() -> bool:
 	return service != null and world_scene != null
 
+## Пауза мира на время боя из мира (этап 4): экран/сцена не освобождаются
+## (позиция, комната и состояние исследования сохраняются), ввод и обновление
+## контроллера останавливаются; после боя мир возобновляется на том же месте.
+func set_world_paused(value: bool) -> void:
+	_paused = value
+	touch_controls.reset_state()
+	if input_adapter != null:
+		input_adapter.set_world_active(not value and is_open())
+		if value:
+			input_adapter.reset_world_state()
+
+func is_paused() -> bool:
+	return _paused
+
+## Возврат в мир после боя из мира (этап 4): снимает паузу, синхронизирует сцену
+## с доменом (позиция/комната; при поражении домен откатил к входу комнаты) и
+## показывает уведомление об итоге в панели мира.
+func resume_after_battle(notice_text: String) -> void:
+	if service == null or world_scene == null:
+		return
+	set_world_paused(false)
+	var room: Dictionary = service.current_room_model()
+	world_scene.apply_room(room, service.position())
+	room_label.text = String(room.get("title", ""))
+	_hide_dialogue()
+	_refresh_prompt()
+	append_notice(notice_text)
+
 func current_world_id() -> String:
 	return _world_id
 
 func open_world(context: Dictionary) -> bool:
 	last_error = ""
+	_paused = false
 	var model: Dictionary = context.get("model", {}) if typeof(context.get("model", {})) == TYPE_DICTIONARY else {}
 	if model.is_empty():
 		last_error = "world_model_unavailable"
@@ -290,6 +320,7 @@ func close_world() -> void:
 	if not is_open() and not visible:
 		return
 	var closing_id := _world_id
+	_paused = false
 	touch_controls.reset_state()
 	if input_adapter != null:
 		input_adapter.set_world_active(false)
@@ -319,7 +350,7 @@ func close_world() -> void:
 	_world_id = ""
 
 func _process(delta: float) -> void:
-	if service == null or controller == null:
+	if _paused or service == null or controller == null:
 		return
 	var result: Dictionary = controller.update(delta)
 	handle_move_result(result)
@@ -405,7 +436,6 @@ func _emit_encounter_requested(payload: Dictionary) -> void:
 	encounter_payload["level"] = int(encounter_model.get("level", 0))
 	_publish("encounter_requested", encounter_payload)
 	encounter_requested.emit(encounter_payload)
-	show_dialogue("%s\nБой с противниками станет доступен на этапе 4." % title)
 
 ## Дополняет текущую панель текста строкой уведомления (награды/сохранение и т.п.).
 func append_notice(text: String) -> void:
@@ -435,14 +465,14 @@ func set_layout_override(physical_size: Vector2) -> void:
 
 ## Запрос действия (команда CMD_WORLD_ACTION / кнопка действия touch / тест).
 func request_action() -> Dictionary:
-	if service == null or controller == null:
+	if _paused or service == null or controller == null:
 		return {}
 	var result: Dictionary = controller.request_action()
 	return result
 
 ## Обработка ввода в мире: касания → touch-управление, клавиши → InputAdapter.
 func handle_input_event(event: InputEvent) -> bool:
-	if not is_open():
+	if not is_open() or _paused:
 		return false
 	if event is InputEventScreenTouch or event is InputEventScreenDrag:
 		if touch_controls.is_touch_enabled():

@@ -1,6 +1,7 @@
 extends Control
 
 const Battle = preload("res://scripts/combat/battle_manager.gd")
+const EncounterContracts = preload("res://scripts/domain/combat/encounter_contracts.gd")
 const CivilianFormatter = preload("res://scripts/presentation/civilian_formatter.gd")
 const EventLogFormatter = preload("res://scripts/presentation/event_log_formatter.gd")
 const ExplorationService = preload("res://scripts/domain/exploration/exploration_service.gd")
@@ -53,6 +54,14 @@ var gacha_category := "hero"
 # Арена удерживает финальный кадр боя (поверженные враги, последний удар,
 # баннер результата), пока игрок не начнёт следующее действие/бой.
 var _arena_hold_result := false
+# Этап 4: бой из мира. `_world_battle` хранит активный запрос/контекст (request,
+# комната/позиция до боя, источник триггера, finished) пока бой идёт или ждёт
+# подтверждения возврата; `_world_battle_pending_return` — на арене показан
+# результат, следующий Enter/кнопка «Вернуться в мир» возвращает в мир.
+var _world_battle: Dictionary = {}
+var _world_battle_pending_return := false
+var _world_battle_events: Array = []
+var _last_world_encounter_outcome: Dictionary = {}
 
 var save_manager: SaveManager:
 	get:
@@ -226,6 +235,22 @@ func layout_mode() -> String:
 	return view.layout_mode if view != null else "wide"
 
 func _on_command_requested(command: String, _payload: Dictionary = {}) -> void:
+	# Пока идёт бой из мира или показан его результат, меню-команды (мир/хаб/
+	# призыв/задания и т.п.) заблокированы; доступны только управление боем и
+	# подтверждение возврата в мир (Enter/кнопка «Вернуться в мир»).
+	if _world_battle_engaged():
+		match command:
+			InputAdapter.CMD_START_BATTLE:
+				_on_start_battle()
+			InputAdapter.CMD_TOGGLE_PAUSE:
+				_on_pause()
+			InputAdapter.CMD_TOGGLE_SPEED:
+				_on_speed()
+			InputAdapter.CMD_FOCUS_TARGET:
+				_on_focus_order()
+			InputAdapter.CMD_SAVE:
+				_on_save()
+		return
 	match command:
 		InputAdapter.CMD_START_BATTLE:
 			_on_start_battle()
@@ -329,6 +354,7 @@ func _refresh_missions() -> void:
 
 func _refresh_controls() -> void:
 	start_button.disabled = battle_running
+	start_button.text = "Вернуться в мир" if _world_battle_pending_return else "Начать бой"
 	pause_button.disabled = not battle_running
 	speed_button.disabled = not battle_running
 	focus_button.disabled = not battle_running or (battle != null and battle.focus_order)
@@ -368,7 +394,7 @@ func _refresh_controls() -> void:
 	if hub_toggle_button != null:
 		hub_toggle_button.disabled = battle_running
 	if view != null and view.world_toggle_button != null:
-		view.world_toggle_button.disabled = battle_running
+		view.world_toggle_button.disabled = battle_running or _world_battle_engaged()
 
 # Подпись кнопки, закрытой до открытия гильдии: «<действие> (после этажа N)».
 func _locked_caption(base_caption: String, guild_locked: bool) -> String:
@@ -530,6 +556,12 @@ func _arena_enemies(source: Array) -> Array:
 		result.append({
 			"id": String(enemy.get("id", "")),
 			"name": String(enemy.get("name", "Противник")),
+			"creature_id": String(enemy.get("creature_id", "")),
+			"variant": String(enemy.get("variant", "")),
+			"level": int(enemy.get("level", 0)),
+			"is_elite": bool(enemy.get("is_elite", false)),
+			"is_boss": bool(enemy.get("is_boss", false)),
+			"sprite_path": String(enemy.get("sprite_path", "")),
 			"hp": hp,
 			"max_hp": max_hp,
 			"alive": hp > 0,
@@ -539,7 +571,7 @@ func _arena_enemies(source: Array) -> Array:
 # --- Хаб-лобби: открытие/закрытие, выбор точки, действия --------------------
 
 func _toggle_hub() -> void:
-	if view == null:
+	if view == null or _world_battle_engaged():
 		return
 	if view.is_hub_visible():
 		_close_hub()
@@ -547,7 +579,7 @@ func _toggle_hub() -> void:
 		_open_hub()
 
 func _open_hub() -> void:
-	if view == null or battle_running:
+	if view == null or battle_running or _world_battle_engaged():
 		return
 	_release_arena_result_hold()
 	# Журнал хаба ведётся заново для каждого визита (без накопления истории);
@@ -821,7 +853,12 @@ func _hub_action_disabled(command: String) -> bool:
 	return false
 
 func _on_start_battle() -> void:
+	if _world_battle_pending_return:
+		_return_from_world_battle()
+		return
 	if battle_running:
+		return
+	if _world_battle_engaged():
 		return
 	if view != null and view.is_hub_visible():
 		view.set_hub_visible(false)
@@ -875,6 +912,9 @@ func _on_focus_order() -> void:
 	_refresh_controls()
 
 func _on_battle_event(event: Dictionary) -> void:
+	if _world_battle_active():
+		if _world_battle_events.size() < 256:
+			_world_battle_events.append(event.duplicate(true))
 	var message := _format_battle_event(event)
 	if not message.is_empty():
 		_append_log(message)
@@ -892,6 +932,12 @@ func _on_battle_state_changed() -> void:
 			view.sync_arena_state(_arena_heroes(battle.party), _arena_enemies(battle.enemies))
 
 func _on_battle_finished(victory: bool) -> void:
+	if not _world_battle.is_empty():
+		# Бой из мира: даже повторный сигнал (finished=true) не должен уходить в
+		# legacy-ветку начисления наград/этажа.
+		if _world_battle_active():
+			_finish_world_battle(victory)
+		return
 	battle_running = false
 	var cleared_floor := maxi(1, floor_number)
 	# Финальный кадр боя (последний удар, поверженные враги, эффекты) остаётся
@@ -1400,6 +1446,14 @@ func _append_log(message: String) -> void:
 	view.append_log(message)
 
 func _on_save() -> void:
+	# Во время боя из мира live-состояние встречи (triggered без cleared) не
+	# сохраняется: иначе после загрузки одноразовый триггер «застрянет». После
+	# завершения боя/возврата в мир автосохранение выполняется штатно.
+	if _world_battle_engaged():
+		if view != null and view.world_screen != null and view.world_screen.is_open():
+			view.world_screen.append_notice("Сохранение недоступно во время боя — прогресс сохранится после возврата в мир.")
+		_append_log("[color=#ffd37a]Сохранение отложено до завершения боя встречи.[/color]")
+		return
 	_sync_world_state()
 	var saved_ok: bool = session.save_progress()
 	if saved_ok:
@@ -1445,7 +1499,7 @@ func _autosave_world() -> bool:
 ## «Приют Подножия» по умолчанию (новая игра/неизвестная локация). Ведущий герой —
 ## авторский Магнус (idle/walk), мир монтируется через WorldHost, экран — ScreenStack.
 func _open_world() -> void:
-	if view == null or battle_running or view.is_world_visible():
+	if view == null or battle_running or view.is_world_visible() or _world_battle_engaged():
 		return
 	_release_arena_result_hold()
 	if view.is_hub_visible():
@@ -1610,10 +1664,267 @@ func _on_world_reward_requested(reward_ref: String, _context: Dictionary) -> voi
 		view.world_screen.append_notice("Награда недоступна: %s" % message)
 	_refresh_ui()
 
-## Заглушка встречи (этап 4 подключит бой): фиксируем событие в журнале.
+## Встреча из мира (этап 4): EncounterRequest из контента → бой существующим
+## BattleManager (с явным roster существ контента) → EncounterResult →
+## BattleOutcomeApplier → возврат в мир на то же место (или откат при поражении).
 func _on_world_encounter_requested(payload: Dictionary) -> void:
-	var title := String(payload.get("title", "Встреча"))
-	_append_log("[color=#ffd37a]Встреча: %s (заглушка: бой — этап 4).[/color]" % title)
+	if view == null or view.world_screen == null or not view.world_screen.is_open():
+		return
+	var started := start_world_encounter(payload)
+	if not bool(started.get("ok", false)):
+		var message := String(started.get("message", "Встреча недоступна."))
+		view.world_screen.append_notice(message)
+		_append_log("[color=#ff9d9d]%s[/color]" % message)
+
+## Публичная точка запуска встречи из мира (используется обработчиком сигнала
+## WorldScreen и headless-тестами). payload: encounter_ref, trigger_id, source,
+## title. Возвращает {ok, request, message}.
+func start_world_encounter(payload: Dictionary) -> Dictionary:
+	if view == null or view.world_screen == null or not view.world_screen.is_open():
+		return {"ok": false, "request": {}, "message": "Мир не открыт."}
+	if battle_running or _world_battle_engaged():
+		return {"ok": false, "request": {}, "message": "Бой уже идёт."}
+	var encounter_ref := String(payload.get("encounter_ref", "")).strip_edges()
+	if encounter_ref.is_empty():
+		return {"ok": false, "request": {}, "message": "Некорректная встреча: нет ссылки."}
+	var service = view.world_screen.current_service()
+	if service == null:
+		return {"ok": false, "request": {}, "message": "Мир недоступен."}
+	var room_id := ""
+	var room_ref := ""
+	var position_before := Vector2.ZERO
+	var facing_before := "down"
+	if service.has_method("current_room_id"):
+		room_id = String(service.current_room_id())
+	if service.has_method("current_room_ref"):
+		room_ref = String(service.current_room_ref())
+	if service.has_method("position"):
+		position_before = service.position()
+	if service.has_method("facing"):
+		facing_before = String(service.facing())
+	var request_result: Dictionary = session.build_encounter_request(encounter_ref, {
+		"room_ref": room_ref,
+		"trigger_id": String(payload.get("trigger_id", "")).strip_edges(),
+		"source": String(payload.get("source", "trigger")).strip_edges(),
+		"title": String(payload.get("title", "")),
+		"context": {"floor": _world_floor_id, "guild_day": session.guild_time, "room_ref": room_ref},
+	})
+	if not bool(request_result.get("ok", false)):
+		var first_error := "Встреча недоступна."
+		var raw_errors: Variant = request_result.get("errors", [])
+		if typeof(raw_errors) == TYPE_ARRAY and not (raw_errors as Array).is_empty():
+			var raw_first: Variant = (raw_errors as Array)[0]
+			if typeof(raw_first) == TYPE_DICTIONARY:
+				first_error = String((raw_first as Dictionary).get("message", first_error))
+		# Ошибка контента/сборки не должна «сжигать» одноразовый триггер:
+		# освобождаем встречу, чтобы после исправления её можно было запустить снова.
+		if service.has_method("mark_encounter_failed"):
+			var failed_id := encounter_ref.get_file()
+			if not failed_id.is_empty():
+				service.mark_encounter_failed(failed_id)
+				_sync_world_state()
+		return {"ok": false, "request": {}, "message": first_error}
+	var request: Dictionary = request_result.get("request", {})
+	var request_enemies: Array = request.get("enemies", []) if typeof(request.get("enemies", null)) == TYPE_ARRAY else []
+	var encounter_id := String(request.get("encounter_id", "")).strip_edges()
+	var floor_id := String(request.get("floor_id", "")).strip_edges()
+	var title := String(request.get("title", encounter_id))
+	_world_battle = {
+		"request": request,
+		"request_id": String(request.get("request_id", "")),
+		"encounter_ref": encounter_ref,
+		"encounter_id": encounter_id,
+		"floor_id": floor_id,
+		"title": title,
+		"source": String(payload.get("source", "trigger")).strip_edges(),
+		"trigger_id": String(payload.get("trigger_id", "")).strip_edges(),
+		"room_id": room_id,
+		"pre_room_id": room_id,
+		"pre_position": position_before,
+		"pre_facing": facing_before,
+		"finished": false,
+	}
+	_world_battle_events.clear()
+	_arena_hold_result = false
+	view.world_screen.set_world_paused(true)
+	battle = Battle.new(int(request.get("seed", 0)))
+	battle.setup(heroes, _floor_number_for_id(floor_id), battle_rules, session.get_rpg_catalogs(), request_enemies)
+	battle.battle_event.connect(_on_battle_event)
+	battle.state_changed.connect(_on_battle_state_changed)
+	battle.battle_finished.connect(_on_battle_finished)
+	battle_running = true
+	focus_button.text = "Тактический приказ"
+	pause_button.text = "Пауза"
+	view.clear_log()
+	view.set_arena_paused(false)
+	view.set_arena_time_scale(battle_speed)
+	_append_log("[color=#ffd37a]Встреча: %s.[/color]" % title)
+	_refresh_arena_roster(battle.party, battle.enemies)
+	# Боевой экран: основная сцена (арена/журнал/управление) поверх мира; мир
+	# скрыт стеком, но не закрыт — его сцена/сервис/позиция сохраняются.
+	screen_stack.push("battle", {"encounter_ref": encounter_ref, "request_id": String(request.get("request_id", ""))}, view.main_screen_node())
+	session.event_bus.publish("encounter_started", {"request": request.duplicate(true)})
+	battle.start()
+	_refresh_ui()
+	return {"ok": true, "request": request, "message": ""}
+
+func is_world_battle_active() -> bool:
+	return not _world_battle.is_empty() and not bool(_world_battle.get("finished", false))
+
+func _world_battle_active() -> bool:
+	return is_world_battle_active()
+
+func _world_battle_engaged() -> bool:
+	return is_world_battle_active() or _world_battle_pending_return
+
+func _floor_number_for_id(floor_id: String) -> int:
+	var digits := ""
+	for index in range(floor_id.length()):
+		var ch := floor_id.substr(index, 1)
+		if ch >= "0" and ch <= "9":
+			digits += ch
+		elif not digits.is_empty():
+			break
+	if digits.is_empty():
+		return maxi(1, floor_number)
+	var value := int(digits)
+	return value if value > 0 else maxi(1, floor_number)
+
+## Завершение боя из мира: EncounterResult (идентичность существ, seed, раунды,
+## выжившие, расходники) → BattleOutcomeApplier → синхронизация домена мира,
+## автосохранение, баннер результата на арене и ожидание возврата в мир.
+func _finish_world_battle(victory: bool) -> void:
+	battle_running = false
+	if not _world_battle.is_empty():
+		_world_battle["finished"] = true
+	_arena_hold_result = true
+	if view != null:
+		view.set_arena_paused(false)
+	var consumable_usage: Dictionary = {}
+	if battle != null:
+		consumable_usage = battle.get_rpg_consumable_usage()
+	var request: Dictionary = _world_battle.get("request", {}) if typeof(_world_battle.get("request", null)) == TYPE_DICTIONARY else {}
+	var party_result: Array = []
+	var enemies_result: Array = []
+	var rounds := 0
+	var elapsed_seconds := 0.0
+	if battle != null:
+		rounds = battle.rounds_played
+		elapsed_seconds = battle.total_elapsed
+		for hero in battle.party:
+			var hp_after := clampi(int(hero.get("hp", 0)), 0, maxi(1, int(hero.get("max_hp", 1))))
+			party_result.append({
+				"hero_id": String(hero.get("id", "")),
+				"name": String(hero.get("name", "Герой")),
+				"hp_after": hp_after,
+				"max_hp": maxi(1, int(hero.get("max_hp", 1))),
+				"alive": hp_after > 0 and bool(hero.get("alive", hp_after > 0)),
+			})
+		for enemy in battle.enemies:
+			var enemy_hp := maxi(0, int(enemy.get("hp", 0)))
+			enemies_result.append({
+				"enemy_id": String(enemy.get("id", enemy.get("enemy_id", ""))),
+				"creature_id": String(enemy.get("creature_id", "")),
+				"variant": String(enemy.get("variant", "")),
+				"name": String(enemy.get("name", "Противник")),
+				"level": maxi(1, int(enemy.get("level", 1))),
+				"hp_after": enemy_hp,
+				"max_hp": maxi(1, int(enemy.get("max_hp", maxi(1, enemy_hp)))),
+				"defeated": enemy_hp <= 0 or not bool(enemy.get("alive", true)),
+				"is_elite": bool(enemy.get("is_elite", false)),
+				"is_boss": bool(enemy.get("is_boss", false)),
+			})
+	var result: Dictionary = EncounterContracts.make_result({
+		"request": request,
+		"encounter_ref": String(_world_battle.get("encounter_ref", request.get("encounter_ref", ""))),
+		"encounter_id": String(_world_battle.get("encounter_id", request.get("encounter_id", ""))),
+		"floor_id": String(_world_battle.get("floor_id", request.get("floor_id", ""))),
+		"title": String(_world_battle.get("title", request.get("title", ""))),
+		"outcome": EncounterContracts.OUTCOME_VICTORY if victory else EncounterContracts.OUTCOME_DEFEAT,
+		"victory": victory,
+		"rounds": rounds,
+		"elapsed_seconds": elapsed_seconds,
+		"seed": int(request.get("seed", 0)),
+		"attempt": maxi(1, int(request.get("attempt", 1))),
+		"party": party_result,
+		"enemies": enemies_result,
+		"events": _world_battle_events.duplicate(true),
+		"consumables_used": consumable_usage,
+	})
+	var outcome: Dictionary = session.apply_encounter_result(result)
+	_last_world_encounter_outcome = outcome
+	if not _world_battle.is_empty():
+		_world_battle["outcome"] = outcome
+		_world_battle["result"] = result
+	var outcome_ok := bool(outcome.get("ok", false))
+	var already_cleared := String(outcome.get("reason", "")) == "already_cleared"
+	var outcome_flags: Array = outcome.get("flags", []) if typeof(outcome.get("flags", [])) == TYPE_ARRAY else []
+	var service = view.world_screen.current_service() if view != null and view.world_screen != null else null
+	if service != null:
+		var encounter_id := String(_world_battle.get("encounter_id", result.get("encounter_id", "")))
+		if victory and (outcome_ok or already_cleared):
+			if not encounter_id.is_empty():
+				service.mark_encounter_cleared(encounter_id)
+			for raw_flag in outcome_flags:
+				service.set_flag(String(raw_flag))
+		elif (not victory and outcome_ok) or (victory and not outcome_ok and not already_cleared):
+			# Поражение или несостоявшееся завершение победы (например, награда не
+			# выдана): встреча остаётся доступной для повтора, откат к точке входа
+			# комнаты для зонового триггера (без мгновенного цикла).
+			outcome_flags = []
+			if not encounter_id.is_empty():
+				service.mark_encounter_failed(encounter_id)
+			if String(_world_battle.get("source", "trigger")) == "trigger":
+				var pre_room := String(_world_battle.get("pre_room_id", _world_battle.get("room_id", "")))
+				if not pre_room.is_empty():
+					service.enter_room(pre_room, "")
+	if outcome_ok or already_cleared:
+		_sync_world_state()
+		_autosave_world()
+	if view != null:
+		_refresh_ui()
+		var display_victory := victory and (outcome_ok or already_cleared)
+		var subtitle := ""
+		if display_victory:
+			subtitle = "Этаж пройден" if bool(outcome.get("floor_cleared", false)) else "Встреча пройдена"
+		elif victory:
+			subtitle = "Встреча не завершена — можно повторить"
+		else:
+			subtitle = "Отряд отступает — можно повторить"
+		view.show_arena_result(display_victory, _floor_number_for_id(String(_world_battle.get("floor_id", ""))), subtitle)
+	var summary_message := String(outcome.get("message", "Бой завершён."))
+	if not summary_message.is_empty():
+		_append_log("[color=#ffe27a]%s[/color]" % summary_message if victory else "[color=#ff9d9d]%s[/color]" % summary_message)
+	# Завершённый мировой бой больше не должен реагировать на повторные сигналы
+	# battle_finished (иначе возможна повторная обработка как legacy-боя).
+	if battle != null and battle.battle_finished.is_connected(_on_battle_finished):
+		battle.battle_finished.disconnect(_on_battle_finished)
+	_world_battle_pending_return = true
+	_refresh_ui()
+
+## Возврат из боя в мир (Enter / кнопка «Вернуться в мир» / тестовый API):
+## снимает боевой экран, возобновляет мир на той же сцене/сервисе, показывает
+## сообщение об итоге и наградах в панели мира. Возвращает сводку последствий.
+func _return_from_world_battle() -> Dictionary:
+	if not _world_battle_pending_return:
+		return {}
+	_world_battle_pending_return = false
+	_arena_hold_result = false
+	var outcome: Dictionary = _last_world_encounter_outcome
+	var ws = view.world_screen if view != null else null
+	if screen_stack.current_id() == "battle":
+		screen_stack.pop()
+	if ws != null and ws.is_open():
+		ws.resume_after_battle(String(outcome.get("message", "Бой завершён.")))
+	_world_battle = {}
+	_last_world_encounter_outcome = {}
+	_refresh_ui()
+	return outcome
+
+## Тестовый/скриптовый API возврата из боя в мир (то же, что Enter на экране
+## результата). Возвращает сводку последствий или {}.
+func continue_world_after_battle() -> Dictionary:
+	return _return_from_world_battle()
 
 ## Тестовый API этапа 2B: завершить встречу без реального боя (награда/флаги/завершение этажа).
 ## Синхронизирует домен текущего мира: mark_encounter_cleared + on_victory-флаги; при

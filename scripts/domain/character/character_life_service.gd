@@ -11,6 +11,20 @@ const EVENT_EFFECTS := {
 		"state": {"mood": -6, "stress": 8, "fatigue": 12, "confidence": -4, "satisfaction": -3},
 		"memory": {"type": "defeat", "valence": -30, "importance": 35, "context": "battle_defeat"}
 	},
+	# Встречи из мира (этап 4): победа/поражение во встрече исследования.
+	# Идемпотентность — через event_id (encounter:<ref>:battle:win/lose, TD-35);
+	# базовые детерминированные последствия (настроение/стресс/усталость/память/
+	# отношения с напарником), глубина автономии — этап 6.
+	"encounter_victory": {
+		"state": {"mood": 5, "stress": 3, "fatigue": 8, "confidence": 4, "satisfaction": 3, "motivation": 3},
+		"relationship_delta": {"trust": 2, "respect": 2},
+		"memory": {"type": "victory", "valence": 45, "importance": 35, "context": "encounter_victory"}
+	},
+	"encounter_defeat": {
+		"state": {"mood": -7, "stress": 9, "fatigue": 10, "confidence": -5, "satisfaction": -4, "trust_in_commander": -1},
+		"relationship_delta": {"trust": 1, "affection": 1},
+		"memory": {"type": "defeat", "valence": -35, "importance": 35, "context": "encounter_defeat"}
+	},
 	"commander_praise": {
 		"state": {"mood": 5, "confidence": 4, "trust_in_commander": 4, "motivation": 3},
 		"memory": {"type": "recognition", "valence": 30, "importance": 25, "context": "commander_praise"}

@@ -1367,9 +1367,9 @@ func play_arena_event(event: Dictionary) -> Dictionary:
 
 ## Баннер результата боя (победа/поражение); `completed_floor` — пройденный
 ## этаж для подзаголовка (после победы этаж в сессии уже следующий).
-func show_arena_result(victory: bool, completed_floor: int = 0) -> void:
+func show_arena_result(victory: bool, completed_floor: int = 0, subtitle_override: String = "") -> void:
 	if battle_arena != null:
-		battle_arena.show_result(victory, completed_floor)
+		battle_arena.show_result(victory, completed_floor, subtitle_override)
 
 ## Пауза/скорость визуальных эффектов арены (синхронизация с боем).
 func set_arena_paused(paused: bool) -> void:
@@ -1399,7 +1399,12 @@ func render_enemies(enemies: Array) -> void:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
 		var portrait := TextureRect.new()
-		portrait.texture = assets.enemy_texture(enemy_name)
+		var content_sprite := String(enemy.get("sprite_path", "")).strip_edges()
+		var creature_texture: Texture2D = assets.texture_from_path(content_sprite) if not content_sprite.is_empty() else null
+		if creature_texture != null:
+			portrait.texture = creature_texture
+		else:
+			portrait.texture = assets.enemy_texture(enemy_name)
 		portrait.custom_minimum_size = Vector2(ENEMY_PORTRAIT_SIZE, ENEMY_PORTRAIT_SIZE)
 		portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED

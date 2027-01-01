@@ -40,6 +40,17 @@ static func world_seed_from_starter(starter_seed: int) -> int:
 static func battle_seed_for(world_seed: int, floor_number: int, guild_time: int = 0) -> int:
 	return derive_seed(world_seed, "battle|floor=%d|day=%d" % [maxi(1, floor_number), maxi(0, guild_time)])
 
+## Детерминированный seed встречи из мира (этап 4): world_seed + ссылка встречи +
+## соль контента (`seed_salt`) + номер попытки (1 — первая попытка). Повтор после
+## поражения увеличивает attempt и меняет последовательность RNG; при фиксированных
+## world_seed/состоянии/attempt результат воспроизводим.
+static func encounter_seed_for(world_seed_value: int, encounter_ref: String, seed_salt: String = "", attempt: int = 1) -> int:
+	var normalized_ref := encounter_ref.strip_edges()
+	var normalized_salt := seed_salt.strip_edges()
+	if normalized_salt.is_empty():
+		normalized_salt = normalized_ref.get_file()
+	return derive_seed(world_seed_value, "encounter|%s|%s" % [normalized_ref, normalized_salt], maxi(1, attempt))
+
 ## Детерминированный seed призыва (когда явный seed не задан): world_seed + баннер +
 ## число уже совершённых призывов + день гильдии.
 static func gacha_seed_for(world_seed: int, banner_id: String, total_pulls: int, guild_time: int = 0) -> int:

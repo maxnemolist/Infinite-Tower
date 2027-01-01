@@ -339,6 +339,12 @@ func _test_negative_v3_validation() -> void:
 	s = _dup_state(); s["exploration"]["encounters"] = {"floors/f/encounters/e": {"triggered": "yes"}}; cases.append({"name": "encounters triggered not bool", "state": s})
 	s = _dup_state(); s["exploration"]["encounters"] = {"floors/f/encounters/e": {"extra": true}}; cases.append({"name": "encounters unknown field", "state": s})
 	s = _dup_state(); s["exploration"]["encounters"] = {"floors/f/encounters/e": {"trigger_ref": "x".repeat(161)}}; cases.append({"name": "encounters trigger_ref too long", "state": s})
+	# Этап 4: аддитивное поле attempts (счётчик попыток встречи).
+	s = _dup_state(); s["exploration"]["encounters"] = {"floors/f/encounters/e": {"attempts": "1"}}; cases.append({"name": "encounters attempts string", "state": s})
+	s = _dup_state(); s["exploration"]["encounters"] = {"floors/f/encounters/e": {"attempts": -1}}; cases.append({"name": "encounters attempts negative", "state": s})
+	s = _dup_state(); s["exploration"]["encounters"] = {"floors/f/encounters/e": {"attempts": 1.5}}; cases.append({"name": "encounters attempts fractional", "state": s})
+	s = _dup_state(); s["exploration"]["encounters"] = {"floors/f/encounters/e": {"attempts": 1000001}}; cases.append({"name": "encounters attempts too big", "state": s})
+	s = _dup_state(); s["exploration"]["encounters"] = {"floors/f/encounters/e": {"attempts": true}}; cases.append({"name": "encounters attempts bool", "state": s})
 	s = _dup_state(); s["exploration"]["reward_claims"] = {"floors/f/objects/o": true}; cases.append({"name": "reward_claims bad key", "state": s})
 	s = _dup_state(); s["exploration"]["reward_claims"] = {"floors/f/rewards/r": false}; cases.append({"name": "reward_claims not true", "state": s})
 
@@ -408,6 +414,13 @@ func _test_negative_v3_validation() -> void:
 	# Ни одна отклонённая запись не изменила файл.
 	var preserved: Dictionary = manager.load_game()
 	_check(manager.last_load_status == SaveManager.LOAD_OK and String(preserved.get("content_version", "")) == "0.5.0" and int(preserved.get("world_seed", 0)) == 20260101, "negative: rejected saves do not overwrite valid v3 file")
+	# Этап 4: валидное attempts сохраняется и читается (аддитивно, v3).
+	var attempts_state := _dup_state()
+	attempts_state["exploration"]["encounters"] = {"floors/floor_001/encounters/encounter_training_hall": {"triggered": false, "cleared": false, "trigger_ref": "trigger_training_encounter", "attempts": 3}}
+	_check(manager.save_game(attempts_state), "attempts: valid state saved")
+	var attempts_loaded: Dictionary = manager.load_game()
+	var attempts_entry: Dictionary = ((attempts_loaded.get("exploration", {}) as Dictionary).get("encounters", {}) as Dictionary).get("floors/floor_001/encounters/encounter_training_hall", {}) if typeof(attempts_loaded.get("exploration", null)) == TYPE_DICTIONARY else {}
+	_check(int(attempts_entry.get("attempts", 0)) == 3 and bool(attempts_entry.get("triggered", true)) == false and bool(attempts_entry.get("cleared", true)) == false, "attempts: saved/loaded roundtrip (%s)" % str(attempts_entry))
 	_cleanup()
 
 # --- 6) Сырой v3: отсутствующие секции / неизвестные корневые поля ----------------------
