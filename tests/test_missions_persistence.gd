@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 
 const GameSession = preload("res://scripts/application/game_session.gd")
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
@@ -103,8 +103,9 @@ func _save_direct(payload: Dictionary) -> Dictionary:
 func _apply_legacy_party(session: GameSession) -> void:
 	var party: Array[Dictionary] = HeroContentLoader.new().load_starting_party()
 	session.heroes.clear()
-	for hero in party:
-		session.heroes.append(hero.duplicate(true))
+	# Этап N2: активный отряд — 4 героя (лимит 5→4).
+	for index in range(mini(party.size(), 4)):
+		session.heroes.append(party[index].duplicate(true))
 	session.reserve.clear()
 	session.solo_start = false
 	session.starter_seed = 0

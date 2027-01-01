@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 
 const SaveManagerScript = preload("res://scripts/core/save_manager.gd")
 const FailingSaveManagerScript = preload("res://tests/faulty_save_manager.gd")
@@ -128,8 +128,10 @@ func _test_save_and_load_roundtrip() -> void:
 	_check(typeof(loaded_heroes) == TYPE_ARRAY, "roundtrip: heroes is Array")
 	if typeof(loaded_heroes) == TYPE_ARRAY:
 		var heroes_array: Array = loaded_heroes
-		_check(heroes_array.size() == 5, "roundtrip: five heroes restored")
-		if heroes_array.size() == 5:
+		# Этап N2: лимит отряда 4 — 5-й герой старого набора переносится в резерв.
+		_check(heroes_array.size() == 4 and (loaded.get("reserve", []) as Array).size() == 1, "roundtrip: 4 heroes restored + 1 in reserve")
+		if heroes_array.size() == 4:
+			_check(String(((loaded.get("reserve", []) as Array)[0] as Dictionary).get("id", "")) == "h005", "roundtrip: 5th hero h005 moved to reserve")
 			_check(typeof(heroes_array[0]) == TYPE_DICTIONARY, "roundtrip: hero is Dictionary")
 			var first_hero: Dictionary = heroes_array[0]
 			_check(String(first_hero.get("name", "")) == "Рейн", "roundtrip: hero name restored")

@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 ## Этап 2A: сквозной поток UI «меню -> мир (лагерь) -> возврат в меню».
 ## Реальная main.tscn: кнопка «В лагерь», ScreenStack (main -> world),
 ## WorldHost (монтирование сцены мира в SubViewport 640×360), пиксельный
@@ -62,6 +62,8 @@ func _spawn_game(viewport_size: Vector2i, save_path: String):
 	var game = scene.instantiate()
 	game.save_manager.save_path = save_path
 	game.start_in_lobby = false
+	# Этап N2: legacy-проверки ручного управления миром/хабом — debug-флаг.
+	game.force_manual_world = true
 	game.upgrade_legacy_save_on_start = false
 	game.session.new_game_seed = NEW_GAME_SEED
 	viewport.add_child(game)
@@ -425,11 +427,12 @@ func _test_legacy_save_world_fallback() -> void:
 	var game = scene.instantiate()
 	game.save_manager.save_path = LEGACY_SAVE
 	game.start_in_lobby = false
+	game.force_manual_world = true
 	game.upgrade_legacy_save_on_start = false
 	viewport.add_child(game)
 	await process_frame
 	await process_frame
-	_check(game.session.heroes.size() == 5 and String((game.session.heroes[0] as Dictionary).get("id", "")) == "h001", "legacy world: five fixed legacy heroes loaded")
+	_check(game.session.heroes.size() == 4 and game.session.reserve.size() == 1 and String((game.session.heroes[0] as Dictionary).get("id", "")) == "h001", "legacy world: five legacy heroes loaded as 4 party + 1 reserve")
 	_check(game.world_toggle_button != null and not game.world_toggle_button.disabled, "legacy world: world button enabled")
 	game.world_toggle_button.pressed.emit()
 	await process_frame

@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 
 ## Хаб-лобби (этап 36): загрузчик контента `data/hub_locations.json`,
 ## доменный сервис (детерминированное расселение героев, посещения),
@@ -568,7 +568,7 @@ func _test_persistence() -> void:
 	_check(_write_text(TEST_PATH, JSON.stringify(legacy_payload)), "persist: write legacy payload")
 	var legacy = GameSession.new(TEST_PATH)
 	legacy.load_or_create()
-	_check(legacy.hub_state == {"visited": {}, "last_location": ""} and legacy.heroes.size() == 5, "persist: legacy save without hub loads with default state")
+	_check(legacy.hub_state == {"visited": {}, "last_location": ""} and legacy.heroes.size() == 4 and legacy.reserve.size() == 1, "persist: legacy save without hub loads with default state (4 party + 1 reserve)")
 	_check(not legacy.solo_start and not legacy.is_guild_locked(), "persist: legacy save is not solo and guild is unlocked")
 	var legacy_view: Dictionary = legacy.get_hub_view()
 	var legacy_total := 0
@@ -1048,7 +1048,9 @@ func _test_ui_wide() -> void:
 	_check(_button_by_text(game.hub_actions_row, "Взять в отряд") != null and _button_by_text(game.hub_actions_row, "Взять в отряд").disabled, "ui %s: promote disabled for party hero" % label)
 	_check(_button_by_text(game.hub_actions_row, "В резерв") != null and not _button_by_text(game.hub_actions_row, "В резерв").disabled, "ui %s: demote enabled for party hero" % label)
 	# Выбран герой резерва: действия, требующие героя отряда, недоступны.
-	_check(bool(game.session.demote_party_hero("h005").get("ok", false)), "ui %s: h005 moved to reserve" % label)
+	# Этап N2: h005 из старого 5-геройного сейва уже в резерве; освобождаем слот, сняв h004.
+	_check(game.session.reserve.size() == 1 and String((game.session.reserve[0] as Dictionary).get("id", "")) == "h005", "ui %s: legacy h005 in reserve after limit-4 migration" % label)
+	_check(bool(game.session.demote_party_hero("h004").get("ok", false)), "ui %s: h004 moved to reserve" % label)
 	game._select_hero("h005")
 	game._refresh_ui()
 	await process_frame
@@ -1064,7 +1066,7 @@ func _test_ui_wide() -> void:
 	_check(_button_by_text(game.hub_actions_row, "Продать настой") != null and _button_by_text(game.hub_actions_row, "Продать настой").disabled, "ui %s: sell disabled for reserve hero" % label)
 	_check(_button_by_text(game.hub_actions_row, "Передать настой") != null and _button_by_text(game.hub_actions_row, "Передать настой").disabled, "ui %s: transfer disabled for reserve hero" % label)
 	# Возврат героя в отряд и выбор героя отряда.
-	_check(bool(game.session.promote_reserve_hero("h005").get("ok", false)), "ui %s: h005 returned to party" % label)
+	_check(bool(game.session.promote_reserve_hero("h005").get("ok", false)), "ui %s: h005 promoted from reserve into free slot" % label)
 	game._select_hero("h001")
 	game._refresh_ui()
 	await process_frame

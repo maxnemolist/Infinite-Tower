@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 
 ## Этап 41 (TD-53): живое лобби хаба — детерминированные расписания жителей и
 ## героев (день/вечер от guild_time), плавное перемещение и всплывающие реплики
@@ -148,8 +148,9 @@ func _new_unlocked_session(path: String = "") -> GameSession:
 	session.load_or_create()
 	var party := _legacy_party()
 	session.heroes.clear()
-	for hero in party:
-		session.heroes.append(hero.duplicate(true))
+	# Этап N2: активный отряд — 4 героя (лимит 5→4).
+	for index in range(mini(party.size(), 4)):
+		session.heroes.append(party[index].duplicate(true))
 	session.reserve.clear()
 	session.solo_start = false
 	session.starter_seed = 0

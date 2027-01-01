@@ -96,6 +96,8 @@ func _spawn_game(viewport_size: Vector2i, save_path: String) -> Dictionary:
 	var game = scene.instantiate()
 	game.save_manager.save_path = save_path
 	game.start_in_lobby = false
+	# Этап N2: legacy-проверки ручного хаба — debug-флаг force_manual_world.
+	game.force_manual_world = true
 	game.upgrade_legacy_save_on_start = false
 	viewport.add_child(game)
 	await process_frame

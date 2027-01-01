@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 ## Оригинальные процедурные плейсхолдер-ассеты: генератор, манифест,
 ## fallback-загрузчик и подключение в UI (портреты героев/врагов, фон
 ## Башни, иконки) — без внешних изображений и сетевых зависимостей.
@@ -527,7 +527,7 @@ func _test_ui_hookup_wide() -> void:
 	_check(view.status_label.text.contains("Этаж 1") and view.status_label.text.contains("Золото"), "%s: status text preserved" % label)
 	_check(is_same(view.status_gold_icon.texture, view.assets.icon_texture("gold")), "%s: status gold icon from library" % label)
 	# Карточки героев: портреты-иконки на кнопках.
-	_check(game.hero_container.get_child_count() == 5, "%s: five hero cards" % label)
+	_check(game.hero_container.get_child_count() == 4, "%s: four hero cards (party limit 4)" % label)
 	var card_hashes: Dictionary = {}
 	for index in range(game.hero_container.get_child_count()):
 		var card := game.hero_container.get_child(index) as Button
@@ -540,7 +540,7 @@ func _test_ui_hookup_wide() -> void:
 		_check(card.text.contains("УР. 1") and card.text.contains("HP"), "%s: card %d text preserved" % [label, index])
 		if card.icon != null:
 			card_hashes[_sha256_bytes(card.icon.get_image().get_data())] = true
-	_check(card_hashes.size() == 5, "%s: five distinct hero portraits on cards" % label)
+	_check(card_hashes.size() == 4, "%s: four distinct hero portraits on cards" % label)
 	var first_card := game.hero_container.get_child(0) as Button
 	var expected_h001: Image = ProceduralArt.hero_portrait("h001", "Воин", "R")
 	_check(first_card != null and first_card.icon != null and _images_visually_equal(first_card.icon.get_image(), expected_h001), "%s: first card portrait matches h001 generator" % label)
@@ -622,7 +622,7 @@ func _test_ui_hookup_compact() -> void:
 	_check(view.log_box.size.y >= 60.0, "%s: battle log usable height (%0.1f)" % [label, view.log_box.size.y])
 	view.set_compact_tab("party")
 	await process_frame
-	_check(game.hero_container.get_child_count() == 5 and (game.hero_container.get_child(0) as Button).icon != null, "%s: party cards have portraits in compact" % label)
+	_check(game.hero_container.get_child_count() == 4 and (game.hero_container.get_child(0) as Button).icon != null, "%s: party cards have portraits in compact" % label)
 	_check(view.hero_detail_portrait.visible and view.hero_detail_portrait.texture != null, "%s: hero detail portrait visible in compact party tab" % label)
 	# Все 19 кнопок в компактной панели управления с иконками и без роста ширины.
 	var buttons: Array = []

@@ -37,6 +37,15 @@ const CMD_HUB_CITIZEN_UNASSIGN := "hub_citizen_unassign"
 const CMD_ENTER_WORLD := "enter_world"
 const CMD_WORLD_ACTION := "world_action"
 const CMD_WORLD_BACK := "world_back"
+# Этап N2: UX-каркас хаба (навигация/экраны V2.1). Клавиши по умолчанию не
+# заняты (управление — кнопками/тапом); команды доступны для скриптов/тестов.
+const CMD_SHELL_HERO := "shell_hero"
+const CMD_SHELL_PARTY := "shell_party"
+const CMD_SHELL_ADVENTURE := "shell_adventure"
+const CMD_SHELL_GUILD := "shell_guild"
+const CMD_SHELL_SUMMONS := "shell_summons"
+const CMD_SHELL_MENU := "shell_menu"
+const CMD_SHELL_BACK := "shell_back"
 
 const WORLD_MOVE_KEYS := {
 	KEY_W: "up",

@@ -23,6 +23,9 @@ const ENEMY_ATTACK_PER_FLOOR := 1
 const ENEMY_BASE_DEFENSE := 2
 const ENEMY_DEFENSE_PER_FLOOR := 1
 const ENEMY_NAMES := ["Пещерный зверь", "Теневой охотник", "Страж руин"]
+# Этап N2 (V2.1): полный активный отряд — 4 героя (лимит снижен 5→4);
+# база масштабирования числа врагов для неполного отряда после сольного рубежа.
+const FULL_PARTY_SIZE := 4
 const HEAL_ABILITY_IDS := ["ability_second_wind", "ability_mending_prayer", "ability_lay_on_hands"]
 
 var party: Array[Dictionary] = []
@@ -141,10 +144,11 @@ func setup(source_party: Array[Dictionary], source_floor: int, source_rules: Dic
 		attack_per_floor = _rule_int("solo_enemy_attack_per_floor", ENEMY_ATTACK_PER_FLOOR)
 		defense_base = _rule_int("solo_enemy_defense_base", ENEMY_BASE_DEFENSE)
 		defense_per_floor = _rule_int("solo_enemy_defense_per_floor", ENEMY_DEFENSE_PER_FLOOR)
-	elif solo_limit > 0 and floor_number > solo_limit and party.size() < 5:
-		# Групповые этажи после рубежа: отряд меньше 5 героев получает
-		# пропорционально меньше врагов (полный отряд из 5 — как раньше).
-		enemy_count = maxi(1, enemy_count - (5 - party.size()))
+	elif solo_limit > 0 and floor_number > solo_limit and party.size() < FULL_PARTY_SIZE:
+		# Групповые этажи после рубежа: неполный отряд получает пропорционально
+		# меньше врагов. Этап N2 (V2.1): полный активный отряд — 4 героя
+		# (лимит снижен 5→4), поэтому база масштабирования — FULL_PARTY_SIZE.
+		enemy_count = maxi(1, enemy_count - (FULL_PARTY_SIZE - party.size()))
 	for i in range(enemy_count):
 		var hp := hp_base + floor_number * hp_per_floor + i * hp_per_index
 		enemies.append({

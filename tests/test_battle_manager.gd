@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 
 const BattleScript = preload("res://scripts/combat/battle_manager.gd")
 
@@ -93,7 +93,8 @@ func _test_solo_and_group_scaling() -> void:
 		four.append(five[index])
 	var group_floor_3_four = BattleScript.new(6)
 	group_floor_3_four.setup(four, 3, solo_rules)
-	_check(group_floor_3_four.enemies.size() == 3, "group: party of four floor 3 gets three enemies (got %d)" % group_floor_3_four.enemies.size())
+	# Этап N2: полный отряд — 4 героя (FULL_PARTY_SIZE=4) — получает полный групповой счёт врагов.
+	_check(group_floor_3_four.enemies.size() == 4, "group: full N2 party of four floor 3 gets four enemies (got %d)" % group_floor_3_four.enemies.size())
 	var group_floor_6_five = BattleScript.new(7)
 	group_floor_6_five.setup(five, 6, solo_rules)
 	_check(group_floor_6_five.enemies.size() == 5, "group: full party floor 6 has five enemies (got %d)" % group_floor_6_five.enemies.size())
@@ -121,11 +122,11 @@ func _test_solo_and_group_scaling() -> void:
 	var two: Array[Dictionary] = [five[0], five[1]]
 	var group_floor_3_two = BattleScript.new(11)
 	group_floor_3_two.setup(two, 3, solo_rules)
-	_check(group_floor_3_two.enemies.size() == 1, "group: party of two floor 3 gets one enemy (got %d)" % group_floor_3_two.enemies.size())
+	_check(group_floor_3_two.enemies.size() == 2, "group: party of two floor 3 gets two enemies (got %d)" % group_floor_3_two.enemies.size())
 	var three: Array[Dictionary] = [five[0], five[1], five[2]]
 	var group_floor_3_three = BattleScript.new(12)
 	group_floor_3_three.setup(three, 3, solo_rules)
-	_check(group_floor_3_three.enemies.size() == 2, "group: party of three floor 3 gets two enemies (got %d)" % group_floor_3_three.enemies.size())
+	_check(group_floor_3_three.enemies.size() == 3, "group: party of three floor 3 gets three enemies (got %d)" % group_floor_3_three.enemies.size())
 	# Пустой отряд не падает при сольном масштабировании.
 	var empty_party: Array[Dictionary] = []
 	var empty_battle = BattleScript.new(13)

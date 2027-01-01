@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 
 ## Этап H1: авторские герои (эталонный комплект Магнуса) — контент, строгая
 ## валидация, ContentRegistry kind "heroes", настраиваемый стартовый пул,
@@ -982,7 +982,8 @@ func _test_legacy_saves_and_dev_tools() -> void:
 	_check(manager.save_game({"heroes": party, "reserve": [], "floor": 3, "gold": 150}), "legacy: five-hero save written")
 	var legacy = GameSession.new(LEGACY_SAVE_PATH)
 	legacy.load_or_create()
-	_check(legacy.heroes.size() == 5 and String(legacy.heroes[0].get("id", "")) == "h001", "legacy: old save loads five fixed heroes")
+	# Этап N2: лимит отряда 4 — старый 5-геройный сейв сохраняет всех (4+1 резерв).
+	_check(legacy.heroes.size() == 4 and legacy.reserve.size() == 1 and String(legacy.heroes[0].get("id", "")) == "h001", "legacy: old save loads five fixed heroes as 4 party + 1 reserve")
 	_check(not legacy.solo_start and not legacy.is_guild_locked() and legacy.floor_number == 3, "legacy: old save not solo and unlocked")
 	_check(legacy.get_authored_hero_view("h001").is_empty(), "legacy: h001 has no authored view")
 	_check(legacy.get_authored_views(["h001", "g101"]).is_empty(), "legacy: legacy ids produce no authored views")

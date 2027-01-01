@@ -104,14 +104,18 @@ func _test_wide_observer_flow() -> void:
 	var priority_events: Array = []
 	game.session.event_bus.subscribe("intent_decided", func(payload: Dictionary) -> void: intents.append(payload))
 	game.session.event_bus.subscribe("expedition_priority_changed", func(payload: Dictionary) -> void: priority_events.append(payload))
-	# 1) Хаб (camp_foothold) в N1 остаётся ручным до UX-каркаса N2.
+	# 1) Этап N2: хаб (camp_foothold) — автономная сцена (observer без ИИ-беготни):
+	# ручной джойстик/HUD экспедиции скрыты, точки открываются маркерами/меню.
 	game.world_toggle_button.pressed.emit()
 	await process_frame
 	await process_frame
 	_check(ws.is_open() and ws.current_world_id() == "camp_foothold", "wide: camp world opened")
-	_check(not ws.is_observer_mode() and ws.control_mode == "manual", "wide: hub stays manual in N1 (%s)" % ws.control_mode)
-	_check(not ws.observer_hud.visible, "wide: observer HUD hidden in manual hub")
-	_check(ws.hint_label.visible and ws.hint_label.text.contains("WASD"), "wide: manual hub hint unchanged")
+	_check(ws.is_observer_mode() and ws.control_mode == "observer", "wide: hub opens autonomous observer in N2 (%s)" % ws.control_mode)
+	_check(ws.hub_scene(), "wide: camp detected as hub scene")
+	_check(not ws.observer_hud.visible, "wide: expedition observer HUD hidden in autonomous hub")
+	_check(not ws.touch_controls.visible, "wide: manual joystick hidden in autonomous hub")
+	_check(ws.hint_label.text.contains("Хаб живёт сам"), "wide: autonomous hub hint updated (%s)" % ws.hint_label.text)
+	_check(game.view.hub_shell != null and game.view.hub_shell.is_shell_visible(), "wide: UX shell visible over autonomous hub")
 	# 2) Переход на floor_001 -> наблюдатель/автономная экспедиция по умолчанию.
 	game._on_world_travel_requested("floors/floor_001", "")
 	await process_frame
@@ -227,7 +231,7 @@ func _test_wide_observer_flow() -> void:
 	await process_frame
 	_check(withdraw_seen[0], "wide: HUD withdraw button emits withdraw_requested")
 	_check(ws.is_open() and ws.current_world_id() == "camp_foothold", "wide: withdraw returns to camp hub (%s)" % ws.current_world_id())
-	_check(not ws.is_observer_mode(), "wide: returned hub is manual in N1")
+	_check(ws.is_observer_mode() and ws.hub_scene(), "wide: returned hub is autonomous in N2")
 	_check(FileAccess.file_exists(SAVE_WIDE), "wide: withdraw keeps save file")
 	var saved_text := FileAccess.get_file_as_string(SAVE_WIDE)
 	_check(saved_text.length() > 0 and saved_text.contains("\"schema_version\""), "wide: save file written on withdraw")
@@ -293,7 +297,7 @@ func _test_compact_touch_hud() -> void:
 	hud.withdraw_button.pressed.emit()
 	await process_frame
 	await process_frame
-	_check(ws.is_open() and ws.current_world_id() == "camp_foothold", "compact: touch withdraw returns to hub (%s)" % ws.current_world_id())
+	_check(ws.is_open() and ws.current_world_id() == "camp_foothold" and ws.hub_scene(), "compact: touch withdraw returns to autonomous hub (%s)" % ws.current_world_id())
 	_check(FileAccess.file_exists(SAVE_COMPACT), "compact: withdraw autosaves")
 	await _free_game(spawned)
 

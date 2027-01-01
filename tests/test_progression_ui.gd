@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 const SaveManagerScript = preload("res://scripts/core/save_manager.gd")
@@ -70,12 +70,13 @@ func _test_ui() -> void:
 	game.upgrade_legacy_save_on_start = false
 	root.add_child(game)
 	await process_frame
-	_check(game.hero_container.get_child_count() == 5, "ui: five hero cards")
+	# Этап N2: лимит отряда 4 — старый 5-геройный сейв даёт 4 карточки (h005 в резерве).
+	_check(game.hero_container.get_child_count() == 4, "ui: four hero cards (party limit 4)")
 	var initial_card := game.hero_container.get_child(0) as Button
 	_check(initial_card != null and initial_card.text.contains("ОПЫТ 0"), "ui: initial card shows xp 0")
 	_check(initial_card != null and initial_card.text.contains("УР. 1"), "ui: initial card shows level 1")
-	# Легаси-герой без rpg (h005) получает уровни/XP, но ASI не применяется — fallback-строка журнала.
-	(game.heroes[4] as Dictionary).erase("rpg")
+	# Легаси-герой без rpg (h004) получает уровни/XP, но ASI не применяется — fallback-строка журнала.
+	(game.heroes[3] as Dictionary).erase("rpg")
 
 	game.battle_rules = {
 		"reward_base_gold": 5,
@@ -86,15 +87,15 @@ func _test_ui() -> void:
 	game._on_battle_finished(true)
 	await process_frame
 	var log_text: String = game.log_box.get_parsed_text()
-	_check(log_text.contains("Опыт отряда: +6500 (получено героям: 5)."), "ui: xp log line")
+	_check(log_text.contains("Опыт отряда: +6500 (получено героям: 4)."), "ui: xp log line")
 	_check(log_text.contains("Рейн достигает уровня 2!"), "ui: level 2 log line")
 	_check(log_text.contains("Рейн достигает уровня 5!"), "ui: level 5 log line")
 	_check(log_text.contains("Рейн: новые способности — Рывок действия."), "ui: action surge log line")
 	_check(log_text.contains("Рейн: новые способности — Точный расчёт."), "ui: improved critical log line")
 	_check(log_text.contains("Рейн: улучшение характеристик — STR +2 (17)."), "ui: ASI applied log line")
 	_check(int(((game.heroes[0]["rpg"] as Dictionary)["ability_scores"] as Dictionary).get("STR", 0)) == 17, "ui: session hero ASI applied to ability score")
-	_check(log_text.contains("Бран: улучшение характеристик (ASI) не применено."), "ui: legacy hero ASI fallback log line")
-	_check(not log_text.contains("Бран: улучшение характеристик —") and not game.heroes[4].has("rpg"), "ui: legacy hero gets no ASI and no invented rpg")
+	_check(log_text.contains("Мира: улучшение характеристик (ASI) не применено."), "ui: legacy hero ASI fallback log line")
+	_check(not log_text.contains("Мира: улучшение характеристик —") and not game.heroes[3].has("rpg"), "ui: legacy hero gets no ASI and no invented rpg")
 	_check(log_text.contains("Рейн: HP +24, атака +4, защита +2."), "ui: combat growth log line")
 	_check(log_text.find("Рейн достигает уровня 5!") < log_text.find("Рейн: HP +24, атака +4, защита +2."), "ui: combat growth logged after level up")
 	_check(not log_text.contains("Опыт не начислен"), "ui: no skip message on success")
@@ -113,8 +114,8 @@ func _test_ui() -> void:
 	_check(manager.last_load_status == SaveManagerScript.LOAD_OK, "ui: saved progress loads")
 	_check(int(saved.get("schema_version", 0)) == 3, "ui: saved schema 3")
 	var saved_heroes: Array = saved.get("heroes", [])
-	_check(saved_heroes.size() == 5 and int((saved_heroes[0] as Dictionary).get("level", 0)) == 5 and int((saved_heroes[0] as Dictionary).get("xp", 0)) == 6500, "ui: saved hero level and xp")
-	_check(saved_heroes.size() == 5 and int((saved_heroes[0] as Dictionary).get("hp", 0)) == 169 and int((saved_heroes[0] as Dictionary).get("max_hp", 0)) == 169 and int((saved_heroes[0] as Dictionary).get("attack", 0)) == 26 and int((saved_heroes[0] as Dictionary).get("defense", 0)) == 10, "ui: saved warrior combat stats grown")
+	_check(saved_heroes.size() == 4 and int((saved_heroes[0] as Dictionary).get("level", 0)) == 5 and int((saved_heroes[0] as Dictionary).get("xp", 0)) == 6500, "ui: saved hero level and xp")
+	_check(saved_heroes.size() == 4 and int((saved_heroes[0] as Dictionary).get("hp", 0)) == 169 and int((saved_heroes[0] as Dictionary).get("max_hp", 0)) == 169 and int((saved_heroes[0] as Dictionary).get("attack", 0)) == 26 and int((saved_heroes[0] as Dictionary).get("defense", 0)) == 10, "ui: saved warrior combat stats grown")
 
 	game.queue_free()
 	await process_frame

@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 ## Этап N1: E2E автономной экспедиции на floor_001 без ручного управления:
 ## хаб -> Врата -> floor_001 (наблюдатель) -> ИИ сам проходит Входной зал ->
 ## Учебный зал (малый механизм) -> Коридоры -> Механический мост (большой
@@ -54,7 +54,7 @@ func _cleanup() -> void:
 	for file_name in dir.get_files():
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_DIR + "/" + String(file_name)))
 
-func _spawn_game(save_path: String):
+func _spawn_game(save_path: String, force_manual: bool = false):
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i(1280, 720)
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -64,6 +64,9 @@ func _spawn_game(save_path: String):
 	var game = scene.instantiate()
 	game.save_manager.save_path = save_path
 	game.start_in_lobby = false
+	# Этап N2: хаб автономный; legacy-вход через Врата клавишей E — debug-флаг
+	# (для проверки перезагрузки сохранённого этажа — force_manual = false).
+	game.force_manual_world = force_manual
 	game.upgrade_legacy_save_on_start = false
 	game.session.new_game_seed = NEW_GAME_SEED
 	viewport.add_child(game)
@@ -90,17 +93,18 @@ func _key(keycode: int, pressed: bool) -> InputEventKey:
 	return event
 
 func _open_floor_via_gate(game) -> bool:
+	# Этап N2: автономный хаб — вход на этаж через клик по маркеру Врат
+	# (в комнате тропы к Вратам), без ручного джойстика/клавиши действия.
 	game.world_toggle_button.pressed.emit()
 	await process_frame
 	await process_frame
 	var ws = game.view.world_screen
 	if not ws.is_open() or ws.current_world_id() != "camp_foothold":
 		return false
-	if not ws.service.restore_position("room_gate_path", Vector2(352, 122), "up"):
-		return false
+	ws.service.enter_room("room_gate_path", "spawn_from_camp")
 	ws._on_room_changed(ws.service.current_room_model(), "")
 	await process_frame
-	game._unhandled_input(_key(KEY_E, true))
+	ws.press_hub_marker("hub_tower_gate")
 	await process_frame
 	await process_frame
 	await process_frame
@@ -214,7 +218,7 @@ func _test_explore_main_flow() -> void:
 	_check(saved_text.contains("floor_001_completed") and saved_text.contains("guardian_defeated"), "main: save contains floor completion flags")
 	# Загрузка: этаж восстановлен, ИИ не повторяет использованные объекты/награды.
 	var gold_before_reload: int = int(game.session.gold)
-	var spawned2: Dictionary = await _spawn_game(SAVE_MAIN)
+	var spawned2: Dictionary = await _spawn_game(SAVE_MAIN, false)
 	var game2 = spawned2["game"]
 	var ws2 = game2.view.world_screen
 	game2.world_toggle_button.pressed.emit()

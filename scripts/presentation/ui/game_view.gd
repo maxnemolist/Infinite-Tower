@@ -15,6 +15,7 @@ const AssetLibrary = preload("res://scripts/presentation/ui/asset_library.gd")
 const BattleArena = preload("res://scripts/presentation/ui/battle_arena.gd")
 const HeroShowcase = preload("res://scripts/presentation/ui/hero_showcase.gd")
 const HubLobby = preload("res://scripts/presentation/ui/hub_lobby.gd")
+const HubShell = preload("res://scripts/presentation/ui/hub_shell.gd")
 const WorldScreen = preload("res://scripts/presentation/ui/world_screen.gd")
 
 const HERO_CARD_SELECTED_COLOR := Color(0.85, 1.0, 0.95)
@@ -56,6 +57,14 @@ signal gacha_category_changed(category: String)
 signal hub_citizen_action_requested(citizen_id: String, action: String)
 # Этап 2A: запрос закрытия мира (кнопка «Назад» на экране мира).
 signal world_close_requested
+# Этап N2: события UX-каркаса хаба (HubShell) — навигация, экраны, Party Settings.
+signal hub_shell_nav_requested(screen_id: String)
+signal hub_shell_back_requested()
+signal hub_shell_party_action_requested(action: String, hero_id: String, other_id: String)
+signal hub_shell_hero_selected(hero_id: String)
+signal hub_shell_adventure_launch_requested(floor_id: String)
+signal hub_shell_guild_action_requested(action: String)
+signal hub_shell_summons_legacy_requested()
 
 var host: Control
 var input_adapter
@@ -139,6 +148,8 @@ var _hub_log_lines: Array[String] = []
 # --- Мир и исследование (этап 2A) ---------------------------------------------
 var world_toggle_button: Button
 var world_screen = null
+# Этап N2: UX-каркас поверх автономного хаба (верхняя панель/навигация/экраны).
+var hub_shell: HubShell = null
 
 # --- Витрина авторского героя (этап H1) --------------------------------------
 var authored_views: Dictionary = {}
@@ -170,6 +181,9 @@ func build(host_control: Control, adapter) -> void:
 	_build_columns()
 	_build_showcase_overlay()
 	_build_world_screen()
+	# Этап N2: UX-каркас хаба (верхняя панель, нижняя навигация, экраны) —
+	# над миром, но под панелью точки хаба (лежит в корне host).
+	_build_hub_shell()
 	# Этап 7a: панель хаба строится после мира — она может открываться поверх
 	# пространственного хаба (мир на паузе), поэтому лежит в корне host.
 	_build_hub_overlay()
@@ -697,6 +711,45 @@ func _build_world_screen() -> void:
 	if world_toggle_button != null:
 		world_toggle_button.disabled = false
 
+## Этап N2: UX-каркас V2.1 поверх пространственного хаба.
+func _build_hub_shell() -> void:
+	hub_shell = HubShell.new()
+	hub_shell.name = "HubShell"
+	hub_shell.set_assets(assets)
+	host.add_child(hub_shell)
+	hub_shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hub_shell.visible = false
+	hub_shell.nav_requested.connect(func(screen_id: String) -> void: hub_shell_nav_requested.emit(screen_id))
+	hub_shell.back_requested.connect(func() -> void: hub_shell_back_requested.emit())
+	hub_shell.party_action_requested.connect(func(action: String, hero_id: String, other_id: String) -> void:
+		hub_shell_party_action_requested.emit(action, hero_id, other_id)
+	)
+	hub_shell.hero_selected.connect(func(hero_id: String) -> void: hub_shell_hero_selected.emit(hero_id))
+	hub_shell.adventure_launch_requested.connect(func(floor_id: String) -> void: hub_shell_adventure_launch_requested.emit(floor_id))
+	hub_shell.guild_action_requested.connect(func(action: String) -> void: hub_shell_guild_action_requested.emit(action))
+	hub_shell.summons_legacy_requested.connect(func() -> void: hub_shell_summons_legacy_requested.emit())
+
+## Портрет героя для карточек/экранов каркаса (авторский portrait или fallback).
+func hero_portrait_texture(hero_id: String, hero_class: String = "", rarity: String = "") -> Texture2D:
+	return _card_icon_texture(hero_id, hero_class, rarity)
+
+## View-модель авторского героя из уже загруженной карты (для витрины HeroShowcase).
+func authored_view_for(hero_id: String) -> Dictionary:
+	if hero_id.is_empty() or not authored_views.has(hero_id):
+		return {}
+	var raw_view: Variant = authored_views[hero_id]
+	if typeof(raw_view) == TYPE_DICTIONARY:
+		return (raw_view as Dictionary).duplicate(true)
+	return {}
+
+## Полный арт authored-героя (identity.full_art) как текстура; null для legacy.
+func authored_full_art_texture(hero_id: String) -> Texture2D:
+	var identity := _authored_identity(hero_id)
+	var path := String(identity.get("full_art", "")).strip_edges()
+	if path.is_empty():
+		return null
+	return assets.texture_from_path(path)
+
 ## Основной экран меню (корень UI) — для ScreenStack (скрывается на время мира).
 func main_screen_node() -> Control:
 	return margin
@@ -1115,6 +1168,8 @@ func _apply_layout_mode(viewport_size: Vector2) -> void:
 	if columns == null:
 		return
 	var compact := layout_mode == "compact"
+	if hub_shell != null:
+		hub_shell.set_layout_mode(layout_mode)
 	compact_tab_bar.visible = compact
 	if banner != null:
 		banner.custom_minimum_size.y = BANNER_HEIGHT_COMPACT if compact else BANNER_HEIGHT_WIDE
