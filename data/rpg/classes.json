@@ -2417,13 +2417,16 @@
         }
       ],
       "spell_ids": [],
-      "ability_ids": [],
+      "ability_ids": [
+        "ability_lingering_soul_phantom_call",
+        "ability_lingering_soul_spectral_form"
+      ],
       "source_url": "https://dnd.su/homebrew/class/202-the-lingering-soul/",
       "tags": [
         "dndsu",
         "homebrew"
       ],
-      "adaptation": "В источнике один спасбросок (Телосложение) и нет владений доспехами и оружием; для homebrew-классов схема допускает 1–2 спасброска и пустые proficiencies.",
+      "adaptation": "В источнике один спасбросок (Телосложение) и нет владений доспехами и оружием; для homebrew-классов схема допускает 1–2 спасброска и пустые proficiencies. «Зов фантома» адаптирован как способность с ценой 3 HP (не ниже 1 HP) и уроном база атаки + 2d6, «Призрачная форма» — состояние «Под защитой» (+2 защиты, 10 раундов); призрачная форма как отдельное состояние/полёт и реликвии не моделируются.",
       "skill_choices": {
         "choose": 3,
         "options": [
@@ -2572,12 +2575,16 @@
         }
       ],
       "spell_ids": [],
-      "ability_ids": [],
+      "ability_ids": [
+        "ability_mystic_psychic_blade",
+        "ability_mystic_mind_barrier"
+      ],
       "source_url": "https://dnd.su/homebrew/class/208-mystic/",
       "tags": [
         "dndsu",
         "homebrew"
       ],
+      "adaptation": "Псионика мистика (дисциплины и очки psi) в источнике не является заклинаниями и не имеет списка заклинаний: класс не кастер; сигнатурные способности адаптированы в class_abilities.",
       "skill_choices": {
         "choose": 2,
         "options": [
@@ -2904,12 +2911,16 @@
         }
       ],
       "spell_ids": [],
-      "ability_ids": [],
+      "ability_ids": [
+        "ability_alt_fighter_second_wind",
+        "ability_alt_fighter_power_strike"
+      ],
       "source_url": "https://dnd.su/homebrew/class/382-alternate-fighter/",
       "tags": [
         "dndsu",
         "homebrew"
       ],
+      "adaptation": "В источнике «Второе дыхание (1)» — 1 применение на 1 уровне; в срезе способность ability_alt_fighter_second_wind даёт 2 применения до отдыха по единому стандарту homebrew-среза. «Силовой удар» — база обычной атаки + 2d6; боевые стили и приёмы 2+ уровня не моделируются.",
       "skill_choices": {
         "choose": 2,
         "options": [
@@ -3227,12 +3238,16 @@
         }
       ],
       "spell_ids": [],
-      "ability_ids": [],
+      "ability_ids": [
+        "ability_alt_monk_flurry",
+        "ability_alt_monk_breath_ward"
+      ],
       "source_url": "https://dnd.su/homebrew/class/391-alternate-monk/",
       "tags": [
         "dndsu",
         "homebrew"
       ],
+      "adaptation": "«Защита без доспехов» адаптирована пассивным бонусом защиты +2 (ability_alt_monk_breath_ward); «Серия ударов» — дополнительная атака бонусным действием (2 применения). Очки Ци, боевые искусства 2+ уровня и безоружные кубики не моделируются.",
       "skill_choices": {
         "choose": 2,
         "options": [
@@ -3545,12 +3560,16 @@
         }
       ],
       "spell_ids": [],
-      "ability_ids": [],
+      "ability_ids": [
+        "ability_savant_analytic_strike",
+        "ability_savant_predictive_ward"
+      ],
       "source_url": "https://dnd.su/homebrew/class/401-savant/",
       "tags": [
         "dndsu",
         "homebrew"
       ],
+      "adaptation": "Исследования саванта в источнике не являются заклинаниями и не имеют списка заклинаний: класс не кастер; сигнатурные способности адаптированы в class_abilities.",
       "skill_choices": {
         "choose": 2,
         "options": [
@@ -3868,12 +3887,16 @@
         }
       ],
       "spell_ids": [],
-      "ability_ids": [],
+      "ability_ids": [
+        "ability_runekeeper_rune_of_flame",
+        "ability_runekeeper_rune_of_warding"
+      ],
       "source_url": "https://dnd.su/homebrew/class/419-runekeeper/",
       "tags": [
         "dndsu",
         "homebrew"
       ],
+      "adaptation": "Руны хранителя в источнике не являются заклинаниями и не имеют списка заклинаний: класс не кастер; сигнатурные способности адаптированы в class_abilities.",
       "skill_choices": {
         "choose": 2,
         "options": [
@@ -4031,12 +4054,16 @@
         }
       ],
       "spell_ids": [],
-      "ability_ids": [],
+      "ability_ids": [
+        "ability_jaeger_aimed_shot",
+        "ability_jaeger_beast_companion"
+      ],
       "source_url": "https://dnd.su/homebrew/class/472-jaeger/",
       "tags": [
         "dndsu",
         "homebrew"
       ],
+      "adaptation": "Егерь в источнике не является кастером (концентрация и мистический охотник — классовые черты без списка заклинаний): класс не кастер; сигнатурные способности адаптированы в class_abilities.",
       "skill_choices": {
         "choose": 2,
         "options": [
@@ -4370,12 +4397,16 @@
         }
       ],
       "spell_ids": [],
-      "ability_ids": [],
+      "ability_ids": [
+        "ability_alt_barbarian_rage",
+        "ability_alt_barbarian_frenzied_blow"
+      ],
       "source_url": "https://dnd.su/homebrew/class/853-alternate-barbarian/",
       "tags": [
         "dndsu",
         "homebrew"
       ],
+      "adaptation": "Черта «Защита без доспехов» в срезе отдельно не моделируется; «Ярость» адаптирована как дополнительная атака бонусным действием (2 применения до отдыха), «Яростный замах» — база обычной атаки + 2d8. Безрассудная атака, сопротивления урону и фичи 2+ уровня не моделируются.",
       "skill_choices": {
         "choose": 2,
         "options": [
@@ -4536,12 +4567,16 @@
         }
       ],
       "spell_ids": [],
-      "ability_ids": [],
+      "ability_ids": [
+        "ability_alt_rogue_sneak_strike",
+        "ability_alt_rogue_evasion"
+      ],
       "source_url": "https://dnd.su/homebrew/class/857-alternate-rogue/",
       "tags": [
         "dndsu",
         "homebrew"
       ],
+      "adaptation": "«Коварная атака» адаптирована как активная способность «база обычной атаки + 2d6» без условия преимущества/скрытности; «Ускользание» — состояние «Под защитой» (+2 защиты, 10 раундов) бонусным действием. Компетентность, воровской жаргон и реактивное уклонение не моделируются.",
       "skill_choices": {
         "choose": 4,
         "options": [

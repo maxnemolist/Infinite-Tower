@@ -142,14 +142,14 @@ func validate(raw: Variant, catalogs: Dictionary, hero_level: Variant, label: St
 	if extra_skills > choice_limit:
 		return _fail_result(label, "выбрано слишком много классовых навыков (%d > %d)" % [extra_skills, choice_limit])
 
-	# Homebrew-классы dnd.su: у части классов в источнике нет владений
-	# (например, «Неупокоенная душа»), поэтому для них допустим пустой список.
-	var min_proficiencies: int = 0 if (class_entry.get("tags", []) as Array).has("homebrew") else 1
+	# Пустой список владений допустим только если у класса-источника владений
+	# тоже нет (например, «Неупокоенная душа»); для остальных классов — минимум 1.
+	var class_proficiencies: Array = class_entry.get("proficiencies", [])
+	var min_proficiencies: int = 0 if class_proficiencies.is_empty() else 1
 	var proficiency_result := _validate_unique_strings(profile["proficiencies"], "proficiencies", min_proficiencies, MAX_PROFICIENCIES)
 	if not bool(proficiency_result["ok"]):
 		return _fail_result(label, String(proficiency_result["error"]))
 	var normalized_proficiencies: Array = proficiency_result["values"]
-	var class_proficiencies: Array = class_entry.get("proficiencies", [])
 	for proficiency in normalized_proficiencies:
 		if not class_proficiencies.has(String(proficiency)):
 			return _fail_result(label, "владение %s не предусмотрено классом %s" % [String(proficiency), class_id])

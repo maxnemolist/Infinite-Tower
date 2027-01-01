@@ -434,6 +434,372 @@
         "magus",
         "defense"
       ]
+    },
+    {
+      "id": "ability_mystic_psychic_blade",
+      "name": "Психический клинок",
+      "description": "Действием мистик формирует клинок из чистой психической энергии: выбранная цель получает урон базовой атаки плюс 2d6. Два применения до длительного отдыха.",
+      "activation": "action",
+      "uses_per_rest": 2,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "damage_bonus",
+          "value": "2d6"
+        }
+      ],
+      "adaptation": "Псионика мистика (дисциплины и очки psi в источнике) адаптирована как активная способность «база обычной атаки + 2d6» по выбранной цели; расходует действие; 2 применения до отдыха.",
+      "tags": [
+        "homebrew",
+        "mystic",
+        "offense"
+      ]
+    },
+    {
+      "id": "ability_mystic_mind_barrier",
+      "name": "Барьер разума",
+      "description": "Бонусным действием мистик возводит вокруг себя псионический барьер: накладывается состояние «Под защитой» (+2 к защите) на 10 раундов. Два применения до длительного отдыха.",
+      "activation": "bonus_action",
+      "uses_per_rest": 2,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "condition_apply",
+          "value": "condition_shielded"
+        }
+      ],
+      "adaptation": "Псионическая защита мистика адаптирована через состояние condition_shielded (+2 защиты, 10 раундов); бонусное действие; цель — сам герой.",
+      "tags": [
+        "homebrew",
+        "mystic",
+        "defense"
+      ]
+    },
+    {
+      "id": "ability_jaeger_aimed_shot",
+      "name": "Прицельный выстрел",
+      "description": "Действием егерь делает выверенный выстрел или удар: выбранная цель получает урон базовой атаки плюс 2d6. Два применения до длительного отдыха.",
+      "activation": "action",
+      "uses_per_rest": 2,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "damage_bonus",
+          "value": "2d6"
+        }
+      ],
+      "adaptation": "Охотничьи приёмы егеря (концентрация/метки в источнике) адаптированы как активная способность «база обычной атаки + 2d6» по выбранной цели; расходует действие; 2 применения до отдыха.",
+      "tags": [
+        "homebrew",
+        "jaeger",
+        "offense"
+      ]
+    },
+    {
+      "id": "ability_jaeger_beast_companion",
+      "name": "Верный зверь",
+      "description": "Пассивно: спутник-зверь егеря отвлекает и теснит врагов, давая +1 к защите.",
+      "activation": "passive",
+      "uses_per_rest": 0,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "defense_bonus",
+          "amount": 1
+        }
+      ],
+      "adaptation": "Спутник-зверь егеря адаптирован как пассивный бонус защиты +1 (эффект defense_bonus, учитывается в эффективной защите героя); отдельная модель питомца/команд не вводится.",
+      "tags": [
+        "homebrew",
+        "jaeger",
+        "defense"
+      ]
+    },
+    {
+      "id": "ability_runekeeper_rune_of_flame",
+      "name": "Руна пламени",
+      "description": "Действием хранитель рун выжигает рунную вязь на выбранной цели: цель получает урон базовой атаки плюс 2d6. Два применения до длительного отдыха.",
+      "activation": "action",
+      "uses_per_rest": 2,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "damage_bonus",
+          "value": "2d6"
+        }
+      ],
+      "adaptation": "Руны хранителя (диалекты и рунные эффекты в источнике) адаптированы как активная способность «база обычной атаки + 2d6» по выбранной цели; расходует действие; 2 применения до отдыха.",
+      "tags": [
+        "homebrew",
+        "runekeeper",
+        "offense"
+      ]
+    },
+    {
+      "id": "ability_runekeeper_rune_of_warding",
+      "name": "Руна защиты",
+      "description": "Пассивно: защитная руна на плаще хранителя рун даёт +2 к защите.",
+      "activation": "passive",
+      "uses_per_rest": 0,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "defense_bonus",
+          "amount": 2
+        }
+      ],
+      "adaptation": "Защитная руна хранителя адаптирована как пассивный бонус защиты +2 (эффект defense_bonus в эффективной защите героя).",
+      "tags": [
+        "homebrew",
+        "runekeeper",
+        "defense"
+      ]
+    },
+    {
+      "id": "ability_savant_analytic_strike",
+      "name": "Проницательный удар",
+      "description": "Действием савант использует миг уязвимости, подмеченный анализом: выбранная цель получает урон базовой атаки плюс 2d6. Два применения до длительного отдыха.",
+      "activation": "action",
+      "uses_per_rest": 2,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "damage_bonus",
+          "value": "2d6"
+        }
+      ],
+      "adaptation": "Исследования и анализ саванта адаптированы как активная способность «база обычной атаки + 2d6» по выбранной цели; расходует действие; 2 применения до отдыха.",
+      "tags": [
+        "homebrew",
+        "savant",
+        "offense"
+      ]
+    },
+    {
+      "id": "ability_savant_predictive_ward",
+      "name": "Предсказательная защита",
+      "description": "Пассивно: савант просчитывает следующий удар врага и получает +1 к защите.",
+      "activation": "passive",
+      "uses_per_rest": 0,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "defense_bonus",
+          "amount": 1
+        }
+      ],
+      "adaptation": "Черта источника «Предсказательная защита» адаптирована как пассивный бонус защиты +1 (эффект defense_bonus в эффективной защите героя).",
+      "tags": [
+        "homebrew",
+        "savant",
+        "defense"
+      ]
+    },
+    {
+      "id": "ability_alt_barbarian_rage",
+      "name": "Ярость",
+      "description": "Бонусным действием альтернативный варвар впадает в ярость и наносит дополнительную атаку по выбранной цели в этот же ход. Два применения до длительного отдыха.",
+      "activation": "bonus_action",
+      "uses_per_rest": 2,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "action_grant",
+          "value": "extra_action",
+          "amount": 1
+        }
+      ],
+      "adaptation": "Ярость варвара адаптирована как дополнительная атака (как «Рывок действия») с бонусным действием; 2 применения до отдыха; штрафы/сопротивления урону не моделируются.",
+      "tags": [
+        "homebrew",
+        "alternate_barbarian",
+        "tempo"
+      ]
+    },
+    {
+      "id": "ability_alt_barbarian_frenzied_blow",
+      "name": "Яростный замах",
+      "description": "Действием альтернативный варвар обрушивает на выбранную цель удар всей ярости: урон базовой атаки плюс 2d8. Два применения до длительного отдыха.",
+      "activation": "action",
+      "uses_per_rest": 2,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "damage_bonus",
+          "value": "2d8"
+        }
+      ],
+      "adaptation": "Боевая ярость варвара адаптирована как активная способность «база обычной атаки + 2d8» по выбранной цели (усиленный кубик за кость хитов d12); расходует действие; 2 применения до отдыха.",
+      "tags": [
+        "homebrew",
+        "alternate_barbarian",
+        "offense"
+      ]
+    },
+    {
+      "id": "ability_alt_fighter_second_wind",
+      "name": "Второе дыхание",
+      "description": "Бонусным действием альтернативный воин переводит дух и восстанавливает 1d10 здоровья. Два применения до длительного отдыха.",
+      "activation": "bonus_action",
+      "uses_per_rest": 2,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "heal",
+          "value": "1d10"
+        }
+      ],
+      "adaptation": "Одноимённая черта источника адаптирована как лечащая способность (1d10, бонусное действие, 2 применения); прибавка «+ уровень воина» опущена.",
+      "tags": [
+        "homebrew",
+        "alternate_fighter",
+        "healing"
+      ]
+    },
+    {
+      "id": "ability_alt_fighter_power_strike",
+      "name": "Силовой удар",
+      "description": "Действием альтернативный воин вкладывает вес в удар: выбранная цель получает урон базовой атаки плюс 2d6. Два применения до длительного отдыха.",
+      "activation": "action",
+      "uses_per_rest": 2,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "damage_bonus",
+          "value": "2d6"
+        }
+      ],
+      "adaptation": "Боевые приёмы альтернативного воина (приёмы/стили в источнике) адаптированы как активная способность «база обычной атаки + 2d6» по выбранной цели; расходует действие; 2 применения до отдыха.",
+      "tags": [
+        "homebrew",
+        "alternate_fighter",
+        "offense"
+      ]
+    },
+    {
+      "id": "ability_alt_monk_flurry",
+      "name": "Серия ударов",
+      "description": "Бонусным действием альтернативный монах проводит стремительную серию ударов и наносит дополнительную атаку по выбранной цели в этот же ход. Два применения до длительного отдыха.",
+      "activation": "bonus_action",
+      "uses_per_rest": 2,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "action_grant",
+          "value": "extra_action",
+          "amount": 1
+        }
+      ],
+      "adaptation": "Боевые искусства монаха адаптированы как дополнительная атака (как «Рывок действия») с бонусным действием; 2 применения до отдыха; очки Ци не моделируются.",
+      "tags": [
+        "homebrew",
+        "alternate_monk",
+        "tempo"
+      ]
+    },
+    {
+      "id": "ability_alt_monk_breath_ward",
+      "name": "Дыхание защиты",
+      "description": "Пассивно: монах направляет дыхание и внутреннюю энергию в стойку, получая +2 к защите без доспехов.",
+      "activation": "passive",
+      "uses_per_rest": 0,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "defense_bonus",
+          "amount": 2
+        }
+      ],
+      "adaptation": "Черта источника «Защита без доспехов» адаптирована как пассивный бонус защиты +2 (эффект defense_bonus в эффективной защите героя).",
+      "tags": [
+        "homebrew",
+        "alternate_monk",
+        "defense"
+      ]
+    },
+    {
+      "id": "ability_alt_rogue_sneak_strike",
+      "name": "Коварный удар",
+      "description": "Действием альтернативный плут бьёт в уязвимое место: выбранная цель получает урон базовой атаки плюс 2d6. Два применения до длительного отдыха.",
+      "activation": "action",
+      "uses_per_rest": 2,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "damage_bonus",
+          "value": "2d6"
+        }
+      ],
+      "adaptation": "Коварная атака плута адаптирована как активная способность «база обычной атаки + 2d6» по выбранной цели (без условия преимущества/скрытности); расходует действие; 2 применения до отдыха.",
+      "tags": [
+        "homebrew",
+        "alternate_rogue",
+        "offense"
+      ]
+    },
+    {
+      "id": "ability_alt_rogue_evasion",
+      "name": "Ускользание",
+      "description": "Бонусным действием альтернативный плут уходит в тень и готовится к уклонению: накладывается состояние «Под защитой» (+2 к защите) на 10 раундов. Два применения до длительного отдыха.",
+      "activation": "bonus_action",
+      "uses_per_rest": 2,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "condition_apply",
+          "value": "condition_shielded"
+        }
+      ],
+      "adaptation": "Уклонение плута адаптировано через состояние condition_shielded (+2 защиты, 10 раундов); бонусное действие; цель — сам герой.",
+      "tags": [
+        "homebrew",
+        "alternate_rogue",
+        "defense"
+      ]
+    },
+    {
+      "id": "ability_lingering_soul_phantom_call",
+      "name": "Зов фантома",
+      "description": "Действием неупокоенная душа призывает фантом: выбранная цель получает урон базовой атаки плюс 2d6, а сама душа платит 3 HP. Два применения до длительного отдыха.",
+      "activation": "action",
+      "uses_per_rest": 2,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "self_damage",
+          "amount": 3
+        },
+        {
+          "type": "damage_bonus",
+          "value": "2d6"
+        }
+      ],
+      "adaptation": "Зов фантома адаптирован как активная способность «база обычной атаки + 2d6» по выбранной цели с ценой 3 HP (не ниже 1 HP — цена не убивает героя); расходует действие; 2 применения до отдыха.",
+      "tags": [
+        "homebrew",
+        "lingering_soul",
+        "offense"
+      ]
+    },
+    {
+      "id": "ability_lingering_soul_spectral_form",
+      "name": "Призрачная форма",
+      "description": "Бонусным действием неупокоенная душа окутывается призрачной дымкой: накладывается состояние «Под защитой» (+2 к защите) на 10 раундов. Два применения до длительного отдыха.",
+      "activation": "bonus_action",
+      "uses_per_rest": 2,
+      "min_level": 1,
+      "effects": [
+        {
+          "type": "condition_apply",
+          "value": "condition_shielded"
+        }
+      ],
+      "adaptation": "Призрачная форма адаптирована через состояние condition_shielded (+2 защиты, 10 раундов); бонусное действие; цель — сам герой.",
+      "tags": [
+        "homebrew",
+        "lingering_soul",
+        "defense"
+      ]
     }
   ]
 }

@@ -103,11 +103,11 @@ func _test_real_content() -> void:
 		var duplicate_gold: Dictionary = banner.get("duplicate_gold", {})
 		_check(int(duplicate_gold.get("N", -1)) == 10 and int(duplicate_gold.get("R", -1)) == 25 and int(duplicate_gold.get("SR", -1)) == 75 and int(duplicate_gold.get("SSR", -1)) == 250, "real: duplicate gold by rarity")
 		var pool: Array = banner.get("pool", [])
-		_check(pool.size() == 15, "real: fifteen pool entries (9 base + 6 homebrew)")
+		_check(pool.size() == 24, "real: twenty-four pool entries (9 base + 15 homebrew)")
 		var pool_ids := {}
 		for entry in pool:
 			pool_ids[String((entry as Dictionary).get("hero_id", ""))] = true
-		for hero_id in ["g101", "g102", "g103", "g104", "g105", "g106", "g107", "g108", "g109", "g110"]:
+		for hero_id in ["g101", "g102", "g103", "g104", "g105", "g106", "g107", "g108", "g109", "g110", "g111", "g112", "g113", "g114", "g115", "g116", "g117", "g118", "g119"]:
 			_check(pool_ids.has(hero_id), "real: hero %s is in pool" % hero_id)
 		_check(pool_ids.has("h001") and pool_ids.has("h002") and pool_ids.has("h003") and pool_ids.has("h004") and pool_ids.has("h005"), "real: existing heroes are in pool")
 		var civilian: Dictionary = banners[1]
@@ -133,8 +133,8 @@ func _test_real_content() -> void:
 		var professions: Dictionary = content.get("professions", {})
 		_check(professions.size() == 6, "real: professions index loaded")
 	var heroes: Dictionary = content.get("heroes", {})
-	_check(heroes.size() == 15, "real: fifteen hero templates (5 base + 10 gacha)")
-	for hero_id in ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104", "g105", "g106", "g107", "g108", "g109", "g110"]:
+	_check(heroes.size() == 24, "real: 24 hero templates (5 base + 19 gacha)")
+	for hero_id in ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104", "g105", "g106", "g107", "g108", "g109", "g110", "g111", "g112", "g113", "g114", "g115", "g116", "g117", "g118", "g119"]:
 		_check(heroes.has(hero_id), "real: template %s present" % hero_id)
 	if heroes.has("g104"):
 		var ssr: Dictionary = heroes["g104"]
@@ -148,6 +148,10 @@ func _test_real_content() -> void:
 	var homebrew_heroes := {
 		"g105": "class_alchemist", "g106": "class_blood_hunter", "g107": "class_shaman",
 		"g108": "class_warlord", "g109": "class_stargazer", "g110": "class_magus",
+		"g111": "class_mystic", "g112": "class_jaeger", "g113": "class_runekeeper",
+		"g114": "class_savant", "g115": "class_alternate_barbarian",
+		"g116": "class_alternate_fighter", "g117": "class_alternate_monk",
+		"g118": "class_alternate_rogue", "g119": "class_the_lingering_soul",
 	}
 	for hero_id in homebrew_heroes.keys():
 		if heroes.has(hero_id):

@@ -445,7 +445,13 @@ func _test_full_flow() -> void:
 	var solo_id := String(solo_hero.get("id", ""))
 	var solo_fixed_ids := ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"]
 	_check(solo_id.begins_with("hero_") and solo_id.length() == 13 and not solo_fixed_ids.has(solo_id), "flow: new game starter is generated hero (%s)" % solo_id)
-	_check(["Воин", "Лучник", "Маг", "Поддержка", "Страж"].has(String(solo_hero.get("class", ""))), "flow: starter class is one of base classes (%s)" % String(solo_hero.get("class", "")))
+	_check([
+		"Воин", "Лучник", "Маг", "Поддержка", "Страж",
+		"Алхимик", "Кровавый охотник", "Шаман", "Воевода", "Звездочёт", "Магус",
+		"Мистик", "Егерь", "Хранитель рун", "Савант", "Альтернативный Варвар",
+		"Альтернативный Воин", "Альтернативный монах", "Альтернативный Плут",
+		"Неупокоенная душа",
+	].has(String(solo_hero.get("class", ""))), "flow: starter class is one of twenty playable classes (%s)" % String(solo_hero.get("class", "")))
 	_check(String(solo_hero.get("rarity", "")) == "N" or String(solo_hero.get("rarity", "")) == "R", "flow: starter rarity N or R (%s)" % String(solo_hero.get("rarity", "")))
 	_check(solo_hero.has("rpg") and solo_hero.has("life") and solo_hero.has("appearance"), "flow: starter has rpg, life and appearance")
 	_check(int(solo_game.floor_number) == 1 and int(solo_game.gold) == 100, "flow: solo new game starting floor and gold")

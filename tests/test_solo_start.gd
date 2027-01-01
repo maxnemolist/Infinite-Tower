@@ -25,8 +25,21 @@ const UI_SAVE_PATH := "user://solo_start_tests/ui_save.json"
 const UI_COMPACT_PATH := "user://solo_start_tests/ui_compact_save.json"
 const FIXED_IDS := ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"]
 const FIXED_NAMES := ["Рейн", "Лира", "Элвин", "Мира", "Бран", "Тим", "Кай", "Ная", "Вейла"]
-const CLASS_NAMES := ["Воин", "Лучник", "Маг", "Поддержка", "Страж"]
-const CLASS_IDS := ["class_warrior", "class_archer", "class_mage", "class_support", "class_guardian"]
+const CLASS_NAMES := [
+	"Воин", "Лучник", "Маг", "Поддержка", "Страж",
+	"Алхимик", "Кровавый охотник", "Шаман", "Воевода", "Звездочёт", "Магус",
+	"Мистик", "Егерь", "Хранитель рун", "Савант", "Альтернативный Варвар",
+	"Альтернативный Воин", "Альтернативный монах", "Альтернативный Плут",
+	"Неупокоенная душа",
+]
+const CLASS_IDS := [
+	"class_warrior", "class_archer", "class_mage", "class_support", "class_guardian",
+	"class_alchemist", "class_blood_hunter", "class_shaman", "class_warlord",
+	"class_stargazer", "class_magus", "class_mystic", "class_jaeger",
+	"class_runekeeper", "class_savant", "class_alternate_barbarian",
+	"class_alternate_fighter", "class_alternate_monk", "class_alternate_rogue",
+	"class_the_lingering_soul",
+]
 const MAX_ROUNDS := 200
 const START_NEW_GAME_SEED := 424242
 
@@ -145,7 +158,7 @@ func _test_new_game_single_generated_hero() -> void:
 	_check(hero_id.begins_with("hero_") and hero_id.length() == 13, "new game: generated hero id format (%s)" % hero_id)
 	_check(not FIXED_IDS.has(hero_id), "new game: starter id is not from fixed roster")
 	_check(not FIXED_NAMES.has(String(hero.get("name", ""))), "new game: starter name is not from fixed roster (%s)" % String(hero.get("name", "")))
-	_check(CLASS_NAMES.has(String(hero.get("class", ""))), "new game: starter has one of five base classes")
+	_check(CLASS_NAMES.has(String(hero.get("class", ""))), "new game: starter has one of twenty playable classes")
 	_check(int(hero.get("level", 0)) == 1 and int(hero.get("xp", -1)) == 0, "new game: level 1 and zero xp")
 	_check(int(hero.get("hp", 0)) == int(hero.get("max_hp", -1)) and int(hero.get("max_hp", 0)) >= 1, "new game: full hp")
 	_check(String(hero.get("rarity", "")) == "N" or String(hero.get("rarity", "")) == "R", "new game: rarity N or R")
@@ -377,7 +390,7 @@ func _test_solo_floors_single_hero_battle() -> void:
 	small_party.setup(party4, 6, _rules, _catalogs)
 	_check(small_party.enemies.size() == 4, "party of 4 floor 6: scaled enemy count 4 (got %d)" % small_party.enemies.size())
 
-# --- 4. Прохождение сольных этажей 1..5 и рост героя для всех 5 классов ---
+# --- 4. Прохождение сольных этажей 1..5 и рост героя для всех 20 классов ---
 
 func _class_seed(class_id: String, start_seed: int) -> int:
 	for seed_value in range(start_seed, start_seed + 5000):

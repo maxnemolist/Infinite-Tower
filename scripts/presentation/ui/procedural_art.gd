@@ -106,6 +106,15 @@ const HERO_SPECS: Array[Dictionary] = [
 	{"id": "g108", "class": "Воевода", "rarity": "R"},
 	{"id": "g109", "class": "Звездочёт", "rarity": "SR"},
 	{"id": "g110", "class": "Магус", "rarity": "SSR"},
+	{"id": "g111", "class": "Мистик", "rarity": "SR"},
+	{"id": "g112", "class": "Егерь", "rarity": "R"},
+	{"id": "g113", "class": "Хранитель рун", "rarity": "SR"},
+	{"id": "g114", "class": "Савант", "rarity": "N"},
+	{"id": "g115", "class": "Альтернативный Варвар", "rarity": "R"},
+	{"id": "g116", "class": "Альтернативный Воин", "rarity": "N"},
+	{"id": "g117", "class": "Альтернативный монах", "rarity": "R"},
+	{"id": "g118", "class": "Альтернативный Плут", "rarity": "R"},
+	{"id": "g119", "class": "Неупокоенная душа", "rarity": "SSR"},
 ]
 
 # Враги из `data/battle_rules.json` (`enemy_names`).
@@ -609,6 +618,24 @@ static func _hero_kind(hero_class: String) -> String:
 			return "stargazer"
 		"Магус":
 			return "magus"
+		"Мистик":
+			return "mystic"
+		"Егерь":
+			return "jaeger"
+		"Хранитель рун":
+			return "runekeeper"
+		"Савант":
+			return "savant"
+		"Альтернативный Варвар":
+			return "alt_barbarian"
+		"Альтернативный Воин":
+			return "alt_fighter"
+		"Альтернативный монах":
+			return "alt_monk"
+		"Альтернативный Плут":
+			return "alt_rogue"
+		"Неупокоенная душа":
+			return "lingering_soul"
 	return "warden"
 
 static func _hero_style(hero_id: String, hero_class: String, rarity: String) -> Dictionary:
@@ -729,6 +756,96 @@ static func _hero_style(hero_id: String, hero_class: String, rarity: String) -> 
 			metal_dark = Color("777083")
 			hair = Color("2e2730")
 			emblem = "rune"
+		"mystic":
+			primary = Color("4b3f9e")
+			primary_dark = Color("241c54")
+			accent = Color("a9f0ff")
+			skin = Color("e6c8ae")
+			skin_dark = Color("b99478")
+			metal = Color("cfd3ea")
+			metal_dark = Color("6a6e93")
+			hair = Color("d8d4f5")
+			emblem = "psi"
+		"jaeger":
+			primary = Color("5a4632")
+			primary_dark = Color("2c2118")
+			accent = Color("c8e07a")
+			skin = Color("d9b08a")
+			skin_dark = Color("a97f5e")
+			metal = Color("a8a08a")
+			metal_dark = Color("5e5a4a")
+			hair = Color("2a241c")
+			emblem = "paw"
+		"runekeeper":
+			primary = Color("3d5f78")
+			primary_dark = Color("1d3040")
+			accent = Color("7fe0ff")
+			skin = Color("e3b58a")
+			skin_dark = Color("b98863")
+			metal = Color("c9d4e2")
+			metal_dark = Color("697b8f")
+			hair = Color("6b5a44")
+			emblem = "runehammer"
+		"savant":
+			primary = Color("3f6f6a")
+			primary_dark = Color("1d3a38")
+			accent = Color("ffe08a")
+			skin = Color("e7c6a8")
+			skin_dark = Color("b99374")
+			metal = Color("d8d0b8")
+			metal_dark = Color("7a7460")
+			hair = Color("4a3b2a")
+			emblem = "scroll"
+		"alt_barbarian":
+			primary = Color("9a3b2f")
+			primary_dark = Color("4d1c18")
+			accent = Color("ffb35c")
+			skin = Color("d7a37b")
+			skin_dark = Color("a67752")
+			metal = Color("b8b0a4")
+			metal_dark = Color("61594f")
+			hair = Color("3a2418")
+			emblem = "fury"
+		"alt_fighter":
+			primary = Color("4f6a8a")
+			primary_dark = Color("25364a")
+			accent = Color("e8d27a")
+			skin = Color("e3b58a")
+			skin_dark = Color("b98863")
+			metal = Color("ccd6e2")
+			metal_dark = Color("6d7c8c")
+			hair = Color("3f3126")
+			emblem = "stance"
+		"alt_monk":
+			primary = Color("a86a2c")
+			primary_dark = Color("573516")
+			accent = Color("ffe7a8")
+			skin = Color("d9b082")
+			skin_dark = Color("a88057")
+			metal = Color("d9c9a8")
+			metal_dark = Color("7d6c50")
+			hair = Color("2a1f18")
+			emblem = "fist"
+		"alt_rogue":
+			primary = Color("4a3558")
+			primary_dark = Color("241a2c")
+			accent = Color("d7a6ff")
+			skin = Color("e0bda0")
+			skin_dark = Color("b08c70")
+			metal = Color("bfc6d4")
+			metal_dark = Color("5e6472")
+			hair = Color("1e1a24")
+			emblem = "dagger"
+		"lingering_soul":
+			primary = Color("3f7d84")
+			primary_dark = Color("1b3c42")
+			accent = Color("b6f7ff")
+			skin = Color("cfe6e4")
+			skin_dark = Color("9fbdbc")
+			metal = Color("d5ecee")
+			metal_dark = Color("5f8287")
+			hair = Color("bfe9ee")
+			emblem = "soul"
 		_:
 			pass
 	primary = _shift_hue(primary, hue_delta)
@@ -781,6 +898,24 @@ static func hero_portrait(hero_id: String, hero_class: String = "", rarity: Stri
 			_draw_hero_stargazer(c, style, h)
 		"magus":
 			_draw_hero_magus(c, style, h)
+		"mystic":
+			_draw_hero_mystic(c, style, h)
+		"jaeger":
+			_draw_hero_jaeger(c, style, h)
+		"runekeeper":
+			_draw_hero_runekeeper(c, style, h)
+		"savant":
+			_draw_hero_savant(c, style, h)
+		"alt_barbarian":
+			_draw_hero_alt_barbarian(c, style, h)
+		"alt_fighter":
+			_draw_hero_alt_fighter(c, style, h)
+		"alt_monk":
+			_draw_hero_alt_monk(c, style, h)
+		"alt_rogue":
+			_draw_hero_alt_rogue(c, style, h)
+		"lingering_soul":
+			_draw_hero_lingering_soul(c, style, h)
 		_:
 			_draw_hero_warden(c, style, h)
 	_draw_portrait_frame(c, style["rarity_color"] as Color, h)
@@ -863,6 +998,44 @@ static func _draw_chest_emblem(c: Canvas, style: Dictionary, color: Color) -> vo
 			c.line(Vector2(42, 82), Vector2(54, 82), 2.0, color)
 			c.line(Vector2(43, 88), Vector2(53, 88), 1.8, color)
 			c.circle(48, 82, 1.6, style["primary_dark"] as Color)
+		"psi":
+			c.ring(48, 85, 6.6, 6.6, 1.6, color)
+			c.ring(48, 85, 3.8, 3.8, 1.4, color)
+			c.circle(48, 85, 1.5, color)
+		"paw":
+			c.ellipse(48, 88, 4.6, 3.8, color)
+			for i in range(3):
+				c.circle(42.5 + i * 5.5, 81.5 - absf(i - 1) * 1.2, 1.8, color)
+		"runehammer":
+			c.line(Vector2(48, 78), Vector2(48, 93), 2.4, color)
+			c.polygon([Vector2(40, 77), Vector2(56, 77), Vector2(54, 85), Vector2(42, 85)], color)
+			c.circle(48, 81, 1.4, style["primary_dark"] as Color)
+		"scroll":
+			c.rect(40, 79, 16, 12, color)
+			c.rect(38, 78, 4, 14, style["primary_dark"] as Color)
+			c.rect(54, 78, 4, 14, style["primary_dark"] as Color)
+			c.line(Vector2(43, 83), Vector2(53, 83), 1.4, style["primary_dark"] as Color)
+			c.line(Vector2(43, 87), Vector2(50, 87), 1.4, style["primary_dark"] as Color)
+		"fury":
+			c.polygon([Vector2(43, 79), Vector2(48, 92), Vector2(53, 79), Vector2(48, 84)], color)
+			c.line(Vector2(40, 86), Vector2(43, 80), 1.6, color)
+			c.line(Vector2(56, 86), Vector2(53, 80), 1.6, color)
+		"stance":
+			c.polygon([Vector2(41, 79), Vector2(55, 79), Vector2(55, 87), Vector2(48, 93), Vector2(41, 87)], color)
+			c.line(Vector2(48, 79), Vector2(48, 92), 1.6, style["primary_dark"] as Color)
+		"fist":
+			c.ellipse(48, 86, 6.2, 5.4, color)
+			c.rect(41.5, 77, 13, 4.4, color)
+			c.line(Vector2(45, 83), Vector2(45, 90), 1.2, style["primary_dark"] as Color)
+			c.line(Vector2(51, 83), Vector2(51, 90), 1.2, style["primary_dark"] as Color)
+		"dagger":
+			c.polygon([Vector2(48, 77), Vector2(52, 85), Vector2(48, 93), Vector2(44, 85)], color)
+			c.line(Vector2(42, 85), Vector2(54, 85), 2.0, color)
+		"soul":
+			c.ellipse(48, 85, 5.6, 7.2, color)
+			c.ellipse(48, 91, 3.0, 4.2, _with_alpha(color, 0.6))
+			c.circle(46, 83, 1.2, style["primary_dark"] as Color)
+			c.circle(50, 83, 1.2, style["primary_dark"] as Color)
 		_:
 			c.polygon([Vector2(48, 78), Vector2(55, 85), Vector2(48, 92), Vector2(41, 85)], color)
 
@@ -1279,6 +1452,314 @@ static func _draw_hero_magus(c: Canvas, style: Dictionary, h: int) -> void:
 	if _unit(h, 5) > 0.5:
 		c.circle(86, 42, 2.4, accent)
 		c.ring(86, 42, 5.0, 5.0, 1.0, _with_alpha(accent, 0.6))
+
+# --- Homebrew-классы (этап 40): портреты 9 оставшихся классов ---------------
+# Оригинальные силуэты: мистик (пси-аура/посох), егерь (капюшон/арбалет/зверь),
+# хранитель рун (рунный молот/плащ), савант (свиток/книга), альт. варвар
+# (секира/ярость), альт. воин (меч-и-щит/стойка), альт. монах (посох/бинты),
+# альт. плут (кинжалы/плащ), неупокоенная душа (призрачная дымка).
+
+static func _draw_hero_mystic(c: Canvas, style: Dictionary, h: int) -> void:
+	var primary: Color = style["primary"]
+	var primary_dark: Color = style["primary_dark"]
+	var accent: Color = style["accent"]
+	var metal_dark: Color = style["metal_dark"]
+	var skin_dark: Color = style["skin_dark"]
+	# Пси-аура за спиной.
+	c.radial_glow(48, 52, 44, _with_alpha(accent, 0.22))
+	c.ring(48, 54, 38 + _unit(h, 3) * 4.0, 38 + _unit(h, 3) * 4.0, 1.4, _with_alpha(accent, 0.45))
+	c.ellipse(48, 98, 43, 26, primary_dark)
+	c.polygon([Vector2(27, 92), Vector2(48, 70), Vector2(69, 92)], primary)
+	c.ellipse(48, 48, 22, 22, primary)
+	c.rect(41, 60, 14, 15, skin_dark)
+	_draw_head(c, style, 46.0)
+	c.ellipse(48, 35, 19, 11, style["hair"] as Color)
+	c.polygon([Vector2(48, 6), Vector2(29, 38), Vector2(67, 38)], primary_dark)
+	c.ring(48, 28, 12, 4.2, 1.6, accent)
+	c.circle(48, 25, 2.6, accent)
+	_draw_eyes(c, accent, 47.0, 6.5)
+	_draw_chest_emblem(c, style, accent)
+	# Посох с кристаллом и пси-кольцами.
+	c.line(Vector2(79, 93), Vector2(74, 42), 3.0, metal_dark)
+	c.radial_glow(74, 36, 15, _with_alpha(accent, 0.45))
+	c.ring(74, 36, 8.4, 8.4, 1.4, _with_alpha(accent, 0.8))
+	c.polygon([Vector2(74, 28), Vector2(80, 36), Vector2(74, 44), Vector2(68, 36)], accent)
+	c.circle(74, 36, 1.8, Color.WHITE)
+	if _unit(h, 5) > 0.5:
+		c.ring(18, 26, 6.0, 6.0, 1.2, _with_alpha(accent, 0.7))
+	else:
+		c.circle(18, 32, 2.0, accent)
+
+static func _draw_hero_jaeger(c: Canvas, style: Dictionary, h: int) -> void:
+	var primary: Color = style["primary"]
+	var primary_dark: Color = style["primary_dark"]
+	var accent: Color = style["accent"]
+	var metal: Color = style["metal"]
+	var metal_dark: Color = style["metal_dark"]
+	var skin_dark: Color = style["skin_dark"]
+	c.ellipse(48, 98, 43, 26, primary_dark)
+	c.polygon([Vector2(28, 92), Vector2(48, 70), Vector2(68, 92)], primary)
+	# Большой капюшон охотника.
+	c.ellipse(48, 48, 25, 26, primary_dark)
+	c.ellipse(48, 48, 20, 21, primary)
+	c.rect(41, 60, 14, 15, skin_dark)
+	_draw_head(c, style, 46.0)
+	c.ellipse(48, 34, 19, 12, style["hair"] as Color)
+	c.polygon([Vector2(48, 8), Vector2(30, 40), Vector2(66, 40)], primary_dark)
+	c.ellipse(48, 38, 25, 5.5, _with_alpha(primary, 0.9))
+	c.line(Vector2(60, 12), Vector2(76, 4), 2.0, accent)
+	_draw_eyes(c, accent, 47.0, 6.5)
+	_draw_chest_emblem(c, style, accent)
+	# Арбалет в руках.
+	c.rect(66, 68, 5, 24, metal_dark)
+	c.crescent(72, 70, 14, 62, 70, 13, metal)
+	c.line(Vector2(68, 66), Vector2(82, 66), 2.0, metal)
+	c.line(Vector2(69, 64), Vector2(80, 64), 2.0, accent)
+	# Маленький зверь-спутник у ног.
+	c.ellipse(22, 90, 7.4, 5.6, metal_dark)
+	c.ellipse(18.5, 85.5, 4.2, 3.8, metal_dark)
+	c.polygon([Vector2(15, 83), Vector2(14, 77), Vector2(19, 82)], primary_dark)
+	c.polygon([Vector2(21, 83), Vector2(23, 77), Vector2(24, 83)], primary_dark)
+	c.circle(17.2, 86, 0.9, accent)
+	if _unit(h, 5) > 0.5:
+		c.circle(22, 88, 1.4, accent)
+
+static func _draw_hero_runekeeper(c: Canvas, style: Dictionary, h: int) -> void:
+	var primary: Color = style["primary"]
+	var primary_dark: Color = style["primary_dark"]
+	var accent: Color = style["accent"]
+	var metal: Color = style["metal"]
+	var metal_dark: Color = style["metal_dark"]
+	var skin_dark: Color = style["skin_dark"]
+	c.ellipse(48, 98, 44, 26, primary_dark)
+	# Плащ с рунной каймой.
+	c.polygon([Vector2(26, 92), Vector2(48, 70), Vector2(70, 92)], primary)
+	c.polygon([Vector2(30, 84), Vector2(26, 96), Vector2(40, 96)], primary_dark)
+	c.polygon([Vector2(66, 84), Vector2(70, 96), Vector2(56, 96)], primary_dark)
+	for i in range(4):
+		c.line(Vector2(34 + i * 9, 79), Vector2(34 + i * 9, 86), 1.4, _with_alpha(accent, 0.8))
+		c.line(Vector2(34 + i * 9, 82.5), Vector2(37 + i * 9, 82.5), 1.2, _with_alpha(accent, 0.7))
+	c.rect(41, 60, 14, 15, skin_dark)
+	_draw_head(c, style, 46.0)
+	c.ellipse(48, 34, 19, 11, style["hair"] as Color)
+	c.ring(48, 28, 14, 4.4, 1.8, metal)
+	c.polygon([Vector2(48, 22), Vector2(51, 28), Vector2(48, 34), Vector2(45, 28)], accent)
+	_draw_eyes(c, accent, 47.0, 6.5)
+	_draw_chest_emblem(c, style, accent)
+	# Рунный молот.
+	c.line(Vector2(79, 94), Vector2(74, 48), 3.2, metal_dark)
+	c.radial_glow(73, 40, 14, _with_alpha(accent, 0.38))
+	c.polygon([Vector2(62, 32), Vector2(84, 36), Vector2(82, 48), Vector2(60, 44)], metal)
+	c.polygon([Vector2(65, 35), Vector2(81, 38), Vector2(80, 44), Vector2(64, 41)], _with_alpha(accent, 0.55))
+	c.line(Vector2(69, 37), Vector2(73, 42), 1.4, accent)
+	c.line(Vector2(73, 37), Vector2(69, 42), 1.4, accent)
+	if _unit(h, 5) > 0.5:
+		c.circle(78, 58, 1.8, accent)
+
+static func _draw_hero_savant(c: Canvas, style: Dictionary, h: int) -> void:
+	var primary: Color = style["primary"]
+	var primary_dark: Color = style["primary_dark"]
+	var accent: Color = style["accent"]
+	var metal: Color = style["metal"]
+	var metal_dark: Color = style["metal_dark"]
+	var skin_dark: Color = style["skin_dark"]
+	c.ellipse(48, 98, 42, 26, primary_dark)
+	c.polygon([Vector2(28, 92), Vector2(48, 72), Vector2(68, 92)], primary)
+	c.rect(36, 78, 24, 4, _with_alpha(accent, 0.8))
+	c.rect(41, 60, 14, 15, skin_dark)
+	_draw_head(c, style, 46.0)
+	c.ellipse(48, 34, 19, 11, style["hair"] as Color)
+	# Круглые очки и академическая шапочка.
+	c.ring(39, 48, 5.6, 4.4, 1.6, metal_dark)
+	c.ring(57, 48, 5.6, 4.4, 1.6, metal_dark)
+	c.line(Vector2(44, 48), Vector2(52, 48), 1.4, metal_dark)
+	c.polygon([Vector2(30, 30), Vector2(48, 20), Vector2(66, 30), Vector2(48, 36)], primary_dark)
+	c.line(Vector2(48, 20), Vector2(70, 14), 1.6, accent)
+	c.circle(70, 14, 2.2, accent)
+	_draw_eyes(c, accent, 48.0, 6.5)
+	_draw_chest_emblem(c, style, accent)
+	# Раскрытая книга/свиток со свечением.
+	c.radial_glow(78, 74, 15, _with_alpha(accent, 0.32))
+	c.polygon([Vector2(64, 68), Vector2(77, 72), Vector2(77, 92), Vector2(64, 88)], metal)
+	c.polygon([Vector2(78, 72), Vector2(92, 68), Vector2(92, 88), Vector2(78, 92)], metal)
+	c.line(Vector2(78, 73), Vector2(78, 91), 1.8, metal_dark)
+	for i in range(3):
+		c.line(Vector2(67, 74 + i * 5), Vector2(75, 76 + i * 5), 1.2, metal_dark)
+		c.line(Vector2(81, 76 + i * 5), Vector2(89, 74 + i * 5), 1.2, metal_dark)
+	if _unit(h, 5) > 0.5:
+		c.circle(78, 62, 1.8, accent)
+
+static func _draw_hero_alt_barbarian(c: Canvas, style: Dictionary, h: int) -> void:
+	var primary: Color = style["primary"]
+	var primary_dark: Color = style["primary_dark"]
+	var accent: Color = style["accent"]
+	var metal: Color = style["metal"]
+	var metal_dark: Color = style["metal_dark"]
+	var skin: Color = style["skin"]
+	var skin_dark: Color = style["skin_dark"]
+	c.ellipse(48, 98, 44, 26, primary_dark)
+	# Крепкие плечи и ремни.
+	c.ellipse(48, 84, 24, 22, skin)
+	c.ellipse(48, 86, 18, 16, _with_alpha(skin_dark, 0.35))
+	c.line(Vector2(32, 74), Vector2(62, 92), 3.0, primary_dark)
+	c.line(Vector2(64, 74), Vector2(34, 92), 3.0, primary_dark)
+	c.ellipse(21, 80, 11, 10, skin_dark)
+	c.ellipse(75, 80, 11, 10, skin_dark)
+	c.rect(41, 60, 14, 14, skin_dark)
+	_draw_head(c, style, 46.0)
+	c.ellipse(48, 32, 19, 11, style["hair"] as Color)
+	c.polygon([Vector2(42, 26), Vector2(48, 6), Vector2(54, 26)], style["hair"] as Color)
+	c.line(Vector2(36, 48), Vector2(44, 50), 1.6, accent)
+	c.line(Vector2(60, 48), Vector2(52, 50), 1.6, accent)
+	_draw_eyes(c, accent, 47.0, 6.5)
+	_draw_chest_emblem(c, style, accent)
+	# Двуручная секира с яростью-пламенем.
+	c.radial_glow(76, 58, 16, _with_alpha(accent, 0.32))
+	c.line(Vector2(72, 95), Vector2(80, 28), 3.6, metal_dark)
+	c.polygon([Vector2(80, 30), Vector2(94, 44), Vector2(84, 56), Vector2(78, 48), Vector2(84, 42)], metal)
+	c.polygon([Vector2(80, 30), Vector2(64, 38), Vector2(72, 50), Vector2(78, 44), Vector2(72, 40)], metal)
+	c.circle(80, 28, 2.4, accent)
+	if _unit(h, 5) > 0.5:
+		c.ellipse(30, 56, 2.4, 4.6, accent)
+
+static func _draw_hero_alt_fighter(c: Canvas, style: Dictionary, h: int) -> void:
+	var primary: Color = style["primary"]
+	var primary_dark: Color = style["primary_dark"]
+	var accent: Color = style["accent"]
+	var metal: Color = style["metal"]
+	var metal_dark: Color = style["metal_dark"]
+	var skin_dark: Color = style["skin_dark"]
+	c.ellipse(48, 98, 43, 26, primary_dark)
+	# Наплечники и кираса.
+	c.ellipse(20, 79, 12, 11, metal_dark)
+	c.ellipse(76, 79, 12, 11, metal_dark)
+	c.ellipse(20, 78, 10, 9, metal)
+	c.ellipse(76, 78, 10, 9, metal)
+	c.polygon([Vector2(30, 92), Vector2(48, 72), Vector2(66, 92)], primary)
+	c.rect(34, 84, 28, 3.6, _with_alpha(metal, 0.85))
+	c.rect(41, 60, 14, 15, skin_dark)
+	_draw_head(c, style, 46.0)
+	# Открытый шлем со стойкой-гребнем.
+	c.ellipse(48, 36, 19, 15, metal)
+	c.ellipse(48, 41, 14, 9, skin_dark)
+	c.rect(29, 34, 38, 5, metal_dark)
+	c.polygon([Vector2(44, 28), Vector2(48, 8), Vector2(52, 28)], accent)
+	_draw_eyes(c, accent, 47.0, 6.5)
+	_draw_chest_emblem(c, style, accent)
+	# Меч и щит.
+	c.radial_glow(78, 62, 14, _with_alpha(accent, 0.25))
+	c.line(Vector2(70, 90), Vector2(86, 38), 4.2, metal)
+	c.line(Vector2(69, 88), Vector2(85, 40), 1.4, _with_alpha(Color.WHITE, 0.6))
+	c.line(Vector2(64, 86), Vector2(78, 92), 3.2, accent)
+	c.line(Vector2(70, 90), Vector2(66, 98), 3.0, metal_dark)
+	c.polygon([Vector2(18, 74), Vector2(34, 72), Vector2(36, 88), Vector2(26, 98), Vector2(16, 88)], metal_dark)
+	c.polygon([Vector2(20, 76), Vector2(32, 75), Vector2(33, 87), Vector2(26, 94), Vector2(18, 87)], metal)
+	c.polygon([Vector2(26, 79), Vector2(31, 86), Vector2(26, 92), Vector2(21, 86)], accent)
+	if _unit(h, 5) > 0.5:
+		c.circle(48, 34, 1.8, accent)
+
+static func _draw_hero_alt_monk(c: Canvas, style: Dictionary, h: int) -> void:
+	var primary: Color = style["primary"]
+	var primary_dark: Color = style["primary_dark"]
+	var accent: Color = style["accent"]
+	var metal: Color = style["metal"]
+	var metal_dark: Color = style["metal_dark"]
+	var skin: Color = style["skin"]
+	var skin_dark: Color = style["skin_dark"]
+	c.ellipse(48, 98, 42, 26, primary_dark)
+	# Свободная туника и пояс-кушак.
+	c.polygon([Vector2(28, 92), Vector2(42, 70), Vector2(54, 70), Vector2(68, 92)], primary)
+	c.polygon([Vector2(40, 80), Vector2(56, 80), Vector2(58, 94), Vector2(38, 94)], skin)
+	c.rect(32, 84, 32, 4.4, primary_dark)
+	c.line(Vector2(32, 86), Vector2(24, 98), 2.2, accent)
+	c.ellipse(22, 80, 9, 10, skin_dark)
+	c.ellipse(74, 80, 9, 10, skin_dark)
+	c.rect(41, 58, 14, 15, skin_dark)
+	_draw_head(c, style, 45.0)
+	# Бритая голова и повязка на лбу.
+	c.ellipse(48, 33, 18, 11, skin_dark)
+	c.rect(30, 33, 36, 4.4, primary)
+	c.line(Vector2(30, 39), Vector2(22, 52), 2.0, primary)
+	_draw_eyes(c, accent, 47.0, 6.5)
+	_draw_chest_emblem(c, style, accent)
+	# Посох и обмотанные бинтами кулаки.
+	c.line(Vector2(78, 94), Vector2(72, 26), 3.2, metal_dark)
+	c.ring(72, 22, 7.0, 7.0, 1.6, metal)
+	c.circle(72, 22, 2.4, accent)
+	c.rect(58, 84, 12, 5, _with_alpha(metal, 0.9))
+	c.rect(56, 90, 13, 5, _with_alpha(metal, 0.75))
+	c.rect(18, 84, 12, 5, _with_alpha(metal, 0.9))
+	if _unit(h, 5) > 0.5:
+		c.circle(24, 68, 1.8, accent)
+
+static func _draw_hero_alt_rogue(c: Canvas, style: Dictionary, h: int) -> void:
+	var primary: Color = style["primary"]
+	var primary_dark: Color = style["primary_dark"]
+	var accent: Color = style["accent"]
+	var metal: Color = style["metal"]
+	var metal_dark: Color = style["metal_dark"]
+	var skin_dark: Color = style["skin_dark"]
+	# Развевающийся плащ.
+	c.ellipse(48, 98, 45, 26, primary_dark)
+	c.polygon([Vector2(24, 96), Vector2(30, 62), Vector2(48, 74), Vector2(66, 62), Vector2(72, 96)], primary_dark)
+	c.polygon([Vector2(30, 92), Vector2(48, 72), Vector2(66, 92)], primary)
+	c.polygon([Vector2(26, 96), Vector2(14, 78), Vector2(32, 82)], primary)
+	c.rect(41, 60, 14, 15, skin_dark)
+	_draw_head(c, style, 46.0)
+	# Капюшон и маска.
+	c.ellipse(48, 42, 24, 24, primary_dark)
+	c.ellipse(48, 46, 19, 19, primary)
+	c.ellipse(48, 50, 16, 12, _with_alpha(primary_dark, 0.85))
+	_draw_eyes(c, accent, 46.0, 6.5)
+	c.polygon([Vector2(48, 8), Vector2(32, 34), Vector2(64, 34)], primary_dark)
+	_draw_chest_emblem(c, style, accent)
+	# Два кинжала.
+	c.radial_glow(76, 74, 12, _with_alpha(accent, 0.3))
+	c.line(Vector2(78, 94), Vector2(86, 56), 3.2, metal)
+	c.line(Vector2(78, 92), Vector2(85, 58), 1.2, _with_alpha(accent, 0.8))
+	c.line(Vector2(72, 88), Vector2(84, 92), 2.6, accent)
+	c.line(Vector2(78, 94), Vector2(74, 100), 2.6, metal_dark)
+	c.line(Vector2(22, 94), Vector2(12, 60), 2.8, metal)
+	c.line(Vector2(21, 92), Vector2(13, 62), 1.1, _with_alpha(accent, 0.7))
+	c.line(Vector2(18, 89), Vector2(8, 93), 2.2, accent)
+	if _unit(h, 5) > 0.5:
+		c.circle(78, 98, 1.6, accent)
+
+static func _draw_hero_lingering_soul(c: Canvas, style: Dictionary, h: int) -> void:
+	var primary: Color = style["primary"]
+	var primary_dark: Color = style["primary_dark"]
+	var accent: Color = style["accent"]
+	var metal: Color = style["metal"]
+	var skin: Color = style["skin"]
+	var skin_dark: Color = style["skin_dark"]
+	# Призрачная дымка вместо ног.
+	c.radial_glow(48, 60, 44, _with_alpha(accent, 0.24))
+	for i in range(3):
+		var wy := 94.0 + i * 5.0
+		var wx := 34.0 + i * 6.0
+		c.ellipse(wx, wy, 12 - i * 2.0, 5.4, _with_alpha(primary_dark, 0.7 - i * 0.16))
+		c.ellipse(96 - wx, wy, 12 - i * 2.0, 5.4, _with_alpha(primary_dark, 0.7 - i * 0.16))
+	c.polygon([Vector2(30, 92), Vector2(36, 68), Vector2(60, 68), Vector2(66, 92), Vector2(58, 84), Vector2(52, 96), Vector2(44, 84), Vector2(38, 96)], _with_alpha(primary, 0.85))
+	# Полупрозрачный торс и капюшон.
+	c.ellipse(48, 72, 18, 20, _with_alpha(primary, 0.85))
+	c.polygon([Vector2(26, 62), Vector2(38, 46), Vector2(58, 46), Vector2(70, 62), Vector2(62, 72), Vector2(34, 72)], _with_alpha(primary_dark, 0.88))
+	c.ellipse(48, 44, 20, 21, _with_alpha(skin, 0.9))
+	c.ellipse(48, 48, 16, 16, _with_alpha(skin_dark, 0.45))
+	c.ellipse(48, 34, 22, 14, _with_alpha(primary_dark, 0.85))
+	c.ellipse(48, 34, 24, 5.0, _with_alpha(accent, 0.6))
+	# Светящиеся глаза и призрачный шлейф.
+	c.circle(42, 46, 2.6, accent)
+	c.circle(54, 46, 2.6, accent)
+	c.circle(42, 46, 1.1, Color.WHITE)
+	c.circle(54, 46, 1.1, Color.WHITE)
+	_draw_chest_emblem(c, style, accent)
+	c.ellipse(76, 86, 5.0, 9.0, _with_alpha(accent, 0.55))
+	c.ellipse(20, 84, 4.0, 8.0, _with_alpha(accent, 0.45))
+	if _unit(h, 5) > 0.5:
+		c.ring(78, 40, 7.0, 7.0, 1.2, _with_alpha(accent, 0.65))
+		c.ellipse(78, 40, 4.0, 5.6, _with_alpha(accent, 0.7))
+	else:
+		c.circle(20, 38, 1.8, accent)
 
 static func _draw_portrait_frame(c: Canvas, rarity_color: Color, _h: int) -> void:
 	var thickness := 2.6
@@ -1914,7 +2395,7 @@ static func _draw_battle_cape(c: Canvas, style: Dictionary, kind: String, h: int
 	var primary_dark: Color = style["primary_dark"]
 	var accent: Color = style["accent"]
 	var cape_len := 114.0
-	if kind in ["mage", "support", "alchemist", "shaman", "stargazer", "magus"]:
+	if kind in ["mage", "support", "alchemist", "shaman", "stargazer", "magus", "mystic", "runekeeper", "savant", "lingering_soul", "alt_rogue", "jaeger"]:
 		cape_len = 118.0
 	var spread := 18.0 if _unit(h, 5) > 0.5 else 14.0
 	c.polygon([
@@ -1927,13 +2408,32 @@ static func _draw_battle_legs(c: Canvas, style: Dictionary, kind: String) -> voi
 	var primary: Color = style["primary"]
 	var primary_dark: Color = style["primary_dark"]
 	var metal_dark: Color = style["metal_dark"]
-	if kind in ["mage", "support", "alchemist", "shaman", "stargazer", "magus"]:
-		var robe: Color = primary if kind in ["support", "shaman", "alchemist"] else primary_dark
+	if kind == "lingering_soul":
+		# Призрачный шлейф вместо ног.
+		var ghost := _with_alpha(primary, 0.72)
+		var accent_ghost: Color = style["accent"]
+		c.polygon([Vector2(34, 90), Vector2(62, 90), Vector2(64, 112), Vector2(56, 122), Vector2(50, 114), Vector2(42, 123), Vector2(34, 114), Vector2(28, 120)], ghost)
+		c.ellipse(34, 118, 8, 3.4, _with_alpha(accent_ghost, 0.35))
+		c.ellipse(48, 114, 10, 4.0, _with_alpha(primary_dark, 0.45))
+		c.ellipse(62, 118, 8, 3.4, _with_alpha(accent_ghost, 0.35))
+		return
+	if kind in ["mage", "support", "alchemist", "shaman", "stargazer", "magus", "mystic", "runekeeper", "savant", "alt_monk"]:
+		var robe: Color = primary if kind in ["support", "shaman", "alchemist", "mystic", "savant", "alt_monk"] else primary_dark
 		c.polygon([Vector2(34, 90), Vector2(62, 90), Vector2(70, 116), Vector2(26, 116)], robe)
 		if kind == "support" or kind == "shaman":
 			c.polygon([Vector2(42, 90), Vector2(54, 90), Vector2(58, 114), Vector2(38, 114)], style["metal"] as Color)
 		elif kind == "alchemist":
 			c.rect(39, 92, 18, 22, _with_alpha(style["metal"] as Color, 0.85))
+		elif kind == "runekeeper":
+			c.rect(39, 92, 18, 22, _with_alpha(style["metal"] as Color, 0.8))
+			for i in range(3):
+				c.line(Vector2(42 + i * 6, 96), Vector2(42 + i * 6, 106), 1.4, style["accent"] as Color)
+		elif kind == "savant":
+			c.rect(40, 94, 16, 20, _with_alpha(style["accent"] as Color, 0.28))
+			c.line(Vector2(43, 99), Vector2(53, 99), 1.4, style["metal"] as Color)
+		elif kind == "alt_monk":
+			c.rect(40, 96, 16, 18, _with_alpha(style["metal"] as Color, 0.85))
+			c.line(Vector2(40, 104), Vector2(56, 104), 1.4, style["primary_dark"] as Color)
 		c.rect(27, 111, 42, 3.4, _with_alpha(style["accent"] as Color, 0.8))
 		c.ellipse(38, 118, 7, 4.2, metal_dark)
 		c.ellipse(58, 118, 7, 4.2, metal_dark)
@@ -1977,6 +2477,49 @@ static func _draw_battle_torso(c: Canvas, style: Dictionary, kind: String, h: in
 		c.ellipse(48, 84, 17.5, 17.5, primary)
 		c.rect(33, 78, 30, 12, _with_alpha(metal, 0.85))
 		c.rect(46, 70, 4, 24, _with_alpha(accent, 0.85))
+	elif kind == "mystic":
+		c.ellipse(48, 84, 17, 18, primary)
+		c.ellipse(48, 82, 12, 13, _with_alpha(primary_dark, 0.65))
+		c.ring(48, 84, 7.0, 7.0, 1.4, _with_alpha(accent, 0.85))
+		c.rect(46, 68, 4, 24, _with_alpha(accent, 0.6))
+	elif kind == "runekeeper":
+		c.ellipse(48, 84, 17.5, 17.5, primary)
+		c.rect(33, 77, 30, 13, _with_alpha(metal, 0.85))
+		c.rect(46, 70, 4, 24, _with_alpha(accent, 0.85))
+		for i in range(3):
+			c.line(Vector2(37 + i * 11, 79), Vector2(37 + i * 11, 88), 1.4, accent)
+	elif kind == "savant":
+		c.ellipse(48, 84, 17, 18, primary)
+		c.rect(36, 80, 24, 12, _with_alpha(metal, 0.85))
+		c.line(Vector2(48, 80), Vector2(48, 92), 1.6, primary_dark)
+		for i in range(2):
+			c.line(Vector2(39, 83 + i * 4), Vector2(45, 83 + i * 4), 1.2, primary_dark)
+			c.line(Vector2(51, 83 + i * 4), Vector2(57, 83 + i * 4), 1.2, primary_dark)
+	elif kind == "alt_barbarian":
+		c.ellipse(48, 84, 18.5, 18, style["skin"] as Color)
+		c.ellipse(48, 87, 12, 12, _with_alpha(style["skin_dark"] as Color, 0.4))
+		c.line(Vector2(34, 73), Vector2(62, 92), 3.0, primary_dark)
+		c.line(Vector2(62, 73), Vector2(34, 92), 3.0, primary_dark)
+		c.rect(31, 71, 5, 9, _with_alpha(primary, 0.85))
+		c.rect(60, 71, 5, 9, _with_alpha(primary, 0.85))
+	elif kind == "alt_fighter":
+		c.ellipse(48, 84, 18, 18, metal)
+		c.rect(34, 74, 28, 5, primary_dark)
+		c.rect(46, 70, 4, 26, _with_alpha(accent, 0.6))
+	elif kind == "alt_monk":
+		c.ellipse(48, 84, 16, 18, primary)
+		c.polygon([Vector2(42, 68), Vector2(54, 68), Vector2(52, 88), Vector2(44, 88)], style["skin"] as Color)
+		c.rect(32, 88, 32, 5, primary_dark)
+		c.rect(36, 80, 24, 2.4, accent)
+	elif kind == "alt_rogue":
+		c.ellipse(48, 84, 16.5, 18, primary_dark)
+		c.polygon([Vector2(40, 70), Vector2(56, 70), Vector2(54, 94), Vector2(42, 94)], primary)
+		c.line(Vector2(35, 78), Vector2(61, 90), 1.8, metal_dark)
+		c.line(Vector2(42, 76), Vector2(54, 76), 1.4, accent)
+	elif kind == "lingering_soul":
+		c.ellipse(48, 84, 17, 18, _with_alpha(primary, 0.82))
+		c.ellipse(48, 88, 12, 13, _with_alpha(primary_dark, 0.5))
+		c.ellipse(48, 78, 9, 5, _with_alpha(accent, 0.28))
 	elif kind == "warlord":
 		c.ellipse(48, 84, 17.5, 17.5, primary)
 		c.rect(33, 76, 30, 5, _with_alpha(metal, 0.9))
@@ -2024,6 +2567,40 @@ static func _draw_battle_torso(c: Canvas, style: Dictionary, kind: String, h: in
 		c.line(Vector2(48, 79), Vector2(48, 91), 2.2, accent)
 		c.line(Vector2(44, 83), Vector2(52, 83), 1.8, accent)
 		c.line(Vector2(44, 88), Vector2(52, 88), 1.6, accent)
+	elif kind == "mystic":
+		c.ring(48, 85, 5.4, 5.4, 1.4, accent)
+		c.ring(48, 85, 2.8, 2.8, 1.2, accent)
+		c.circle(48, 85, 1.2, accent)
+	elif kind == "jaeger":
+		c.ellipse(48, 87, 4.2, 3.4, accent)
+		c.circle(43.6, 82.4, 1.5, accent)
+		c.circle(48, 81.2, 1.5, accent)
+		c.circle(52.4, 82.4, 1.5, accent)
+	elif kind == "runekeeper":
+		c.rect(42, 79, 12, 12, accent)
+		c.circle(48, 85, 2.4, torso_dark)
+		c.line(Vector2(48, 79), Vector2(48, 91), 1.2, torso_dark)
+	elif kind == "savant":
+		c.rect(41, 79, 14, 11, accent)
+		c.line(Vector2(48, 79), Vector2(48, 90), 1.4, torso_dark)
+		c.line(Vector2(43, 83), Vector2(46, 83), 1.2, torso_dark)
+		c.line(Vector2(50, 83), Vector2(53, 83), 1.2, torso_dark)
+	elif kind == "alt_barbarian":
+		c.line(Vector2(43, 79), Vector2(48, 91), 2.4, accent)
+		c.line(Vector2(53, 79), Vector2(48, 91), 2.4, accent)
+		c.line(Vector2(40, 86), Vector2(43, 80), 1.6, accent)
+	elif kind == "alt_fighter":
+		c.polygon([Vector2(48, 79), Vector2(54, 85), Vector2(48, 91), Vector2(42, 85)], accent)
+		c.line(Vector2(48, 80), Vector2(48, 90), 1.4, torso_dark)
+	elif kind == "alt_monk":
+		c.ellipse(48, 86, 5.2, 4.4, accent)
+		c.rect(43, 80, 10, 3.2, accent)
+	elif kind == "alt_rogue":
+		c.polygon([Vector2(48, 78), Vector2(52, 85), Vector2(48, 92), Vector2(44, 85)], accent)
+		c.line(Vector2(43, 85), Vector2(53, 85), 1.8, accent)
+	elif kind == "lingering_soul":
+		c.ellipse(48, 85, 4.4, 6.0, accent)
+		c.ellipse(48, 90, 2.4, 3.2, _with_alpha(accent, 0.55))
 	else:
 		c.polygon([Vector2(48, 80), Vector2(52, 85), Vector2(48, 90), Vector2(44, 85)], accent)
 	if _unit(h, 7) > 0.5:
@@ -2040,15 +2617,24 @@ static func _draw_battle_arms(c: Canvas, style: Dictionary, kind: String) -> voi
 	var hand: Color = skin
 	if kind == "guardian":
 		sleeve = metal_dark
-	elif kind in ["mage", "support", "alchemist", "shaman", "stargazer", "magus"]:
+	elif kind in ["mage", "support", "alchemist", "shaman", "stargazer", "magus", "mystic", "runekeeper", "savant", "lingering_soul"]:
 		sleeve = primary_dark
+	elif kind == "alt_barbarian":
+		sleeve = skin
+	elif kind == "alt_fighter":
+		sleeve = metal_dark
 	# Левая рука (дальняя от противника).
 	c.line(Vector2(33, 75), Vector2(25, 92), 6.8, sleeve)
 	c.circle(25, 93, 3.4, hand)
 	# Правая рука (с оружием).
 	c.line(Vector2(63, 75), Vector2(71, 91), 6.8, sleeve)
 	c.circle(71, 92, 3.4, hand)
-	if kind == "warrior" or kind == "guardian":
+	if kind == "alt_monk":
+		# Бинты на предплечьях.
+		for i in range(3):
+			c.rect(21 + i * 1.2, 84 + i * 4, 9, 2.2, _with_alpha(metal, 0.85))
+			c.rect(67 - i * 1.2, 84 + i * 4, 9, 2.2, _with_alpha(metal, 0.85))
+	if kind == "warrior" or kind == "guardian" or kind == "alt_fighter" or kind == "runekeeper":
 		c.ellipse(30, 73, 7.5, 5.6, metal_dark)
 		c.ellipse(30, 72, 6.2, 4.4, metal)
 		c.ellipse(66, 73, 7.5, 5.6, metal_dark)
@@ -2076,8 +2662,12 @@ static func _draw_battle_head(c: Canvas, style: Dictionary, kind: String, h: int
 	var metal_dark: Color = style["metal_dark"]
 	var hair_variant := _unit(h, 5) > 0.5
 	var eye_color: Color = accent.lightened(0.08)
-	if kind == "warrior" or kind == "alchemist" or kind == "shaman" or kind == "warlord" or kind == "magus":
+	if kind == "warrior" or kind == "alchemist" or kind == "shaman" or kind == "warlord" or kind == "magus" or kind == "mystic" or kind == "runekeeper" or kind == "savant" or kind == "alt_fighter" or kind == "alt_monk" or kind == "alt_rogue" or kind == "lingering_soul":
 		eye_color = accent
+	elif kind == "alt_barbarian":
+		eye_color = Color("ffb35c")
+	elif kind == "jaeger":
+		eye_color = Color("c8e07a")
 	elif kind == "archer":
 		eye_color = Color("6fd69a").lerp(accent, 0.2)
 	elif kind == "blood_hunter":
@@ -2125,6 +2715,38 @@ static func _draw_battle_head(c: Canvas, style: Dictionary, kind: String, h: int
 			c.ellipse(48, 44, 23, 23, hair)
 			c.ellipse(29, 58, 6, 14, hair)
 			c.ellipse(67, 58, 6, 14, hair)
+		"mystic":
+			c.ellipse(48, 42, 26, 26, primary_dark)
+			c.ellipse(48, 40, 22, 21, primary)
+		"jaeger":
+			c.polygon([Vector2(48, 10), Vector2(22, 48), Vector2(74, 48)], primary_dark)
+			c.ellipse(48, 40, 23, 21, primary)
+			c.line(Vector2(66, 18), Vector2(82, 8), 2.2, accent)
+		"runekeeper":
+			c.ellipse(48, 42, 23, 22, primary_dark)
+			c.polygon([Vector2(48, 12), Vector2(26, 42), Vector2(70, 42)], primary)
+		"savant":
+			c.ellipse(48, 40, 23, 22, hair)
+			c.ellipse(29, 58, 5.5, 13, hair)
+			c.ellipse(67, 58, 5.5, 13, hair)
+			c.polygon([Vector2(28, 30), Vector2(48, 16), Vector2(68, 30), Vector2(48, 36)], primary_dark)
+		"alt_barbarian":
+			c.ellipse(48, 38, 22, 18, hair)
+			c.polygon([Vector2(43, 26), Vector2(48, 4), Vector2(53, 26)], hair)
+		"alt_fighter":
+			c.ellipse(48, 32, 22, 16, metal)
+			c.rect(26, 32, 44, 4.5, metal_dark)
+		"alt_monk":
+			c.ellipse(48, 36, 21, 19, skin)
+			c.ellipse(48, 33, 20, 11, _with_alpha(skin_dark, 0.35))
+			c.rect(26, 34, 44, 4.4, primary)
+		"alt_rogue":
+			c.ellipse(48, 40, 25, 24, primary_dark)
+			c.ellipse(48, 42, 21, 21, primary)
+			c.polygon([Vector2(30, 56), Vector2(48, 62), Vector2(66, 56), Vector2(66, 66), Vector2(30, 66)], _with_alpha(primary_dark, 0.9))
+		"lingering_soul":
+			c.ellipse(48, 42, 26, 26, _with_alpha(primary_dark, 0.88))
+			c.ellipse(48, 40, 22, 22, _with_alpha(primary, 0.85))
 		_:
 			if hair_variant:
 				c.ellipse(69, 48, 8, 15, hair)
@@ -2253,6 +2875,53 @@ static func _draw_battle_head(c: Canvas, style: Dictionary, kind: String, h: int
 			c.ring(48, 27, 14, 4.6, 1.8, accent)
 			c.circle(48, 23, 2.6, accent)
 			c.polygon([Vector2(48, 21), Vector2(51, 27), Vector2(48, 31), Vector2(45, 27)], primary_dark)
+		"mystic":
+			c.ellipse(48, 30, 20, 11, hair)
+			c.polygon([Vector2(48, 4), Vector2(26, 34), Vector2(70, 34)], primary_dark)
+			c.ring(48, 24, 11, 3.8, 1.6, accent)
+			c.circle(48, 20, 2.4, accent)
+			c.ring(18, 20, 5.0, 5.0, 1.2, _with_alpha(accent, 0.7))
+		"jaeger":
+			c.ellipse(48, 30, 20, 11, hair)
+			c.polygon([Vector2(48, 6), Vector2(22, 36), Vector2(74, 36)], primary_dark)
+			c.ellipse(48, 30, 24, 5.0, primary)
+			c.line(Vector2(64, 18), Vector2(80, 8), 2.0, accent)
+		"runekeeper":
+			c.ellipse(48, 30, 20, 11, hair)
+			c.polygon([Vector2(30, 34), Vector2(40, 22), Vector2(46, 34)], hair)
+			c.polygon([Vector2(50, 34), Vector2(58, 22), Vector2(66, 34)], hair)
+			c.ring(48, 26, 14, 4.0, 1.8, metal)
+			c.polygon([Vector2(48, 20), Vector2(51, 26), Vector2(48, 32), Vector2(45, 26)], accent)
+		"savant":
+			c.ellipse(48, 31, 20, 11, hair)
+			c.polygon([Vector2(30, 34), Vector2(40, 22), Vector2(46, 34)], hair)
+			c.ring(39, 44, 5.8, 4.6, 1.6, metal_dark)
+			c.ring(57, 44, 5.8, 4.6, 1.6, metal_dark)
+			c.line(Vector2(44, 44), Vector2(52, 44), 1.4, metal_dark)
+		"alt_barbarian":
+			c.ellipse(48, 30, 20, 11, hair)
+			c.polygon([Vector2(43, 24), Vector2(48, 4), Vector2(53, 24)], hair)
+			c.line(Vector2(36, 46), Vector2(43, 48), 1.6, accent)
+			c.line(Vector2(60, 46), Vector2(53, 48), 1.6, accent)
+		"alt_fighter":
+			c.ellipse(48, 27, 21, 13, metal)
+			c.ellipse(48, 33, 15, 9, skin_dark)
+			c.rect(25, 30, 46, 5, metal_dark)
+			c.polygon([Vector2(44, 24), Vector2(48, 5), Vector2(52, 24)], accent)
+		"alt_monk":
+			c.ellipse(48, 30, 20, 12, skin_dark)
+			c.rect(26, 30, 44, 4.6, primary)
+			c.line(Vector2(66, 34), Vector2(78, 46), 2.2, primary)
+		"alt_rogue":
+			c.ellipse(48, 30, 20, 11, hair)
+			c.polygon([Vector2(48, 6), Vector2(22, 36), Vector2(74, 36)], primary_dark)
+			c.ellipse(48, 34, 24, 5.0, primary)
+			c.polygon([Vector2(31, 46), Vector2(48, 52), Vector2(65, 46), Vector2(65, 58), Vector2(31, 58)], _with_alpha(primary_dark, 0.9))
+		"lingering_soul":
+			c.ellipse(48, 30, 20, 11, hair)
+			c.polygon([Vector2(48, 4), Vector2(24, 34), Vector2(72, 34)], _with_alpha(primary_dark, 0.9))
+			c.ellipse(48, 30, 24, 5.0, _with_alpha(accent, 0.35))
+			c.ring(48, 42, 15, 15, 1.2, _with_alpha(accent, 0.45))
 		_:
 			c.ellipse(48, 30, 20, 12, hair)
 			c.polygon([Vector2(30, 34), Vector2(40, 22), Vector2(46, 34)], hair)
@@ -2407,6 +3076,129 @@ static func _draw_battle_weapon_magus(c: Canvas, style: Dictionary, _h: int) -> 
 	c.line(Vector2(28, 79), Vector2(28, 93), 1.8, accent)
 	c.line(Vector2(23, 84), Vector2(33, 84), 1.6, accent)
 
+static func _draw_battle_weapon_mystic(c: Canvas, style: Dictionary, _h: int) -> void:
+	# Посох с кристаллом и пси-кольцами.
+	var accent: Color = style["accent"]
+	var metal_dark: Color = style["metal_dark"]
+	c.radial_glow(76, 42, 19, _with_alpha(accent, 0.4))
+	c.line(Vector2(70, 114), Vector2(76, 48), 3.2, metal_dark)
+	c.ring(76, 40, 9.6, 9.6, 1.6, _with_alpha(accent, 0.85))
+	c.ring(76, 40, 13.6, 13.6, 1.2, _with_alpha(accent, 0.45))
+	c.polygon([Vector2(76, 31), Vector2(83, 40), Vector2(76, 49), Vector2(69, 40)], accent)
+	c.circle(76, 40, 2.0, Color.WHITE)
+	c.ring(32, 82, 8.0, 8.0, 1.4, _with_alpha(accent, 0.6))
+
+static func _draw_battle_weapon_jaeger(c: Canvas, style: Dictionary, _h: int) -> void:
+	# Арбалет и болт.
+	var metal: Color = style["metal"]
+	var metal_dark: Color = style["metal_dark"]
+	var accent: Color = style["accent"]
+	c.rect(64, 68, 5.5, 28, metal_dark)
+	c.crescent(72, 70, 15, 62, 70, 13, metal)
+	c.line(Vector2(66, 66), Vector2(84, 66), 2.2, metal)
+	c.line(Vector2(63, 64), Vector2(70, 62), 2.0, accent)
+	c.polygon([Vector2(90, 66), Vector2(82, 62), Vector2(82, 70)], accent)
+	# Маленький зверь-спутник у ног.
+	c.ellipse(24, 106, 9, 6.5, metal_dark)
+	c.ellipse(18, 100, 5, 4.6, metal_dark)
+	c.polygon([Vector2(14, 97), Vector2(12, 89), Vector2(18, 95)], style["primary_dark"] as Color)
+	c.polygon([Vector2(21, 97), Vector2(23, 89), Vector2(24, 97)], style["primary_dark"] as Color)
+	c.circle(16, 101, 1.2, accent)
+
+static func _draw_battle_weapon_runekeeper(c: Canvas, style: Dictionary, _h: int) -> void:
+	# Рунный молот со свечением и рунные знаки.
+	var metal: Color = style["metal"]
+	var metal_dark: Color = style["metal_dark"]
+	var accent: Color = style["accent"]
+	c.radial_glow(79, 56, 18, _with_alpha(accent, 0.36))
+	c.line(Vector2(70, 116), Vector2(79, 56), 3.4, metal_dark)
+	c.polygon([Vector2(62, 42), Vector2(92, 46), Vector2(89, 64), Vector2(59, 60)], metal)
+	c.polygon([Vector2(66, 46), Vector2(88, 49), Vector2(86, 58), Vector2(64, 55)], _with_alpha(accent, 0.55))
+	c.line(Vector2(72, 47), Vector2(78, 56), 1.6, accent)
+	c.line(Vector2(80, 48), Vector2(72, 55), 1.6, accent)
+	c.circle(60, 88, 2.0, accent)
+	c.circle(48, 100, 1.6, accent)
+
+static func _draw_battle_weapon_savant(c: Canvas, style: Dictionary, _h: int) -> void:
+	# Парящая раскрытая книга/свиток со свечением.
+	var metal: Color = style["metal"]
+	var metal_dark: Color = style["metal_dark"]
+	var accent: Color = style["accent"]
+	c.radial_glow(76, 62, 20, _with_alpha(accent, 0.32))
+	c.polygon([Vector2(58, 62), Vector2(75, 68), Vector2(75, 96), Vector2(58, 90)], metal)
+	c.polygon([Vector2(77, 68), Vector2(94, 62), Vector2(94, 90), Vector2(77, 96)], metal)
+	c.line(Vector2(76, 69), Vector2(76, 95), 2.0, metal_dark)
+	for i in range(3):
+		c.line(Vector2(61, 70 + i * 6), Vector2(72, 73 + i * 6), 1.3, metal_dark)
+		c.line(Vector2(80, 73 + i * 6), Vector2(91, 70 + i * 6), 1.3, metal_dark)
+	c.line(Vector2(36, 100), Vector2(34, 74), 2.8, metal_dark)
+	c.polygon([Vector2(34, 74), Vector2(30, 66), Vector2(38, 68)], accent)
+
+static func _draw_battle_weapon_alt_barbarian(c: Canvas, style: Dictionary, _h: int) -> void:
+	# Двуручная секира с яростью-пламенем.
+	var metal: Color = style["metal"]
+	var metal_dark: Color = style["metal_dark"]
+	var accent: Color = style["accent"]
+	c.radial_glow(76, 54, 20, _with_alpha(accent, 0.3))
+	c.line(Vector2(70, 118), Vector2(79, 34), 3.8, metal_dark)
+	c.polygon([Vector2(79, 36), Vector2(95, 52), Vector2(85, 68), Vector2(78, 58), Vector2(85, 50)], metal)
+	c.polygon([Vector2(79, 36), Vector2(61, 46), Vector2(71, 62), Vector2(78, 54), Vector2(70, 48)], metal)
+	c.circle(79, 34, 2.8, accent)
+	c.ellipse(64, 80, 3.4, 6.4, _with_alpha(accent, 0.7))
+
+static func _draw_battle_weapon_alt_fighter(c: Canvas, style: Dictionary, _h: int) -> void:
+	# Клинок и щит-кайт.
+	var metal: Color = style["metal"]
+	var metal_dark: Color = style["metal_dark"]
+	var accent: Color = style["accent"]
+	c.line(Vector2(68, 94), Vector2(90, 34), 4.6, metal)
+	c.line(Vector2(67, 92), Vector2(88, 36), 1.5, _with_alpha(Color.WHITE, 0.65))
+	c.line(Vector2(62, 88), Vector2(78, 96), 3.4, accent)
+	c.line(Vector2(68, 94), Vector2(63, 104), 3.2, metal_dark)
+	c.polygon([Vector2(26, 74), Vector2(46, 72), Vector2(48, 92), Vector2(36, 104), Vector2(24, 92)], metal_dark)
+	c.polygon([Vector2(28, 77), Vector2(44, 75), Vector2(45, 90), Vector2(36, 99), Vector2(27, 90)], metal)
+	c.polygon([Vector2(36, 81), Vector2(42, 88), Vector2(36, 95), Vector2(30, 88)], accent)
+
+static func _draw_battle_weapon_alt_monk(c: Canvas, style: Dictionary, _h: int) -> void:
+	# Посох и обмотанные бинтами кулаки.
+	var metal: Color = style["metal"]
+	var metal_dark: Color = style["metal_dark"]
+	var accent: Color = style["accent"]
+	c.line(Vector2(80, 116), Vector2(72, 32), 3.4, metal_dark)
+	c.ring(72, 28, 8.4, 8.4, 1.8, metal)
+	c.circle(72, 28, 2.8, accent)
+	for i in range(3):
+		c.rect(18, 84 + i * 5, 15, 3.2, _with_alpha(metal, 0.9))
+		c.rect(66, 86 + i * 5, 14, 3.2, _with_alpha(metal, 0.9))
+
+static func _draw_battle_weapon_alt_rogue(c: Canvas, style: Dictionary, _h: int) -> void:
+	# Два кинжала веером.
+	var metal: Color = style["metal"]
+	var metal_dark: Color = style["metal_dark"]
+	var accent: Color = style["accent"]
+	c.radial_glow(74, 74, 15, _with_alpha(accent, 0.25))
+	c.line(Vector2(68, 96), Vector2(88, 48), 3.6, metal)
+	c.line(Vector2(68, 94), Vector2(87, 50), 1.2, _with_alpha(accent, 0.85))
+	c.line(Vector2(60, 90), Vector2(76, 98), 3.0, accent)
+	c.line(Vector2(68, 96), Vector2(64, 104), 2.8, metal_dark)
+	c.line(Vector2(30, 96), Vector2(12, 56), 3.2, metal)
+	c.line(Vector2(29, 94), Vector2(13, 58), 1.1, _with_alpha(accent, 0.75))
+	c.line(Vector2(24, 90), Vector2(12, 96), 2.6, accent)
+
+static func _draw_battle_weapon_lingering_soul(c: Canvas, style: Dictionary, _h: int) -> void:
+	# Призрачный шлейф-фантом и светящееся пламя души.
+	var accent: Color = style["accent"]
+	var primary: Color = style["primary"]
+	c.radial_glow(76, 68, 20, _with_alpha(accent, 0.38))
+	c.ellipse(76, 72, 7.0, 11.0, _with_alpha(accent, 0.75))
+	c.ellipse(72, 66, 4.2, 6.8, _with_alpha(primary, 0.75))
+	c.ellipse(80, 66, 4.2, 6.8, _with_alpha(primary, 0.75))
+	c.ellipse(76, 84, 4.0, 6.0, _with_alpha(accent, 0.45))
+	c.ring(34, 80, 11.0, 11.0, 1.6, _with_alpha(accent, 0.55))
+	c.ellipse(34, 80, 4.4, 6.0, _with_alpha(accent, 0.65))
+	c.circle(24, 66, 1.8, accent)
+	c.circle(48, 58, 1.4, accent)
+
 ## Полноростовой боевой спрайт героя 96×128 (прозрачный фон).
 static func battle_hero_sprite(hero_id: String, hero_class: String = "", rarity: String = "") -> Image:
 	var style := _hero_style(hero_id, hero_class, rarity)
@@ -2443,6 +3235,24 @@ static func battle_hero_sprite(hero_id: String, hero_class: String = "", rarity:
 			_draw_battle_weapon_stargazer(c, style, h)
 		"magus":
 			_draw_battle_weapon_magus(c, style, h)
+		"mystic":
+			_draw_battle_weapon_mystic(c, style, h)
+		"jaeger":
+			_draw_battle_weapon_jaeger(c, style, h)
+		"runekeeper":
+			_draw_battle_weapon_runekeeper(c, style, h)
+		"savant":
+			_draw_battle_weapon_savant(c, style, h)
+		"alt_barbarian":
+			_draw_battle_weapon_alt_barbarian(c, style, h)
+		"alt_fighter":
+			_draw_battle_weapon_alt_fighter(c, style, h)
+		"alt_monk":
+			_draw_battle_weapon_alt_monk(c, style, h)
+		"alt_rogue":
+			_draw_battle_weapon_alt_rogue(c, style, h)
+		"lingering_soul":
+			_draw_battle_weapon_lingering_soul(c, style, h)
 		_:
 			_draw_battle_weapon_warden(c, style, h)
 	# Искры редкости SR/SSR вокруг силуэта (вариативно от id, детерминированно).

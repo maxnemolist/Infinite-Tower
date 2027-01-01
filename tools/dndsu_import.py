@@ -340,10 +340,9 @@ CLASS_SLOT_MODEL = {
     "stargazer": "full",
     "magus": "half",
 }
-# Играбельные хоумбрю-классы (этап 39): сигнатурные способности из
+# Играбельные хоумбрю-классы (этапы 39–40): сигнатурные способности из
 # data/rpg/class_abilities.json и (для кастеров) адаптированные списки заклинаний
-# уровня 0–1 из data/rpg/spells.json. Остальные хоумбрю-классы импортируются
-# справочно (ability_ids пуст, без кастера) до следующих этапов.
+# уровня 0–1 из data/rpg/spells.json. С этапа 40 играбельны все 15 хоумбрю-классов.
 HOMEBREW_PLAYABLE = {
     "class_alchemist": {
         "ability_ids": [
@@ -408,6 +407,60 @@ HOMEBREW_PLAYABLE = {
             "spell_thunderwave",
         ],
     },
+    "class_mystic": {
+        "ability_ids": [
+            "ability_mystic_psychic_blade",
+            "ability_mystic_mind_barrier",
+        ],
+    },
+    "class_jaeger": {
+        "ability_ids": [
+            "ability_jaeger_aimed_shot",
+            "ability_jaeger_beast_companion",
+        ],
+    },
+    "class_runekeeper": {
+        "ability_ids": [
+            "ability_runekeeper_rune_of_flame",
+            "ability_runekeeper_rune_of_warding",
+        ],
+    },
+    "class_savant": {
+        "ability_ids": [
+            "ability_savant_analytic_strike",
+            "ability_savant_predictive_ward",
+        ],
+    },
+    "class_alternate_barbarian": {
+        "ability_ids": [
+            "ability_alt_barbarian_rage",
+            "ability_alt_barbarian_frenzied_blow",
+        ],
+    },
+    "class_alternate_fighter": {
+        "ability_ids": [
+            "ability_alt_fighter_second_wind",
+            "ability_alt_fighter_power_strike",
+        ],
+    },
+    "class_alternate_monk": {
+        "ability_ids": [
+            "ability_alt_monk_flurry",
+            "ability_alt_monk_breath_ward",
+        ],
+    },
+    "class_alternate_rogue": {
+        "ability_ids": [
+            "ability_alt_rogue_sneak_strike",
+            "ability_alt_rogue_evasion",
+        ],
+    },
+    "class_the_lingering_soul": {
+        "ability_ids": [
+            "ability_lingering_soul_phantom_call",
+            "ability_lingering_soul_spectral_form",
+        ],
+    },
 }
 # Резервные кости хитов хоумбрю-классов (если карточка не распарсилась).
 HOMEBREW_HIT_DIE = {
@@ -439,10 +492,57 @@ HOMEBREW_CLASS_ADAPTATIONS = {
         "и короткие мечи, рапиры, ручные арбалеты, скимитары); в схеме среза они "
         "отражены категорией weapons_martial."
     ),
+    "class_mystic": (
+        "Псионика мистика (дисциплины и очки psi) в источнике не является "
+        "заклинаниями и не имеет списка заклинаний: класс не кастер; "
+        "сигнатурные способности адаптированы в class_abilities."
+    ),
+    "class_jaeger": (
+        "Егерь в источнике не является кастером (концентрация и мистический "
+        "охотник — классовые черты без списка заклинаний): класс не кастер; "
+        "сигнатурные способности адаптированы в class_abilities."
+    ),
+    "class_runekeeper": (
+        "Руны хранителя в источнике не являются заклинаниями и не имеют "
+        "списка заклинаний: класс не кастер; сигнатурные способности "
+        "адаптированы в class_abilities."
+    ),
+    "class_savant": (
+        "Исследования саванта в источнике не являются заклинаниями и не имеют "
+        "списка заклинаний: класс не кастер; сигнатурные способности "
+        "адаптированы в class_abilities."
+    ),
     "class_the_lingering_soul": (
         "В источнике один спасбросок (Телосложение) и нет владений доспехами и "
         "оружием; для homebrew-классов схема допускает 1–2 спасброска и пустые "
-        "proficiencies."
+        "proficiencies. «Зов фантома» адаптирован как способность с ценой 3 HP "
+        "(не ниже 1 HP) и уроном база атаки + 2d6, «Призрачная форма» — состояние "
+        "«Под защитой» (+2 защиты, 10 раундов); призрачная форма как отдельное "
+        "состояние/полёт и реликвии не моделируются."
+    ),
+    "class_alternate_barbarian": (
+        "Черта «Защита без доспехов» в срезе отдельно не моделируется; «Ярость» "
+        "адаптирована как дополнительная атака бонусным действием (2 применения "
+        "до отдыха), «Яростный замах» — база обычной атаки + 2d8. Безрассудная "
+        "атака, сопротивления урону и фичи 2+ уровня не моделируются."
+    ),
+    "class_alternate_fighter": (
+        "В источнике «Второе дыхание (1)» — 1 применение на 1 уровне; в срезе "
+        "способность ability_alt_fighter_second_wind даёт 2 применения до отдыха "
+        "по единому стандарту homebrew-среза. «Силовой удар» — база обычной "
+        "атаки + 2d6; боевые стили и приёмы 2+ уровня не моделируются."
+    ),
+    "class_alternate_monk": (
+        "«Защита без доспехов» адаптирована пассивным бонусом защиты +2 "
+        "(ability_alt_monk_breath_ward); «Серия ударов» — дополнительная атака "
+        "бонусным действием (2 применения). Очки Ци, боевые искусства 2+ уровня "
+        "и безоружные кубики не моделируются."
+    ),
+    "class_alternate_rogue": (
+        "«Коварная атака» адаптирована как активная способность «база обычной "
+        "атаки + 2d6» без условия преимущества/скрытности; «Ускользание» — "
+        "состояние «Под защитой» (+2 защиты, 10 раундов) бонусным действием. "
+        "Компетентность, воровской жаргон и реактивное уклонение не моделируются."
     ),
 }
 HOMEBREW_SAVE_FALLBACK = {
