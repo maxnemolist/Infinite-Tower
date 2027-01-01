@@ -3,6 +3,7 @@ extends Control
 const Battle = preload("res://scripts/combat/battle_manager.gd")
 const CivilianFormatter = preload("res://scripts/presentation/civilian_formatter.gd")
 const EventLogFormatter = preload("res://scripts/presentation/event_log_formatter.gd")
+const ExplorationService = preload("res://scripts/domain/exploration/exploration_service.gd")
 const GameSession = preload("res://scripts/application/game_session.gd")
 const GameView = preload("res://scripts/presentation/ui/game_view.gd")
 const HeroCollectionFormatter = preload("res://scripts/presentation/hero_collection_formatter.gd")
@@ -27,6 +28,8 @@ var world_host := WorldHost.new()
 # меню очищает (полное сохранение исследования — этап 3).
 var _world_services: Dictionary = {}
 var _world_floor_id := ""
+# Троттлинг сообщения об ошибке автосохранения мира (до следующего успеха).
+var _world_autosave_error_logged := false
 var civilian_formatter := CivilianFormatter.new()
 var event_log_formatter := EventLogFormatter.new()
 var hero_collection_formatter := HeroCollectionFormatter.new()
@@ -164,6 +167,10 @@ var world_screen:
 func _ready() -> void:
 	input_adapter.command_requested.connect(_on_command_requested)
 	session.load_or_create()
+	# Схема v3 (этап 3): живые взаимодействия мира (включая NPC: событие
+	# world_object_interacted публикуется и для них) синхронизируют состояние
+	# исследования/объектов/NPC в сессию (на диск — по значимым действиям/сохранению).
+	session.event_bus.subscribe("world_object_interacted", func(_payload: Dictionary) -> void: _sync_world_state())
 	# Правила боя — из сессии (единый источник с гейтингом и наградами;
 	# при недоступном файле используется согласованный fallback).
 	battle_rules = session.get_battle_rules()
@@ -1393,8 +1400,10 @@ func _append_log(message: String) -> void:
 	view.append_log(message)
 
 func _on_save() -> void:
+	_sync_world_state()
 	var saved_ok: bool = session.save_progress()
 	if saved_ok:
+		_world_autosave_error_logged = false
 		_append_log("Прогресс сохранён.")
 	else:
 		_append_log("[color=#ff9d9d]Не удалось сохранить прогресс: %s[/color]" % session.save_repository.last_save_error)
@@ -1402,10 +1411,39 @@ func _on_save() -> void:
 
 # --- Мир и исследование: вход/выход из мира (этап 2A) -----------------------------
 
-## Открывает лагерь «Приют Подножия»: модель из FloorContentLoader (ContentRegistry),
-## ведущий герой — авторский Магнус (idle/walk), мир монтируется через WorldHost,
-## экран — через ScreenStack (main -> world). Начало нового визита в мир:
-## in-memory состояние исследования предыдущего визита сбрасывается (этап 3 — сохранение).
+## Синхронизирует живое состояние мира (сервис исследования) в каноническую
+## секцию exploration сессии (этап 3): позиция/комната/флаги/объекты/встречи/NPC,
+## награды/предметы. Вызывается перед сохранением, переходами и взаимодействиями.
+func _sync_world_state() -> void:
+	if view == null or view.world_screen == null or not view.world_screen.is_open():
+		return
+	var service = view.world_screen.current_service()
+	if service == null:
+		return
+	var leader := ""
+	if not session.heroes.is_empty():
+		leader = String((session.heroes[0] as Dictionary).get("id", "")).strip_edges()
+	session.capture_exploration(service.snapshot_state(), _world_floor_id, leader)
+
+## Тихая автосохранение после значимых действий/переходов мира (без спама в журнал).
+## При ошибке записи сообщает один раз до следующего успешного сохранения.
+func _autosave_world() -> bool:
+	_sync_world_state()
+	var saved := session.save_progress()
+	if saved:
+		_world_autosave_error_logged = false
+		return true
+	if not _world_autosave_error_logged:
+		_world_autosave_error_logged = true
+		var error_text := String(session.save_repository.last_save_error)
+		_append_log("[color=#ff9d9d]Не удалось сохранить прогресс: %s[/color]" % error_text)
+		if view != null and view.world_screen != null and view.world_screen.is_open():
+			view.world_screen.append_notice("Не удалось сохранить прогресс.")
+	return false
+
+## Открывает мир: сохранённую локацию/комнату/позицию (схема v3) либо лагерь
+## «Приют Подножия» по умолчанию (новая игра/неизвестная локация). Ведущий герой —
+## авторский Магнус (idle/walk), мир монтируется через WorldHost, экран — ScreenStack.
 func _open_world() -> void:
 	if view == null or battle_running or view.is_world_visible():
 		return
@@ -1416,7 +1454,22 @@ func _open_world() -> void:
 		view.set_showcase_visible(false)
 	_world_services.clear()
 	_world_floor_id = ""
-	_open_world_floor("camp_foothold", "", null, false)
+	var saved_location_ref := String(session.get_exploration_state().get("location_ref", "")).strip_edges()
+	var resume_floor := session.get_world_resume_floor_id()
+	if resume_floor.is_empty():
+		if not saved_location_ref.is_empty() and saved_location_ref != "floors/camp_foothold":
+			_append_log("[color=#ffd37a]Сохранённая локация недоступна — открыт лагерь «Приют Подножия».[/color]")
+		resume_floor = "camp_foothold"
+	var opened := _open_world_floor(resume_floor, "", null, false)
+	if not opened and resume_floor != "camp_foothold":
+		# Неизвестный/недоступный контент сохранённой локации: данные не теряются
+		# (секция exploration остаётся в сессии), безопасный fallback — лагерь.
+		_append_log("[color=#ffd37a]Локация «%s» недоступна — открыт лагерь «Приют Подножия».[/color]" % resume_floor)
+		_world_services.clear()
+		_world_floor_id = ""
+		if view.world_screen != null and view.world_screen.is_open():
+			view.world_screen.close_world()
+		_open_world_floor("camp_foothold", "", null, false)
 
 ## Открывает указанный этаж/локацию из ContentRegistry. service_override — ранее
 ## созданный ExplorationService (переход между этажами в рамках визита).
@@ -1459,6 +1512,15 @@ func _open_world_floor(floor_id: String, spawn_id: String, service_override: Var
 	if not hero_id.is_empty():
 		hero_view = session.get_authored_hero_view(hero_id)
 		hero_name = String(hero_view.get("name", "Герой"))
+	var service_for_context: Variant = service_override
+	if service_for_context == null:
+		# Сохранённое состояние исследования (схема v3) применяется до открытия
+		# экрана: сервис создаётся здесь, восстанавливает флаги/объекты/встречи/NPC
+		# и (для сохранённой текущей локации) комнату/позицию.
+		var fresh_service = ExplorationService.new()
+		if fresh_service.configure(model.duplicate(true)):
+			session.restore_exploration_into_service(fresh_service, floor_id, spawn_id)
+			service_for_context = fresh_service
 	var context := {
 		"model": model,
 		"input_adapter": input_adapter,
@@ -1469,14 +1531,15 @@ func _open_world_floor(floor_id: String, spawn_id: String, service_override: Var
 		"hero_id": hero_id,
 		"hero_name": hero_name,
 	}
-	if service_override != null:
-		context["service"] = service_override
+	if service_for_context != null:
+		context["service"] = service_for_context
 	var opened: bool = bool(view.world_screen.open_world(context))
 	if not opened:
 		_append_log("[color=#ff9d9d]Не удалось открыть экран мира: %s[/color]" % String(view.world_screen.last_error))
 		_refresh_ui()
 		return false
 	_world_floor_id = floor_id
+	_sync_world_state()
 	if service_override == null and not spawn_id.is_empty() and not spawn_override_applied and view.world_screen.is_open():
 		view.world_screen.append_notice("Точка прибытия не найдена — вход по умолчанию.")
 	if from_travel:
@@ -1502,18 +1565,22 @@ func _on_world_travel_requested(floor_ref: String, spawn_id: String) -> void:
 	var target_floor_id := String(parts[1]).strip_edges()
 	if target_floor_id.is_empty():
 		return
+	_sync_world_state()
 	var current_service = view.world_screen.current_service()
 	if current_service != null and not _world_floor_id.is_empty():
 		_world_services[_world_floor_id] = current_service
 	var target_service: Variant = _world_services.get(target_floor_id, null)
 	var opened := _open_world_floor(target_floor_id, spawn_id, target_service, true)
-	if not opened and view.world_screen != null and view.world_screen.is_open():
+	if opened:
+		_autosave_world()
+	elif view.world_screen != null and view.world_screen.is_open():
 		view.world_screen.append_notice("Переход не удался: цель недоступна.")
 
 ## Точка сохранения в мире (Кристалл памяти): запрос сохранения прогресса.
 func _on_world_save_requested() -> void:
 	if view == null:
 		return
+	_sync_world_state()
 	var saved := session.save_progress()
 	var message := "Сохранение выполнено у Кристалла памяти." if saved else "Не удалось сохранить прогресс у Кристалла памяти."
 	if view.world_screen != null:
@@ -1536,6 +1603,7 @@ func _on_world_reward_requested(reward_ref: String, _context: Dictionary) -> voi
 		view.world_screen.apply_flags(flags)
 		view.world_screen.append_notice(message)
 		_append_log("[color=#ffe27a]%s[/color]" % message)
+		_autosave_world()
 	elif String(result.get("reason", "")) == "already_claimed":
 		view.world_screen.append_notice("Награда уже получена ранее.")
 	else:
@@ -1568,6 +1636,7 @@ func complete_world_encounter(encounter_ref: String) -> Dictionary:
 		view.world_screen.append_notice(String(result.get("message", "")))
 	if ok:
 		_append_log("[color=#ffe27a]%s[/color]" % String(result.get("message", "")))
+		_autosave_world()
 		_refresh_ui()
 	elif reason == "already_cleared" and matches_floor:
 		_refresh_ui()
@@ -1577,6 +1646,7 @@ func complete_world_encounter(encounter_ref: String) -> Dictionary:
 func _close_world() -> void:
 	if view == null or not view.is_world_visible():
 		return
+	_sync_world_state()
 	view.world_screen.close_world()
 	_world_services.clear()
 	_world_floor_id = ""

@@ -956,7 +956,7 @@ func _test_runtime_new_game_and_save_roundtrip() -> void:
 	file_session.apply_battle_result(true, {})
 	_check(file_session.save_progress(), "runtime: authored hero saved in v2 save")
 	var saved: Variant = JSON.parse_string(FileAccess.get_file_as_string(FILE_SAVE_PATH))
-	_check(typeof(saved) == TYPE_DICTIONARY and int((saved as Dictionary).get("schema_version", 0)) == 2, "runtime: save schema_version 2")
+	_check(typeof(saved) == TYPE_DICTIONARY and int((saved as Dictionary).get("schema_version", 0)) == 3, "runtime: save schema_version 3")
 	var saved_hero: Dictionary = ((saved as Dictionary).get("heroes", []) as Array)[0]
 	_check(String(saved_hero.get("id", "")) == "magnus", "runtime: saved hero id magnus")
 	var reloaded = GameSession.new(FILE_SAVE_PATH)

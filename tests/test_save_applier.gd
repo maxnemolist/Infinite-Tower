@@ -6,6 +6,7 @@ const GameSession = preload("res://scripts/application/game_session.gd")
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 const SaveApplier = preload("res://scripts/application/save_applier.gd")
 const SaveManager = preload("res://scripts/core/save_manager.gd")
+const SaveMigrations = preload("res://scripts/infrastructure/save_migrations.gd")
 const SaveRepository = preload("res://scripts/infrastructure/save_repository.gd")
 
 const TEST_DIR := "user://save_applier_tests"
@@ -156,8 +157,8 @@ func _test_v2_reference_equivalence() -> void:
 	session.save_repository = repo
 	_check(session.save_progress(), "reference: save_progress ok")
 	_check(repo.calls == 1, "reference: save_game called once")
-	_check(repo.captured.size() == 12, "reference: snapshot has 12 root fields")
-	var expected_keys := ["heroes", "reserve", "gacha", "missions", "hub", "residents", "civilian", "floor", "gold", "guild_time", "starter_seed", "solo_start"]
+	_check(repo.captured.size() == 18, "reference: snapshot has 18 root fields (12 v2 + 6 v3)")
+	var expected_keys := ["heroes", "reserve", "gacha", "missions", "hub", "residents", "civilian", "floor", "gold", "guild_time", "starter_seed", "solo_start", "content_version", "world_seed", "exploration", "narrative", "npcs", "presentation"]
 	var keys: Array = repo.captured.keys()
 	_check(keys == expected_keys, "reference: snapshot key order preserved")
 	_check(not (repo.captured.get("gacha", {}) as Dictionary).is_empty(), "reference: gacha state present")
@@ -173,7 +174,16 @@ func _test_v2_reference_equivalence() -> void:
 	_check(not reference_text.is_empty(), "reference: fixture file readable")
 	var reference: Variant = JSON.parse_string(reference_text)
 	_check(typeof(reference) == TYPE_DICTIONARY, "reference: fixture parsed")
-	_check(_canonical(repo.captured) == _canonical(reference), "reference: snapshot matches pre-refactor v2 fixture")
+	var legacy_subset := {}
+	for legacy_key in expected_keys.slice(0, 12):
+		legacy_subset[legacy_key] = repo.captured.get(legacy_key)
+	_check(_canonical(legacy_subset) == _canonical(reference), "reference: 12 v2 fields match pre-refactor v2 fixture")
+	_check(String(repo.captured.get("content_version", "")) == session.current_content_version() and not String(repo.captured.get("content_version", "")).is_empty(), "reference: v3 content_version from registry")
+	_check(int(repo.captured.get("world_seed", 0)) == session.world_seed and int(repo.captured.get("world_seed", 0)) > 0, "reference: v3 world_seed stored")
+	_check(_canonical(repo.captured.get("exploration", {})) == _canonical(SaveMigrations.default_exploration_state()), "reference: v3 exploration defaults")
+	_check(_canonical(repo.captured.get("narrative", {})) == _canonical(SaveMigrations.default_narrative_state()), "reference: v3 narrative defaults")
+	_check((repo.captured.get("npcs", {}) as Dictionary).is_empty(), "reference: v3 npcs empty")
+	_check(_canonical(repo.captured.get("presentation", {})) == _canonical(SaveMigrations.default_presentation_state()), "reference: v3 presentation defaults")
 	# build_snapshot напрямую даёт тот же результат (без репозитория).
 	var applier = SaveApplier.new(session.content_registry)
 	var direct := applier.build_snapshot({
@@ -188,7 +198,13 @@ func _test_v2_reference_equivalence() -> void:
 		"gold": session.gold,
 		"guild_time": session.guild_time,
 		"starter_seed": session.starter_seed,
-		"solo_start": session.solo_start
+		"solo_start": session.solo_start,
+		"content_version": repo.captured.get("content_version"),
+		"world_seed": repo.captured.get("world_seed"),
+		"exploration_state": session.exploration_state,
+		"narrative_state": session.narrative_state,
+		"npcs_state": session.npcs_state,
+		"presentation_state": session.presentation_state
 	})
 	_check(_canonical(direct) == _canonical(repo.captured), "reference: build_snapshot matches save_progress payload")
 
@@ -208,8 +224,14 @@ func _test_snapshot_shape_without_content() -> void:
 		"starter_seed": 77,
 		"solo_start": true
 	})
-	var expected_keys := ["heroes", "reserve", "gacha", "missions", "hub", "residents", "civilian", "floor", "gold", "guild_time", "starter_seed", "solo_start"]
-	_check(snapshot.keys() == expected_keys, "no-content: 12 keys in v2 order")
+	var expected_keys := ["heroes", "reserve", "gacha", "missions", "hub", "residents", "civilian", "floor", "gold", "guild_time", "starter_seed", "solo_start", "content_version", "world_seed", "exploration", "narrative", "npcs", "presentation"]
+	_check(snapshot.keys() == expected_keys, "no-content: 18 keys in v2+v3 order")
+	_check(String(snapshot.get("content_version", "")) == SaveMigrations.DEFAULT_CONTENT_VERSION, "no-content: content_version default")
+	_check(int(snapshot.get("world_seed", 0)) == SaveMigrations.default_world_seed_for(77), "no-content: world_seed derived from starter_seed")
+	_check(_canonical(snapshot.get("exploration", {})) == _canonical(SaveMigrations.default_exploration_state()), "no-content: exploration defaults")
+	_check(_canonical(snapshot.get("narrative", {})) == _canonical(SaveMigrations.default_narrative_state()), "no-content: narrative defaults")
+	_check((snapshot.get("npcs", {}) as Dictionary).is_empty(), "no-content: npcs empty")
+	_check(_canonical(snapshot.get("presentation", {})) == _canonical(SaveMigrations.default_presentation_state()), "no-content: presentation defaults")
 	_check(int(snapshot.get("floor", 0)) == 4 and int(snapshot.get("gold", 0)) == 123 and int(snapshot.get("guild_time", 0)) == 2 and int(snapshot.get("starter_seed", 0)) == 77 and bool(snapshot.get("solo_start", false)), "no-content: scalar fields passed through")
 	_check((snapshot.get("missions", {}) as Dictionary).get("progress", {}).has("m"), "no-content: missions state returned as-is without content")
 	var hub_snapshot: Dictionary = snapshot.get("hub", {})
@@ -279,6 +301,29 @@ func _test_apply_loaded_normalization() -> void:
 	_check(int(result.get("starter_seed", -1)) == 0, "apply: starter_seed clamped to >= 0")
 	_check(bool(result.get("solo_start", true)) == false, "apply: non-bool solo_start -> false")
 	_check((result.get("residents", [1]) as Array).is_empty(), "apply: invalid residents dropped")
+	_check(String(result.get("content_version", "x")) == "", "apply: legacy save content_version default empty")
+	_check(int(result.get("world_seed", -1)) == 0, "apply: legacy save world_seed default 0 (derive)")
+	_check(_canonical(result.get("exploration_state", {})) == _canonical(SaveMigrations.default_exploration_state()), "apply: exploration defaults")
+	_check(_canonical(result.get("narrative_state", {})) == _canonical(SaveMigrations.default_narrative_state()), "apply: narrative defaults")
+	_check((result.get("npcs_state", {}) as Dictionary).is_empty(), "apply: npcs defaults empty")
+	_check(_canonical(result.get("presentation_state", {})) == _canonical(SaveMigrations.default_presentation_state()), "apply: presentation defaults")
+	var v3_saved := {
+		"heroes": [{"id": "h001", "name": "Тест", "class": "Воин", "level": 1, "hp": 10, "max_hp": 10, "attack": 3, "defense": 1, "alive": true, "xp": 0}],
+		"exploration": {"location_ref": "floors/floor_001", "room_ref": "floors/floor_001/rooms/room_archive", "position": {"x": 80.0, "y": 192.0}, "facing": "right", "leader_hero_id": "h001", "visited_locations": ["floors/floor_001"], "rooms": {"floors/floor_001/rooms/room_archive": {"visited": true, "cleared": false}}, "objects": {"floors/floor_001/objects/object_chest_archive": {"state": "used", "interactions": 1, "consumed": true}}, "encounters_done": ["floors/floor_001/encounters/encounter_patrol_corridors"], "flags": {"gear_alpha_on": true}, "discovered": {}, "triggers": {}, "encounters": {}, "reward_claims": {"floors/floor_001/rewards/reward_archive_chest": true}, "world_items": {"pioneers_tome": {"id": "pioneers_tome", "name": "Том", "category": "book", "quantity": 1}}},
+		"narrative": {"flags": {"intro": true}, "seen": ["scene_1"], "codex": ["codex_1"], "arc": "prologue", "hero_beats": {"h001": ["intro_done"]}},
+		"npcs": {"floors/camp_foothold/npcs/npc_gatekeeper": {"met": true, "talk_count": 2}},
+		"presentation": {"visual_costumes": {"h001": "default"}, "locale": "ru", "settings": {"audio_master": 0.8, "fullscreen": false}},
+		"content_version": "0.5.0", "world_seed": 20260101, "floor": 1, "gold": 100
+	}
+	var v3_result: Dictionary = applier.apply_loaded(v3_saved, null)
+	_check(bool(v3_result.get("loaded", false)), "apply v3: loaded")
+	_check(String(v3_result.get("content_version", "")) == "0.5.0" and int(v3_result.get("world_seed", 0)) == 20260101, "apply v3: content_version/world_seed restored")
+	_check(String((v3_result.get("exploration_state", {}) as Dictionary).get("room_ref", "")) == "floors/floor_001/rooms/room_archive", "apply v3: exploration restored")
+	_check((v3_result.get("npcs_state", {}) as Dictionary).has("floors/camp_foothold/npcs/npc_gatekeeper"), "apply v3: npcs restored")
+	_check(String((v3_result.get("narrative_state", {}) as Dictionary).get("arc", "")) == "prologue", "apply v3: narrative restored")
+	_check(String(((v3_result.get("presentation_state", {}) as Dictionary).get("visual_costumes", {}) as Dictionary).get("h001", "")) == "default", "apply v3: presentation restored")
+	v3_saved["exploration"]["flags"]["mutated"] = true
+	_check(not ((v3_result.get("exploration_state", {}) as Dictionary).get("flags", {}) as Dictionary).has("mutated"), "apply v3: sections deep-copied")
 	var empty_result: Dictionary = applier.apply_loaded({}, null)
 	_check(bool(empty_result.get("loaded", true)) == false and String(empty_result.get("load_notice", "x")) == "", "apply: empty save -> not loaded, no notice")
 	var no_heroes: Dictionary = applier.apply_loaded({"heroes": [], "floor": 5}, null)

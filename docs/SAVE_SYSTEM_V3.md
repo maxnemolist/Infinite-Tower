@@ -1,0 +1,180 @@
+# Save System v3 (этап 3 директивы V2)
+
+**Статус:** выполнен (этап 49 / ITDS-105, ветка игры `feature/v2-stage3-saves-v3` от `feature/v2-stage2b-floor-001`, PR #60 открыт, в `main` не слит).
+**Контракт:** `docs/ARCHITECTURE.md` §3.7, `docs/CONTENT_ARCHITECTURE.md` §7.4, `docs/WORLD_EXPLORATION.md` §8.
+**Код:** `scripts/infrastructure/save_migrations.gd` (`LATEST_SCHEMA_VERSION = 3`), `scripts/core/save_manager.gd` (валидация/запись/бэкап; остаётся в `core`, перенос в `infrastructure` отложен — TD-61), `scripts/application/save_applier.gd` (снапшот/применение), `scripts/application/game_session.gd` (состояние сессии и мира), `scripts/domain/exploration/exploration_service.gd` (`restore_persisted_state`), `scripts/core/game.gd` (синхронизация мира/автосохранения/продолжение).
+
+## 1. Корневая схема v3
+
+Корень — JSON-объект; `version = 1`, `schema_version = 3`. Метаданные и 12 полей v2 сохранены с прежними именами/типами/семантикой; добавлены 6 аддитивных полей. Неизвестные корневые поля отклоняются (строгий whitelist).
+
+| Поле | Тип | Правила |
+|---|---|---|
+| `version` | int | `1` |
+| `schema_version` | int | `3`; `> 3` → `LOAD_UNSUPPORTED_VERSION` (архив + сообщение) |
+| `profile_id`, `client_id`, `operation_id`, `updated_at` | string | непустые (trim) |
+| `revision`, `base_revision` | int | `>= 0` |
+| `heroes` | array | 1..5 героев (прежняя валидация v2, включая `life`/`rpg`/опциональные authored-поля) |
+| `reserve` | array | ≤ 20 героев (id уникальны среди отряда/резерва) |
+| `gacha` | object | `total_pulls >= 0`, `banners` ≤ 64, `duplicates` ≤ 256 (как в v2) |
+| `missions` | object | `progress` (`id → int>=0`, ≤ 256), `claimed` (`id → true`, ≤ 256) |
+| `hub` | object | `visited` (`id → true`, ≤ 64), `last_location` (≤ 64) |
+| `residents` | array | ≤ 30 (валидация `CivilianService.validate_resident_record`) |
+| `civilian` | object | `assignments` ≤ 256 |
+| `floor` | int | `>= 1` |
+| `gold` | int | `>= 0`, int32 |
+| `guild_time` | int | `>= 0`, int32 |
+| `starter_seed` | int | `>= 0`, int32 |
+| `solo_start` | bool | — |
+| `content_version` | string | непустая после trim, ≤ 32; на диск пишется текущей версией `ContentRegistry.content_version()` (fallback `"0.0.0"` без контента); после миграции 2→3 — `"0.0.0"` до следующего сохранения |
+| `world_seed` | int | `1..int32max`; при миграции 2→3 выводится детерминированно `SeedPolicy.world_seed_from_starter(starter_seed)` (как неявно работал v2) |
+| `exploration` | object | см. §2; обязателен в v3 (миграция добавляет дефолт) |
+| `narrative` | object | см. §3 |
+| `npcs` | object | см. §4 |
+| `presentation` | object | см. §5 |
+
+Поля `exploration`/`narrative`/`npcs`/`presentation` пишутся даже при пустых значениях (чтобы не расширять схему «тихо» повторно). Секция `roster`/`hero_sparks` **не добавлена**: предложение `docs/AUTHORED_HEROES.md` §9 ожидает решения владельца; схема самовольно не расширяется.
+
+## 2. `exploration` (состояние мира/исследования)
+
+Все 15 ключей нормализуются и присутствуют в загруженном payload; отсутствующие ключи во входе получают дефолт, неизвестные ключи внутри `exploration` отклоняются. Неизвестные **id контента** (структурно корректные ссылки) не удаляются — см. §7.
+
+| Поле | Дефолт | Правила |
+|---|---|---|
+| `location_ref` | `"floors/camp_foothold"` | `""` или `floors/<slug>` (slug `[a-z0-9_]`, ≤ 64, ссылка ≤ 160) |
+| `room_ref` | `""` | `""` или `floors/<floor>/rooms/<room>`; если не пусто — должен относиться к `location_ref` (`<location_ref>/rooms/...`) |
+| `position` | `{"x":0.0,"y":0.0}` | объект ровно с `x`,`y` (числа, finite, `|value| <= 1e6`), нормализуются в float |
+| `facing` | `"down"` | `down`/`up`/`left`/`right` |
+| `leader_hero_id` | `""` | строка ≤ 64 (id героя; на сохранении — ведущий герой отряда) |
+| `visited_locations` | `[]` | ≤ 64 уникальных `floors/<id>` |
+| `rooms` | `{}` | ≤ 512; ключ `floors/<floor>/rooms/<room>`; значение `{visited: bool, cleared: bool}` (дефолты false), других полей нет |
+| `objects` | `{}` | ≤ 1024; ключ `floors/<floor>/objects/<persistence_id>`; значение `{state: string≤32, interactions: int>=0, consumed: bool}` (дефолты `""`, `0`, `false`; `consumed` — резерв под этап 4, геймплеем пока не выставляется) |
+| `encounters_done` | `[]` | ≤ 256 уникальных `floors/<floor>/encounters/<id>` — очищенные встречи (журнал) |
+| `flags` | `{}` | ≤ 512; ключ — непустая строка ≤ 64, значение строго `true` (мировые флаги, общие для локаций) |
+| `discovered` | `{}` | ≤ 512; ключ `floors/<floor>/rooms/<room>` → `true` |
+| `triggers` | `{}` | ≤ 512; ключ `floors/<floor>/triggers/<trigger_id>` → `true` (одноразовые триггеры) |
+| `encounters` | `{}` | ≤ 256; ключ `floors/<floor>/encounters/<id>`; значение `{triggered: bool, cleared: bool, trigger_ref: string≤160}` |
+| `reward_claims` | `{}` | ≤ 512; ключ `floors/<floor>/rewards/<id>` → `true` (полученные награды/сундуки) |
+| `world_items` | `{}` | ≤ 256; ключ `id` (`[a-z0-9_]` ≤ 64); значение `{id, name (≤128), category (≤32), quantity (int>=1)}`, `id` совпадает с ключом |
+
+Канонические ключи соответствуют `persistence_id` контента (`floors/<floor_id>/objects/<object_id>`, `.../npcs/<npc_id>`); объекты/комнаты/встречи/триггеры/награды разных локаций хранятся в общих картах с префиксом `floors/<floor_id>/...`. Это позволяет продолжать с любой локации и сохранять состояние посещённых этажей.
+
+## 3. `narrative` (структурно, этап 8)
+
+`{ "flags": {flag→true, ≤512}, "seen": [string≤128, ≤512, уникальные], "codex": [string≤128, ≤512, уникальные], "arc": string≤64 (дефолт ""), "hero_beats": {hero_id(slug)→[string≤128, ≤64, уникальные], ≤64 героев} }`. Дефолты пустые (`flags {}`, `seen []`, `codex []`, `arc ""`, `hero_beats {}`), валидатор строгий. Narrative-контент и запись в секцию — этап 8; секция уже в схеме v3.
+
+## 4. `npcs` (состояние NPC мира)
+
+`{ "<persistence_id>": { "met": bool, "talk_count": int>=0 } }`, ≤ 512 записей, ключ `floors/<floor>/npcs/<npc_id>`, неизвестные поля отклоняются. При взаимодействии с NPC (напр. Бранн, смотритель у Врат) `GameSession.capture_exploration` переносит `met = true` и `talk_count = max(предыдущий, число взаимодействий)`; при загрузке счётчик восстанавливается в `ExplorationService` (повторные реплики `repeat_lines` работают корректно). NPC в `exploration.objects` не дублируются — их состояние живёт в `npcs`.
+
+## 5. `presentation` (презентация/настройки)
+
+`{ "visual_costumes": {hero_id(slug)→costume_id(slug), ≤128}, "locale": string (1..16, `[A-Za-z_-]`, дефолт "ru"), "settings": {key(string≤64)→bool|int|float|string≤128, ≤64} }`. Дефолты пустые/`"ru"`; костюмы не меняют личность/память/отношения. Использование в UI (переключение костюмов/настроек) — последующие этапы; секция сохраняется и валидируется уже сейчас.
+
+## 6. Пример JSON (сокращённо)
+
+```json
+{
+  "version": 1,
+  "schema_version": 3,
+  "profile_id": "local-profile",
+  "revision": 5,
+  "base_revision": 4,
+  "client_id": "local-client",
+  "operation_id": "op-...",
+  "updated_at": "2027-01-01 12:00:00",
+  "heroes": [ { "id": "magnus", "name": "Магнус", "...": "..." } ],
+  "reserve": [],
+  "gacha": { "total_pulls": 0, "banners": {}, "duplicates": {} },
+  "missions": { "progress": {}, "claimed": {} },
+  "hub": { "visited": {}, "last_location": "" },
+  "residents": [],
+  "civilian": { "assignments": {} },
+  "floor": 1,
+  "gold": 170,
+  "guild_time": 0,
+  "starter_seed": 424242,
+  "solo_start": true,
+  "content_version": "0.5.0",
+  "world_seed": 987654321,
+  "exploration": {
+    "location_ref": "floors/floor_001",
+    "room_ref": "floors/floor_001/rooms/room_ruined_corridors",
+    "position": { "x": 272.0, "y": 150.0 },
+    "facing": "up",
+    "leader_hero_id": "magnus",
+    "visited_locations": ["floors/camp_foothold", "floors/floor_001"],
+    "rooms": {
+      "floors/floor_001/rooms/room_ruined_corridors": { "visited": true, "cleared": false },
+      "floors/floor_001/rooms/room_training_hall": { "visited": true, "cleared": false }
+    },
+    "objects": {
+      "floors/floor_001/objects/object_chest_corridors": { "state": "used", "interactions": 1, "consumed": false },
+      "floors/floor_001/objects/object_gear_alpha": { "state": "used", "interactions": 1, "consumed": false }
+    },
+    "encounters_done": ["floors/floor_001/encounters/encounter_training_hall"],
+    "flags": { "gear_alpha_on": true, "bridge_extended": true, "opened_chest_corridors": true },
+    "discovered": { "floors/floor_001/rooms/room_ruined_corridors": true },
+    "triggers": { "floors/floor_001/triggers/trigger_trap_training": true },
+    "encounters": {
+      "floors/floor_001/encounters/encounter_training_hall": { "triggered": true, "cleared": true, "trigger_ref": "trigger_training_encounter" }
+    },
+    "reward_claims": {
+      "floors/floor_001/rewards/reward_corridors_chest": true,
+      "floors/floor_001/rewards/reward_training_chest": true
+    },
+    "world_items": {
+      "blue_crystal": { "id": "blue_crystal", "name": "Синий кристалл", "category": "crystal", "quantity": 1 }
+    }
+  },
+  "narrative": { "flags": {}, "seen": [], "codex": [], "arc": "", "hero_beats": {} },
+  "npcs": {
+    "floors/camp_foothold/npcs/npc_gatekeeper": { "met": true, "talk_count": 1 }
+  },
+  "presentation": { "visual_costumes": {}, "locale": "ru", "settings": {} }
+}
+```
+
+## 7. Миграции и совместимость
+
+- `SaveMigrations.LATEST_SCHEMA_VERSION = 3`; `migrate(raw)` работает на глубокой копии (вход не мутируется), возвращает `{ok, error, error_code, schema_version, found_schema_version, migrated_from, steps[], root}`.
+- Цепочка `0→1→2→3`: `steps = ["0->1","1->2","2->3"]`; `schema_version 1→2→3` — `["1->2","2->3"]`; `2→3` — `["2->3"]`.
+- Шаг `2→3` **не изменяет существующие поля** и добавляет только отсутствующие: `content_version = "0.0.0"`, `world_seed = SeedPolicy.world_seed_from_starter(starter_seed)` (детерминированно, как неявный world_seed v2), `exploration`/`narrative`/`npcs`/`presentation` — дефолты. Если в v2-файле поле уже присутствует, оно сохраняется.
+- Повторная миграция идемпотентна: v3-файл проходит без шагов (`steps []`), корень не меняется; повторная миграция одного v2 даёт тот же результат.
+- v2-файл после `load (миграция) → save → load` идентичен по всем прежним данным (12 корневых полей, герои/резерв/жители/гача/миссии/хаб/гражданские/прогресс, включая `life`/`rpg`); меняется только `schema_version` (2→3) и добавляются секции v3 (проверено `tests/test_save_v3_migration.gd`, эталон `tests/fixtures/save/v2_state_reference.json`).
+- `SaveManager` валидирует v3 строго: типы, диапазоны, лимиты, whitelist корня и вложенных полей; `SaveApplier.build_snapshot` формирует 18 полей (12 v2 + 6 v3), `apply_loaded` возвращает `content_version`, `world_seed`, `exploration_state`, `narrative_state`, `npcs_state`, `presentation_state` (для старых in-memory репозиториев без v3-секций — дефолты). `ContentRegistry.load_manifest` ограничивает `content_version` 32 символами (согласовано с полем сейва v3); `narrative.hero_beats`/`presentation.visual_costumes` используют slug-id героев `[a-z0-9_]` (текущие id `magnus`, `h001..h005`, `g101..`, `hero_<hex>` соответствуют). `ContentRegistry.load_manifest` ограничивает `content_version` 32 символами, чтобы манифест не блокировал сохранение v3; `content_version` в `narrative`/`presentation` использует slug-id героев `[a-z0-9_]` (текущие id `magnus`, `h001..h005`, `g101..`, `hero_<hex>` соответствуют).
+
+## 8. Политика future/downgrade, backup/rollback
+
+- `schema_version > 3` (или неизвестная `version != 1`): `SaveMigrations.migrate` возвращает `{ok:false, error_code:"unsupported_schema_version"}`, а `SaveManager.load_game` формирует статус `LOAD_UNSUPPORTED_VERSION` и найденную версию в `last_found_version`; основной файл **не перезаписывается** — копируется в архив `<save>.<vN|corrupt>-<timestamp>` (при сохранении поверх повреждённого основного — `<damaged>-...`) и убирается из основного пути; `.bak` не удаляется и не подменяется; загрузчик показывает сообщение (`build_load_notice`). Только явное новое сохранение создаёт новый основной файл; архив будущей версии остаётся (downgrade-политика TD-36).
+- Битый JSON / невалидная структура: повреждённый основной файл архивируется (`...corrupt-<timestamp>`; при сохранении поверх повреждённого основного — `...damaged-<timestamp>`), затем загружается `.bak`, если он валиден; иначе — пустой результат + сообщение, данные не теряются молча.
+- Запись атомарна: `tmp` → проверка чтением/валидацией → копия текущего основного в `.bak` (с временным `.tmp`/`.old` и восстановлением) → подмена; при любой ошибке предыдущие основной/бэкап сохраняются. Невалидное состояние не перезаписывает существующий файл (`last_save_error`).
+- Политика неизвестного контента (`CONTENT_ARCHITECTURE` §7.4): валидатор v3 **структурный**, а не контентный — ссылки на неизвестные/удалённые floor/room/object/npc/reward/item сохраняются в `exploration`/`npcs`/`world_items` как есть. При открытии мира неизвестная сохранённая `location_ref` не открывается: безопасный fallback — лагерь (`camp_foothold`) с записью уведомления в журнал, при этом все неизвестные записи в картах/флагах/наградах/предметах/NPC сохраняются; `location_ref/room_ref/position` обновляются на фактическую точку игрока (лагерь) при следующей синхронизации. Неизвестная комната текущей локации — fallback в комнату входа/спавн по умолчанию.
+
+## 9. Интеграция с игрой/миром (2B → 3)
+
+- **`GameSession`:** `exploration_state`, `narrative_state`, `npcs_state`, `presentation_state`, `world_seed` (явное поле v3). `save_progress()` синхронизирует журналы (`_world_reward_claims`, `_world_encounter_clears`, `world_items`) в `exploration` (`reward_claims`, `encounters_done`, `world_items`), передаёт `content_version = current_content_version()` (из `ContentRegistry`) и `world_seed`. `load_or_create()` восстанавливает секции и журналы; для v2-сейва `world_seed` берётся из миграции (идентичен прежнему выводу из `starter_seed`), `content_version` — из сейва (после миграции `"0.0.0"`), новая игра — дефолты + текущая версия контента.
+- **`SaveApplier.build_snapshot`/`apply_loaded`:** 18 корневых полей; секции копируются глубоко; `GameSession` остаётся владельцем мутабельного состояния.
+- **`ExplorationService.restore_persisted_state(state, npc_states)`** (домен, без Node/IO): применяет к сервису текущей локации флаги (общие), комнаты/объекты/встречи/триггеры/discovered только с префиксом `floors/<floor_id>/...`, `encounters_done` (очищенные встречи → `triggered/cleared` даже без записи в `encounters`), а также `npcs` (met/talk_count → счётчик взаимодействий). Позиция/комната восстанавливаются вызывающим слоем через `restore_position`/`enter_room`.
+- **`GameSession` мост:** `capture_exploration(snapshot, floor_id, leader_hero_id)` переносит живой `snapshot_state()` сервиса в канонические карты `exploration` (и NPC в `npcs`), сливает сессионные журналы; `restore_exploration_into_service(service, floor_id, spawn_id)` применяет сохранённое состояние при открытии локации и, если это сохранённая текущая локация и нет явного `spawn_id`, восстанавливает комнату/позицию (`restore_position`, при коллизии — вход в комнату). `get_world_resume_floor_id()` проверяет `location_ref` по контенту; `get_world_resume_info()` — сводка точки продолжения.
+- **`game.gd`:** `_open_world()` открывает сохранённую локацию/комнату/позицию (или лагерь по умолчанию для новой игры/неизвестной локации; при недоступной сохранённой локации пишет уведомление в журнал); `_open_world_floor()` для нового сервиса применяет `restore_exploration_into_service` до открытия экрана; `_sync_world_state()` вызывается на `world_object_interacted` (включая NPC) через EventBus, перед сохранением/переходами/закрытием мира/окна; `_autosave_world()` (тихая запись v3 без спама; при ошибке один раз пишет в журнал/панель мира до следующего успеха) — после переходов между локациями (в т.ч. Врата/лагерь), выдачи награды и завершения встречи; точка сохранения `object_save_crystal` вызывает `session.save_progress()`; закрытие окна/пауза (`_notification`) сохраняют через `_on_save()`.
+- **После перезапуска:** «В лагерь»/вход в мир открывает сохранённую локацию (напр. `floor_001`, комната «Разрушенные коридоры», позиция (272,150)); флаги/объекты/встречи/награды/предметы/NPC/золото/герои/отношения восстановлены; повторный сундук не даёт награду (двойная защита: доменный счётчик взаимодействий → `first_time=false`, и `already_claimed` в `apply_world_reward`).
+
+## 10. Что НЕ сделано / ограничения
+
+- Бой из мира (EncounterRequest → бой → EncounterResult → последствия) — этап 4; в 2B/3 встреча завершается тестовым API `complete_world_encounter`; `encounters_done`/`encounters` уже сохраняются.
+- Narrative-контент, диалоги/выборы/кодекс — этап 8 (секция `narrative` только структурная).
+- Поражение/смерть героев — не реализуется (этап 4+, постоянная смерть не допускается без решения владельца).
+- `presentation` (костюмы/локаль/настройки) сохраняется/валидируется, но UI переключения костюмов/настроек пока нет.
+- `hero_sparks`/секция `roster` не включены — ожидает решения владельца (`docs/AUTHORED_HEROES.md` §9); схема v3 не расширялась.
+- Перенос `SaveManager` в `scripts/infrastructure/` не выполнен (34 preload-ссылки; файл вырос до ~1570 строк; TD-61 остаётся открытым; схема и тесты от расположения не зависят).
+- `recipes`/инвентари вне `rpg.inventory` и мировые предметы `world_items` — разные слои; объединение инвентарей — этап 4/10.
+- `content_version` в v3 фиксирует версию контента на момент сохранения; миграция старого сейва не знает исходную версию и ставит `"0.0.0"`.
+
+## 11. Тесты и проверки (факт)
+
+- Новые: `tests/test_save_v3_migration.gd` (332: v2→v3 без потерь, 0→1→2→3, идемпотентность, v3 roundtrip, ~100 негативов типов/лимитов/whitelist, границы лимитов, сырой v3 без секций/с лишним корнем, будущая версия >3 не перезаписывается, битый JSON/бэкап/rollback), `tests/test_world_persistence.gd` (168: headless E2E полного цикла с перезапуском, v2-сейв продолжается, неизвестные id/локация/комната + fallback, `encounters_done` без `encounters`, NPC Бранн, ошибка автосохранения).
+- Расширены/обновлены осознанно: `test_save_manager` (251), `test_save_metadata` (113), `test_save_migrations` (61), `test_save_repository` (49), `test_save_applier` (105), `test_content_registry` (239: граница `content_version` ≤32), `test_floor_001_flow` (234), `test_world_ui_flow` (137), `test_*_persistence` (character 51, gacha 209, missions 227, rpg 376, progression 142), `test_progression_ui` (35), `test_authored_heroes` (285), `test_hub_life` (712). Смысл проверок сохранён: ожидания `schema_version` обновлены 2→3; в `test_floor_001_flow` ограничение 2B заменено проверками персистентности, ожидания «свежего визита» в `test_floor_001_flow`/`test_world_ui_flow` — проверками восстановления; в `test_save_applier` 12 полей v2 сверяются с эталоном `v2_state_reference.json`, 6 полей v3 проверяются отдельно.
+- Полный прогон всех `tests/test_*.gd`: **70 наборов — 23948 passed, 0 failed, все exit 0** (было 68 / 23347 на 2B).
+- `--import` exit 0; `tools/validate_content.gd -- --check` exit 0 (`content_version=0.5.0, heroes=1, floors=2, environments=2, creatures=3, errors=0`); `build_world_assets --check` (36), `build_placeholder_assets --check` (122), `build_hero_assets --check` (40) exit 0; headless-сцена (обычная, 800×450, 1280×720, 1920×1080) exit 0 без ERROR/WARNING; `git diff --check` чисто.
+- GUI Windows (реальный запуск в окне, отдельный сейв `user://s3_preview.json`): `preview_screenshots/s3_save_crystal.png` (сохранение у Кристалла), `s3_after_reload_floor.png` (после перезапуска процесса: floor_001, коридоры, позиция (272,150), флаги/сундук/предметы восстановлены, повторный сундук «Сундук пуст.»), `s3_loaded_camp.png` (возврат в лагерь); сейв владельца `save_v1.json`/`.bak` восстановлен побайтно, SHA-256 до/после совпадает (`82C063EB…`, `C63D3718…`). Скриншоты не коммитятся (`preview_screenshots/` в `.gitignore`).

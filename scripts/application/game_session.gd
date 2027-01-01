@@ -25,6 +25,7 @@ const RpgProgressionService = preload("res://scripts/domain/rpg/rpg_progression_
 const RpgSkillCheckService = preload("res://scripts/domain/rpg/rpg_skill_check_service.gd")
 const SaveApplier = preload("res://scripts/application/save_applier.gd")
 const SaveManager = preload("res://scripts/core/save_manager.gd")
+const SaveMigrations = preload("res://scripts/infrastructure/save_migrations.gd")
 const SaveRepository = preload("res://scripts/infrastructure/save_repository.gd")
 const SeedPolicy = preload("res://scripts/infrastructure/seed_policy.gd")
 # Commander influence actions map to CharacterLifeService events.
@@ -56,6 +57,8 @@ const REASON_BANNER_CATEGORY_MISMATCH := "banner_category_mismatch"
 # жителя по умолчанию, если в профиле `life` нет корректного значения.
 const HUB_EVENTS_HISTORY_LIMIT := 24
 const HUB_MOOD_FALLBACK := 60
+# Допустимые направления взгляда в секции exploration (схема v3).
+const FACINGS_FOR_SAVE := ["down", "up", "left", "right"]
 
 var save_manager: SaveManager
 var save_repository: SaveRepository:
@@ -109,8 +112,9 @@ var starter_seed := 0
 var solo_start := false
 # Кэш view-моделей авторских героев (этап H1); сбрасывается в load_or_create.
 var _authored_view_cache: Dictionary = {}
-# In-memory состояние мира этапа 2B (не сохраняется на диск до этапа 3): ключи
-# наград floors/<floor>/rewards/<id>, встреч floors/<floor>/encounters/<id> и предметы.
+# Журнал мира (этап 2B; с этапа 3 сохраняется в секции exploration схемы v3):
+# ключи наград floors/<floor>/rewards/<id>, встреч floors/<floor>/encounters/<id>,
+# собранные предметы. Синхронизируется в exploration_state (_refresh_exploration_ledger_state).
 var _world_reward_claims: Dictionary = {}
 var _world_encounter_clears: Dictionary = {}
 var world_items: Dictionary = {}
@@ -121,6 +125,14 @@ var _world_model_cache: Dictionary = {}
 # сохранённого starter_seed (schema v2 хранит starter_seed; в v3 — отдельное поле).
 # Все производные seed (бой/призыв) считаются из него, без randomize() по умолчанию.
 var world_seed := SeedPolicy.DEFAULT_WORLD_SEED
+# Схема сохранения v3 (этап 3; docs/SAVE_SYSTEM_V3.md): аддитивные секции.
+# content_version на диск пишется текущей версией контента (current_content_version);
+# поле хранит версию, загруженную из сейва (диагностика).
+var content_version := ""
+var exploration_state: Dictionary = SaveMigrations.default_exploration_state()
+var narrative_state: Dictionary = SaveMigrations.default_narrative_state()
+var npcs_state: Dictionary = {}
+var presentation_state: Dictionary = SaveMigrations.default_presentation_state()
 
 # --- Фасады к ContentRegistry (совместимость внутренних полей/загрузчиков) ------
 # Реальные ленивые кэши, ошибки и загрузчики контента живут в ContentRegistry
@@ -346,8 +358,14 @@ func load_or_create() -> void:
 	hub_events_history.clear()
 	residents.clear()
 	civilian_state = civilian_service.default_state()
-	# In-memory журнал мира (этап 2B): полученные награды, побеждённые встречи,
-	# собранные предметы. Сбрасывается при новой игре/загрузке (полное сохранение — этап 3).
+	# Схема v3 (этап 3): секции состояния мира/нарратива/презентации.
+	exploration_state = SaveMigrations.default_exploration_state()
+	narrative_state = SaveMigrations.default_narrative_state()
+	npcs_state = {}
+	presentation_state = SaveMigrations.default_presentation_state()
+	content_version = ""
+	# Журнал мира (этап 2B/3): полученные награды, побеждённые встречи,
+	# собранные предметы. При загрузке v3 восстанавливается из exploration.
 	_world_reward_claims.clear()
 	_world_encounter_clears.clear()
 	world_items.clear()
@@ -362,6 +380,7 @@ func load_or_create() -> void:
 		_create_starting_party()
 		load_notice = String(loaded.get("load_notice", ""))
 		world_seed = SeedPolicy.world_seed_from_starter(starter_seed)
+		content_version = current_content_version()
 		return
 	heroes.clear()
 	for hero_entry in (loaded.get("heroes", []) as Array):
@@ -393,9 +412,21 @@ func load_or_create() -> void:
 	starter_seed = int(loaded.get("starter_seed", 0))
 	solo_start = bool(loaded.get("solo_start", false))
 	load_notice = String(loaded.get("load_notice", ""))
-	world_seed = SeedPolicy.world_seed_from_starter(starter_seed)
+	var loaded_world_seed := int(loaded.get("world_seed", 0))
+	world_seed = loaded_world_seed if loaded_world_seed > 0 else SeedPolicy.world_seed_from_starter(starter_seed)
+	var loaded_content_version: Variant = loaded.get("content_version", "")
+	if typeof(loaded_content_version) == TYPE_STRING and not String(loaded_content_version).is_empty():
+		content_version = String(loaded_content_version)
+	else:
+		content_version = current_content_version()
+	exploration_state = _section_with_defaults(loaded.get("exploration_state", null), SaveMigrations.default_exploration_state())
+	narrative_state = _section_with_defaults(loaded.get("narrative_state", null), SaveMigrations.default_narrative_state())
+	npcs_state = _section_with_defaults(loaded.get("npcs_state", null), {})
+	presentation_state = _section_with_defaults(loaded.get("presentation_state", null), SaveMigrations.default_presentation_state())
+	_load_world_ledgers_from_exploration()
 
 func save_progress() -> bool:
+	_refresh_exploration_ledger_state()
 	var saved_ok: bool = save_repository.save_game(save_applier.build_snapshot({
 		"heroes": heroes,
 		"reserve": reserve,
@@ -408,7 +439,13 @@ func save_progress() -> bool:
 		"gold": gold,
 		"guild_time": guild_time,
 		"starter_seed": starter_seed,
-		"solo_start": solo_start
+		"solo_start": solo_start,
+		"content_version": current_content_version(),
+		"world_seed": world_seed,
+		"exploration_state": exploration_state,
+		"narrative_state": narrative_state,
+		"npcs_state": npcs_state,
+		"presentation_state": presentation_state
 	}))
 	if saved_ok:
 		event_bus.publish("save_completed", {"ok": true, "error": ""})
@@ -3883,6 +3920,310 @@ func load_world_model(floor_id: String) -> Dictionary:
 func get_world_floor_ids() -> PackedStringArray:
 	return content_registry.list_ids("floors")
 
+# --- Сохранение v3: секции состояния мира/нарратива/презентации (этап 3) ------
+
+## Текущая версия контента из ContentRegistry (fallback "0.0.0" без контента).
+func current_content_version() -> String:
+	var version := ""
+	if content_registry != null and content_registry.has_method("content_version"):
+		version = String(content_registry.content_version()).strip_edges()
+	if version.is_empty():
+		version = SaveMigrations.DEFAULT_CONTENT_VERSION
+	return version
+
+func _section_with_defaults(raw: Variant, defaults: Dictionary) -> Dictionary:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return defaults.duplicate(true)
+	var result: Dictionary = (raw as Dictionary).duplicate(true)
+	for key in defaults.keys():
+		if not result.has(key):
+			result[key] = defaults[key]
+	return result.duplicate(true)
+
+func get_exploration_state() -> Dictionary:
+	return exploration_state.duplicate(true)
+
+func get_narrative_state() -> Dictionary:
+	return narrative_state.duplicate(true)
+
+func get_npcs_state() -> Dictionary:
+	return npcs_state.duplicate(true)
+
+func get_presentation_state() -> Dictionary:
+	return presentation_state.duplicate(true)
+
+func _load_world_ledgers_from_exploration() -> void:
+	_world_reward_claims.clear()
+	_world_encounter_clears.clear()
+	world_items.clear()
+	var raw_claims: Variant = exploration_state.get("reward_claims", {})
+	if typeof(raw_claims) == TYPE_DICTIONARY:
+		for key in (raw_claims as Dictionary).keys():
+			if typeof((raw_claims as Dictionary)[key]) == TYPE_BOOL and bool((raw_claims as Dictionary)[key]):
+				_world_reward_claims[String(key)] = true
+	var raw_done: Variant = exploration_state.get("encounters_done", [])
+	if typeof(raw_done) == TYPE_ARRAY:
+		for raw_ref in (raw_done as Array):
+			var ref := String(raw_ref).strip_edges()
+			if not ref.is_empty():
+				_world_encounter_clears[ref] = true
+	var raw_encounters: Variant = exploration_state.get("encounters", {})
+	if typeof(raw_encounters) == TYPE_DICTIONARY:
+		for key in (raw_encounters as Dictionary).keys():
+			var entry: Variant = (raw_encounters as Dictionary)[key]
+			if typeof(entry) == TYPE_DICTIONARY and bool((entry as Dictionary).get("cleared", false)):
+				_world_encounter_clears[String(key)] = true
+	var raw_items: Variant = exploration_state.get("world_items", {})
+	if typeof(raw_items) == TYPE_DICTIONARY:
+		for key in (raw_items as Dictionary).keys():
+			if typeof((raw_items as Dictionary)[key]) == TYPE_DICTIONARY:
+				world_items[String(key)] = ((raw_items as Dictionary)[key] as Dictionary).duplicate(true)
+	_refresh_exploration_ledger_state()
+
+func _refresh_exploration_ledger_state() -> void:
+	if typeof(exploration_state) != TYPE_DICTIONARY or (exploration_state as Dictionary).is_empty():
+		exploration_state = SaveMigrations.default_exploration_state()
+	var defaults := SaveMigrations.default_exploration_state()
+	for key in defaults.keys():
+		if not exploration_state.has(key):
+			exploration_state[key] = defaults[key]
+	var claims := {}
+	for key in _world_reward_claims.keys():
+		if bool(_world_reward_claims[key]):
+			claims[String(key)] = true
+	exploration_state["reward_claims"] = claims
+	var items := {}
+	for key in world_items.keys():
+		if typeof(world_items[key]) == TYPE_DICTIONARY:
+			items[String(key)] = (world_items[key] as Dictionary).duplicate(true)
+	exploration_state["world_items"] = items
+	var done_map := {}
+	for key in _world_encounter_clears.keys():
+		if bool(_world_encounter_clears[key]):
+			done_map[String(key)] = true
+	var encounters_section: Variant = exploration_state.get("encounters", {})
+	if typeof(encounters_section) == TYPE_DICTIONARY:
+		for key in (encounters_section as Dictionary).keys():
+			var entry: Variant = (encounters_section as Dictionary)[key]
+			if typeof(entry) == TYPE_DICTIONARY and bool((entry as Dictionary).get("cleared", false)):
+				done_map[String(key)] = true
+	var done_list: Array = done_map.keys()
+	done_list.sort()
+	exploration_state["encounters_done"] = done_list
+
+## Локация для продолжения: сохранённый exploration.location_ref, если он есть
+## в контенте; "" → новая игра/неизвестная локация (лагерь по умолчанию).
+func get_world_resume_floor_id() -> String:
+	var loc_ref := ""
+	if typeof(exploration_state) == TYPE_DICTIONARY:
+		loc_ref = String(exploration_state.get("location_ref", "")).strip_edges()
+	if not loc_ref.begins_with("floors/"):
+		return ""
+	var floor_id := loc_ref.substr(7).strip_edges()
+	if floor_id.is_empty():
+		return ""
+	var available := get_world_floor_ids()
+	if not available.has(floor_id):
+		return ""
+	return floor_id
+
+## Сводка сохранённой точки продолжения ({} если сохранённая локация недоступна).
+func get_world_resume_info() -> Dictionary:
+	var floor_id := get_world_resume_floor_id()
+	if floor_id.is_empty():
+		return {}
+	var floor_ref := "floors/%s" % floor_id
+	if typeof(exploration_state) != TYPE_DICTIONARY or String(exploration_state.get("location_ref", "")).strip_edges() != floor_ref:
+		return {}
+	var info := {
+		"floor_id": floor_id,
+		"location_ref": floor_ref,
+		"room_ref": String(exploration_state.get("room_ref", "")).strip_edges(),
+		"facing": String(exploration_state.get("facing", "down")).strip_edges(),
+		"leader_hero_id": String(exploration_state.get("leader_hero_id", "")).strip_edges()
+	}
+	var raw_pos: Variant = exploration_state.get("position", {})
+	if typeof(raw_pos) == TYPE_DICTIONARY:
+		info["position"] = Vector2(float((raw_pos as Dictionary).get("x", 0.0)), float((raw_pos as Dictionary).get("y", 0.0)))
+	else:
+		info["position"] = Vector2.ZERO
+	return info
+
+## Восстанавливает сохранённое состояние исследования в сервис этажа
+## (flags/rooms/objects/encounters/triggers/discovered + npcs) и, если это
+## сохранённая текущая локация и не задан явный spawn_id, комнату/позицию.
+func restore_exploration_into_service(service, floor_id: String, spawn_id: String = "") -> Dictionary:
+	if service == null or not service.has_method("restore_persisted_state"):
+		return {"ok": false, "reason": "no_service", "restored": {}, "restored_position": false, "room_id": "", "entered_room": false}
+	var floor := floor_id.strip_edges()
+	var state_copy := _section_with_defaults(exploration_state, SaveMigrations.default_exploration_state())
+	var state_result: Dictionary = service.restore_persisted_state(state_copy, npcs_state.duplicate(true))
+	var info := {
+		"ok": bool(state_result.get("ok", false)),
+		"reason": String(state_result.get("reason", "")),
+		"restored": state_result.get("restored", {}),
+		"restored_position": false,
+		"room_id": "",
+		"entered_room": false
+	}
+	if not bool(info["ok"]):
+		return info
+	var floor_ref := "floors/%s" % floor
+	var loc_ref := String(exploration_state.get("location_ref", "")).strip_edges()
+	if spawn_id.strip_edges().is_empty() and loc_ref == floor_ref:
+		var room_ref := String(exploration_state.get("room_ref", "")).strip_edges()
+		var rooms_prefix := floor_ref + "/rooms/"
+		var room_id := ""
+		if room_ref.begins_with(rooms_prefix):
+			room_id = room_ref.substr(rooms_prefix.length()).strip_edges()
+		info["room_id"] = room_id
+		if not room_id.is_empty():
+			var pos := Vector2.ZERO
+			var raw_pos: Variant = exploration_state.get("position", {})
+			if typeof(raw_pos) == TYPE_DICTIONARY:
+				pos = Vector2(float((raw_pos as Dictionary).get("x", 0.0)), float((raw_pos as Dictionary).get("y", 0.0)))
+			var facing := String(exploration_state.get("facing", "down")).strip_edges()
+			if service.restore_position(room_id, pos, facing):
+				info["restored_position"] = true
+			else:
+				var entered: Dictionary = service.enter_room(room_id, "")
+				info["entered_room"] = bool(entered.get("ok", false))
+	return info
+
+## Переносит живое состояние исследования (snapshot_state сервиса) в каноническую
+## секцию exploration текущей сессии (этап 3). Ключи — канонические ссылки:
+## floors/<floor>/rooms/<id>, /objects/<persistence_id>, /encounters/<id>,
+## /triggers/<id>; флаги — общие; NPC met/talk_count → секция npcs.
+func capture_exploration(snapshot: Dictionary, floor_id: String, leader_hero_id: String = "") -> void:
+	if typeof(exploration_state) != TYPE_DICTIONARY or (exploration_state as Dictionary).is_empty():
+		exploration_state = SaveMigrations.default_exploration_state()
+	var defaults := SaveMigrations.default_exploration_state()
+	for key in defaults.keys():
+		if not exploration_state.has(key):
+			exploration_state[key] = defaults[key]
+	var floor := floor_id.strip_edges()
+	if floor.is_empty():
+		var loc_hint := String(snapshot.get("location_ref", "")).strip_edges()
+		if loc_hint.begins_with("floors/"):
+			floor = loc_hint.substr(7).strip_edges()
+	if floor.is_empty():
+		return
+	var floor_ref := "floors/%s" % floor
+	exploration_state["location_ref"] = floor_ref
+	var snapshot_room_ref := String(snapshot.get("room_ref", "")).strip_edges()
+	if not snapshot_room_ref.is_empty():
+		exploration_state["room_ref"] = snapshot_room_ref
+	var snapshot_position: Variant = snapshot.get("position", null)
+	if typeof(snapshot_position) == TYPE_DICTIONARY:
+		exploration_state["position"] = {
+			"x": float((snapshot_position as Dictionary).get("x", 0.0)),
+			"y": float((snapshot_position as Dictionary).get("y", 0.0))
+		}
+	var snapshot_facing := String(snapshot.get("facing", "")).strip_edges()
+	if FACINGS_FOR_SAVE.has(snapshot_facing):
+		exploration_state["facing"] = snapshot_facing
+	var leader := leader_hero_id.strip_edges()
+	if not leader.is_empty():
+		exploration_state["leader_hero_id"] = leader
+	elif String(exploration_state.get("leader_hero_id", "")).strip_edges().is_empty() and not heroes.is_empty():
+		exploration_state["leader_hero_id"] = String((heroes[0] as Dictionary).get("id", "")).strip_edges()
+	var visited_locations: Array = exploration_state["visited_locations"] if typeof(exploration_state["visited_locations"]) == TYPE_ARRAY else []
+	if not visited_locations.has(floor_ref):
+		visited_locations.append(floor_ref)
+	exploration_state["visited_locations"] = visited_locations
+	var flags_section: Dictionary = exploration_state["flags"] if typeof(exploration_state["flags"]) == TYPE_DICTIONARY else {}
+	var snapshot_flags: Variant = snapshot.get("flags", {})
+	if typeof(snapshot_flags) == TYPE_DICTIONARY:
+		for raw_flag in (snapshot_flags as Dictionary).keys():
+			if typeof((snapshot_flags as Dictionary)[raw_flag]) == TYPE_BOOL and bool((snapshot_flags as Dictionary)[raw_flag]):
+				var flag_text := String(raw_flag).strip_edges()
+				if not flag_text.is_empty():
+					flags_section[flag_text] = true
+	exploration_state["flags"] = flags_section
+	var rooms_section: Dictionary = exploration_state["rooms"] if typeof(exploration_state["rooms"]) == TYPE_DICTIONARY else {}
+	var snapshot_rooms: Variant = snapshot.get("rooms", {})
+	if typeof(snapshot_rooms) == TYPE_DICTIONARY:
+		for raw_room_id in (snapshot_rooms as Dictionary).keys():
+			var room_id := String(raw_room_id).strip_edges()
+			if room_id.is_empty():
+				continue
+			var raw_room_entry: Variant = (snapshot_rooms as Dictionary)[raw_room_id]
+			var visited := true
+			var cleared := false
+			if typeof(raw_room_entry) == TYPE_DICTIONARY:
+				visited = bool((raw_room_entry as Dictionary).get("visited", true))
+				cleared = bool((raw_room_entry as Dictionary).get("cleared", false))
+			rooms_section["%s/rooms/%s" % [floor_ref, room_id]] = {"visited": visited, "cleared": cleared}
+	exploration_state["rooms"] = rooms_section
+	var objects_section: Dictionary = exploration_state["objects"] if typeof(exploration_state["objects"]) == TYPE_DICTIONARY else {}
+	var snapshot_objects: Variant = snapshot.get("objects", {})
+	if typeof(snapshot_objects) == TYPE_DICTIONARY:
+		for raw_pid in (snapshot_objects as Dictionary).keys():
+			var pid := String(raw_pid).strip_edges()
+			if pid.is_empty():
+				continue
+			var raw_piece: Variant = (snapshot_objects as Dictionary)[raw_pid]
+			if typeof(raw_piece) != TYPE_DICTIONARY:
+				continue
+			var piece: Dictionary = raw_piece
+			var state_text := String(piece.get("state", "")).strip_edges()
+			var interactions := maxi(0, int(piece.get("interactions", 0)))
+			if pid.find("/npcs/") >= 0:
+				var previous_npc := {}
+				if typeof(npcs_state.get(pid, null)) == TYPE_DICTIONARY:
+					previous_npc = (npcs_state[pid] as Dictionary).duplicate(true)
+				var previous_count := maxi(0, int(previous_npc.get("talk_count", 0)))
+				npcs_state[pid] = {"met": true, "talk_count": maxi(previous_count, interactions)}
+			elif pid.find("/objects/") >= 0:
+				var consumed := false
+				if typeof(objects_section.get(pid, null)) == TYPE_DICTIONARY:
+					consumed = bool((objects_section[pid] as Dictionary).get("consumed", false))
+				objects_section[pid] = {"state": state_text, "interactions": interactions, "consumed": consumed}
+	exploration_state["objects"] = objects_section
+	var triggers_section: Dictionary = exploration_state["triggers"] if typeof(exploration_state["triggers"]) == TYPE_DICTIONARY else {}
+	var snapshot_triggers: Variant = snapshot.get("triggers", {})
+	if typeof(snapshot_triggers) == TYPE_DICTIONARY:
+		for raw_trigger_id in (snapshot_triggers as Dictionary).keys():
+			if typeof((snapshot_triggers as Dictionary)[raw_trigger_id]) != TYPE_BOOL or not bool((snapshot_triggers as Dictionary)[raw_trigger_id]):
+				continue
+			var trigger_id := String(raw_trigger_id).strip_edges()
+			if not trigger_id.is_empty():
+				triggers_section["%s/triggers/%s" % [floor_ref, trigger_id]] = true
+	exploration_state["triggers"] = triggers_section
+	var encounters_section_capture: Dictionary = exploration_state["encounters"] if typeof(exploration_state["encounters"]) == TYPE_DICTIONARY else {}
+	var snapshot_encounters: Variant = snapshot.get("encounters", {})
+	if typeof(snapshot_encounters) == TYPE_DICTIONARY:
+		for raw_encounter_id in (snapshot_encounters as Dictionary).keys():
+			var encounter_id := String(raw_encounter_id).strip_edges()
+			if encounter_id.is_empty():
+				continue
+			var raw_enc_entry: Variant = (snapshot_encounters as Dictionary)[raw_encounter_id]
+			if typeof(raw_enc_entry) != TYPE_DICTIONARY:
+				continue
+			var enc_entry: Dictionary = raw_enc_entry
+			var enc_ref := "%s/encounters/%s" % [floor_ref, encounter_id]
+			var previous_enc := {}
+			if typeof(encounters_section_capture.get(enc_ref, null)) == TYPE_DICTIONARY:
+				previous_enc = (encounters_section_capture[enc_ref] as Dictionary).duplicate(true)
+			var session_cleared := _world_encounter_clears.has(enc_ref)
+			var cleared_value := bool(enc_entry.get("cleared", false)) or bool(previous_enc.get("cleared", false)) or session_cleared
+			var triggered_value := bool(enc_entry.get("triggered", false)) or bool(previous_enc.get("triggered", false)) or cleared_value
+			var trigger_ref_value := String(enc_entry.get("trigger_ref", "")).strip_edges()
+			if trigger_ref_value.is_empty():
+				trigger_ref_value = String(previous_enc.get("trigger_ref", "")).strip_edges()
+			encounters_section_capture[enc_ref] = {"triggered": triggered_value, "cleared": cleared_value, "trigger_ref": trigger_ref_value}
+	exploration_state["encounters"] = encounters_section_capture
+	var discovered_section: Dictionary = exploration_state["discovered"] if typeof(exploration_state["discovered"]) == TYPE_DICTIONARY else {}
+	var snapshot_discovered: Variant = snapshot.get("discovered", {})
+	if typeof(snapshot_discovered) == TYPE_DICTIONARY:
+		for raw_room_ref in (snapshot_discovered as Dictionary).keys():
+			if typeof((snapshot_discovered as Dictionary)[raw_room_ref]) == TYPE_BOOL and bool((snapshot_discovered as Dictionary)[raw_room_ref]):
+				var room_ref_key := String(raw_room_ref).strip_edges()
+				if not room_ref_key.is_empty():
+					discovered_section[room_ref_key] = true
+	exploration_state["discovered"] = discovered_section
+	_refresh_exploration_ledger_state()
+
 # --- Существа (этап 2B) ---------------------------------------------------------
 
 ## Загружает нормализованную модель существа (CreatureContentLoader). {ok, errors, model}.
@@ -3978,6 +4319,16 @@ func apply_world_reward(reward_ref: String) -> Dictionary:
 		current["quantity"] = int(current.get("quantity", 0)) + int(item_entry["quantity"])
 		world_items[item_key] = current
 	_world_reward_claims[normalized] = true
+	# Схема v3: флаги награды и журнал наград/предметов синхронизируются с exploration.
+	if typeof(exploration_state) != TYPE_DICTIONARY or (exploration_state as Dictionary).is_empty():
+		exploration_state = SaveMigrations.default_exploration_state()
+	var reward_flags_section: Dictionary = exploration_state["flags"] if typeof(exploration_state.get("flags", null)) == TYPE_DICTIONARY else {}
+	for raw_flag in flags_gain:
+		var flag_text := String(raw_flag).strip_edges()
+		if not flag_text.is_empty():
+			reward_flags_section[flag_text] = true
+	exploration_state["flags"] = reward_flags_section
+	_refresh_exploration_ledger_state()
 	var parts := PackedStringArray()
 	if gold_gain > 0:
 		parts.append("%d золота" % gold_gain)
@@ -4065,6 +4416,26 @@ func complete_world_encounter(encounter_ref: String) -> Dictionary:
 				"message": "Награда встречи не выдана: %s" % String(reward_result.get("message", "")),
 			}
 	_world_encounter_clears[normalized] = true
+	# Схема v3: завершённая встреча/флаги/награда фиксируются в exploration.
+	if typeof(exploration_state) != TYPE_DICTIONARY or (exploration_state as Dictionary).is_empty():
+		exploration_state = SaveMigrations.default_exploration_state()
+	var encounter_flags_section: Dictionary = exploration_state["flags"] if typeof(exploration_state.get("flags", null)) == TYPE_DICTIONARY else {}
+	for raw_flag in flags:
+		var flag_text := String(raw_flag).strip_edges()
+		if not flag_text.is_empty():
+			encounter_flags_section[flag_text] = true
+	exploration_state["flags"] = encounter_flags_section
+	var encounter_section: Dictionary = exploration_state["encounters"] if typeof(exploration_state.get("encounters", null)) == TYPE_DICTIONARY else {}
+	var previous_encounter := {}
+	if typeof(encounter_section.get(normalized, null)) == TYPE_DICTIONARY:
+		previous_encounter = encounter_section[normalized]
+	encounter_section[normalized] = {
+		"triggered": true,
+		"cleared": true,
+		"trigger_ref": String(previous_encounter.get("trigger_ref", "")).strip_edges()
+	}
+	exploration_state["encounters"] = encounter_section
+	_refresh_exploration_ledger_state()
 	var message := "Встреча пройдена: %s." % String(encounter.get("title", String(parsed["id"])))
 	if bool(reward_result.get("ok", false)):
 		message += " " + String(reward_result.get("message", ""))

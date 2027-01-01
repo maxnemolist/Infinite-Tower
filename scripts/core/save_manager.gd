@@ -28,6 +28,42 @@ const MAX_HUB_ID_LENGTH := 64
 # Обыватели и ремесленники (этап 38): лимит жителей и состояния назначений.
 const MAX_RESIDENTS := 30
 const MAX_CITIZEN_ASSIGNMENTS := 256
+# Схема v3 (этап 3): секции content_version/world_seed/exploration/narrative/npcs/presentation.
+const CONTENT_VERSION_MAX_LENGTH := 32
+const MAX_REF_LENGTH := 160
+const MAX_SAVE_ID_LENGTH := 64
+const MAX_VISITED_LOCATIONS := 64
+const MAX_EXPLORATION_ROOMS := 512
+const MAX_EXPLORATION_OBJECTS := 1024
+const MAX_EXPLORATION_ENCOUNTERS := 256
+const MAX_EXPLORATION_TRIGGERS := 512
+const MAX_EXPLORATION_FLAGS := 512
+const MAX_EXPLORATION_DISCOVERED := 512
+const MAX_REWARD_CLAIMS := 512
+const MAX_WORLD_ITEMS := 256
+const MAX_NPC_ENTRIES := 512
+const MAX_NARRATIVE_FLAGS := 512
+const MAX_NARRATIVE_LIST := 512
+const MAX_NARRATIVE_ENTRY_LENGTH := 128
+const MAX_NARRATIVE_HERO_BEATS_KEYS := 64
+const MAX_NARRATIVE_HERO_BEAT_ITEMS := 64
+const MAX_PRESENTATION_COSTUMES := 128
+const MAX_PRESENTATION_SETTINGS := 64
+const MAX_PRESENTATION_SETTING_STRING := 128
+const FACINGS := ["down", "up", "left", "right"]
+const SAVE_ROOT_FIELDS := [
+	"version", "schema_version", "profile_id", "revision", "base_revision", "client_id",
+	"operation_id", "updated_at", "heroes", "reserve", "gacha", "missions", "hub",
+	"residents", "civilian", "floor", "gold", "guild_time", "starter_seed", "solo_start",
+	"content_version", "world_seed", "exploration", "narrative", "npcs", "presentation"
+]
+const EXPLORATION_FIELDS := [
+	"location_ref", "room_ref", "position", "facing", "leader_hero_id", "visited_locations",
+	"rooms", "objects", "encounters_done", "flags", "discovered", "triggers",
+	"encounters", "reward_claims", "world_items"
+]
+const NARRATIVE_FIELDS := ["flags", "seen", "codex", "arc", "hero_beats"]
+const PRESENTATION_FIELDS := ["visual_costumes", "locale", "settings"]
 
 var save_path: String
 var profile_id: String = DEFAULT_PROFILE_ID
@@ -175,6 +211,7 @@ func _prepare_payload(state: Dictionary) -> Dictionary:
 	var updated_at := String(state.get("updated_at", "")).strip_edges()
 	if updated_at.is_empty():
 		updated_at = Time.get_datetime_string_from_system(true, true)
+	var starter_seed_candidate: Variant = state.get("starter_seed", 0)
 	var candidate := {
 		"version": SAVE_VERSION,
 		"schema_version": SAVE_SCHEMA_VERSION,
@@ -194,8 +231,14 @@ func _prepare_payload(state: Dictionary) -> Dictionary:
 		"floor": state.get("floor", 1),
 		"gold": state.get("gold", 0),
 		"guild_time": state.get("guild_time", 0),
-		"starter_seed": state.get("starter_seed", 0),
-		"solo_start": state.get("solo_start", false)
+		"starter_seed": starter_seed_candidate,
+		"solo_start": state.get("solo_start", false),
+		"content_version": state.get("content_version", SaveMigrations.DEFAULT_CONTENT_VERSION),
+		"world_seed": state.get("world_seed", SaveMigrations.default_world_seed_for(starter_seed_candidate)),
+		"exploration": state.get("exploration", SaveMigrations.default_exploration_state()),
+		"narrative": state.get("narrative", SaveMigrations.default_narrative_state()),
+		"npcs": state.get("npcs", {}),
+		"presentation": state.get("presentation", SaveMigrations.default_presentation_state())
 	}
 	var result := _validate_payload(candidate)
 	if int(result["status"]) != LOAD_OK:
@@ -227,6 +270,9 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 			}
 		return _invalid(String(migration["error"]))
 	root = migration["root"]
+	for root_key in root.keys():
+		if typeof(root_key) != TYPE_STRING or not SAVE_ROOT_FIELDS.has(String(root_key)):
+			return _invalid("неизвестное поле сохранения: %s" % String(root_key))
 	var raw_heroes: Variant = root.get("heroes", null)
 	if typeof(raw_heroes) != TYPE_ARRAY:
 		return _invalid("поле heroes отсутствует или не является массивом")
@@ -306,6 +352,28 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 		if typeof(root["solo_start"]) != TYPE_BOOL:
 			return _invalid("поле solo_start должно быть bool")
 		solo_start_value = bool(root["solo_start"])
+	# --- Схема v3 (этап 3): обязательные секции после миграции 2→3 ---------------
+	for required_field in ["content_version", "world_seed", "exploration", "narrative", "npcs", "presentation"]:
+		if not root.has(required_field):
+			return _invalid("отсутствует поле %s" % required_field)
+	var content_version_result := _validate_content_version(root.get("content_version", null))
+	if not bool(content_version_result["ok"]):
+		return _invalid(String(content_version_result["error"]))
+	var world_seed_result := _validate_world_seed(root.get("world_seed", null))
+	if not bool(world_seed_result["ok"]):
+		return _invalid(String(world_seed_result["error"]))
+	var exploration_result := _validate_exploration(root.get("exploration", null))
+	if not bool(exploration_result["ok"]):
+		return _invalid(String(exploration_result["error"]))
+	var narrative_result := _validate_narrative(root.get("narrative", null))
+	if not bool(narrative_result["ok"]):
+		return _invalid(String(narrative_result["error"]))
+	var npcs_result := _validate_npcs(root.get("npcs", null))
+	if not bool(npcs_result["ok"]):
+		return _invalid(String(npcs_result["error"]))
+	var presentation_result := _validate_presentation(root.get("presentation", null))
+	if not bool(presentation_result["ok"]):
+		return _invalid(String(presentation_result["error"]))
 	var metadata_result := _extract_metadata(root)
 	if not bool(metadata_result["ok"]):
 		return _invalid(String(metadata_result["error"]))
@@ -332,7 +400,13 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 			"gold": gold_value,
 			"guild_time": guild_time_value,
 			"starter_seed": starter_seed_value,
-			"solo_start": solo_start_value
+			"solo_start": solo_start_value,
+			"content_version": String(content_version_result["value"]),
+			"world_seed": int(world_seed_result["value"]),
+			"exploration": exploration_result["exploration"],
+			"narrative": narrative_result["narrative"],
+			"npcs": npcs_result["npcs"],
+			"presentation": presentation_result["presentation"]
 		},
 		"error": ""
 	}
@@ -799,6 +873,577 @@ func _validate_hero_appearance(raw: Variant, index: int) -> Dictionary:
 		return {"ok": false, "error": "у героя #%d appearance.height_cm должен быть в диапазоне 50..250" % (index + 1), "appearance": {}}
 	appearance["height_cm"] = height
 	return {"ok": true, "error": "", "appearance": appearance}
+
+# --- Схема v3: content_version / world_seed / exploration / narrative / npcs / presentation ---
+
+func _validate_content_version(raw: Variant) -> Dictionary:
+	if typeof(raw) != TYPE_STRING:
+		return {"ok": false, "error": "поле content_version должно быть строкой", "value": ""}
+	var text := String(raw).strip_edges()
+	if text.is_empty():
+		return {"ok": false, "error": "поле content_version не может быть пустым", "value": ""}
+	if text.length() > CONTENT_VERSION_MAX_LENGTH:
+		return {"ok": false, "error": "поле content_version: слишком длинная строка", "value": ""}
+	return {"ok": true, "error": "", "value": text}
+
+func _validate_world_seed(raw: Variant) -> Dictionary:
+	if not _is_integral_number(raw):
+		return {"ok": false, "error": "поле world_seed должно быть целым числом", "value": 0}
+	var value := int(raw)
+	if value < 1:
+		return {"ok": false, "error": "world_seed должен быть положительным", "value": 0}
+	return {"ok": true, "error": "", "value": value}
+
+func _is_save_segment(text: String) -> bool:
+	if text.is_empty() or text.length() > MAX_SAVE_ID_LENGTH:
+		return false
+	for index in range(text.length()):
+		var code := text.unicode_at(index)
+		if (code >= 48 and code <= 57) or (code >= 97 and code <= 122) or code == 95:
+			continue
+		return false
+	return true
+
+func _is_floor_ref(ref: String) -> bool:
+	if ref.length() > MAX_REF_LENGTH:
+		return false
+	var parts := ref.split("/", true)
+	return parts.size() == 2 and String(parts[0]) == "floors" and _is_save_segment(String(parts[1]))
+
+func _is_floor_sub_ref(ref: String, section: String) -> bool:
+	if ref.length() > MAX_REF_LENGTH:
+		return false
+	var parts := ref.split("/", true)
+	return parts.size() == 4 and String(parts[0]) == "floors" and _is_save_segment(String(parts[1])) and String(parts[2]) == section and _is_save_segment(String(parts[3]))
+
+func _check_map_key(kind: String, text: String) -> bool:
+	match kind:
+		"flag", "slug":
+			return not text.is_empty() and text.length() <= MAX_SAVE_ID_LENGTH
+		"room_ref":
+			return _is_floor_sub_ref(text, "rooms")
+		"trigger_ref":
+			return _is_floor_sub_ref(text, "triggers")
+		"reward_ref":
+			return _is_floor_sub_ref(text, "rewards")
+	return false
+
+func _validate_true_map(raw: Variant, label: String, max_keys: int, key_kind: String) -> Dictionary:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "%s должен быть объектом" % label, "map": {}}
+	var source: Dictionary = raw
+	if source.size() > max_keys:
+		return {"ok": false, "error": "%s: слишком много записей" % label, "map": {}}
+	var result := {}
+	for raw_key in source.keys():
+		if typeof(raw_key) != TYPE_STRING:
+			return {"ok": false, "error": "%s: ключ должен быть строкой" % label, "map": {}}
+		var key_text := String(raw_key).strip_edges()
+		if not _check_map_key(key_kind, key_text):
+			return {"ok": false, "error": "%s: некорректный ключ %s" % [label, key_text], "map": {}}
+		if result.has(key_text):
+			return {"ok": false, "error": "%s: дублирующийся ключ после нормализации: %s" % [label, key_text], "map": {}}
+		var value: Variant = source[raw_key]
+		if typeof(value) != TYPE_BOOL or not bool(value):
+			return {"ok": false, "error": "%s.%s должен быть true" % [label, key_text], "map": {}}
+		result[key_text] = true
+	return {"ok": true, "error": "", "map": result}
+
+func _validate_ref_list(raw: Variant, label: String, section: String, max_items: int, allow_location: bool = false) -> Dictionary:
+	if typeof(raw) != TYPE_ARRAY:
+		return {"ok": false, "error": "%s должен быть массивом" % label, "list": []}
+	var items: Array = raw
+	if items.size() > max_items:
+		return {"ok": false, "error": "%s: слишком много элементов" % label, "list": []}
+	var seen := {}
+	var result: Array = []
+	for raw_item in items:
+		if typeof(raw_item) != TYPE_STRING:
+			return {"ok": false, "error": "%s: элементы должны быть строками" % label, "list": []}
+		var ref := String(raw_item).strip_edges()
+		var valid := _is_floor_ref(ref) if allow_location else _is_floor_sub_ref(ref, section)
+		if not valid:
+			return {"ok": false, "error": "%s: некорректная ссылка %s" % [label, ref], "list": []}
+		if seen.has(ref):
+			return {"ok": false, "error": "%s: дублирующаяся ссылка %s" % [label, ref], "list": []}
+		seen[ref] = true
+		result.append(ref)
+	return {"ok": true, "error": "", "list": result}
+
+func _validate_exploration_position(raw: Variant) -> Dictionary:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "exploration.position должен быть объектом", "position": {}}
+	var source: Dictionary = raw
+	for key in source.keys():
+		if typeof(key) != TYPE_STRING or not ["x", "y"].has(String(key)):
+			return {"ok": false, "error": "exploration.position: неизвестное поле %s" % String(key), "position": {}}
+	if not source.has("x") or not source.has("y"):
+		return {"ok": false, "error": "exploration.position: требуются поля x и y", "position": {}}
+	var coords := {}
+	for field in ["x", "y"]:
+		var value: Variant = source[field]
+		if typeof(value) != TYPE_INT and typeof(value) != TYPE_FLOAT:
+			return {"ok": false, "error": "exploration.position.%s должен быть числом" % field, "position": {}}
+		var number := float(value)
+		if not is_finite(number) or absf(number) > 1000000.0:
+			return {"ok": false, "error": "exploration.position.%s вне допустимого диапазона" % field, "position": {}}
+		coords[field] = number
+	return {"ok": true, "error": "", "position": coords}
+
+func _validate_exploration_rooms(raw: Variant) -> Dictionary:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "exploration.rooms должен быть объектом", "rooms": {}}
+	var source: Dictionary = raw
+	if source.size() > MAX_EXPLORATION_ROOMS:
+		return {"ok": false, "error": "exploration.rooms: слишком много записей", "rooms": {}}
+	var result := {}
+	for raw_key in source.keys():
+		if typeof(raw_key) != TYPE_STRING:
+			return {"ok": false, "error": "exploration.rooms: ключ должен быть строкой", "rooms": {}}
+		var ref := String(raw_key).strip_edges()
+		if not _is_floor_sub_ref(ref, "rooms"):
+			return {"ok": false, "error": "exploration.rooms: некорректная ссылка комнаты %s" % ref, "rooms": {}}
+		if result.has(ref):
+			return {"ok": false, "error": "exploration.rooms: дублирующийся ключ после нормализации: %s" % ref, "rooms": {}}
+		var raw_entry: Variant = source[raw_key]
+		if typeof(raw_entry) != TYPE_DICTIONARY:
+			return {"ok": false, "error": "exploration.rooms.%s должен быть объектом" % ref, "rooms": {}}
+		var entry: Dictionary = raw_entry
+		for entry_key in entry.keys():
+			if typeof(entry_key) != TYPE_STRING or not ["visited", "cleared"].has(String(entry_key)):
+				return {"ok": false, "error": "exploration.rooms.%s: неизвестное поле %s" % [ref, String(entry_key)], "rooms": {}}
+		var visited := false
+		var cleared := false
+		if entry.has("visited"):
+			if typeof(entry["visited"]) != TYPE_BOOL:
+				return {"ok": false, "error": "exploration.rooms.%s.visited должен быть bool" % ref, "rooms": {}}
+			visited = bool(entry["visited"])
+		if entry.has("cleared"):
+			if typeof(entry["cleared"]) != TYPE_BOOL:
+				return {"ok": false, "error": "exploration.rooms.%s.cleared должен быть bool" % ref, "rooms": {}}
+			cleared = bool(entry["cleared"])
+		result[ref] = {"visited": visited, "cleared": cleared}
+	return {"ok": true, "error": "", "rooms": result}
+
+func _validate_exploration_objects(raw: Variant) -> Dictionary:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "exploration.objects должен быть объектом", "objects": {}}
+	var source: Dictionary = raw
+	if source.size() > MAX_EXPLORATION_OBJECTS:
+		return {"ok": false, "error": "exploration.objects: слишком много записей", "objects": {}}
+	var result := {}
+	for raw_key in source.keys():
+		if typeof(raw_key) != TYPE_STRING:
+			return {"ok": false, "error": "exploration.objects: ключ должен быть строкой", "objects": {}}
+		var ref := String(raw_key).strip_edges()
+		if not _is_floor_sub_ref(ref, "objects"):
+			return {"ok": false, "error": "exploration.objects: некорректный persistence_id %s" % ref, "objects": {}}
+		if result.has(ref):
+			return {"ok": false, "error": "exploration.objects: дублирующийся ключ после нормализации: %s" % ref, "objects": {}}
+		var raw_entry: Variant = source[raw_key]
+		if typeof(raw_entry) != TYPE_DICTIONARY:
+			return {"ok": false, "error": "exploration.objects.%s должен быть объектом" % ref, "objects": {}}
+		var entry: Dictionary = raw_entry
+		for entry_key in entry.keys():
+			if typeof(entry_key) != TYPE_STRING or not ["state", "interactions", "consumed"].has(String(entry_key)):
+				return {"ok": false, "error": "exploration.objects.%s: неизвестное поле %s" % [ref, String(entry_key)], "objects": {}}
+		var state_text := ""
+		if entry.has("state"):
+			if typeof(entry["state"]) != TYPE_STRING:
+				return {"ok": false, "error": "exploration.objects.%s.state должен быть строкой" % ref, "objects": {}}
+			state_text = String(entry["state"]).strip_edges()
+			if state_text.length() > 32:
+				return {"ok": false, "error": "exploration.objects.%s.state: слишком длинная строка" % ref, "objects": {}}
+		var interactions := 0
+		if entry.has("interactions"):
+			if not _is_integral_number(entry["interactions"]) or int(entry["interactions"]) < 0:
+				return {"ok": false, "error": "exploration.objects.%s.interactions должен быть неотрицательным целым" % ref, "objects": {}}
+			interactions = int(entry["interactions"])
+		var consumed := false
+		if entry.has("consumed"):
+			if typeof(entry["consumed"]) != TYPE_BOOL:
+				return {"ok": false, "error": "exploration.objects.%s.consumed должен быть bool" % ref, "objects": {}}
+			consumed = bool(entry["consumed"])
+		result[ref] = {"state": state_text, "interactions": interactions, "consumed": consumed}
+	return {"ok": true, "error": "", "objects": result}
+
+func _validate_exploration_encounters(raw: Variant) -> Dictionary:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "exploration.encounters должен быть объектом", "encounters": {}}
+	var source: Dictionary = raw
+	if source.size() > MAX_EXPLORATION_ENCOUNTERS:
+		return {"ok": false, "error": "exploration.encounters: слишком много записей", "encounters": {}}
+	var result := {}
+	for raw_key in source.keys():
+		if typeof(raw_key) != TYPE_STRING:
+			return {"ok": false, "error": "exploration.encounters: ключ должен быть строкой", "encounters": {}}
+		var ref := String(raw_key).strip_edges()
+		if not _is_floor_sub_ref(ref, "encounters"):
+			return {"ok": false, "error": "exploration.encounters: некорректная ссылка встречи %s" % ref, "encounters": {}}
+		if result.has(ref):
+			return {"ok": false, "error": "exploration.encounters: дублирующийся ключ после нормализации: %s" % ref, "encounters": {}}
+		var raw_entry: Variant = source[raw_key]
+		if typeof(raw_entry) != TYPE_DICTIONARY:
+			return {"ok": false, "error": "exploration.encounters.%s должен быть объектом" % ref, "encounters": {}}
+		var entry: Dictionary = raw_entry
+		for entry_key in entry.keys():
+			if typeof(entry_key) != TYPE_STRING or not ["triggered", "cleared", "trigger_ref"].has(String(entry_key)):
+				return {"ok": false, "error": "exploration.encounters.%s: неизвестное поле %s" % [ref, String(entry_key)], "encounters": {}}
+		var triggered := false
+		var cleared := false
+		var trigger_ref := ""
+		if entry.has("triggered"):
+			if typeof(entry["triggered"]) != TYPE_BOOL:
+				return {"ok": false, "error": "exploration.encounters.%s.triggered должен быть bool" % ref, "encounters": {}}
+			triggered = bool(entry["triggered"])
+		if entry.has("cleared"):
+			if typeof(entry["cleared"]) != TYPE_BOOL:
+				return {"ok": false, "error": "exploration.encounters.%s.cleared должен быть bool" % ref, "encounters": {}}
+			cleared = bool(entry["cleared"])
+		if entry.has("trigger_ref"):
+			if typeof(entry["trigger_ref"]) != TYPE_STRING:
+				return {"ok": false, "error": "exploration.encounters.%s.trigger_ref должен быть строкой" % ref, "encounters": {}}
+			trigger_ref = String(entry["trigger_ref"]).strip_edges()
+			if trigger_ref.length() > MAX_REF_LENGTH:
+				return {"ok": false, "error": "exploration.encounters.%s.trigger_ref: слишком длинная строка" % ref, "encounters": {}}
+		result[ref] = {"triggered": triggered, "cleared": cleared, "trigger_ref": trigger_ref}
+	return {"ok": true, "error": "", "encounters": result}
+
+func _validate_world_items(raw: Variant) -> Dictionary:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "exploration.world_items должен быть объектом", "items": {}}
+	var source: Dictionary = raw
+	if source.size() > MAX_WORLD_ITEMS:
+		return {"ok": false, "error": "exploration.world_items: слишком много записей", "items": {}}
+	var result := {}
+	for raw_key in source.keys():
+		if typeof(raw_key) != TYPE_STRING:
+			return {"ok": false, "error": "exploration.world_items: ключ должен быть строкой", "items": {}}
+		var item_key := String(raw_key).strip_edges()
+		if not _is_save_segment(item_key):
+			return {"ok": false, "error": "exploration.world_items: некорректный id предмета %s" % item_key, "items": {}}
+		if result.has(item_key):
+			return {"ok": false, "error": "exploration.world_items: дублирующийся ключ после нормализации: %s" % item_key, "items": {}}
+		var raw_entry: Variant = source[raw_key]
+		if typeof(raw_entry) != TYPE_DICTIONARY:
+			return {"ok": false, "error": "exploration.world_items.%s должен быть объектом" % item_key, "items": {}}
+		var entry: Dictionary = raw_entry
+		for entry_key in entry.keys():
+			if typeof(entry_key) != TYPE_STRING or not ["id", "name", "category", "quantity"].has(String(entry_key)):
+				return {"ok": false, "error": "exploration.world_items.%s: неизвестное поле %s" % [item_key, String(entry_key)], "items": {}}
+		for required in ["id", "name", "category", "quantity"]:
+			if not entry.has(required):
+				return {"ok": false, "error": "exploration.world_items.%s: отсутствует поле %s" % [item_key, required], "items": {}}
+		if typeof(entry["id"]) != TYPE_STRING or String(entry["id"]).strip_edges() != item_key:
+			return {"ok": false, "error": "exploration.world_items.%s.id должен совпадать с ключом" % item_key, "items": {}}
+		if typeof(entry["name"]) != TYPE_STRING or String(entry["name"]).strip_edges().is_empty() or String(entry["name"]).strip_edges().length() > 128:
+			return {"ok": false, "error": "exploration.world_items.%s.name должен быть непустой строкой" % item_key, "items": {}}
+		if typeof(entry["category"]) != TYPE_STRING or String(entry["category"]).strip_edges().is_empty() or String(entry["category"]).strip_edges().length() > 32:
+			return {"ok": false, "error": "exploration.world_items.%s.category должен быть непустой строкой" % item_key, "items": {}}
+		if not _is_integral_number(entry["quantity"]) or int(entry["quantity"]) < 1:
+			return {"ok": false, "error": "exploration.world_items.%s.quantity должен быть положительным целым" % item_key, "items": {}}
+		result[item_key] = {
+			"id": item_key,
+			"name": String(entry["name"]).strip_edges(),
+			"category": String(entry["category"]).strip_edges(),
+			"quantity": int(entry["quantity"])
+		}
+	return {"ok": true, "error": "", "items": result}
+
+func _validate_exploration(raw: Variant) -> Dictionary:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "поле exploration должно быть объектом", "exploration": {}}
+	var source: Dictionary = raw
+	for key in source.keys():
+		if typeof(key) != TYPE_STRING or not EXPLORATION_FIELDS.has(String(key)):
+			return {"ok": false, "error": "неизвестное поле exploration: %s" % String(key), "exploration": {}}
+	var location_ref := SaveMigrations.DEFAULT_LOCATION_REF
+	if source.has("location_ref"):
+		if typeof(source["location_ref"]) != TYPE_STRING:
+			return {"ok": false, "error": "exploration.location_ref должен быть строкой", "exploration": {}}
+		location_ref = String(source["location_ref"]).strip_edges()
+		if not location_ref.is_empty() and not _is_floor_ref(location_ref):
+			return {"ok": false, "error": "exploration.location_ref: некорректная ссылка %s" % location_ref, "exploration": {}}
+	var room_ref := ""
+	if source.has("room_ref"):
+		if typeof(source["room_ref"]) != TYPE_STRING:
+			return {"ok": false, "error": "exploration.room_ref должен быть строкой", "exploration": {}}
+		room_ref = String(source["room_ref"]).strip_edges()
+		if not room_ref.is_empty() and not _is_floor_sub_ref(room_ref, "rooms"):
+			return {"ok": false, "error": "exploration.room_ref: некорректная ссылка %s" % room_ref, "exploration": {}}
+	if not room_ref.is_empty():
+		if location_ref.is_empty() or not room_ref.begins_with(location_ref + "/rooms/"):
+			return {"ok": false, "error": "exploration.room_ref не относится к exploration.location_ref", "exploration": {}}
+	var position := {"x": 0.0, "y": 0.0}
+	if source.has("position"):
+		var position_result := _validate_exploration_position(source["position"])
+		if not bool(position_result["ok"]):
+			return {"ok": false, "error": String(position_result["error"]), "exploration": {}}
+		position = position_result["position"]
+	var facing := "down"
+	if source.has("facing"):
+		if typeof(source["facing"]) != TYPE_STRING or not FACINGS.has(String(source["facing"])):
+			return {"ok": false, "error": "exploration.facing должен быть одним из down/up/left/right", "exploration": {}}
+		facing = String(source["facing"])
+	var leader_hero_id := ""
+	if source.has("leader_hero_id"):
+		if typeof(source["leader_hero_id"]) != TYPE_STRING:
+			return {"ok": false, "error": "exploration.leader_hero_id должен быть строкой", "exploration": {}}
+		leader_hero_id = String(source["leader_hero_id"]).strip_edges()
+		if leader_hero_id.length() > MAX_SAVE_ID_LENGTH:
+			return {"ok": false, "error": "exploration.leader_hero_id: слишком длинный id", "exploration": {}}
+	var visited_result := _validate_ref_list(source.get("visited_locations", []), "exploration.visited_locations", "", MAX_VISITED_LOCATIONS, true)
+	if not bool(visited_result["ok"]):
+		return {"ok": false, "error": String(visited_result["error"]), "exploration": {}}
+	var rooms_result := _validate_exploration_rooms(source.get("rooms", {}))
+	if not bool(rooms_result["ok"]):
+		return {"ok": false, "error": String(rooms_result["error"]), "exploration": {}}
+	var objects_result := _validate_exploration_objects(source.get("objects", {}))
+	if not bool(objects_result["ok"]):
+		return {"ok": false, "error": String(objects_result["error"]), "exploration": {}}
+	var encounters_done_result := _validate_ref_list(source.get("encounters_done", []), "exploration.encounters_done", "encounters", MAX_EXPLORATION_ENCOUNTERS)
+	if not bool(encounters_done_result["ok"]):
+		return {"ok": false, "error": String(encounters_done_result["error"]), "exploration": {}}
+	var flags_result := _validate_true_map(source.get("flags", {}), "exploration.flags", MAX_EXPLORATION_FLAGS, "flag")
+	if not bool(flags_result["ok"]):
+		return {"ok": false, "error": String(flags_result["error"]), "exploration": {}}
+	var discovered_result := _validate_true_map(source.get("discovered", {}), "exploration.discovered", MAX_EXPLORATION_DISCOVERED, "room_ref")
+	if not bool(discovered_result["ok"]):
+		return {"ok": false, "error": String(discovered_result["error"]), "exploration": {}}
+	var triggers_result := _validate_true_map(source.get("triggers", {}), "exploration.triggers", MAX_EXPLORATION_TRIGGERS, "trigger_ref")
+	if not bool(triggers_result["ok"]):
+		return {"ok": false, "error": String(triggers_result["error"]), "exploration": {}}
+	var encounters_result := _validate_exploration_encounters(source.get("encounters", {}))
+	if not bool(encounters_result["ok"]):
+		return {"ok": false, "error": String(encounters_result["error"]), "exploration": {}}
+	var reward_claims_result := _validate_true_map(source.get("reward_claims", {}), "exploration.reward_claims", MAX_REWARD_CLAIMS, "reward_ref")
+	if not bool(reward_claims_result["ok"]):
+		return {"ok": false, "error": String(reward_claims_result["error"]), "exploration": {}}
+	var world_items_result := _validate_world_items(source.get("world_items", {}))
+	if not bool(world_items_result["ok"]):
+		return {"ok": false, "error": String(world_items_result["error"]), "exploration": {}}
+	return {
+		"ok": true,
+		"error": "",
+		"exploration": {
+			"location_ref": location_ref,
+			"room_ref": room_ref,
+			"position": position,
+			"facing": facing,
+			"leader_hero_id": leader_hero_id,
+			"visited_locations": visited_result["list"],
+			"rooms": rooms_result["rooms"],
+			"objects": objects_result["objects"],
+			"encounters_done": encounters_done_result["list"],
+			"flags": flags_result["map"],
+			"discovered": discovered_result["map"],
+			"triggers": triggers_result["map"],
+			"encounters": encounters_result["encounters"],
+			"reward_claims": reward_claims_result["map"],
+			"world_items": world_items_result["items"]
+		}
+	}
+
+func _validate_string_list(raw: Variant, label: String, max_items: int, max_length: int) -> Dictionary:
+	if typeof(raw) != TYPE_ARRAY:
+		return {"ok": false, "error": "%s должен быть массивом" % label, "list": []}
+	var items: Array = raw
+	if items.size() > max_items:
+		return {"ok": false, "error": "%s: слишком много элементов" % label, "list": []}
+	var seen := {}
+	var result: Array = []
+	for raw_item in items:
+		if typeof(raw_item) != TYPE_STRING:
+			return {"ok": false, "error": "%s: элементы должны быть строками" % label, "list": []}
+		var text := String(raw_item).strip_edges()
+		if text.is_empty() or text.length() > max_length:
+			return {"ok": false, "error": "%s: некорректная строка" % label, "list": []}
+		if seen.has(text):
+			return {"ok": false, "error": "%s: дублирующаяся строка %s" % [label, text], "list": []}
+		seen[text] = true
+		result.append(text)
+	return {"ok": true, "error": "", "list": result}
+
+func _validate_narrative(raw: Variant) -> Dictionary:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "поле narrative должно быть объектом", "narrative": {}}
+	var source: Dictionary = raw
+	for key in source.keys():
+		if typeof(key) != TYPE_STRING or not NARRATIVE_FIELDS.has(String(key)):
+			return {"ok": false, "error": "неизвестное поле narrative: %s" % String(key), "narrative": {}}
+	var flags_result := _validate_true_map(source.get("flags", {}), "narrative.flags", MAX_NARRATIVE_FLAGS, "flag")
+	if not bool(flags_result["ok"]):
+		return {"ok": false, "error": String(flags_result["error"]), "narrative": {}}
+	var seen_result := _validate_string_list(source.get("seen", []), "narrative.seen", MAX_NARRATIVE_LIST, MAX_NARRATIVE_ENTRY_LENGTH)
+	if not bool(seen_result["ok"]):
+		return {"ok": false, "error": String(seen_result["error"]), "narrative": {}}
+	var codex_result := _validate_string_list(source.get("codex", []), "narrative.codex", MAX_NARRATIVE_LIST, MAX_NARRATIVE_ENTRY_LENGTH)
+	if not bool(codex_result["ok"]):
+		return {"ok": false, "error": String(codex_result["error"]), "narrative": {}}
+	var arc := ""
+	if source.has("arc"):
+		if typeof(source["arc"]) != TYPE_STRING:
+			return {"ok": false, "error": "narrative.arc должен быть строкой", "narrative": {}}
+		arc = String(source["arc"]).strip_edges()
+		if arc.length() > MAX_SAVE_ID_LENGTH:
+			return {"ok": false, "error": "narrative.arc: слишком длинная строка", "narrative": {}}
+	var beats := {}
+	var raw_beats: Variant = source.get("hero_beats", {})
+	if typeof(raw_beats) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "narrative.hero_beats должен быть объектом", "narrative": {}}
+	var beats_source: Dictionary = raw_beats
+	if beats_source.size() > MAX_NARRATIVE_HERO_BEATS_KEYS:
+		return {"ok": false, "error": "narrative.hero_beats: слишком много записей", "narrative": {}}
+	for raw_key in beats_source.keys():
+		if typeof(raw_key) != TYPE_STRING:
+			return {"ok": false, "error": "narrative.hero_beats: ключ должен быть строкой", "narrative": {}}
+		var hero_id := String(raw_key).strip_edges()
+		if not _is_save_segment(hero_id):
+			return {"ok": false, "error": "narrative.hero_beats: некорректный id героя %s" % hero_id, "narrative": {}}
+		if beats.has(hero_id):
+			return {"ok": false, "error": "narrative.hero_beats: дублирующийся id героя после нормализации: %s" % hero_id, "narrative": {}}
+		var list_result := _validate_string_list(beats_source[raw_key], "narrative.hero_beats.%s" % hero_id, MAX_NARRATIVE_HERO_BEAT_ITEMS, MAX_NARRATIVE_ENTRY_LENGTH)
+		if not bool(list_result["ok"]):
+			return {"ok": false, "error": String(list_result["error"]), "narrative": {}}
+		beats[hero_id] = list_result["list"]
+	return {
+		"ok": true,
+		"error": "",
+		"narrative": {
+			"flags": flags_result["map"],
+			"seen": seen_result["list"],
+			"codex": codex_result["list"],
+			"arc": arc,
+			"hero_beats": beats
+		}
+	}
+
+func _validate_npcs(raw: Variant) -> Dictionary:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "поле npcs должно быть объектом", "npcs": {}}
+	var source: Dictionary = raw
+	if source.size() > MAX_NPC_ENTRIES:
+		return {"ok": false, "error": "npcs: слишком много записей", "npcs": {}}
+	var result := {}
+	for raw_key in source.keys():
+		if typeof(raw_key) != TYPE_STRING:
+			return {"ok": false, "error": "npcs: ключ должен быть строкой", "npcs": {}}
+		var ref := String(raw_key).strip_edges()
+		if not _is_floor_sub_ref(ref, "npcs"):
+			return {"ok": false, "error": "npcs: некорректный persistence_id %s" % ref, "npcs": {}}
+		if result.has(ref):
+			return {"ok": false, "error": "npcs: дублирующийся ключ после нормализации: %s" % ref, "npcs": {}}
+		var raw_entry: Variant = source[raw_key]
+		if typeof(raw_entry) != TYPE_DICTIONARY:
+			return {"ok": false, "error": "npcs.%s должен быть объектом" % ref, "npcs": {}}
+		var entry: Dictionary = raw_entry
+		for entry_key in entry.keys():
+			if typeof(entry_key) != TYPE_STRING or not ["met", "talk_count"].has(String(entry_key)):
+				return {"ok": false, "error": "npcs.%s: неизвестное поле %s" % [ref, String(entry_key)], "npcs": {}}
+		var met := false
+		var talk_count := 0
+		if entry.has("met"):
+			if typeof(entry["met"]) != TYPE_BOOL:
+				return {"ok": false, "error": "npcs.%s.met должен быть bool" % ref, "npcs": {}}
+			met = bool(entry["met"])
+		if entry.has("talk_count"):
+			if not _is_integral_number(entry["talk_count"]) or int(entry["talk_count"]) < 0:
+				return {"ok": false, "error": "npcs.%s.talk_count должен быть неотрицательным целым" % ref, "npcs": {}}
+			talk_count = int(entry["talk_count"])
+		result[ref] = {"met": met, "talk_count": talk_count}
+	return {"ok": true, "error": "", "npcs": result}
+
+func _is_locale_text(text: String) -> bool:
+	if text.is_empty() or text.length() > 16:
+		return false
+	for index in range(text.length()):
+		var code := text.unicode_at(index)
+		if (code >= 65 and code <= 90) or (code >= 97 and code <= 122) or code == 95 or code == 45:
+			continue
+		return false
+	return true
+
+func _validate_presentation(raw: Variant) -> Dictionary:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "поле presentation должно быть объектом", "presentation": {}}
+	var source: Dictionary = raw
+	for key in source.keys():
+		if typeof(key) != TYPE_STRING or not PRESENTATION_FIELDS.has(String(key)):
+			return {"ok": false, "error": "неизвестное поле presentation: %s" % String(key), "presentation": {}}
+	var costumes := {}
+	var raw_costumes: Variant = source.get("visual_costumes", {})
+	if typeof(raw_costumes) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "presentation.visual_costumes должен быть объектом", "presentation": {}}
+	var costumes_source: Dictionary = raw_costumes
+	if costumes_source.size() > MAX_PRESENTATION_COSTUMES:
+		return {"ok": false, "error": "presentation.visual_costumes: слишком много записей", "presentation": {}}
+	for raw_key in costumes_source.keys():
+		if typeof(raw_key) != TYPE_STRING:
+			return {"ok": false, "error": "presentation.visual_costumes: ключ должен быть строкой", "presentation": {}}
+		var hero_id := String(raw_key).strip_edges()
+		if not _is_save_segment(hero_id):
+			return {"ok": false, "error": "presentation.visual_costumes: некорректный id героя %s" % hero_id, "presentation": {}}
+		if costumes.has(hero_id):
+			return {"ok": false, "error": "presentation.visual_costumes: дублирующийся id героя после нормализации: %s" % hero_id, "presentation": {}}
+		var raw_costume: Variant = costumes_source[raw_key]
+		if typeof(raw_costume) != TYPE_STRING:
+			return {"ok": false, "error": "presentation.visual_costumes.%s должен быть строкой" % hero_id, "presentation": {}}
+		var costume_id := String(raw_costume).strip_edges()
+		if not _is_save_segment(costume_id):
+			return {"ok": false, "error": "presentation.visual_costumes.%s: некорректный id костюма %s" % [hero_id, costume_id], "presentation": {}}
+		costumes[hero_id] = costume_id
+	var locale := "ru"
+	if source.has("locale"):
+		if typeof(source["locale"]) != TYPE_STRING:
+			return {"ok": false, "error": "presentation.locale должен быть строкой", "presentation": {}}
+		locale = String(source["locale"]).strip_edges()
+		if not _is_locale_text(locale):
+			return {"ok": false, "error": "presentation.locale: некорректная локаль", "presentation": {}}
+	var settings := {}
+	var raw_settings: Variant = source.get("settings", {})
+	if typeof(raw_settings) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "presentation.settings должен быть объектом", "presentation": {}}
+	var settings_source: Dictionary = raw_settings
+	if settings_source.size() > MAX_PRESENTATION_SETTINGS:
+		return {"ok": false, "error": "presentation.settings: слишком много записей", "presentation": {}}
+	for raw_key in settings_source.keys():
+		if typeof(raw_key) != TYPE_STRING:
+			return {"ok": false, "error": "presentation.settings: ключ должен быть строкой", "presentation": {}}
+		var setting_key := String(raw_key).strip_edges()
+		if setting_key.is_empty() or setting_key.length() > MAX_SAVE_ID_LENGTH:
+			return {"ok": false, "error": "presentation.settings: некорректный ключ %s" % setting_key, "presentation": {}}
+		if settings.has(setting_key):
+			return {"ok": false, "error": "presentation.settings: дублирующийся ключ после нормализации: %s" % setting_key, "presentation": {}}
+		var value: Variant = settings_source[raw_key]
+		var value_type := typeof(value)
+		if value_type == TYPE_BOOL:
+			settings[setting_key] = bool(value)
+		elif value_type == TYPE_STRING:
+			var text := String(value).strip_edges()
+			if text.length() > MAX_PRESENTATION_SETTING_STRING:
+				return {"ok": false, "error": "presentation.settings.%s: слишком длинная строка" % setting_key, "presentation": {}}
+			settings[setting_key] = text
+		elif value_type == TYPE_INT:
+			settings[setting_key] = int(value)
+		elif value_type == TYPE_FLOAT:
+			var number := float(value)
+			if not is_finite(number):
+				return {"ok": false, "error": "presentation.settings.%s: недопустимое число" % setting_key, "presentation": {}}
+			if number == floor(number) and number >= -2147483648.0 and number <= 2147483647.0:
+				settings[setting_key] = int(number)
+			else:
+				settings[setting_key] = number
+		else:
+			return {"ok": false, "error": "presentation.settings.%s: недопустимый тип значения" % setting_key, "presentation": {}}
+	return {
+		"ok": true,
+		"error": "",
+		"presentation": {
+			"visual_costumes": costumes,
+			"locale": locale,
+			"settings": settings
+		}
+	}
 
 func _get_rpg_catalogs() -> Dictionary:
 	# Cache only successful catalog loads; a failed load is retried on the next call.

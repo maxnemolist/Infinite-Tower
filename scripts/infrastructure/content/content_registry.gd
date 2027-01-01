@@ -24,6 +24,9 @@ const MAX_ID_LENGTH := 64
 const MAX_INDEX_ENTRIES := 4096
 const MAX_ERRORS := 256
 const MAX_ENTITY_FILE_BYTES := 8 * 1024 * 1024
+# Согласовано с SaveManager.CONTENT_VERSION_MAX_LENGTH (схема сейва v3):
+# content_version манифеста должен помещаться в поле сейва.
+const MAX_CONTENT_VERSION_LENGTH := 32
 
 ## Виртуальные legacy-виды RPG-каталогов (data/rpg/*, доступ через RpgCatalogAdapter).
 const LEGACY_RPG_KINDS := [
@@ -103,6 +106,9 @@ func load_manifest() -> bool:
 	if typeof(manifest["content_version"]) != TYPE_STRING or String(manifest["content_version"]).strip_edges().is_empty():
 		_record_error("bad_type", "manifest", "", path, "content_version", "content_version должен быть непустой строкой", "")
 		return false
+	if String(manifest["content_version"]).strip_edges().length() > MAX_CONTENT_VERSION_LENGTH:
+		_record_error("bad_value", "manifest", "", path, "content_version", "content_version длиннее %d символов" % MAX_CONTENT_VERSION_LENGTH, "Сократите content_version (semver до 32 символов)")
+		return false
 	if manifest.has("packs"):
 		if typeof(manifest["packs"]) != TYPE_ARRAY:
 			_record_error("bad_type", "manifest", "", path, "packs", "packs должен быть массивом", "")
@@ -123,6 +129,15 @@ func load_manifest() -> bool:
 	_manifest_loaded = true
 	_publish("content_loaded", {"kind": "manifest", "id": "manifest", "content_version": String(_manifest.get("content_version", ""))})
 	return true
+
+## Версия контента из manifest.json (semver-строка; "" если манифест недоступен).
+## Используется схемой сохранения v3 (поле content_version на момент сохранения).
+func content_version() -> String:
+	if not _manifest_loaded:
+		load_manifest()
+	if _manifest.is_empty():
+		return ""
+	return String(_manifest.get("content_version", "")).strip_edges()
 
 ## Виды контента: legacy data-виды, виртуальные RPG-виды, виды манифеста и
 ## найденные каталоги content/<kind>/index.json (отсортировано, детерминированно).

@@ -116,7 +116,7 @@ func _test_victory_xp_and_level_up_persist() -> void:
 	_check(_abilities(_find_hero(session, "h001")) == ["ability_second_wind"], "xp: no unlock at level 1")
 	_check(session.save_progress(), "xp: save after first victory succeeds")
 	var raw_after_first := _read_json(TEST_PATH)
-	_check(int(raw_after_first.get("schema_version", 0)) == 2, "xp: save schema 2")
+	_check(int(raw_after_first.get("schema_version", 0)) == 3, "xp: save schema 3")
 	var raw_heroes: Array = raw_after_first.get("heroes", [])
 	_check(raw_heroes.size() == 5 and int((raw_heroes[0] as Dictionary).get("xp", -1)) == 110, "xp: xp persisted in file")
 

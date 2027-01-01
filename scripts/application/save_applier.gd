@@ -1,7 +1,8 @@
 extends RefCounted
 ## SaveApplier — application-слой сохранения (этап 1; docs/ARCHITECTURE.md §6 шаг 2).
 ## Единственная точка:
-## - формирования снапшота сохранения (12 корневых полей схемы v2, без изменения JSON);
+## - формирования снапшота сохранения (18 корневых полей схемы v3: 12 полей v2
+##   без изменения + content_version/world_seed/exploration/narrative/npcs/presentation);
 ## - применения загруженного состояния (миграции legacy `life`/`rpg`, нормализация
 ##   состояний gacha/missions/hub/residents/civilian, floor/gold/guild_time/seed);
 ## - сообщения о статусе загрузки (`_build_load_notice`).
@@ -14,6 +15,7 @@ const GachaService = preload("res://scripts/domain/gacha/gacha_service.gd")
 const HubService = preload("res://scripts/domain/hub/hub_service.gd")
 const MissionService = preload("res://scripts/domain/missions/mission_service.gd")
 const RpgProfileModel = preload("res://scripts/domain/rpg/rpg_profile_model.gd")
+const SaveMigrations = preload("res://scripts/infrastructure/save_migrations.gd")
 const SaveRepository = preload("res://scripts/infrastructure/save_repository.gd")
 const SaveManager = preload("res://scripts/core/save_manager.gd")
 
@@ -28,12 +30,16 @@ var mission_service = MissionService.new()
 func _init(registry = null) -> void:
 	content_registry = registry
 
-## Снапшот сохранения: ровно 12 корневых полей схемы v2 в прежнем порядке/значениях.
+## Снапшот сохранения: 12 корневых полей схемы v2 в прежнем порядке/значениях
+## + 6 аддитивных секций схемы v3 (content_version/world_seed/exploration/narrative/
+## npcs/presentation; этап 3, docs/SAVE_SYSTEM_V3.md).
 ## `state` — словарь текущих значений сессии: heroes, reserve, gacha_state,
 ## missions_state, hub_state, residents, civilian_state, floor_number, gold,
-## guild_time, starter_seed, solo_start.
+## guild_time, starter_seed, solo_start, content_version, world_seed,
+## exploration_state, narrative_state, npcs_state, presentation_state.
 func build_snapshot(state: Dictionary) -> Dictionary:
 	var residents: Array = state.get("residents", [])
+	var starter_seed_candidate: Variant = state.get("starter_seed", 0)
 	return {
 		"heroes": state.get("heroes", []),
 		"reserve": state.get("reserve", []),
@@ -45,9 +51,24 @@ func build_snapshot(state: Dictionary) -> Dictionary:
 		"floor": int(state.get("floor_number", 1)),
 		"gold": int(state.get("gold", 100)),
 		"guild_time": int(state.get("guild_time", 0)),
-		"starter_seed": int(state.get("starter_seed", 0)),
-		"solo_start": bool(state.get("solo_start", false))
+		"starter_seed": int(starter_seed_candidate),
+		"solo_start": bool(state.get("solo_start", false)),
+		"content_version": String(state.get("content_version", SaveMigrations.DEFAULT_CONTENT_VERSION)),
+		"world_seed": int(state.get("world_seed", SaveMigrations.default_world_seed_for(starter_seed_candidate))),
+		"exploration": _copy_section(state.get("exploration_state", null), SaveMigrations.default_exploration_state()),
+		"narrative": _copy_section(state.get("narrative_state", null), SaveMigrations.default_narrative_state()),
+		"npcs": _copy_section(state.get("npcs_state", null), {}),
+		"presentation": _copy_section(state.get("presentation_state", null), SaveMigrations.default_presentation_state())
 	}
+
+func _copy_section(raw: Variant, defaults: Dictionary) -> Dictionary:
+	if typeof(raw) == TYPE_DICTIONARY:
+		var result: Dictionary = (raw as Dictionary).duplicate(true)
+		for key in defaults.keys():
+			if not result.has(key):
+				result[key] = defaults[key]
+		return result
+	return defaults.duplicate(true)
 
 ## Применение загруженного состояния: возвращает нормализованный результат.
 ## `loaded=false` — сохранение пустое/без героев (новая игра создаётся вызывающим).
@@ -66,6 +87,12 @@ func apply_loaded(saved: Dictionary, repository = null) -> Dictionary:
 		"guild_time": 0,
 		"starter_seed": 0,
 		"solo_start": false,
+		"content_version": "",
+		"world_seed": 0,
+		"exploration_state": SaveMigrations.default_exploration_state(),
+		"narrative_state": SaveMigrations.default_narrative_state(),
+		"npcs_state": {},
+		"presentation_state": SaveMigrations.default_presentation_state(),
 		"load_notice": ""
 	}
 	if saved.is_empty():
@@ -108,6 +135,17 @@ func apply_loaded(saved: Dictionary, repository = null) -> Dictionary:
 	result["guild_time"] = maxi(0, int(saved.get("guild_time", 0)))
 	result["starter_seed"] = maxi(0, int(saved.get("starter_seed", 0)))
 	result["solo_start"] = solo_start_value
+	var raw_content_version: Variant = saved.get("content_version", "")
+	result["content_version"] = String(raw_content_version).strip_edges() if typeof(raw_content_version) == TYPE_STRING else ""
+	var raw_world_seed: Variant = saved.get("world_seed", 0)
+	var world_seed_value := 0
+	if typeof(raw_world_seed) == TYPE_INT or typeof(raw_world_seed) == TYPE_FLOAT:
+		world_seed_value = maxi(0, int(raw_world_seed))
+	result["world_seed"] = world_seed_value
+	result["exploration_state"] = _copy_section(saved.get("exploration", null), SaveMigrations.default_exploration_state())
+	result["narrative_state"] = _copy_section(saved.get("narrative", null), SaveMigrations.default_narrative_state())
+	result["npcs_state"] = _copy_section(saved.get("npcs", null), {})
+	result["presentation_state"] = _copy_section(saved.get("presentation", null), SaveMigrations.default_presentation_state())
 	if repository != null and int(repository.get("last_load_status")) == SaveRepository.LOAD_RECOVERED_FROM_BACKUP:
 		result["load_notice"] = build_load_notice(repository)
 	return result

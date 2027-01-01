@@ -152,7 +152,7 @@ func _test_save_manager_roundtrip_with_rpg() -> void:
 	_check(FileAccess.file_exists(TEST_PATH), "roundtrip: save file written")
 	var loaded: Dictionary = manager.load_game()
 	_check(manager.last_load_status == SaveManager.LOAD_OK, "roundtrip: load OK")
-	_check(int(loaded.get("schema_version", 0)) == 2, "roundtrip: schema_version 2")
+	_check(int(loaded.get("schema_version", 0)) == 3, "roundtrip: schema_version 3")
 	var heroes: Array = loaded.get("heroes", [])
 	_check(heroes.size() == 1, "roundtrip: one hero loaded")
 	if heroes.size() == 1:
@@ -173,7 +173,7 @@ func _test_save_manager_roundtrip_with_rpg() -> void:
 		_check(not life.is_empty(), "roundtrip: life still present")
 		_check(not rpg.has("personality") and not life.has("rpg"), "roundtrip: life and rpg stay separate")
 	var raw_file := _read_json(TEST_PATH)
-	_check(int(raw_file.get("schema_version", 0)) == 2, "roundtrip: file schema 2")
+	_check(int(raw_file.get("schema_version", 0)) == 3, "roundtrip: file schema 3")
 	_check(not ((raw_file.get("heroes", []) as Array)[0] as Dictionary).get("rpg", {}).is_empty(), "roundtrip: file stores rpg")
 	_cleanup()
 
@@ -223,12 +223,12 @@ func _test_legacy_saves_without_rpg() -> void:
 	var manager = SaveManager.new(TEST_PATH)
 	var loaded: Dictionary = manager.load_game()
 	_check(manager.last_load_status == SaveManager.LOAD_OK, "legacy v1: loads OK")
-	_check(int(loaded.get("schema_version", 0)) == 2, "legacy v1: migrated to schema 2")
+	_check(int(loaded.get("schema_version", 0)) == 3, "legacy v1: migrated to schema 3")
 	var heroes: Array = loaded.get("heroes", [])
 	_check(heroes.size() == 1 and not (heroes[0] as Dictionary).has("rpg"), "legacy v1: hero has no rpg")
 	_check(manager.save_game({"heroes": loaded["heroes"], "floor": loaded["floor"], "gold": loaded["gold"]}), "legacy v1: save after migration succeeds")
 	var saved := _read_json(TEST_PATH)
-	_check(int(saved.get("schema_version", 0)) == 2, "legacy v1: saved as schema 2")
+	_check(int(saved.get("schema_version", 0)) == 3, "legacy v1: saved as schema 3")
 	_check(not ((saved.get("heroes", []) as Array)[0] as Dictionary).has("rpg"), "legacy v1: rpg stays optional")
 	var reloaded: Dictionary = SaveManager.new(TEST_PATH).load_game()
 	_check(not reloaded.is_empty() and not ((reloaded.get("heroes", []) as Array)[0] as Dictionary).has("rpg"), "legacy v1: reload keeps no rpg")
@@ -243,7 +243,7 @@ func _test_legacy_saves_without_rpg() -> void:
 		return
 	var manager_v0 = SaveManager.new(TEST_PATH)
 	var loaded_v0: Dictionary = manager_v0.load_game()
-	_check(manager_v0.last_load_status == SaveManager.LOAD_OK and int(loaded_v0.get("schema_version", 0)) == 2, "legacy v0: migrates to schema 2")
+	_check(manager_v0.last_load_status == SaveManager.LOAD_OK and int(loaded_v0.get("schema_version", 0)) == 3, "legacy v0: migrates to schema 3")
 	_cleanup()
 
 func _test_null_rpg_normalized_away() -> void:
@@ -263,7 +263,7 @@ func _test_future_schema_unsupported() -> void:
 	_cleanup()
 	var future := {
 		"version": 1,
-		"schema_version": 3,
+		"schema_version": 4,
 		"heroes": [_hero_with_rpg("h001", 1)],
 		"floor": 1,
 		"gold": 100
@@ -274,7 +274,7 @@ func _test_future_schema_unsupported() -> void:
 	var loaded: Dictionary = manager.load_game()
 	_check(loaded.is_empty(), "future schema: load empty")
 	_check(manager.last_load_status == SaveManager.LOAD_UNSUPPORTED_VERSION, "future schema: unsupported status")
-	_check(manager.last_found_version == 3, "future schema: found version 3")
+	_check(manager.last_found_version == 4, "future schema: found version 4")
 	_check(not manager.last_archived_path.is_empty() and FileAccess.file_exists(manager.last_archived_path), "future schema: archived")
 	_cleanup()
 
@@ -303,7 +303,7 @@ func _test_game_session_legacy_rpg_migration() -> void:
 		_check(not life.is_empty() and int((life.get("personality", {}) as Dictionary).get("traits", {}).get("courage", -1)) == 82, "session legacy: life still migrated")
 	_check(session.save_progress(), "session legacy: save after rpg migration succeeds")
 	var saved := _read_json(TEST_PATH_SESSION)
-	_check(int(saved.get("schema_version", 0)) == 2, "session legacy: file schema 2")
+	_check(int(saved.get("schema_version", 0)) == 3, "session legacy: file schema 3")
 	_check(not ((saved.get("heroes", []) as Array)[0] as Dictionary).get("rpg", {}).is_empty(), "session legacy: rpg persisted")
 	var reloaded_session = GameSession.new(TEST_PATH_SESSION)
 	reloaded_session.load_or_create()
@@ -379,7 +379,7 @@ func _test_new_session_has_rpg_and_roundtrip() -> void:
 		_check(starter.has("life") and not (starter.get("life", {}) as Dictionary).is_empty(), "new session: starter has life")
 	_check(session.save_progress(), "new session: save with rpg succeeds")
 	var saved := _read_json(TEST_PATH_SESSION)
-	_check(int(saved.get("schema_version", 0)) == 2, "new session: schema 2 on disk")
+	_check(int(saved.get("schema_version", 0)) == 3, "new session: schema 3 on disk")
 	_check(bool(saved.get("solo_start", false)) and int(saved.get("starter_seed", 0)) == 424242, "new session: solo start flag and seed saved")
 	var reloaded = GameSession.new(TEST_PATH_SESSION)
 	reloaded.load_or_create()
@@ -404,7 +404,7 @@ func _test_legacy_party_has_rpg_and_roundtrip() -> void:
 	_check(String((session.heroes[0].get("rpg", {}) as Dictionary).get("class_id", "")) == "class_warrior", "legacy party: h001 class_warrior")
 	_check(session.save_progress(), "legacy party: save with rpg succeeds")
 	var saved := _read_json(TEST_PATH_SESSION)
-	_check(int(saved.get("schema_version", 0)) == 2, "legacy party: schema 2 on disk")
+	_check(int(saved.get("schema_version", 0)) == 3, "legacy party: schema 3 on disk")
 	_check(not bool(saved.get("solo_start", true)) and int(saved.get("starter_seed", -1)) == 0, "legacy party: legacy flags saved")
 	var reloaded = GameSession.new(TEST_PATH_SESSION)
 	reloaded.load_or_create()
