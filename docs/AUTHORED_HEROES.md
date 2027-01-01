@@ -378,7 +378,7 @@ Godot_v4.8-stable_win64.exe --headless --path . --script res://tools/validate_co
 
 ## 12. Этап H2: Магнус — интеграция авторского концепт-пакета владельца (2027-01-01)
 
-**Статус:** выполнено в этапе 46 (ветка игры `feature/magnus-owner-asset-pack` от `feature/authored-heroes-magnus`; ITDS `feature/itds-61-magnus-owner-asset-pack` от `feature/itds-60-authored-heroes-magnus`; PR открыты, не слиты). H1-эталон «Магнус-человек-магус» полностью заменён концептом владельца; старые PR (#53/#54/#55/#56/#11/#12/#13/#14) не тронуты.
+**Статус:** выполнено в этапе 46 (ветка игры `feature/magnus-owner-asset-pack` от `feature/authored-heroes-magnus` → **PR #57** с base `feature/authored-heroes-magnus`; ITDS `feature/itds-61-magnus-owner-asset-pack` от `feature/itds-60-authored-heroes-magnus` → **ITDS PR #15** с base `feature/itds-60-authored-heroes-magnus`; оба открыты, не слиты). H1-эталон «Магнус-человек-магус» полностью заменён концептом владельца; старые PR (#53/#54/#55/#56/#11/#12/#13/#14) не тронуты.
 
 ### 12.1. Источник владельца
 
@@ -477,7 +477,7 @@ Godot_v4.8-stable_win64.exe --headless --path . --script res://tools/validate_co
 Независимый read-only аудит diff (ветки `feature/magnus-owner-asset-pack` / `feature/itds-61-magnus-owner-asset-pack`) выявил: Critical — нет; High — 1, Medium — 4, Low/Nit — 7. Все findings исправлены до финального прогона/коммита:
 
 - **H-1 (честность отчётов):** на момент аудита полный прогон тестов не был завершён (в документах стояли заглушки-числа), а часть формулировок заявляла «зелёные/готово» → выполнен полный прогон всех 59 наборов на финальном коде; фактические числа и exit-коды внесены во все документы (`§12.5`, `DEVELOPMENT_LOG`, `README`, `ROADMAP_V2`, ITDS `state/*`, `knowledge/*`), заглушки удалены.
-- **M-1 (ссылки на аудит/статусы PR):** добавлен реальный §12.7 (этот раздел); статусы «PR открыт» синхронизированы с фактом после push/создания PR (номера — в `docs/DEVELOPMENT_LOG.md`, этап 46, и шапке `AUTHORED_HEROES.md`).
+- **M-1 (ссылки на аудит/статусы PR):** добавлен реальный §12.7 (этот раздел); статусы «PR открыт» синхронизированы с фактом — созданы **PR #57** (игра, base `feature/authored-heroes-magnus`) и **ITDS PR #15** (base `feature/itds-60-authored-heroes-magnus`), номера внесены в шапки и журналы.
 - **M-2 (синхронизация документации):** обновлены устаревшие H1-фрагменты: `docs/AUTHORED_HEROES.md` §3.1/§6.3/§8 (`full_art` гибкий, имена эффектов `hammer_strike`/`cast_light`, `content_version 0.3.0`, кредиты H2), `docs/TECHNICAL_SPEC.md` §8.1/§13 (full_art, контент H2, визуал, тесты), `docs/CONTENT_ARCHITECTURE.md` §3.4/§9 (схема H2, счётчики 285/98/75), ITDS `state/DEVELOPMENT_LOG.md` (`content_version=0.3.0`).
 - **M-3 (`_validate_png` decoded/IHDR):** при расхождении размеров декодированного PNG и заголовка теперь добавляется структурированная ошибка `invalid_png` (раньше был молчаливый `return` без alpha-проверки); добавлен негативный тест с повреждённым IHDR (`test_authored_heroes.gd`).
 - **M-4 (нормализация `roles`):** добавлена `_normalized_roles` (trim, только строки, без дублей) в `authored_hero_to_runtime` и `build_authored_hero_view`; `HeroShowcase` ищет подписи стихий/ролей по trim-ключу; тест на `[" tank ", " support"]` (валидация, runtime, view).
