@@ -1,0 +1,689 @@
+{
+	"civilian": {
+		"assignments": {
+			"civ_ef7f46cf": "hub_tavern"
+		}
+	},
+	"floor": 3,
+	"gacha": {
+		"banners": {
+			"banner_foothold_call": {
+				"pulls_since_sr_plus": 1,
+				"pulls_since_ssr": 1
+			},
+			"banner_tower_call": {
+				"pulls_since_sr_plus": 2,
+				"pulls_since_ssr": 1
+			}
+		},
+		"duplicates": {
+			"h001": 1
+		},
+		"total_pulls": 4
+	},
+	"gold": 250,
+	"guild_time": 2,
+	"heroes": [
+		{
+			"alive": true,
+			"attack": 22,
+			"class": "Воин",
+			"defense": 8,
+			"hp": 145,
+			"id": "h001",
+			"level": 1,
+			"life": {
+				"goals": [
+					{
+						"description": "Доказать, что надёжность и стойкость важнее громкой славы.",
+						"id": "goal_rein_vanguard",
+						"progress": 0,
+						"progress_per_trigger": 20,
+						"status": "active",
+						"title": "Не отступить в решающем бою",
+						"trigger": "battle_victory"
+					}
+				],
+				"memories": [],
+				"personality": {
+					"bio": "Потомственный мечник, выросший на окраине королевства. Верит, что надёжнее всего защищать людей собственным клинком.",
+					"preferences": [
+						"Фронтовой бой",
+						"Честная дуэль"
+					],
+					"strengths": [
+						"Стойкость в бою",
+						"Верность товарищам"
+					],
+					"traits": {
+						"ambition": 60,
+						"caution": 35,
+						"courage": 82,
+						"curiosity": 40,
+						"discipline": 68,
+						"empathy": 55,
+						"independence": 50,
+						"patience": 45,
+						"pride": 58
+					},
+					"values": {
+						"duty": 72,
+						"freedom": 40,
+						"glory": 60,
+						"justice": 65,
+						"loyalty": 78,
+						"mutual_aid": 60,
+						"security": 45
+					},
+					"weaknesses": [
+						"Недооценивает осторожность",
+						"Тяжело переживает поражения"
+					]
+				},
+				"relationships": {},
+				"state": {
+					"confidence": 68,
+					"fatigue": 15,
+					"mood": 62,
+					"motivation": 70,
+					"satisfaction": 58,
+					"stress": 18,
+					"trust_in_commander": 60
+				}
+			},
+			"max_hp": 145,
+			"name": "Рейн",
+			"rarity": "R",
+			"rpg": {
+				"abilities": [
+					"ability_second_wind"
+				],
+				"ability_scores": {
+					"CHA": 8,
+					"CON": 14,
+					"DEX": 12,
+					"INT": 10,
+					"STR": 15,
+					"WIS": 13
+				},
+				"background_id": "background_veteran_guard",
+				"class_id": "class_warrior",
+				"equipment": {
+					"armor": "item_leather_armor",
+					"trinket": "item_scout_lantern",
+					"weapon": "item_guard_blade"
+				},
+				"inventory": [
+					{
+						"item_id": "item_restoration_draught",
+						"quantity": 1
+					}
+				],
+				"known_spells": [],
+				"proficiencies": [
+					"armor_light",
+					"armor_medium",
+					"armor_heavy",
+					"shield",
+					"weapons_simple",
+					"weapons_martial"
+				],
+				"race_id": "race_human",
+				"skills": [
+					"skill_athletics",
+					"skill_perception",
+					"skill_survival"
+				],
+				"subclass_id": "subclass_vanguard"
+			},
+			"xp": 0
+		},
+		{
+			"alive": true,
+			"attack": 27,
+			"class": "Лучник",
+			"defense": 3,
+			"hp": 95,
+			"id": "h002",
+			"level": 1,
+			"life": {
+				"goals": [
+					{
+						"description": "Собрать сведения о неизвестных переходах и не дать отряду заблудиться.",
+						"id": "goal_lira_horizons",
+						"progress": 0,
+						"progress_per_trigger": 20,
+						"status": "active",
+						"title": "Нанести на карту новые тропы Башни",
+						"trigger": "explore"
+					}
+				],
+				"memories": [],
+				"personality": {
+					"bio": "Следопыт из лесных общин. Лучше чувствует себя на тропе, чем в казарме, и не любит долго оставаться на одном месте.",
+					"preferences": [
+						"Разведка",
+						"Дальний бой",
+						"Изучение местности"
+					],
+					"strengths": [
+						"Наблюдательность",
+						"Терпение"
+					],
+					"traits": {
+						"ambition": 50,
+						"caution": 62,
+						"courage": 58,
+						"curiosity": 78,
+						"discipline": 55,
+						"empathy": 60,
+						"independence": 72,
+						"patience": 70,
+						"pride": 45
+					},
+					"values": {
+						"duty": 50,
+						"freedom": 80,
+						"glory": 40,
+						"justice": 58,
+						"loyalty": 60,
+						"mutual_aid": 58,
+						"security": 55
+					},
+					"weaknesses": [
+						"Скучает без движения",
+						"Не любит жёсткую субординацию"
+					]
+				},
+				"relationships": {},
+				"state": {
+					"confidence": 55,
+					"fatigue": 10,
+					"mood": 58,
+					"motivation": 62,
+					"satisfaction": 60,
+					"stress": 12,
+					"trust_in_commander": 54
+				}
+			},
+			"max_hp": 95,
+			"name": "Лира",
+			"rarity": "R",
+			"rpg": {
+				"abilities": [
+					"ability_favored_enemy"
+				],
+				"ability_scores": {
+					"CHA": 10,
+					"CON": 13,
+					"DEX": 15,
+					"INT": 8,
+					"STR": 12,
+					"WIS": 14
+				},
+				"background_id": "background_veteran_guard",
+				"class_id": "class_archer",
+				"equipment": {
+					"armor": "item_leather_armor",
+					"trinket": "item_scout_lantern",
+					"weapon": "item_scout_bow"
+				},
+				"inventory": [
+					{
+						"item_id": "item_restoration_draught",
+						"quantity": 1
+					}
+				],
+				"known_spells": [],
+				"proficiencies": [
+					"armor_light",
+					"armor_medium",
+					"shield",
+					"weapons_simple",
+					"weapons_martial"
+				],
+				"race_id": "race_elf",
+				"skills": [
+					"skill_athletics",
+					"skill_perception",
+					"skill_stealth",
+					"skill_survival"
+				],
+				"subclass_id": "subclass_shadow_master"
+			},
+			"xp": 0
+		},
+		{
+			"alive": true,
+			"attack": 31,
+			"class": "Маг",
+			"defense": 2,
+			"hp": 82,
+			"id": "h003",
+			"level": 1,
+			"life": {
+				"goals": [
+					{
+						"description": "Найти источник древних знаков и понять, кто оставил их на этажах.",
+						"id": "goal_elvin_runes",
+						"progress": 0,
+						"progress_per_trigger": 20,
+						"status": "active",
+						"title": "Разгадать письмена Башни",
+						"trigger": "study"
+					}
+				],
+				"memories": [],
+				"personality": {
+					"bio": "Исследователь древних рун, покинувший академию ради собственных изысканий. Убеждён, что знания важнее условностей.",
+					"preferences": [
+						"Древние знания",
+						"Тишина",
+						"Эксперименты"
+					],
+					"strengths": [
+						"Глубокий ум",
+						"Упорство в исследованиях"
+					],
+					"traits": {
+						"ambition": 72,
+						"caution": 55,
+						"courage": 40,
+						"curiosity": 90,
+						"discipline": 70,
+						"empathy": 45,
+						"independence": 68,
+						"patience": 65,
+						"pride": 75
+					},
+					"values": {
+						"duty": 50,
+						"freedom": 70,
+						"glory": 65,
+						"justice": 55,
+						"loyalty": 45,
+						"mutual_aid": 40,
+						"security": 35
+					},
+					"weaknesses": [
+						"Гордыня",
+						"Скрытность"
+					]
+				},
+				"relationships": {},
+				"state": {
+					"confidence": 66,
+					"fatigue": 18,
+					"mood": 55,
+					"motivation": 68,
+					"satisfaction": 50,
+					"stress": 22,
+					"trust_in_commander": 48
+				}
+			},
+			"max_hp": 82,
+			"name": "Элвин",
+			"rarity": "SR",
+			"rpg": {
+				"abilities": [
+					"ability_arcane_recovery"
+				],
+				"ability_scores": {
+					"CHA": 10,
+					"CON": 13,
+					"DEX": 14,
+					"INT": 15,
+					"STR": 8,
+					"WIS": 12
+				},
+				"background_id": "background_library_apprentice",
+				"class_id": "class_mage",
+				"equipment": {
+					"armor": "item_leather_armor",
+					"trinket": "item_scout_lantern"
+				},
+				"inventory": [
+					{
+						"item_id": "item_restoration_draught",
+						"quantity": 1
+					}
+				],
+				"known_spells": [
+					"spell_ember_bolt",
+					"spell_warding_veil",
+					"spell_cinder_fan"
+				],
+				"proficiencies": [
+					"weapons_simple"
+				],
+				"race_id": "race_elf",
+				"skills": [
+					"skill_arcana",
+					"skill_persuasion"
+				],
+				"subclass_id": null
+			},
+			"xp": 0
+		},
+		{
+			"alive": true,
+			"attack": 12,
+			"class": "Поддержка",
+			"defense": 4,
+			"hp": 105,
+			"id": "h004",
+			"level": 1,
+			"life": {
+				"goals": [
+					{
+						"description": "Проводить общие занятия, чтобы товарищи возвращались из боя целыми.",
+						"id": "goal_mira_care",
+						"progress": 0,
+						"progress_per_trigger": 25,
+						"status": "active",
+						"title": "Научить отряд беречь силы",
+						"trigger": "training"
+					}
+				],
+				"memories": [],
+				"personality": {
+					"bio": "Целительница, которая пришла в гильдию после того, как потеряла родную деревню. Умеет слушать и замечает боль раньше слов.",
+					"preferences": [
+						"Забота о раненых",
+						"Тихие беседы",
+						"Травы и настои"
+					],
+					"strengths": [
+						"Сострадание",
+						"Умение слушать"
+					],
+					"traits": {
+						"ambition": 40,
+						"caution": 48,
+						"courage": 50,
+						"curiosity": 55,
+						"discipline": 60,
+						"empathy": 88,
+						"independence": 42,
+						"patience": 80,
+						"pride": 35
+					},
+					"values": {
+						"duty": 65,
+						"freedom": 50,
+						"glory": 30,
+						"justice": 70,
+						"loyalty": 75,
+						"mutual_aid": 85,
+						"security": 60
+					},
+					"weaknesses": [
+						"Берёт чужие переживания на себя",
+						"Не любит насилие без нужды"
+					]
+				},
+				"relationships": {},
+				"state": {
+					"confidence": 56,
+					"fatigue": 12,
+					"mood": 64,
+					"motivation": 64,
+					"satisfaction": 62,
+					"stress": 20,
+					"trust_in_commander": 66
+				}
+			},
+			"max_hp": 105,
+			"name": "Мира",
+			"rarity": "SR",
+			"rpg": {
+				"abilities": [
+					"ability_mending_prayer"
+				],
+				"ability_scores": {
+					"CHA": 13,
+					"CON": 14,
+					"DEX": 12,
+					"INT": 10,
+					"STR": 8,
+					"WIS": 15
+				},
+				"background_id": "background_library_apprentice",
+				"class_id": "class_support",
+				"equipment": {
+					"armor": "item_leather_armor",
+					"trinket": "item_scout_lantern"
+				},
+				"inventory": [
+					{
+						"item_id": "item_restoration_draught",
+						"quantity": 2
+					}
+				],
+				"known_spells": [
+					"spell_mending_light",
+					"spell_warding_veil",
+					"spell_shield_of_faith",
+					"spell_guiding_bolt"
+				],
+				"proficiencies": [
+					"armor_light",
+					"armor_medium",
+					"shield",
+					"weapons_simple"
+				],
+				"race_id": "race_human",
+				"skills": [
+					"skill_arcana",
+					"skill_persuasion"
+				],
+				"subclass_id": "subclass_hearth_keeper"
+			},
+			"xp": 0
+		},
+		{
+			"alive": true,
+			"attack": 15,
+			"class": "Страж",
+			"defense": 13,
+			"hp": 190,
+			"id": "h005",
+			"level": 1,
+			"life": {
+				"goals": [
+					{
+						"description": "Следить, чтобы отряд не выгорал и вовремя возвращался к размеренной жизни гильдии.",
+						"id": "goal_bran_order",
+						"progress": 0,
+						"progress_per_trigger": 25,
+						"status": "active",
+						"title": "Поддерживать порядок и восстанавливать силы",
+						"trigger": "rest"
+					}
+				],
+				"memories": [],
+				"personality": {
+					"bio": "Ветеран городской стражи, привыкший к порядку и надёжным стенам. Недоверчив к переменам, но никогда не бросает своих.",
+					"preferences": [
+						"Оборона",
+						"Распорядок",
+						"Проверенное снаряжение"
+					],
+					"strengths": [
+						"Надёжность",
+						"Хладнокровие"
+					],
+					"traits": {
+						"ambition": 45,
+						"caution": 78,
+						"courage": 60,
+						"curiosity": 35,
+						"discipline": 82,
+						"empathy": 58,
+						"independence": 48,
+						"patience": 72,
+						"pride": 45
+					},
+					"values": {
+						"duty": 82,
+						"freedom": 35,
+						"glory": 35,
+						"justice": 60,
+						"loyalty": 70,
+						"mutual_aid": 62,
+						"security": 75
+					},
+					"weaknesses": [
+						"Негибок в решениях",
+						"Не любит перемены"
+					]
+				},
+				"relationships": {},
+				"state": {
+					"confidence": 62,
+					"fatigue": 16,
+					"mood": 56,
+					"motivation": 58,
+					"satisfaction": 60,
+					"stress": 14,
+					"trust_in_commander": 62
+				}
+			},
+			"max_hp": 190,
+			"name": "Бран",
+			"rarity": "R",
+			"rpg": {
+				"abilities": [
+					"ability_lay_on_hands"
+				],
+				"ability_scores": {
+					"CHA": 12,
+					"CON": 14,
+					"DEX": 10,
+					"INT": 8,
+					"STR": 15,
+					"WIS": 13
+				},
+				"background_id": "background_veteran_guard",
+				"class_id": "class_guardian",
+				"equipment": {
+					"armor": "item_guard_shield",
+					"trinket": "item_scout_lantern",
+					"weapon": "item_guard_blade"
+				},
+				"inventory": [
+					{
+						"item_id": "item_restoration_draught",
+						"quantity": 1
+					}
+				],
+				"known_spells": [],
+				"proficiencies": [
+					"armor_light",
+					"armor_medium",
+					"armor_heavy",
+					"shield",
+					"weapons_simple",
+					"weapons_martial"
+				],
+				"race_id": "race_dwarf",
+				"skills": [
+					"skill_athletics",
+					"skill_perception",
+					"skill_persuasion"
+				],
+				"subclass_id": null
+			},
+			"xp": 0
+		}
+	],
+	"hub": {
+		"last_location": "hub_tavern",
+		"visited": {
+			"hub_tavern": true
+		}
+	},
+	"missions": {
+		"claimed": {
+			"mission_first_victory": true
+		},
+		"progress": {
+			"mission_first_victory": 2
+		}
+	},
+	"reserve": [],
+	"residents": [
+		{
+			"appearance": {
+				"build": "подвижная",
+				"eyes": "голубые",
+				"feature": "веснушки",
+				"hair": "медные",
+				"height_cm": 196
+			},
+			"generation_seed": 2037433864,
+			"id": "civ_ef7f46cf",
+			"life": {
+				"goals": [],
+				"memories": [],
+				"personality": {
+					"bio": "Фурфлелру собирает рассказы о прошлом Башни и щедро делится ими со слушателями.",
+					"preferences": [
+						"Распорядок",
+						"Дальний бой"
+					],
+					"strengths": [
+						"Самообладание",
+						"Упорство в исследованиях"
+					],
+					"traits": {
+						"ambition": 72,
+						"caution": 70,
+						"courage": 51,
+						"curiosity": 60,
+						"discipline": 75,
+						"empathy": 85,
+						"independence": 60,
+						"patience": 52,
+						"pride": 38
+					},
+					"values": {
+						"duty": 60,
+						"freedom": 86,
+						"glory": 45,
+						"justice": 48,
+						"loyalty": 64,
+						"mutual_aid": 80,
+						"security": 74
+					},
+					"weaknesses": [
+						"Недооценивает осторожность",
+						"Упрямство"
+					]
+				},
+				"relationships": {},
+				"state": {
+					"confidence": 50,
+					"fatigue": 0,
+					"mood": 50,
+					"motivation": 50,
+					"satisfaction": 50,
+					"stress": 0,
+					"trust_in_commander": 50
+				}
+			},
+			"mastery": 0,
+			"mastery_level": "apprentice",
+			"name": "Фурфлелру",
+			"profession_id": "prof_storyteller",
+			"rarity": "N",
+			"talent": {
+				"craft_id": "prof_storyteller",
+				"label": "Ремесло: Сказитель",
+				"type": "craft"
+			}
+		}
+	],
+	"solo_start": false,
+	"starter_seed": 0
+}
