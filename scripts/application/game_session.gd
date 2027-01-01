@@ -16,6 +16,7 @@ const GuildActivitiesLoader = preload("res://scripts/infrastructure/guild_activi
 const GuildSimulationService = preload("res://scripts/domain/guild/guild_simulation_service.gd")
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 const HubLoader = preload("res://scripts/infrastructure/hub_loader.gd")
+const HubEventsLoader = preload("res://scripts/infrastructure/hub_events_loader.gd")
 const HubService = preload("res://scripts/domain/hub/hub_service.gd")
 const MissionService = preload("res://scripts/domain/missions/mission_service.gd")
 const MissionsLoader = preload("res://scripts/infrastructure/missions_loader.gd")
@@ -50,6 +51,10 @@ const RESIDENTS_LIMIT_FALLBACK := 30
 const GENERATION_ATTEMPTS := 8
 # Причина отказа призыва обывателей, когда баннер другой категории.
 const REASON_BANNER_CATEGORY_MISMATCH := "banner_category_mismatch"
+# Живое лобби (этап 41): предел истории событий дня гильдии и настроение
+# жителя по умолчанию, если в профиле `life` нет корректного значения.
+const HUB_EVENTS_HISTORY_LIMIT := 24
+const HUB_MOOD_FALLBACK := 60
 
 var save_manager: SaveManager
 var save_repository: SaveRepository:
@@ -81,6 +86,7 @@ var gacha_service := GachaService.new()
 var missions_loader = MissionsLoader.new()
 var mission_service := MissionService.new()
 var hub_loader = HubLoader.new()
+var hub_events_loader = HubEventsLoader.new()
 var hub_service := HubService.new()
 var professions_loader = ProfessionsLoader.new()
 var civilian_service := CivilianService.new()
@@ -99,6 +105,13 @@ var _missions_attempted := false
 var _hub_content: Dictionary = {}
 var _hub_content_error := ""
 var _hub_content_attempted := false
+var _hub_events_content: Dictionary = {}
+var _hub_events_error := ""
+var _hub_events_attempted := false
+var _hub_events_warning_logged := false
+# История событий «Дня гильдии» у жителей (этап 41): кольцевой буфер
+# последних записей в рамках сессии (не сохраняется, сейвы не меняются).
+var hub_events_history: Array = []
 var _professions_content: Dictionary = {}
 var _professions_error := ""
 var _professions_attempted := false
@@ -156,6 +169,11 @@ func load_or_create() -> void:
 	_hub_content = {}
 	_hub_content_error = ""
 	_hub_content_attempted = false
+	_hub_events_content = {}
+	_hub_events_error = ""
+	_hub_events_attempted = false
+	_hub_events_warning_logged = false
+	hub_events_history.clear()
 	residents.clear()
 	civilian_state = civilian_service.default_state()
 	_professions_content = {}
@@ -385,9 +403,48 @@ func _get_hub_content() -> Dictionary:
 	push_warning("Hub content unavailable: %s" % _hub_content_error)
 	return _hub_content
 
+# Контент событий «Дня гильдии» у жителей (data/hub_events.json): ленивая
+# загрузка и кэш; наружу отдаётся глубокая копия. При ошибке — пустой словарь,
+# текст в get_hub_events_error(); ошибка не кэшируется (как у заданий/призыва).
+func get_hub_events_content() -> Dictionary:
+	return _get_hub_events_content().duplicate(true)
+
+func get_hub_events_error() -> String:
+	_get_hub_events_content()
+	return _hub_events_error
+
+func _get_hub_events_content() -> Dictionary:
+	if _hub_events_attempted:
+		return _hub_events_content
+	var professions_index := _professions_index()
+	var loaded: Variant = hub_events_loader.load_events(HubEventsLoader.DEFAULT_PATH, professions_index)
+	if typeof(loaded) == TYPE_DICTIONARY and not (loaded as Dictionary).is_empty():
+		_hub_events_content = (loaded as Dictionary).duplicate(true)
+		_hub_events_attempted = true
+		_hub_events_error = ""
+		_hub_events_warning_logged = false
+		return _hub_events_content
+	_hub_events_content = {}
+	var loader_error := String(hub_events_loader.last_error).strip_edges()
+	if loader_error.is_empty():
+		loader_error = "каталог событий хаба недоступен"
+	_hub_events_error = loader_error
+	# Ошибка не кэшируется (повторная попытка при следующем обращении), но
+	# предупреждение пишется один раз за сессию: get_hub_view вызывается часто.
+	if not _hub_events_warning_logged:
+		_hub_events_warning_logged = true
+		push_warning("Hub events content unavailable: %s" % _hub_events_error)
+	return _hub_events_content
+
+# История событий «Дня гильдии» у жителей за текущую сессию (последние
+# `HUB_EVENTS_HISTORY_LIMIT` записей; копия). В сохранение не входит.
+func get_hub_events_history() -> Array:
+	return hub_events_history.duplicate(true)
+
 # Представление хаба для UI/тестов: `{hub, locations, visited, last_location,
-# summary}`; каждая точка дополняется `visited` (bool) и `residents`
+# summary, schedule}`; каждая точка дополняется `visited` (bool) и `residents`
 # (герои отряда и резерва, живущие в этой точке: `{id, name, class, rarity}`).
+# `schedule` — расписание жителей на текущую фазу дня (этап 41).
 # Пустой словарь, если контент недоступен.
 func get_hub_view() -> Dictionary:
 	var content := _get_hub_content()
@@ -479,13 +536,165 @@ func get_hub_view() -> Dictionary:
 	var raw_hub: Variant = content.get("hub", {})
 	if typeof(raw_hub) == TYPE_DICTIONARY:
 		hub_meta = (raw_hub as Dictionary).duplicate(true)
+	# Живое лобби (этап 41): расписание жителей и героев на текущую фазу дня
+	# (детерминированно от id, guild_time и доступности точек).
+	var schedule := _build_hub_schedule(all_heroes, residents_by_location, locations_view, professions_index, assignments, guild_time)
 	return {
 		"hub": hub_meta,
 		"locations": locations_view,
 		"visited": visited.duplicate(true),
 		"last_location": String(state["last_location"]),
-		"summary": hub_service.summary(state, locations)
+		"summary": hub_service.summary(state, locations),
+		"schedule": schedule
 	}
+
+# Расписание жителей и героев хаба (этап 41, живое лобби): `{phase, guild_time,
+# actors: [{kind, id, name, class, rarity, profession_id, profession_name,
+# mastery_level, assigned, home_location, location_id, activity, quote, mood,
+# icon}]}`. Точки, закрытые до открытия гильдии, не показывают жителей;
+# порядок актёров — сначала герои отряда/резерва, затем обыватели в порядке
+# жителей; всего не более `HubService.MAX_SCHEDULE_ACTORS`.
+func _build_hub_schedule(all_heroes: Array, residents_by_location: Dictionary, locations_view: Array, professions_index: Dictionary, assignments: Dictionary, current_time: int) -> Dictionary:
+	var phase := hub_service.day_phase(current_time)
+	var available_locations: Array = []
+	for raw_location in locations_view:
+		if typeof(raw_location) != TYPE_DICTIONARY:
+			continue
+		var location: Dictionary = raw_location
+		if bool(location.get("locked", false)):
+			continue
+		available_locations.append(location)
+	var hero_home := {}
+	for raw_home_key in residents_by_location.keys():
+		var raw_entries: Variant = residents_by_location.get(raw_home_key, [])
+		if typeof(raw_entries) != TYPE_ARRAY:
+			continue
+		var home_id := String(raw_home_key).strip_edges()
+		for raw_entry in (raw_entries as Array):
+			if typeof(raw_entry) != TYPE_DICTIONARY:
+				continue
+			var entry_id := String((raw_entry as Dictionary).get("id", "")).strip_edges()
+			if entry_id.is_empty() or hero_home.has(entry_id):
+				continue
+			hero_home[entry_id] = home_id
+	var events_content := _get_hub_events_content()
+	var hero_quote_texts: Array[String] = []
+	var raw_quotes: Variant = events_content.get("hero_quotes", [])
+	if typeof(raw_quotes) == TYPE_ARRAY:
+		for raw_quote in (raw_quotes as Array):
+			if typeof(raw_quote) == TYPE_STRING:
+				var quote_text := String(raw_quote).strip_edges()
+				if not quote_text.is_empty():
+					hero_quote_texts.append(quote_text)
+	var actors: Array = []
+	var seen_ids := {}
+	for raw_hero in all_heroes:
+		if actors.size() >= HubService.MAX_SCHEDULE_ACTORS:
+			break
+		if typeof(raw_hero) != TYPE_DICTIONARY:
+			continue
+		var hero: Dictionary = raw_hero
+		var hero_id := String(hero.get("id", "")).strip_edges()
+		if hero_id.is_empty() or seen_ids.has(hero_id):
+			continue
+		seen_ids[hero_id] = true
+		var home_location := String(hero_home.get(hero_id, ""))
+		var hero_schedule: Dictionary = hub_service.hero_schedule(hero_id, home_location, available_locations, current_time, phase)
+		var hero_location := String(hero_schedule.get("location_id", ""))
+		if hero_location.is_empty():
+			continue
+		var hero_name := String(hero.get("name", "")).strip_edges()
+		if hero_name.is_empty():
+			hero_name = hero_id
+		actors.append({
+			"kind": "hero",
+			"id": hero_id,
+			"name": hero_name,
+			"class": String(hero.get("class", "")).strip_edges(),
+			"rarity": String(hero.get("rarity", "")).strip_edges(),
+			"profession_id": "",
+			"profession_name": "",
+			"mastery_level": "",
+			"assigned": false,
+			"home_location": home_location,
+			"location_id": hero_location,
+			"activity": String(hero_schedule.get("activity", "")),
+			"quote": _hub_quote_from(hero_quote_texts, "%s|%d" % [hero_id, current_time]),
+			"mood": _actor_mood(hero),
+			"icon": ""
+		})
+	for raw_resident in residents:
+		if actors.size() >= HubService.MAX_SCHEDULE_ACTORS:
+			break
+		if typeof(raw_resident) != TYPE_DICTIONARY:
+			continue
+		var resident: Dictionary = raw_resident
+		var citizen_id := String(resident.get("id", "")).strip_edges()
+		var profession_id := String(resident.get("profession_id", "")).strip_edges()
+		if citizen_id.is_empty() or seen_ids.has(citizen_id) or not professions_index.has(profession_id):
+			continue
+		seen_ids[citizen_id] = true
+		var profession: Variant = professions_index[profession_id]
+		if typeof(profession) != TYPE_DICTIONARY:
+			continue
+		var profession_map: Dictionary = profession
+		var citizen_schedule: Dictionary = hub_service.citizen_schedule(citizen_id, profession_map, available_locations, current_time, phase)
+		var citizen_location := String(citizen_schedule.get("location_id", ""))
+		if citizen_location.is_empty():
+			continue
+		var citizen_name := String(resident.get("name", "")).strip_edges()
+		if citizen_name.is_empty():
+			citizen_name = citizen_id
+		var assignment_location := civilian_service.assigned_location(assignments, citizen_id)
+		var assigned_here := not assignment_location.is_empty() and assignment_location == citizen_location
+		var citizen_activity := String(citizen_schedule.get("activity", ""))
+		# Житель на своей точке днём, но без назначения на смену: он не работает
+		# (выработки нет), поэтому занятие — «ждёт назначения», а не «работает».
+		if citizen_activity == HubService.ACTIVITY_WORK and not assigned_here:
+			citizen_activity = HubService.ACTIVITY_WAIT
+		actors.append({
+			"kind": "citizen",
+			"id": citizen_id,
+			"name": citizen_name,
+			"class": "",
+			"rarity": String(resident.get("rarity", "N")).strip_edges(),
+			"profession_id": profession_id,
+			"profession_name": String(profession_map.get("name", "")).strip_edges(),
+			"mastery_level": String(resident.get("mastery_level", "apprentice")).strip_edges(),
+			"assigned": assigned_here,
+			"home_location": String(profession_map.get("hub_location", "")).strip_edges(),
+			"location_id": citizen_location,
+			"activity": citizen_activity,
+			"quote": civilian_service.quote_for_resident(resident, profession_map, current_time),
+			"mood": _actor_mood(resident),
+			"icon": String(profession_map.get("icon", "")).strip_edges()
+		})
+	return {"phase": phase, "guild_time": current_time, "actors": actors}
+
+# Настроение актёра (0..100) из профиля `life.state.mood`; отсутствие или
+# повреждённое значение → `HUB_MOOD_FALLBACK`.
+func _actor_mood(actor: Dictionary) -> int:
+	var raw_life: Variant = actor.get("life", null)
+	if typeof(raw_life) != TYPE_DICTIONARY:
+		return HUB_MOOD_FALLBACK
+	var raw_state: Variant = (raw_life as Dictionary).get("state", null)
+	if typeof(raw_state) != TYPE_DICTIONARY:
+		return HUB_MOOD_FALLBACK
+	var raw_mood: Variant = (raw_state as Dictionary).get("mood", null)
+	if typeof(raw_mood) == TYPE_INT:
+		return clampi(int(raw_mood), 0, 100)
+	if typeof(raw_mood) == TYPE_FLOAT:
+		var number := float(raw_mood)
+		if is_finite(number):
+			return clampi(int(round(number)), 0, 100)
+	return HUB_MOOD_FALLBACK
+
+# Детерминированный выбор реплики из пула по стабильному хешу строки-семени
+# (`id|день`); пустой пул → "".
+func _hub_quote_from(quote_texts: Array[String], seed_text: String) -> String:
+	if quote_texts.is_empty():
+		return ""
+	return quote_texts[hub_service.stable_hash(seed_text) % quote_texts.size()]
 
 func _copy_residents(raw_residents: Variant) -> Array:
 	var result: Array = []
@@ -1604,6 +1813,10 @@ func promote_resident_master(citizen_id: String) -> Dictionary:
 # героям), настроение отряда (life.state.mood, 0..100), прирост мастерства
 # работающих жителей, короткие реплики. Результат добавляется в отчёт дня как
 # `workshops`; при недоступном контенте профессий — `{ok: false, ...}`.
+# Живое лобби (этап 41): в `workshops` добавляются `day`, `events` (события
+# работавших жителей из data/hub_events.json) и `hero_events` (события героев);
+# это описательные события в рамках уже начисленных production-эффектов —
+# числа выработки, золото, лечение, настроение и мастерство не меняются.
 func _simulate_civilian_work(report: Dictionary, cycles: int) -> void:
 	var workshops := {
 		"ok": true,
@@ -1617,10 +1830,21 @@ func _simulate_civilian_work(report: Dictionary, cycles: int) -> void:
 		"mood_changed": 0,
 		"mood_heroes": 0,
 		"mastery_gained": {},
-		"lines": []
+		"lines": [],
+		"day": guild_time,
+		"events": [],
+		"hero_events": []
 	}
 	report["workshops"] = workshops
+	var processed_days: Array[int] = []
+	var first_day := guild_time - maxi(0, cycles) + 1
+	for cycle_index in range(maxi(0, cycles)):
+		processed_days.append(first_day + cycle_index)
+	if not processed_days.is_empty():
+		workshops["day"] = processed_days[processed_days.size() - 1]
 	if residents.is_empty():
+		# Жителей нет — событие героя на каждый день всё равно возможно.
+		_finish_idle_workshops(workshops, processed_days)
 		return
 	var professions := _get_professions_content()
 	if professions.is_empty():
@@ -1636,16 +1860,22 @@ func _simulate_civilian_work(report: Dictionary, cycles: int) -> void:
 		return
 	var assignments: Dictionary = civilian_service.normalize_state(civilian_state)["assignments"]
 	if assignments.is_empty():
+		_finish_idle_workshops(workshops, processed_days)
 		return
 	# Переполнение слотов из отредактированного сейва не даёт выработки:
 	# работают только жители в пределах work_slots (порядок — порядок жителей).
 	assignments = civilian_service.enforce_slot_limits(residents, assignments, professions_index, locations_index)
 	if assignments.is_empty():
+		_finish_idle_workshops(workshops, processed_days)
 		return
-	var first_day := guild_time - maxi(0, cycles) + 1
-	for cycle_index in range(maxi(0, cycles)):
-		var day := first_day + cycle_index
+	# События дня (этап 41): для каждого дня — сначала события работавших
+	# жителей, затем событие героя; история сессии пополняется в этом же
+	# хронологическом порядке и только для успешно обработанных дней.
+	var history_entries: Array = []
+	for cycle_index in range(processed_days.size()):
+		var day := processed_days[cycle_index]
 		var plan: Array = civilian_service.production_plan(residents, assignments, professions_index, locations_index, progression, day)
+		var day_events: Array = []
 		for raw_entry in plan:
 			if typeof(raw_entry) != TYPE_DICTIONARY:
 				continue
@@ -1689,6 +1919,135 @@ func _simulate_civilian_work(report: Dictionary, cycles: int) -> void:
 			var quote := String(entry.get("quote", "")).strip_edges()
 			if not quote.is_empty():
 				(workshops["lines"] as Array).append("%s (%s): %s" % [String(entry.get("name", "")), String(entry.get("profession_name", "")), quote])
+			# Событие дня гильдии у этого жителя (этап 41, живое лобби).
+			var worker_event: Dictionary = _hub_worker_event(entry, day)
+			if not worker_event.is_empty():
+				(workshops["events"] as Array).append(worker_event)
+				day_events.append(worker_event)
+		var hero_event: Dictionary = _hub_hero_event(day)
+		if not hero_event.is_empty():
+			(workshops["hero_events"] as Array).append(hero_event)
+			day_events.append(hero_event)
+		for day_event in day_events:
+			history_entries.append((day_event as Dictionary).duplicate(true))
+	_push_hub_event_history(history_entries)
+
+# День без работавших жителей (нет жителей/назначений): отчёт успешен, событий
+# жителей нет, для каждого дня добавляется событие героя; история пополняется.
+func _finish_idle_workshops(workshops: Dictionary, processed_days: Array[int]) -> void:
+	var history_entries: Array = []
+	for processed_day in processed_days:
+		var hero_event: Dictionary = _hub_hero_event(processed_day)
+		if hero_event.is_empty():
+			continue
+		(workshops["hero_events"] as Array).append(hero_event)
+		history_entries.append(hero_event.duplicate(true))
+	_push_hub_event_history(history_entries)
+
+# Событие «Дня гильдии» для работавшего жителя: детерминированный выбор из
+# `data/hub_events.json` по профессии, id жителя и дню. Возвращает запись
+# `{id, kind, citizen_id, name, profession_id, profession_name, location_id,
+# location_name, day, text, effect: {type, amount}}` или `{}`.
+func _hub_worker_event(entry: Dictionary, day: int) -> Dictionary:
+	var events_content := _get_hub_events_content()
+	if events_content.is_empty():
+		return {}
+	var raw_index: Variant = events_content.get("index", null)
+	if typeof(raw_index) != TYPE_DICTIONARY:
+		return {}
+	var profession_id := String(entry.get("profession_id", "")).strip_edges()
+	if profession_id.is_empty() or not (raw_index as Dictionary).has(profession_id):
+		return {}
+	var raw_candidates: Variant = (raw_index as Dictionary)[profession_id]
+	if typeof(raw_candidates) != TYPE_ARRAY or (raw_candidates as Array).is_empty():
+		return {}
+	var candidates: Array = raw_candidates
+	var citizen_id := String(entry.get("citizen_id", "")).strip_edges()
+	var pick_index := int(hub_service.stable_hash("%s|%s|%d" % [citizen_id, profession_id, day]) % candidates.size())
+	var raw_event: Variant = candidates[pick_index]
+	if typeof(raw_event) != TYPE_DICTIONARY:
+		return {}
+	var event: Dictionary = raw_event
+	var actor_name := String(entry.get("name", "")).strip_edges()
+	if actor_name.is_empty():
+		actor_name = citizen_id
+	var text := HubEventsLoader.render_text(String(event.get("text", "")), actor_name)
+	if text.is_empty():
+		return {}
+	return {
+		"id": String(event.get("id", "")).strip_edges(),
+		"kind": "work",
+		"citizen_id": citizen_id,
+		"name": actor_name,
+		"profession_id": profession_id,
+		"profession_name": String(entry.get("profession_name", "")).strip_edges(),
+		"location_id": String(entry.get("location_id", "")).strip_edges(),
+		"location_name": String(entry.get("location_name", "")).strip_edges(),
+		"day": day,
+		"text": text,
+		"effect": {
+			"type": String(entry.get("output_type", "")).strip_edges(),
+			"amount": maxi(0, int(entry.get("amount", 0)))
+		}
+	}
+
+# Событие «Дня гильдии» для героя отряда: один герой (детерминированно по дню)
+# и одна строка из `hero_events` (с учётом фазы дня). Возвращает запись
+# `{id, kind: "hero", hero_id, hero_name, day, phase, text}` или `{}`.
+func _hub_hero_event(day: int) -> Dictionary:
+	if heroes.is_empty():
+		return {}
+	var events_content := _get_hub_events_content()
+	if events_content.is_empty():
+		return {}
+	var raw_candidates: Variant = events_content.get("hero_events", [])
+	if typeof(raw_candidates) != TYPE_ARRAY:
+		return {}
+	var phase := hub_service.day_phase(day)
+	var candidates: Array = []
+	for raw_candidate in (raw_candidates as Array):
+		if typeof(raw_candidate) != TYPE_DICTIONARY:
+			continue
+		var candidate: Dictionary = raw_candidate
+		var candidate_phase := String(candidate.get("phase", "any")).strip_edges()
+		if candidate_phase == "any" or candidate_phase == phase:
+			candidates.append(candidate)
+	if candidates.is_empty():
+		return {}
+	var hero_index := int(hub_service.stable_hash("hero_event|%d" % day) % heroes.size())
+	if hero_index < 0 or hero_index >= heroes.size():
+		return {}
+	var hero: Dictionary = heroes[hero_index]
+	var hero_id := String(hero.get("id", "")).strip_edges()
+	if hero_id.is_empty():
+		return {}
+	var hero_name := String(hero.get("name", "")).strip_edges()
+	if hero_name.is_empty():
+		hero_name = hero_id
+	var event_index := int(hub_service.stable_hash("%s|%d" % [hero_id, day]) % candidates.size())
+	var picked: Dictionary = candidates[event_index]
+	var text := HubEventsLoader.render_text(String(picked.get("text", "")), hero_name)
+	if text.is_empty():
+		return {}
+	return {
+		"id": String(picked.get("id", "")).strip_edges(),
+		"kind": "hero",
+		"hero_id": hero_id,
+		"hero_name": hero_name,
+		"day": day,
+		"phase": phase,
+		"text": text
+	}
+
+# Добавляет записи в историю событий сессии (в переданном порядке — по дням и
+# жителям) и ограничивает её длину `HUB_EVENTS_HISTORY_LIMIT` (кольцевой буфер).
+func _push_hub_event_history(entries: Array) -> void:
+	for raw_entry in entries:
+		if typeof(raw_entry) != TYPE_DICTIONARY:
+			continue
+		hub_events_history.append((raw_entry as Dictionary).duplicate(true))
+	while hub_events_history.size() > HUB_EVENTS_HISTORY_LIMIT:
+		hub_events_history.pop_front()
 
 # Лечит раненых героев отряда суммарно на `pool` HP (в порядке убывания
 # недостающего здоровья, при равенстве — в порядке отряда). Возвращает

@@ -146,3 +146,63 @@ func locked_actions(solo_floor_limit: int) -> Array[Dictionary]:
 func format_locked_description(location: Dictionary, solo_floor_limit: int) -> String:
 	var base := format_description(location)
 	return "%s\n%s." % [base, locked_hint(solo_floor_limit)]
+
+# --- Расписание жителей (этап 41, живое лобби) -------------------------------
+
+## Подписи занятий расписания: «работает», «отдыхает», «гуляет»,
+## «задерживается» (неизвестное занятие → «на месте»).
+const ACTIVITY_LABELS := {
+	"works": "работает",
+	"rest": "отдыхает",
+	"walk": "гуляет",
+	"stay": "задерживается",
+	"wait": "ждёт назначения"
+}
+const PRESENT_ACTORS_LIMIT := 8
+
+func activity_label(activity: String) -> String:
+	var key := activity.strip_edges()
+	return String(ACTIVITY_LABELS.get(key, "на месте"))
+
+## Строка присутствующих в точке жителей по расписанию:
+## «Сейчас здесь: Ира (Повар, работает), Кай (отдыхает).» Пустая строка, если
+## в точке никого нет или расписание недоступно.
+func format_present_actors(schedule: Dictionary, location_id: String, limit: int = PRESENT_ACTORS_LIMIT) -> String:
+	var target_id := location_id.strip_edges()
+	if target_id.is_empty() or schedule.is_empty():
+		return ""
+	var raw_actors: Variant = schedule.get("actors", [])
+	if typeof(raw_actors) != TYPE_ARRAY:
+		return ""
+	var max_count := clampi(limit, 1, PRESENT_ACTORS_LIMIT)
+	var entries: Array[String] = []
+	var seen := {}
+	for raw_actor in (raw_actors as Array):
+		if typeof(raw_actor) != TYPE_DICTIONARY:
+			continue
+		var actor: Dictionary = raw_actor
+		if String(actor.get("location_id", "")).strip_edges() != target_id:
+			continue
+		var actor_id := String(actor.get("id", "")).strip_edges()
+		var actor_name := String(actor.get("name", "")).strip_edges()
+		if actor_name.is_empty():
+			actor_name = actor_id
+		if actor_name.is_empty():
+			continue
+		var dedupe_key := "%s|%s" % [String(actor.get("kind", "")), actor_id]
+		if seen.has(dedupe_key):
+			continue
+		var role := String(actor.get("profession_name", "")).strip_edges()
+		if role.is_empty():
+			role = String(actor.get("class", "")).strip_edges()
+		var details: Array[String] = []
+		if not role.is_empty():
+			details.append(role)
+		details.append(activity_label(String(actor.get("activity", ""))))
+		entries.append("%s (%s)" % [actor_name, ", ".join(details)])
+		seen[dedupe_key] = true
+		if entries.size() >= max_count:
+			break
+	if entries.is_empty():
+		return ""
+	return "Сейчас здесь: %s." % ", ".join(entries)

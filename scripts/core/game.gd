@@ -493,8 +493,10 @@ func _open_hub() -> void:
 	if view == null or battle_running:
 		return
 	_release_arena_result_hold()
-	# Журнал хаба ведётся заново для каждого визита (без накопления истории).
+	# Журнал хаба ведётся заново для каждого визита (без накопления истории);
+	# всплывающие реплики прошлого визита не переносятся.
 	view.clear_hub_log()
+	view.clear_hub_bubbles()
 	view.set_hub_visible(true)
 	var default_location := _hub_default_location()
 	if not default_location.is_empty():
@@ -505,6 +507,7 @@ func _open_hub() -> void:
 func _close_hub() -> void:
 	if view == null or not view.is_hub_visible():
 		return
+	view.clear_hub_bubbles()
 	view.set_hub_visible(false)
 	_refresh_ui()
 
@@ -645,6 +648,12 @@ func _refresh_hub() -> void:
 	var residents_line := hub_formatter.format_residents(entry)
 	if not residents_line.is_empty():
 		info_lines.append(residents_line)
+	# Живое лобби (этап 41): кто сейчас в выбранной точке по расписанию.
+	var raw_schedule: Variant = hub_view.get("schedule", null)
+	if typeof(raw_schedule) == TYPE_DICTIONARY:
+		var present_line := hub_formatter.format_present_actors(raw_schedule, hub_selected_location)
+		if not present_line.is_empty():
+			info_lines.append(present_line)
 	var citizen_actions: Array[Dictionary] = []
 	if not entry_locked:
 		var professions_content := session.get_professions_content()
@@ -760,6 +769,7 @@ func _on_start_battle() -> void:
 	if view != null and view.is_hub_visible():
 		view.set_hub_visible(false)
 		view.clear_hub_log()
+		view.clear_hub_bubbles()
 	_arena_hold_result = false
 	battle = Battle.new(battle_seed)
 	battle.setup(heroes, floor_number, battle_rules, session.get_rpg_catalogs())
@@ -954,7 +964,27 @@ func _on_guild_day() -> void:
 	var completed := int(report.get("goals_completed", 0))
 	if progressed > 0 or completed > 0:
 		_append_log("Личные цели отряда: прогресс %d, завершено %d." % [progressed, completed])
+	# Живое лобби (этап 41): события дня у жителей и героев — в конце блока дня,
+	# чтобы кольцевой буфер журнала хаба (24 строки) их не вытеснял служебными
+	# строками заданий/целей/сохранения.
+	if typeof(workshops_report) == TYPE_DICTIONARY:
+		for day_event_line in civilian_formatter.format_day_events(workshops_report):
+			_append_log(day_event_line)
 	_on_save()
+	# Живое лобби (этап 41): всплывающие реплики участников дня в открытом хабе
+	# (после обновления расписания на новый день гильдии).
+	if view != null and view.is_hub_visible() and typeof(workshops_report) == TYPE_DICTIONARY:
+		var day_events: Array = []
+		var raw_worker_events: Variant = (workshops_report as Dictionary).get("events", [])
+		if typeof(raw_worker_events) == TYPE_ARRAY:
+			for raw_event in (raw_worker_events as Array):
+				day_events.append(raw_event)
+		var raw_hero_events: Variant = (workshops_report as Dictionary).get("hero_events", [])
+		if typeof(raw_hero_events) == TYPE_ARRAY:
+			for raw_event in (raw_hero_events as Array):
+				day_events.append(raw_event)
+		if not day_events.is_empty():
+			view.show_hub_bubbles(day_events)
 
 # Баннер выбранной категории призыва («hero»/«civilian») из контента призыва.
 func _banner_for_category(category: String) -> Dictionary:

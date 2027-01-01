@@ -612,6 +612,22 @@ func set_hub_data(view: Dictionary, header: Dictionary) -> void:
 	if hub_summary_label != null:
 		hub_summary_label.text = String(header.get("summary", "")).strip_edges()
 
+## Всплывающие реплики жителей по событиям «Дня гильдии» (этап 41, живое
+## лобби): список событий отчёта (`kind`, `citizen_id`/`hero_id`, `text`).
+## Возвращает число показанных пузырей (не более `MAX_BUBBLES`).
+func show_hub_bubbles(raw_events: Variant, ttl: float = -1.0) -> int:
+	if hub_lobby == null:
+		return 0
+	if ttl > 0.0:
+		return hub_lobby.show_bubbles(raw_events, ttl)
+	return hub_lobby.show_bubbles(raw_events)
+
+## Очищает всплывающие реплики хаба (при открытии/закрытии хаба и старте боя,
+## чтобы реплики прошлого визита не всплывали устаревшими).
+func clear_hub_bubbles() -> void:
+	if hub_lobby != null:
+		hub_lobby.clear_bubbles()
+
 ## Выбранная точка и её детали `{name, description, residents, actions}`;
 ## `actions` — список `{command, label, icon}` (кнопки привязываются к
 ## `InputAdapter` как обычные команды игры).
