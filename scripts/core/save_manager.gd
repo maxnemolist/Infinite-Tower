@@ -744,6 +744,30 @@ func _validate_hero(raw: Variant, index: int) -> Dictionary:
 			if not bool(appearance_result["ok"]):
 				return {"ok": false, "error": String(appearance_result["error"]), "hero": {}}
 			normalized["appearance"] = appearance_result["appearance"]
+	# Опциональные мета-поля авторского героя (H2): stars/element/roles —
+	# проверяются типы/диапазоны, значения нормализуются (trim), чтобы
+	# повреждённый сейв не ломал UI.
+	if hero.has("stars"):
+		if not _is_integral_number(hero["stars"]) or int(hero["stars"]) < 1 or int(hero["stars"]) > 6:
+			return {"ok": false, "error": "у героя #%d поле stars должно быть целым 1..6" % (index + 1), "hero": {}}
+		normalized["stars"] = int(hero["stars"])
+	if hero.has("element"):
+		if typeof(hero["element"]) != TYPE_STRING or String(hero["element"]).strip_edges().is_empty() or String(hero["element"]).strip_edges().length() > 32:
+			return {"ok": false, "error": "у героя #%d поле element должно быть непустой строкой (до 32 символов)" % (index + 1), "hero": {}}
+		normalized["element"] = String(hero["element"]).strip_edges()
+	if hero.has("roles"):
+		var raw_roles: Variant = hero["roles"]
+		if typeof(raw_roles) != TYPE_ARRAY or (raw_roles as Array).is_empty() or (raw_roles as Array).size() > 3:
+			return {"ok": false, "error": "у героя #%d поле roles должно быть массивом из 1..3 строк" % (index + 1), "hero": {}}
+		var normalized_roles: Array = []
+		for raw_role in (raw_roles as Array):
+			if typeof(raw_role) != TYPE_STRING or String(raw_role).strip_edges().is_empty() or String(raw_role).strip_edges().length() > 32:
+				return {"ok": false, "error": "у героя #%d поле roles должно содержать непустые строки (до 32 символов)" % (index + 1), "hero": {}}
+			var role_text := String(raw_role).strip_edges()
+			if normalized_roles.has(role_text):
+				return {"ok": false, "error": "у героя #%d поле roles содержит дублирующуюся роль %s" % [index + 1, role_text], "hero": {}}
+			normalized_roles.append(role_text)
+		normalized["roles"] = normalized_roles
 	if hero.has("rpg") and hero["rpg"] != null:
 		var catalogs := _get_rpg_catalogs()
 		if catalogs.is_empty():

@@ -119,9 +119,12 @@ func _test_new_game_shows_magnus_and_showcase() -> void:
 	var icon_texture: Texture2D = showcase.icon_texture()
 	var sprite_texture: Texture2D = showcase.sprite_texture()
 	_check(card_texture != null and card_texture.get_size() == Vector2(96, 128), "ui: showcase card 96x128")
-	_check(full_art_texture != null and full_art_texture.get_size() == Vector2(128, 192), "ui: showcase full_art 128x192")
+	_check(full_art_texture != null and full_art_texture.get_size() == Vector2(480, 519), "ui: showcase full_art 480x519 from owner concept (got %s)" % (str(full_art_texture.get_size()) if full_art_texture != null else "null"))
 	_check(icon_texture != null and icon_texture.get_size() == Vector2(24, 24), "ui: showcase icon 24x24")
 	_check(sprite_texture != null and sprite_texture.get_size() == Vector2(48, 48), "ui: showcase sprite frame 48x48")
+	_check(showcase._full_art_rect.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_CENTERED, "ui: full art displayed fit-with-aspect (no distortion)")
+	_check(showcase._full_art_rect.custom_minimum_size == Vector2(192, 208), "ui: full art display box 192x208 (%s)" % str(showcase._full_art_rect.custom_minimum_size))
+	_check(showcase._title_label.text.contains("5★") and showcase._title_label.text.contains("Паладин") and showcase._title_label.text.contains("Свет"), "ui: showcase title shows paladin 5-star light (%s)" % showcase._title_label.text)
 	# Проигрывание анимаций через кнопки витрины и детерминированный advance.
 	var events: Array = []
 	showcase.event_triggered.connect(func(animation: String, event: Dictionary) -> void:

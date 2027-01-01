@@ -1,51 +1,75 @@
 extends SceneTree
-## Офлайн-генератор оригинального эталонного пиксельного комплекта героя
-## (этап H1: docs/AUTHORED_HEROES.md). Первый герой — Магнус (content/heroes/magnus).
+## Офлайн-генератор игрового комплекта авторского героя
+## (этап H1: эталон; этап H2: концепт-пакет владельца — docs/AUTHORED_HEROES.md).
+## Герой — Магнус (content/heroes/magnus): гифф-паладин, 5★/SSR.
 ##
-## Запуск из корня проекта:
+## Запуск из корня проекта (для побайтового `--check` identity используется
+## Godot 4.8-stable: LANCZOS-ресайз и PNG-энкодер могут отличаться в других версиях):
 ##   Godot_v4.8-stable_win64.exe --headless --path . --script res://tools/build_hero_assets.gd
 ## Проверка актуальности БЕЗ записи (exit 1 при расхождении/отсутствии файла):
 ##   Godot_v4.8-stable_win64.exe --headless --path . --script res://tools/build_hero_assets.gd -- --check
+## Запись также удаляет известные устаревшие файлы (H1: blade_strike.wav/cast_arcane.wav и их .import).
 ##
-## Что создаётся (все ресурсы — оригинальные, процедурные, детерминированные):
-##   identity/{portrait 64x64, card 96x128, full_art 128x192, icon 24x24}.png
-##   sprites/{idle 4, walk 6, attack 5, skill 6, hurt 2, death 5}/NNN.png (48x48, RGBA, прозрачный фон)
-##   audio/voice/*.wav (короткие вокальные «подсказки»-заглушки, не запись голоса)
-##   audio/effects/*.wav (короткие WAV-эффекты, 16-bit PCM mono 22050 Hz)
+## Что создаётся (40 файлов):
+##   identity/full_art.png  — 480x519 из исходника владельца docs/art/magnus/identity/magnus_full_art.png
+##                            (уменьшение LANCZOS, пропорции исходника 1206x1305 сохранены);
+##   identity/portrait.png  — 64x64: кроп головы/бюста из исходника владельца (прозрачный фон);
+##   identity/card.png      — 96x128: сине-золотая рамка карточки + персонаж из исходника (fit по аспекту);
+##   identity/icon.png      — 24x24: голова-эмблема из исходника владельца;
+##   sprites/{idle 4, walk 6, attack 5, skill 6, hurt 2, death 5}/NNN.png — 48x48, RGBA, прозрачный фон,
+##                            оригинальная процедурная пиксельная графика в образе концепта:
+##                            лев-гифф, грива, серебряные латы с золотом, синяя накидка/табард,
+##                            белый меховой воротник, двуручный молот со светящейся звездой,
+##                            золотой щит веры/аура в skill;
+##   audio/voice/*.wav, audio/effects/*.wav — синтезированные заглушки (не запись голоса),
+##                            16-bit PCM mono 22050 Hz, детерминированно.
 ## Данные (hero.json, animations/animations.json, dialogue/*.json) пишутся вручную и
 ## проверяются валидатором tools/validate_content.gd; этот инструмент отвечает за бинарные ресурсы.
 ## Runtime на tools/ не ссылается: игра читает только content/heroes/magnus/.
+## Исходники владельца лежат в docs/art/magnus/ (docs/* исключён из экспорта, .gdignore).
 
 const HERO_DIR := "res://content/heroes/magnus"
+const SOURCE_FULL_ART := "res://docs/art/magnus/identity/magnus_full_art.png"
+const FULL_ART_WIDTH := 480
+const FULL_ART_HEIGHT := 519
 const FRAME_SIZE := 48
 const FEET_Y := 46
 const GENERATOR_ID := "tools/build_hero_assets.gd"
 
+# --- Исходник владельца: области кропа (координаты в 1206x1305) ---------------
+const PORTRAIT_CROP := Rect2i(400, 10, 400, 400)
+const ICON_CROP := Rect2i(490, 10, 260, 280)
+const CHARACTER_CROP := Rect2i(6, 6, 1196, 1292)
+
 # --- Палитра (совпадает с identity.appearance.palette в hero.json) -----------
-const C_OUTLINE := Color("14121c")
-const C_COAT := Color("2d3246")
-const C_COAT_LIGHT := Color("3c4360")
-const C_COAT_DARK := Color("232738")
-const C_SCARF := Color("c94f2c")
-const C_TRIM := Color("e2853a")
-const C_HAIR := Color("b8b2a8")
-const C_HAIR_DARK := Color("8e887f")
-const C_EMBER_HAIR := Color("e2632b")
-const C_SKIN := Color("d9a07a")
-const C_SKIN_SHADE := Color("b0765a")
-const C_EYE := Color("ffb347")
-const C_RUNE := Color("ffb347")
-const C_RUNE_COOL := Color("7ed8e8")
-const C_BLADE := Color("cfd6e6")
-const C_BLADE_DARK := Color("8a93a8")
-const C_GUARD := Color("c9a24a")
-const C_GLOVE := Color("6b4a33")
-const C_TROUSER := Color("3a3f55")
-const C_BOOT := Color("2a2230")
-const C_BOOT_LIGHT := Color("453648")
-const C_SOOT := Color("1c1a22")
+const C_OUTLINE := Color("1c1524")
+const C_FUR := Color("c98a3a")
+const C_FUR_LIGHT := Color("e8b25e")
+const C_FUR_DARK := Color("8f5a24")
+const C_FACE := Color("dba355")
+const C_MUZZLE := Color("f2cf96")
+const C_NOSE := Color("3a2418")
+const C_EYE := Color("ffd24a")
+const C_STEEL := Color("c6ccd8")
+const C_STEEL_LIGHT := Color("eef2f7")
+const C_STEEL_DARK := Color("8a93a3")
+const C_STEEL_SHADE := Color("5c6474")
+const C_GOLD := Color("f0bf4a")
+const C_GOLD_DARK := Color("a9782a")
+const C_GOLD_LIGHT := Color("ffe08a")
+const C_BLUE := Color("2f55ad")
+const C_BLUE_LIGHT := Color("4d78d8")
+const C_BLUE_DARK := Color("1d3168")
+const C_COLLAR := Color("f1e8d8")
+const C_COLLAR_SHADE := Color("cbbfa9")
+const C_LEATHER := Color("6b4630")
+const C_LEATHER_DARK := Color("44291c")
+const C_BOOT := Color("5a3926")
+const C_WOOD := Color("7a5232")
+const C_GLOW := Color("ffe27a")
+const C_GLOW_LIGHT := Color("fff6c8")
 const C_HURT := Color("ff6b6b")
-const C_SPARK := Color("fff0c2")
+const C_SHADOW := Color(0.06, 0.07, 0.10, 0.55)
 
 const ANIMATION_COUNTS := {
 	"idle": 4,
@@ -57,14 +81,22 @@ const ANIMATION_COUNTS := {
 }
 
 const VOICE_SPECS := [
-	{"file": "line_intro_01.wav", "kind": "voice", "dur": 0.46, "f0": 182.0, "f1": 168.0, "syllables": 3},
-	{"file": "line_battle_01.wav", "kind": "voice", "dur": 0.32, "f0": 212.0, "f1": 176.0, "syllables": 2},
-	{"file": "line_story_01.wav", "kind": "voice", "dur": 0.52, "f0": 158.0, "f1": 146.0, "syllables": 4},
-	{"file": "cast_arcane.wav", "kind": "effect_sweep", "dur": 0.40, "f0": 320.0, "f1": 940.0},
-	{"file": "blade_strike.wav", "kind": "effect_hit", "dur": 0.18, "f0": 190.0, "f1": 90.0},
+	{"file": "line_intro_01.wav", "kind": "voice", "dur": 0.50, "f0": 132.0, "f1": 116.0, "syllables": 4},
+	{"file": "line_battle_01.wav", "kind": "voice", "dur": 0.36, "f0": 148.0, "f1": 122.0, "syllables": 3},
+	{"file": "line_story_01.wav", "kind": "voice", "dur": 0.56, "f0": 118.0, "f1": 104.0, "syllables": 4},
+	{"file": "cast_light.wav", "kind": "effect_sweep", "dur": 0.46, "f0": 280.0, "f1": 1180.0},
+	{"file": "hammer_strike.wav", "kind": "effect_hit", "dur": 0.26, "f0": 140.0, "f1": 52.0},
 	{"file": "hurt_01.wav", "kind": "effect_sweep", "dur": 0.22, "f0": 310.0, "f1": 120.0},
-	{"file": "step_01.wav", "kind": "effect_hit", "dur": 0.11, "f0": 110.0, "f1": 70.0},
-	{"file": "death_01.wav", "kind": "effect_sweep", "dur": 0.46, "f0": 210.0, "f1": 68.0},
+	{"file": "step_01.wav", "kind": "effect_hit", "dur": 0.12, "f0": 90.0, "f1": 55.0},
+	{"file": "death_01.wav", "kind": "effect_sweep", "dur": 0.50, "f0": 190.0, "f1": 60.0},
+]
+
+# Устаревшие файлы H1 (удаляются при записи, чтобы не оставались сироты).
+const OBSOLETE_FILES := [
+	HERO_DIR + "/audio/effects/blade_strike.wav",
+	HERO_DIR + "/audio/effects/blade_strike.wav.import",
+	HERO_DIR + "/audio/effects/cast_arcane.wav",
+	HERO_DIR + "/audio/effects/cast_arcane.wav.import",
 ]
 
 func _init() -> void:
@@ -73,6 +105,10 @@ func _init() -> void:
 		if String(arg) == "--check":
 			check_only = true
 	var outputs := _build_outputs()
+	if outputs.is_empty():
+		printerr("Hero assets build failed: owner source art unavailable (%s)" % SOURCE_FULL_ART)
+		quit(1)
+		return
 	if check_only:
 		quit(_run_check(outputs))
 		return
@@ -84,11 +120,14 @@ func _init() -> void:
 	quit(_run_check(outputs))
 
 func _build_outputs() -> Dictionary:
+	var source := _load_source_art()
+	if source == null:
+		return {}
 	var outputs := {}
-	outputs[HERO_DIR + "/identity/portrait.png"] = _portrait_image().save_png_to_buffer()
-	outputs[HERO_DIR + "/identity/card.png"] = _card_image().save_png_to_buffer()
-	outputs[HERO_DIR + "/identity/full_art.png"] = _full_art_image().save_png_to_buffer()
-	outputs[HERO_DIR + "/identity/icon.png"] = _icon_image().save_png_to_buffer()
+	outputs[HERO_DIR + "/identity/portrait.png"] = _portrait_image(source).save_png_to_buffer()
+	outputs[HERO_DIR + "/identity/card.png"] = _card_image(source).save_png_to_buffer()
+	outputs[HERO_DIR + "/identity/full_art.png"] = _full_art_image(source).save_png_to_buffer()
+	outputs[HERO_DIR + "/identity/icon.png"] = _icon_image(source).save_png_to_buffer()
 	for anim_name in ANIMATION_COUNTS.keys():
 		var count := int(ANIMATION_COUNTS[anim_name])
 		for index in range(count):
@@ -99,7 +138,24 @@ func _build_outputs() -> Dictionary:
 		outputs[HERO_DIR + "/audio/%s/%s" % [sub, String(spec["file"])]] = _wav_bytes(_synth(spec))
 	return outputs
 
+func _load_source_art() -> Image:
+	if not FileAccess.file_exists(SOURCE_FULL_ART):
+		return null
+	var bytes := FileAccess.get_file_as_bytes(SOURCE_FULL_ART)
+	if bytes.is_empty():
+		return null
+	var img := Image.new()
+	if img.load_png_from_buffer(bytes) != OK:
+		return null
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	return img
+
 func _write_outputs(outputs: Dictionary) -> int:
+	for obsolete_path in OBSOLETE_FILES:
+		var obsolete_abs := ProjectSettings.globalize_path(String(obsolete_path))
+		if FileAccess.file_exists(String(obsolete_path)):
+			DirAccess.remove_absolute(obsolete_abs)
 	var paths := outputs.keys()
 	paths.sort()
 	for raw_path in paths:
@@ -200,7 +256,7 @@ func _line(img: Image, x0: int, y0: int, x1: int, y1: int, color: Color, thick: 
 		if thick <= 1:
 			_px(img, x, y, color)
 		else:
-			_rect(img, x, y, thick, thick, color)
+			_rect(img, x - int(thick / 2), y - int(thick / 2), thick, thick, color)
 		if x == x1 and y == y1:
 			break
 		var e2 := 2 * err
@@ -219,26 +275,55 @@ func _disc(img: Image, cx: int, cy: int, r: int, color: Color) -> void:
 			if dx * dx + dy * dy <= r * r:
 				_px(img, xx, yy, color)
 
-func _ellipse_ring(img: Image, cx: int, cy: int, rx: int, ry: int, color: Color, step: int = 1) -> void:
-	var steps := maxi(24, (rx + ry) * 4)
-	for i in range(0, steps, step):
-		var angle := TAU * float(i) / float(steps)
+func _ellipse_ring(img: Image, cx: int, cy: int, rx: int, ry: int, color: Color, step: int = 1, thick: int = 1, from_deg: float = 0.0, to_deg: float = 360.0) -> void:
+	var steps := maxi(48, (rx + ry) * 6)
+	var span := to_deg - from_deg
+	var limit := int(float(steps) * absf(span) / 360.0)
+	for i in range(0, limit, maxi(1, step)):
+		var angle := deg_to_rad(from_deg + span * float(i) / float(maxi(1, limit)))
 		var x := cx + int(round(float(rx) * cos(angle)))
 		var y := cy + int(round(float(ry) * sin(angle)))
-		_px(img, x, y, color)
+		if thick <= 1:
+			_px(img, x, y, color)
+		else:
+			_rect(img, x - int(thick / 2), y - int(thick / 2), thick, thick, color)
+
+func _draw_arc(img: Image, cx: int, cy: int, r: int, from_deg: float, to_deg: float, color: Color, thick: int = 1) -> void:
+	var steps := int(maxf(4.0, absf(to_deg - from_deg)))
+	for i in range(steps + 1):
+		var deg := from_deg + (to_deg - from_deg) * float(i) / float(steps)
+		var rad := deg_to_rad(deg)
+		var x := cx + int(round(cos(rad) * float(r)))
+		var y := cy + int(round(sin(rad) * float(r)))
+		if thick <= 1:
+			_px(img, x, y, color)
+		else:
+			_rect(img, x - int(thick / 2), y - int(thick / 2), thick, thick, color)
+
+func _dim(color: Color, dimmed: bool) -> Color:
+	if not dimmed:
+		return color
+	return Color(color.r * 0.52, color.g * 0.52, color.b * 0.58, color.a)
 
 # =============================================================================
-# 48x48 кадры спрайта: Магнус (оригинальный персонаж)
+# 48x48 кадры спрайта: Магнус — гифф-паладин (концепт владельца, H2)
 # =============================================================================
 
 func _frame_image(anim_name: String, index: int) -> Image:
 	var img := _new_image(FRAME_SIZE, FRAME_SIZE)
 	match anim_name:
 		"idle":
-			_draw_standing(img, {"bob": 1 if index == 2 or index == 3 else 0, "blade_angle": -72.0,
-				"scarf_sway": [0, 1, 1, 0][index], "blink": index == 3})
-			if index == 1 or index == 3:
-				_px(img, 34, 14 + (1 if index == 3 else 0), C_SPARK)
+			_draw_knight(img, {
+				"bob": 1 if index == 2 or index == 3 else 0,
+				"cape_sway": [0, 1, 1, 0][index],
+				"blink": index == 3,
+				"glow": [1, 2, 1, 2][index],
+			})
+			if index == 1:
+				_px(img, 40, 9, C_GLOW_LIGHT)
+				_px(img, 43, 15, C_GLOW)
+			elif index == 3:
+				_px(img, 42, 8, C_GLOW)
 		"walk":
 			_draw_walk(img, index)
 		"attack":
@@ -251,230 +336,412 @@ func _frame_image(anim_name: String, index: int) -> Image:
 			_draw_death(img, index)
 	return img
 
-func _draw_body(img: Image, o: Dictionary) -> void:
-	# Универсальный рисунок стоящего Магнуса. o: bob, lean, leg_left_dx/right_dx,
-	# leg_lift_l/leg_lift_r, blade_angle (град., 0 = вправо, -90 = вверх),
-	# hand_dx/hand_dy, blink, hurt, scarf_sway, arm_out.
+func _draw_knight(img: Image, o: Dictionary) -> void:
 	var bob := int(o.get("bob", 0))
 	var lean := int(o.get("lean", 0))
-	var leg_l_dx := int(o.get("leg_l_dx", 0))
-	var leg_r_dx := int(o.get("leg_r_dx", 0))
-	var leg_l_lift := int(o.get("leg_l_lift", 0))
-	var leg_r_lift := int(o.get("leg_r_lift", 0))
-	var blade_deg := float(o.get("blade_angle", -72.0))
+	var ldx := int(o.get("leg_l_dx", 0))
+	var rdx := int(o.get("leg_r_dx", 0))
+	var llift := int(o.get("leg_l_lift", 0))
+	var rlift := int(o.get("leg_r_lift", 0))
+	var sway := int(o.get("cape_sway", 0))
+	var hammer_deg := float(o.get("hammer_deg", -74.0))
+	var hammer_len := int(o.get("hammer_len", 15))
 	var hand_dx := int(o.get("hand_dx", 0))
 	var hand_dy := int(o.get("hand_dy", 0))
+	var arm_out := bool(o.get("arm_out", false))
 	var blink := bool(o.get("blink", false))
 	var hurt := bool(o.get("hurt", false))
-	var scarf_sway := int(o.get("scarf_sway", 0))
-	var arm_out := bool(o.get("arm_out", false))
+	var glow := int(o.get("glow", 1))
+	var dim := bool(o.get("dim", false))
 	var cx := 24 + lean
 	var top := bob
 
-	# --- Плащ: задние полы ---
-	_rect(img, cx - 6, 24 + top, 3, 10, C_COAT_DARK)
-	_rect(img, cx + 4, 24 + top, 3, 10, C_COAT_DARK)
-	# --- Ноги ---
-	var hip_row := 30 + top
-	var left_x := 21 + leg_l_dx
-	var right_x := 25 + leg_r_dx
-	var left_bottom := FEET_Y - 1 - leg_l_lift
-	var right_bottom := FEET_Y - 1 - leg_r_lift
-	_rect(img, left_x, hip_row, 3, left_bottom - hip_row - 1, C_TROUSER)
-	_rect(img, right_x, hip_row, 3, right_bottom - hip_row - 1, C_TROUSER)
-	_rect(img, left_x - 1, left_bottom - 1, 4, 2, C_BOOT)
-	_px(img, left_x - 1, left_bottom - 1, C_BOOT_LIGHT)
-	_rect(img, right_x - 1, right_bottom - 1, 4, 2, C_BOOT)
-	_px(img, right_x, right_bottom - 1, C_BOOT_LIGHT)
-	# --- Торс (пальто) ---
-	_rect(img, cx - 5, 18 + top, 10, 12, C_COAT)
-	_rect(img, cx - 5, 18 + top, 2, 12, C_COAT_LIGHT)
-	_rect(img, cx - 4, 18 + top, 8, 2, C_COAT_LIGHT)
-	# Отделка плаща и застёжка-руна
-	_rect(img, cx, 19 + top, 1, 9, C_TRIM)
-	_px(img, cx, 21 + top, C_RUNE_COOL)
-	_rect(img, cx - 5, 27 + top, 10, 1, C_COAT_DARK)
-	# Наплечники
-	_rect(img, cx - 7, 18 + top, 3, 2, C_COAT_LIGHT)
-	_rect(img, cx + 4, 18 + top, 3, 2, C_COAT_LIGHT)
-	# --- Шарф ---
-	_rect(img, cx - 4, 16 + top, 9, 2, C_SCARF)
-	_rect(img, cx - 4, 17 + top, 2, 1, C_TRIM)
-	var tail_x := cx - 9 - scarf_sway
-	_rect(img, tail_x, 17 + top, 5, 2, C_SCARF)
-	_rect(img, tail_x - 1, 19 + top, 3, 1, C_TRIM)
-	# --- Руки ---
-	if arm_out:
-		_rect(img, cx - 9, 19 + top, 3, 5, C_COAT)
-		_rect(img, cx - 10, 24 + top, 2, 2, C_GLOVE)
-	else:
-		_rect(img, cx - 7, 20 + top, 2, 8, C_COAT)
-		_rect(img, cx - 7, 28 + top, 2, 2, C_GLOVE)
-	var hand_x := cx + 7 + hand_dx
-	var hand_y := 27 + top + hand_dy
-	_rect(img, cx + 5, 20 + top, 2, 5, C_COAT)
-	_rect(img, cx + 6, 25 + top, 2, hand_y - (25 + top), C_COAT)
-	_rect(img, hand_x - 1, hand_y - 1, 2, 2, C_GLOVE)
-	# --- Голова ---
-	var head_y := 8 + top
-	_rect(img, cx - 3, head_y + 2, 7, 5, C_SKIN)
-	_rect(img, cx - 4, head_y + 3, 9, 3, C_SKIN)
-	_rect(img, cx - 3, head_y + 7, 7, 1, C_SKIN_SHADE)
-	_rect(img, cx - 1, head_y + 8, 3, 1, C_SKIN_SHADE)
-	# Волосы: зачёс назад + рыжая прядь у виска
-	_rect(img, cx - 4, head_y, 8, 2, C_HAIR)
-	_rect(img, cx - 4, head_y + 2, 2, 3, C_HAIR)
-	_rect(img, cx + 3, head_y + 1, 2, 3, C_HAIR_DARK)
-	_px(img, cx - 3, head_y + 1, C_EMBER_HAIR)
-	_px(img, cx - 2, head_y + 1, C_EMBER_HAIR)
-	_px(img, cx - 4, head_y + 2, C_EMBER_HAIR)
-	# Глаза и брови
-	if blink or hurt:
-		_rect(img, cx - 2, head_y + 4, 2, 1, C_OUTLINE)
-		_rect(img, cx + 1, head_y + 4, 2, 1, C_OUTLINE)
-	else:
-		_px(img, cx - 2, head_y + 4, C_EYE)
-		_px(img, cx + 1, head_y + 4, C_EYE)
-	_rect(img, cx - 3, head_y + 3, 2, 1, C_HAIR_DARK)
-	_rect(img, cx + 1, head_y + 3, 3, 1, C_HAIR_DARK)
-	# Шрам у левой брови
-	_px(img, cx - 3, head_y + 2, C_SKIN_SHADE)
-	_px(img, cx - 2, head_y + 2, C_SKIN_SHADE)
-	# --- Клинок ---
-	_draw_blade(img, hand_x, hand_y, blade_deg, int(o.get("blade_len", 15)))
+	var fur := _dim(C_FUR, dim)
+	var fur_light := _dim(C_FUR_LIGHT, dim)
+	var fur_dark := _dim(C_FUR_DARK, dim)
+	var face := _dim(C_FACE, dim)
+	var muzzle := _dim(C_MUZZLE, dim)
+	var nose := _dim(C_NOSE, dim)
+	var eye := _dim(C_EYE, dim)
+	var steel := _dim(C_STEEL, dim)
+	var steel_light := _dim(C_STEEL_LIGHT, dim)
+	var steel_dark := _dim(C_STEEL_DARK, dim)
+	var gold := _dim(C_GOLD, dim)
+	var gold_dark := _dim(C_GOLD_DARK, dim)
+	var blue := _dim(C_BLUE, dim)
+	var blue_light := _dim(C_BLUE_LIGHT, dim)
+	var blue_dark := _dim(C_BLUE_DARK, dim)
+	var collar := _dim(C_COLLAR, dim)
+	var collar_shade := _dim(C_COLLAR_SHADE, dim)
+	var leather := _dim(C_LEATHER, dim)
+	var leather_dark := _dim(C_LEATHER_DARK, dim)
+	var boot := _dim(C_BOOT, dim)
 
-func _draw_blade(img: Image, hand_x: int, hand_y: int, deg: float, length: int) -> void:
+	# --- Плащ за спиной (синий с золотой каймой) ---
+	for i in range(0, 24):
+		var y := 18 + top + i
+		if y > 44:
+			break
+		var spread := int(i / 4)
+		var left := cx - 8 - spread - maxi(0, sway)
+		if sway < 0:
+			left = cx - 8 - spread - sway
+		var right := cx - 5
+		if i >= 3:
+			_rect(img, left, y, right - left + 1, 1, blue_dark if i < 15 else blue)
+			if i >= 3 and i < 19:
+				_px(img, left + 1, y, blue)
+		# золотая кайма внизу плаща
+		if i >= 20 and i <= 22:
+			_rect(img, left, y, right - left + 1, 1, gold_dark)
+			_px(img, left + 1, y, gold)
+	# правый край плаща (за рукой/молотом)
+	_rect(img, cx + 5, 19 + top, 4, 12, blue_dark)
+
+	# --- Ноги (поножи, наколенники, сапоги) ---
+	_draw_leg(img, cx - 5 + ldx, llift, steel, steel_light, steel_dark, gold_dark, boot, leather_dark)
+	_draw_leg(img, cx + 2 + rdx, rlift, steel, steel_light, steel_dark, gold_dark, boot, leather_dark)
+
+	# --- Табард (синяя ткань с золотой звездой) ---
+	_rect(img, cx - 3, 33 + top, 7, 7, blue)
+	_rect(img, cx - 3, 33 + top, 1, 7, gold_dark)
+	_rect(img, cx + 3, 33 + top, 1, 7, gold_dark)
+	_rect(img, cx - 2, 39 + top, 5, 1, gold)
+	_px(img, cx, 40 + top, gold_dark)
+	_px(img, cx, 35 + top, gold)
+	_px(img, cx - 1, 36 + top, gold_dark)
+	_px(img, cx + 1, 36 + top, gold_dark)
+
+	# --- Торс: серебряные латы ---
+	_rect(img, cx - 6, 19 + top, 13, 13, steel)
+	_rect(img, cx - 6, 21 + top, 2, 7, steel_light)
+	_rect(img, cx + 5, 22 + top, 2, 9, steel_dark)
+	_rect(img, cx - 6, 19 + top, 13, 1, gold_dark)
+	_px(img, cx - 4, 19 + top, gold)
+	_px(img, cx + 3, 19 + top, gold)
+	# Синий нагрудник/табард с золотой звездой
+	_rect(img, cx - 3, 21 + top, 7, 10, blue)
+	_rect(img, cx - 3, 21 + top, 1, 10, gold_dark)
+	_rect(img, cx + 3, 21 + top, 1, 10, gold_dark)
+	_px(img, cx, 22 + top, gold)
+	_rect(img, cx - 1, 23 + top, 3, 1, gold)
+	_px(img, cx, 24 + top, _dim(C_GOLD_LIGHT, dim))
+	_rect(img, cx - 1, 25 + top, 3, 1, gold_dark)
+	_px(img, cx, 26 + top, gold)
+	# Пояс с пряжкой и сумка
+	_rect(img, cx - 6, 30 + top, 13, 2, leather)
+	_rect(img, cx - 1, 30 + top, 3, 2, gold)
+	_px(img, cx, 30 + top, _dim(C_GOLD_LIGHT, dim))
+	_rect(img, cx - 8, 30 + top, 3, 4, leather)
+	_rect(img, cx - 8, 30 + top, 3, 1, leather_dark)
+	_px(img, cx - 7, 32 + top, gold_dark)
+
+	# --- Наплечники ---
+	_rect(img, cx - 10, 18 + top, 5, 2, steel_light)
+	_rect(img, cx - 11, 20 + top, 6, 4, steel)
+	_rect(img, cx - 11, 20 + top, 1, 4, steel_dark)
+	_rect(img, cx - 11, 23 + top, 6, 1, gold_dark)
+	_px(img, cx - 9, 23 + top, gold)
+	_rect(img, cx + 6, 18 + top, 5, 2, steel_light)
+	_rect(img, cx + 6, 20 + top, 6, 4, steel)
+	_rect(img, cx + 11, 20 + top, 1, 4, steel_dark)
+	_rect(img, cx + 6, 23 + top, 6, 1, gold_dark)
+	_px(img, cx + 8, 23 + top, gold)
+
+	# --- Белый меховой воротник ---
+	_rect(img, cx - 6, 15 + top, 12, 3, collar)
+	_rect(img, cx - 7, 16 + top, 2, 2, collar)
+	_rect(img, cx + 5, 16 + top, 2, 2, collar)
+	_rect(img, cx - 6, 17 + top, 12, 1, collar_shade)
+	_px(img, cx - 4, 15 + top, collar_shade)
+	_px(img, cx + 2, 15 + top, collar_shade)
+	_px(img, cx - 7, 17 + top, collar_shade)
+	_px(img, cx + 6, 17 + top, collar_shade)
+
+	# --- Левая рука ---
+	if arm_out:
+		_rect(img, cx - 14, 22 + top, 4, 3, steel)
+		_rect(img, cx - 15, 21 + top, 3, 3, steel_dark)
+		_px(img, cx - 14, 21 + top, gold_dark)
+		_rect(img, cx - 11, 24 + top, 3, 3, steel)
+	else:
+		_rect(img, cx - 10, 24 + top, 3, 6, steel)
+		_rect(img, cx - 10, 24 + top, 1, 6, steel_light)
+		_rect(img, cx - 11, 30 + top, 3, 3, steel_dark)
+		_px(img, cx - 10, 30 + top, gold_dark)
+
+	# --- Правая рука с молотом ---
+	var hand_x := cx + 11 + hand_dx
+	var hand_y := 30 + top + hand_dy
+	_line(img, cx + 8, 25 + top, hand_x, hand_y, steel, 3)
+	_line(img, cx + 8, 25 + top, hand_x, hand_y, steel_light, 1)
+	_draw_hammer(img, hand_x, hand_y, hammer_deg, hammer_len, glow, dim)
+	_rect(img, hand_x - 1, hand_y - 1, 3, 3, steel_dark)
+	_px(img, hand_x, hand_y - 1, gold_dark)
+	_px(img, hand_x - 1, hand_y, steel_light)
+
+	# --- Голова льва: грива, морда, янтарные глаза ---
+	_draw_lion_head(img, cx, 11 + top, fur, fur_light, fur_dark, face, muzzle, nose, eye, blink or hurt or dim)
+
+func _draw_leg(img: Image, x0: int, lift: int, steel: Color, steel_light: Color, steel_dark: Color, gold_dark: Color, boot: Color, leather_dark: Color) -> void:
+	var foot_bottom := 45 - lift
+	var greave_top := 33
+	var greave_bottom := foot_bottom - 2
+	if greave_bottom < greave_top:
+		greave_bottom = greave_top
+	_rect(img, x0, greave_top, 4, greave_bottom - greave_top, steel)
+	_rect(img, x0, greave_top, 1, greave_bottom - greave_top, steel_light)
+	_rect(img, x0 + 3, greave_top, 1, greave_bottom - greave_top, steel_dark)
+	_rect(img, x0, 37, 4, 1, gold_dark)
+	_px(img, x0 + 1, 37, steel_light)
+	# Сапог
+	_rect(img, x0 - 1, foot_bottom - 2, 5, 2, boot)
+	_rect(img, x0 - 1, foot_bottom, 5, 1, leather_dark)
+	_px(img, x0, foot_bottom - 2, Color("7a5236"))
+	_px(img, x0 + 3, foot_bottom - 1, gold_dark)
+
+func _draw_lion_head(img: Image, hx: int, cy: int, fur: Color, fur_light: Color, fur_dark: Color, face: Color, muzzle: Color, nose: Color, eye: Color, eyes_closed: bool) -> void:
+	# Грива (диск + рваные пряди по краю)
+	_disc(img, hx, cy, 7, fur)
+	for i in range(12):
+		var ang := TAU * float(i) / 12.0 + 0.26
+		var px := hx + int(round(cos(ang) * 7.6))
+		var py := cy + int(round(sin(ang) * 7.6))
+		if py > cy + 6:
+			continue
+		_px(img, px, py, fur_light if i % 3 == 0 else fur_dark)
+	# Пряди сверху и по бокам
+	_px(img, hx - 5, cy - 7, fur_light)
+	_px(img, hx - 2, cy - 8, fur)
+	_px(img, hx + 2, cy - 8, fur_light)
+	_px(img, hx + 5, cy - 6, fur_dark)
+	_px(img, hx - 8, cy - 1, fur_dark)
+	_px(img, hx - 8, cy + 3, fur_light)
+	_px(img, hx + 7, cy - 2, fur_light)
+	# Уши
+	_rect(img, hx - 7, cy - 5, 2, 2, fur)
+	_px(img, hx - 7, cy - 4, fur_dark)
+	_rect(img, hx + 6, cy - 6, 2, 2, fur)
+	_px(img, hx + 6, cy - 5, fur_dark)
+	# Тёмный внутренний контур вокруг морды
+	_disc(img, hx, cy, 5, fur_dark)
+	# Морда (светлее) — 3/4 вправо
+	_rect(img, hx - 2, cy - 4, 5, 1, face)
+	_rect(img, hx - 3, cy - 3, 7, 7, face)
+	_rect(img, hx - 2, cy + 4, 5, 1, face)
+	# Щека/скула
+	_px(img, hx - 3, cy + 1, fur_light)
+	# Муфта/морда
+	_rect(img, hx - 1, cy, 6, 4, muzzle)
+	_rect(img, hx, cy + 3, 5, 1, muzzle)
+	# Нос и рот
+	_rect(img, hx + 2, cy, 2, 1, nose)
+	_rect(img, hx + 1, cy + 3, 4, 1, fur_dark)
+	_px(img, hx + 3, cy + 3, nose)
+	# Борода-кисточка под мордой
+	_rect(img, hx, cy + 5, 4, 2, fur)
+	_px(img, hx + 1, cy + 5, fur_light)
+	_px(img, hx + 3, cy + 6, fur_dark)
+	# Брови
+	_rect(img, hx - 3, cy - 2, 2, 1, fur_dark)
+	_rect(img, hx + 1, cy - 3, 2, 1, fur_dark)
+	# Глаза (янтарные)
+	if eyes_closed:
+		_rect(img, hx - 3, cy - 1, 2, 1, C_OUTLINE)
+		_rect(img, hx + 1, cy - 2, 2, 1, C_OUTLINE)
+	else:
+		_rect(img, hx - 3, cy - 1, 2, 1, eye)
+		_rect(img, hx + 1, cy - 2, 2, 1, eye)
+		_px(img, hx - 3, cy - 2, C_OUTLINE)
+		_px(img, hx + 1, cy - 3, C_OUTLINE)
+		_px(img, hx - 2, cy - 1, C_GLOW_LIGHT)
+		_px(img, hx + 2, cy - 2, C_GLOW_LIGHT)
+
+func _draw_hammer(img: Image, hand_x: int, hand_y: int, deg: float, length: int, glow: int, dim: bool = false) -> void:
 	var rad := deg_to_rad(deg)
-	var tip_x := hand_x + int(round(cos(rad) * float(length)))
-	var tip_y := hand_y + int(round(sin(rad) * float(length)))
-	# Гарда и рукоять
-	_rect(img, hand_x - 1, hand_y - 1, 2, 2, C_GUARD)
-	_line(img, hand_x, hand_y, tip_x, tip_y, C_BLADE, 2)
-	_line(img, hand_x, hand_y + 1, tip_x, tip_y + 1, C_BLADE_DARK, 1)
-	# Руна у основания клинка
-	var rx := hand_x + int(round(cos(rad) * 4.0))
-	var ry := hand_y + int(round(sin(rad) * 4.0))
-	_px(img, rx, ry, C_RUNE)
-	_px(img, tip_x, tip_y, C_SPARK)
+	var dir_x := cos(rad)
+	var dir_y := sin(rad)
+	var head_cx := hand_x + int(round(dir_x * float(length)))
+	var head_cy := hand_y + int(round(dir_y * float(length)))
+	var wood := _dim(C_WOOD, dim)
+	var steel := _dim(C_STEEL, dim)
+	var steel_light := _dim(C_STEEL_LIGHT, dim)
+	var steel_dark := _dim(C_STEEL_DARK, dim)
+	var gold := _dim(C_GOLD, dim)
+	var gold_dark := _dim(C_GOLD_DARK, dim)
+	var glow_col := _dim(C_GLOW, dim)
+	var glow_light := _dim(C_GLOW_LIGHT, dim)
+	# Рукоять (дерево с золотыми кольцами) и навершие
+	_line(img, hand_x, hand_y, head_cx, head_cy, wood, 2)
+	_line(img, hand_x, hand_y, head_cx, head_cy, _dim(C_LEATHER_DARK, dim), 1)
+	var pommel_x := hand_x - int(round(dir_x * 3.0))
+	var pommel_y := hand_y - int(round(dir_y * 3.0))
+	_rect(img, pommel_x - 1, pommel_y - 1, 3, 3, gold_dark)
+	_px(img, pommel_x, pommel_y, gold)
+	var grip_x := hand_x + int(round(dir_x * 4.0))
+	var grip_y := hand_y + int(round(dir_y * 4.0))
+	_rect(img, grip_x - 1, grip_y - 1, 2, 2, gold_dark)
+	# Голова молота: массивная стальная поперечина с золотыми торцами
+	var perp_x := -dir_y
+	var perp_y := dir_x
+	var half := 5.0
+	for i in range(-int(half), int(half) + 1):
+		var bx := head_cx + int(round(perp_x * float(i)))
+		var by := head_cy + int(round(perp_y * float(i)))
+		var thick := 3
+		_rect(img, bx - 1, by - 1, thick, thick, steel)
+		_px(img, bx - 1, by - 1, steel_light)
+		_px(img, bx + 1, by + 1, steel_dark)
+		if absi(i) == int(half):
+			_rect(img, bx - 1, by - 1, 3, 3, gold_dark)
+			_px(img, bx, by, gold)
+		elif absi(i) == int(half) - 1:
+			_px(img, bx, by, gold_dark)
+	# Светящаяся звезда/крест на голове молота
+	_px(img, head_cx, head_cy, glow_light if glow <= 1 else _dim(C_GLOW_LIGHT, dim))
+	_px(img, head_cx - 1, head_cy, glow_col)
+	_px(img, head_cx + 1, head_cy, glow_col)
+	_px(img, head_cx, head_cy - 1, glow_col)
+	_px(img, head_cx, head_cy + 1, glow_col)
+	if glow >= 2 and not dim:
+		_px(img, head_cx - 2, head_cy, C_GOLD_LIGHT)
+		_px(img, head_cx + 2, head_cy, C_GOLD_LIGHT)
+		_px(img, head_cx, head_cy - 2, C_GOLD_LIGHT)
+		_px(img, head_cx, head_cy + 2, C_GOLD_LIGHT)
+		_px(img, head_cx - 2, head_cy - 2, C_GLOW)
+		_px(img, head_cx + 2, head_cy + 2, C_GLOW)
+	if dim:
+		_px(img, head_cx, head_cy, Color(C_GLOW, 0.5))
 
 func _draw_walk(img: Image, index: int) -> void:
-	# 6-фазный цикл ходьбы: левая/правая нога попеременно выносится вперёд.
 	var phases := [
-		{"leg_l_dx": -1, "leg_r_dx": 1, "leg_l_lift": 0, "leg_r_lift": 1, "bob": 0, "sway": 1, "blade": -70.0},
-		{"leg_l_dx": -1, "leg_r_dx": 1, "leg_l_lift": 1, "leg_r_lift": 0, "bob": 0, "sway": 2, "blade": -74.0},
-		{"leg_l_dx": 0, "leg_r_dx": 0, "leg_l_lift": 0, "leg_r_lift": 0, "bob": -1, "sway": 1, "blade": -68.0},
-		{"leg_l_dx": 1, "leg_r_dx": -1, "leg_l_lift": 1, "leg_r_lift": 0, "bob": 0, "sway": -1, "blade": -72.0},
-		{"leg_l_dx": 1, "leg_r_dx": -1, "leg_l_lift": 0, "leg_r_lift": 1, "bob": 0, "sway": -2, "blade": -76.0},
-		{"leg_l_dx": 0, "leg_r_dx": 0, "leg_l_lift": 0, "leg_r_lift": 0, "bob": -1, "sway": -1, "blade": -70.0},
+		{"leg_l_dx": -2, "leg_r_dx": 2, "leg_l_lift": 0, "leg_r_lift": 2, "bob": 0, "cape_sway": 1, "hammer_deg": -72.0},
+		{"leg_l_dx": -2, "leg_r_dx": 2, "leg_l_lift": 2, "leg_r_lift": 0, "bob": 0, "cape_sway": 2, "hammer_deg": -68.0},
+		{"leg_l_dx": 0, "leg_r_dx": 0, "leg_l_lift": 0, "leg_r_lift": 0, "bob": -1, "cape_sway": 1, "hammer_deg": -74.0},
+		{"leg_l_dx": 2, "leg_r_dx": -2, "leg_l_lift": 2, "leg_r_lift": 0, "bob": 0, "cape_sway": -1, "hammer_deg": -78.0},
+		{"leg_l_dx": 2, "leg_r_dx": -2, "leg_l_lift": 0, "leg_r_lift": 2, "bob": 0, "cape_sway": -2, "hammer_deg": -82.0},
+		{"leg_l_dx": 0, "leg_r_dx": 0, "leg_l_lift": 0, "leg_r_lift": 0, "bob": -1, "cape_sway": -1, "hammer_deg": -76.0},
 	]
 	var phase: Dictionary = phases[index % phases.size()]
-	_draw_body(img, phase)
-	# Пыль/шаг у ног
+	phase["glow"] = 1 + (index % 2)
+	_draw_knight(img, phase)
 	if index == 1 or index == 4:
-		_px(img, 18, 46, C_HAIR_DARK)
-		_px(img, 30, 46, C_HAIR_DARK)
+		_px(img, 15, 45, C_STEEL_SHADE)
+		_px(img, 16, 46, C_STEEL_DARK)
+		_px(img, 32, 45, C_STEEL_SHADE)
+		_px(img, 33, 46, C_STEEL_DARK)
 
 func _draw_attack(img: Image, index: int) -> void:
-	# 5 кадров: замах -> разгон -> удар (событие hit, кадр 2) -> проводка -> возврат.
 	match index:
 		0:
-			_draw_body(img, {"bob": 0, "lean": 1, "blade_angle": -135.0, "hand_dy": -1, "scarf_sway": 1, "blade_len": 15})
-			_px(img, 22, 4, C_RUNE)
+			# Замах: молот поднят над правым плечом
+			_draw_knight(img, {"bob": 0, "lean": -1, "hammer_deg": -82.0, "hammer_len": 17, "hand_dx": 2, "hand_dy": -2, "cape_sway": 1, "glow": 2})
+			_px(img, 42, 6, C_GLOW)
 		1:
-			_draw_body(img, {"bob": 0, "lean": 2, "blade_angle": -80.0, "hand_dx": 1, "hand_dy": -1, "scarf_sway": 2, "blade_len": 16})
-			_px(img, 33, 8, C_RUNE)
-			_px(img, 35, 9, C_SPARK)
+			# Разгон: молот идёт вперёд
+			_draw_knight(img, {"bob": 0, "lean": 1, "hammer_deg": -65.0, "hammer_len": 15, "hand_dx": 1, "hand_dy": -1, "cape_sway": 2, "glow": 2})
+			_draw_arc(img, 36, 18, 16, -95.0, -45.0, C_GLOW)
+			_px(img, 45, 24, C_GLOW_LIGHT)
 		2:
-			_draw_body(img, {"bob": 0, "lean": 2, "leg_l_dx": -1, "leg_r_dx": 1, "blade_angle": 18.0, "hand_dx": 1, "scarf_sway": 2, "blade_len": 16})
-			_draw_slash_arc(img, 30, 26, 15, -58.0, 48.0, C_SPARK)
-			_draw_slash_arc(img, 30, 26, 16, -48.0, 36.0, C_RUNE)
+			# Удар (hit, кадр 2): молот опущен вперёд, золотая вспышка
+			_draw_knight(img, {"bob": 0, "lean": 2, "leg_l_dx": -1, "leg_r_dx": 1, "hammer_deg": 42.0, "hammer_len": 11, "hand_dy": 2, "cape_sway": 2, "glow": 2})
+			_draw_arc(img, 32, 30, 15, -65.0, 50.0, C_GLOW_LIGHT, 2)
+			_draw_arc(img, 32, 30, 18, -55.0, 42.0, C_GLOW)
+			for i in range(5):
+				var ang := deg_to_rad(-78.0 + float(i) * 18.0)
+				_px(img, 32 + int(round(cos(ang) * 20.0)), 30 + int(round(sin(ang) * 20.0)), C_GLOW_LIGHT)
 		3:
-			_draw_body(img, {"bob": 0, "lean": 1, "leg_l_dx": -1, "leg_r_dx": 1, "blade_angle": 62.0, "hand_dx": 1, "scarf_sway": 0, "blade_len": 15})
-			_draw_slash_arc(img, 27, 30, 16, 28.0, 78.0, C_RUNE)
-			_px(img, 36, 42, C_SPARK)
+			# Проводка
+			_draw_knight(img, {"bob": 0, "lean": 1, "leg_l_dx": -1, "leg_r_dx": 1, "hammer_deg": 64.0, "hammer_len": 11, "hand_dy": 1, "cape_sway": 0, "glow": 1})
+			_draw_arc(img, 29, 34, 13, 40.0, 88.0, C_GOLD)
+			_px(img, 37, 42, C_GLOW_LIGHT)
 		4:
-			_draw_body(img, {"bob": 0, "lean": 0, "blade_angle": -48.0, "scarf_sway": -1, "blade_len": 15})
-
-func _draw_slash_arc(img: Image, cx: int, cy: int, radius: int, from_deg: float, to_deg: float, color: Color) -> void:
-	var steps := int(maxf(4.0, absf(to_deg - from_deg)))
-	for i in range(steps + 1):
-		var deg := from_deg + (to_deg - from_deg) * float(i) / float(steps)
-		var rad := deg_to_rad(deg)
-		var x := cx + int(round(cos(rad) * float(radius)))
-		var y := cy + int(round(sin(rad) * float(radius)))
-		_px(img, x, y, color)
+			# Возврат в стойку
+			_draw_knight(img, {"bob": 0, "lean": 0, "hammer_deg": -52.0, "hammer_len": 14, "cape_sway": -1, "glow": 1})
 
 func _draw_skill(img: Image, index: int) -> void:
-	# 6 кадров: сосредоточение -> рунная преграда растёт -> вспышка (cast, кадр 4) -> спад.
-	var stage := index
-	# Круг руны под ногами (эллипс, растёт к кадру 3 и гаснет к 5)
+	# 6 кадров: сосредоточение -> золотой щит веры/аура растёт -> вспышка (cast, кадр 4) -> спад.
 	var ring_rx := 0
 	var ring_ry := 0
-	match stage:
-		0: ring_rx = 10; ring_ry = 3
-		1: ring_rx = 13; ring_ry = 4
-		2: ring_rx = 15; ring_ry = 5
-		3: ring_rx = 16; ring_ry = 5
-		4: ring_rx = 18; ring_ry = 6
-		5: ring_rx = 14; ring_ry = 4
-	var ring_color := C_RUNE_COOL if stage < 4 else C_RUNE
-	_ellipse_ring(img, 24, 45, ring_rx, ring_ry, ring_color, 1)
-	_ellipse_ring(img, 24, 45, maxi(1, ring_rx - 4), maxi(1, ring_ry - 1), C_RUNE, 2)
-	match stage:
+	match index:
+		0: ring_rx = 12; ring_ry = 4
+		1: ring_rx = 15; ring_ry = 5
+		2: ring_rx = 17; ring_ry = 6
+		3: ring_rx = 19; ring_ry = 7
+		4: ring_rx = 21; ring_ry = 8
+		5: ring_rx = 17; ring_ry = 6
+	_ellipse_ring(img, 24, 44, ring_rx, ring_ry, C_GOLD if index >= 3 else C_GOLD_DARK, 1, 1)
+	if index >= 2:
+		_ellipse_ring(img, 24, 44, maxi(2, ring_rx - 5), maxi(1, ring_ry - 1), C_GLOW, 2, 1)
+	match index:
 		0:
-			_draw_body(img, {"bob": 1, "blade_angle": -96.0, "hand_dy": -1, "blink": true, "scarf_sway": 0, "blade_len": 16})
-			_px(img, 25, 4, C_RUNE_COOL)
+			_draw_knight(img, {"bob": 1, "hammer_deg": -94.0, "hammer_len": 14, "hand_dy": -1, "blink": true, "glow": 2})
+			_px(img, 24, 3, C_GLOW)
 		1:
-			_draw_body(img, {"bob": 0, "blade_angle": -94.0, "hand_dy": -1, "scarf_sway": 1, "blade_len": 16})
-			_draw_rune_sparks(img, 1)
+			_draw_knight(img, {"bob": 0, "hammer_deg": -92.0, "hammer_len": 14, "hand_dy": -1, "cape_sway": 1, "glow": 2})
+			_draw_sparkles(img, 1)
 		2:
-			_draw_body(img, {"bob": 0, "blade_angle": -90.0, "hand_dy": -1, "scarf_sway": 1, "blade_len": 16})
-			_draw_rune_sparks(img, 2)
+			_draw_knight(img, {"bob": 0, "hammer_deg": -90.0, "hammer_len": 14, "hand_dy": -1, "cape_sway": 1, "glow": 2})
+			_draw_sparkles(img, 2)
 		3:
-			_draw_body(img, {"bob": 0, "blade_angle": -86.0, "hand_dy": -1, "scarf_sway": 0, "blade_len": 16})
-			_draw_rune_sparks(img, 3)
-			_rect(img, 23, 3, 2, 8, C_RUNE)
+			_draw_knight(img, {"bob": 0, "hammer_deg": -86.0, "hammer_len": 14, "hand_dy": -1, "cape_sway": 0, "glow": 2})
+			# Золотой щит веры: полукольцо-барьер перед отрядом
+			_ellipse_ring(img, 24, 27, 16, 19, C_GOLD, 1, 1, -120.0, 120.0)
+			_draw_sparkles(img, 3)
 		4:
-			_draw_body(img, {"bob": 0, "blade_angle": -30.0, "hand_dx": 1, "scarf_sway": 2, "blade_len": 16})
-			# Вспышка рунной преграды: щит-дуга перед героем
-			_draw_slash_arc(img, 24, 27, 18, -70.0, 70.0, C_RUNE)
-			_draw_slash_arc(img, 24, 27, 16, -60.0, 60.0, C_RUNE_COOL)
-			_draw_rune_sparks(img, 4)
+			_draw_knight(img, {"bob": 0, "hammer_deg": -60.0, "hammer_len": 14, "hand_dx": 1, "cape_sway": 2, "glow": 2})
+			# Вспышка: двойной золотой барьер + лучи
+			_ellipse_ring(img, 24, 25, 18, 21, C_GLOW_LIGHT, 1, 2)
+			_ellipse_ring(img, 24, 25, 15, 18, C_GOLD, 1, 1)
+			for i in range(8):
+				var ang := TAU * float(i) / 8.0 + 0.39
+				var x0 := 24 + int(round(cos(ang) * 20.0))
+				var y0 := 25 + int(round(sin(ang) * 22.0))
+				var x1 := 24 + int(round(cos(ang) * 23.0))
+				var y1 := 25 + int(round(sin(ang) * 24.0))
+				_px(img, x0, y0, C_GLOW_LIGHT)
+				_px(img, x1, y1, C_GLOW)
+			_draw_sparkles(img, 4)
 		5:
-			_draw_body(img, {"bob": 0, "blade_angle": -56.0, "scarf_sway": -1, "blade_len": 15})
-			_px(img, 39, 20, C_RUNE)
-			_px(img, 40, 25, C_RUNE_COOL)
+			_draw_knight(img, {"bob": 0, "hammer_deg": -64.0, "hammer_len": 13, "cape_sway": 0, "glow": 1})
+			_ellipse_ring(img, 24, 27, 15, 18, C_GOLD_DARK, 2, 1, -120.0, 120.0)
+			_px(img, 39, 16, C_GLOW)
+			_px(img, 41, 28, C_GLOW)
+			_px(img, 10, 22, C_GLOW)
 
-func _draw_rune_sparks(img: Image, stage: int) -> void:
-	var count := stage + 2
+func _draw_sparkles(img: Image, stage: int) -> void:
+	var count := stage + 3
 	for i in range(count):
-		var angle := TAU * float(i) / float(count) + float(stage) * 0.6
-		var radius := 12.0 + float(stage) * 1.6
-		var x := 24 + int(round(cos(angle) * radius))
-		var y := 26 + int(round(sin(angle) * radius * 0.85))
+		var angle := TAU * float(i) / float(count) + float(stage) * 0.5
+		var radius_x := 12.0 + float(stage) * 1.8
+		var radius_y := 14.0 + float(stage) * 1.8
+		var x := 24 + int(round(cos(angle) * radius_x))
+		var y := 26 + int(round(sin(angle) * radius_y))
 		if i % 2 == 0:
-			_px(img, x, y, C_RUNE_COOL)
+			_px(img, x, y, C_GLOW_LIGHT)
 		else:
-			_px(img, x, y, C_RUNE)
+			_px(img, x, y, C_GOLD)
 
 func _draw_hurt(img: Image, index: int) -> void:
 	if index == 0:
-		_draw_body(img, {"bob": 0, "lean": -2, "blade_angle": -50.0, "arm_out": true, "blink": true, "hurt": true, "scarf_sway": -2, "blade_len": 14})
-		_rect(img, 15, 20, 2, 2, C_HURT)
+		_draw_knight(img, {"bob": 0, "lean": -2, "hammer_deg": -58.0, "hammer_len": 13, "arm_out": true, "blink": true, "hurt": true, "cape_sway": -2, "glow": 1})
+		_rect(img, 15, 18, 2, 3, C_HURT)
 		_px(img, 13, 24, C_HURT)
-		_px(img, 37, 16, C_HURT)
-		_px(img, 38, 17, C_SPARK)
+		_px(img, 39, 14, C_HURT)
+		_px(img, 40, 15, C_GLOW_LIGHT)
+		_px(img, 33, 20, C_HURT)
 	else:
-		_draw_body(img, {"bob": 0, "lean": -1, "blade_angle": -60.0, "blink": true, "hurt": true, "scarf_sway": -1, "blade_len": 15})
-		_px(img, 38, 18, C_HURT)
+		_draw_knight(img, {"bob": 0, "lean": -1, "hammer_deg": -66.0, "hammer_len": 13, "blink": true, "hurt": true, "cape_sway": -1, "glow": 1})
+		_px(img, 40, 16, C_HURT)
+		_px(img, 38, 22, C_HURT)
 
 func _draw_death(img: Image, index: int) -> void:
 	match index:
 		0:
-			# Пошатнулся
-			_draw_body(img, {"bob": 1, "lean": -3, "blade_angle": 24.0, "arm_out": true, "blink": true, "hurt": true, "scarf_sway": -2, "blade_len": 14})
-			_px(img, 13, 26, C_HURT)
-			_px(img, 14, 22, C_HURT)
+			# Пошатнулся, молот опускается
+			_draw_knight(img, {"bob": 1, "lean": -3, "hammer_deg": 30.0, "hammer_len": 13, "arm_out": true, "blink": true, "hurt": true, "cape_sway": -2, "glow": 1})
+			_px(img, 12, 24, C_HURT)
+			_px(img, 13, 21, C_HURT)
 		1:
 			# Опускается на колено
 			_draw_kneel(img, 0)
@@ -487,232 +754,189 @@ func _draw_death(img: Image, index: int) -> void:
 			_draw_lie(img, 1)
 
 func _draw_kneel(img: Image, depth: int) -> void:
-	var lift := 6 + depth * 4
-	# Ноги: бедро + голень у земли
-	_rect(img, 22, 34 + depth * 2, 3, 11 - depth * 3, C_TROUSER)
-	_rect(img, 26, 34 + depth * 2, 3, 11 - depth * 3, C_TROUSER)
-	_rect(img, 20, 44, 8, 2, C_BOOT)
-	_rect(img, 27, 44, 8, 2, C_BOOT)
-	# Торс наклонён вперёд
-	_rect(img, 20, 20 + lift, 10, 12, C_COAT)
-	_rect(img, 20, 20 + lift, 2, 12, C_COAT_LIGHT)
-	_rect(img, 24, 21 + lift, 1, 9, C_TRIM)
-	# Руки: одна опирается о землю
-	_rect(img, 18, 25 + lift, 2, 12 - depth * 2, C_COAT)
-	_rect(img, 22, 35 + depth * 2, 2, 2, C_GLOVE)
-	_rect(img, 28, 23 + lift, 2, 8, C_COAT)
-	# Шарф
-	_rect(img, 21, 18 + lift, 8, 2, C_SCARF)
-	_rect(img, 17, 19 + lift, 4, 1, C_TRIM)
-	# Голова наклонена
-	var hy := 10 + lift
-	_rect(img, 21, hy + 2, 7, 5, C_SKIN)
-	_rect(img, 20, hy + 3, 9, 3, C_SKIN)
-	_rect(img, 20, hy, 8, 2, C_HAIR)
-	_rect(img, 20, hy + 2, 2, 3, C_HAIR)
-	_px(img, 21, hy + 1, C_EMBER_HAIR)
-	_rect(img, 22, hy + 4, 2, 1, C_OUTLINE)
-	_rect(img, 25, hy + 4, 2, 1, C_OUTLINE)
-	# Клинок опущен, опирается о землю
-	_draw_blade(img, 30, 33 + depth * 2, 58.0, 14)
+	var dy := depth * 4
+	var ty := 24 + dy
+	# Тень под телом
+	_rect(img, 10, 46, 30, 1, C_SHADOW)
+	# Плащ позади
+	_rect(img, 13, 28 + dy, 7, 17 - dy, C_BLUE_DARK)
+	_rect(img, 12, 43, 10, 2, C_GOLD_DARK)
+	_px(img, 13, 43, C_GOLD)
+	# Задняя нога: бедро и голень на земле
+	_rect(img, 16, 40, 8, 4, C_STEEL_DARK)
+	_rect(img, 13, 44, 11, 2, C_STEEL)
+	_rect(img, 13, 44, 11, 1, C_STEEL_LIGHT)
+	_rect(img, 12, 46, 13, 1, C_LEATHER_DARK)
+	# Передняя нога: колено вверх
+	_rect(img, 26, 39, 4, 5, C_STEEL)
+	_rect(img, 26, 39, 1, 5, C_STEEL_LIGHT)
+	_rect(img, 29, 40, 1, 4, C_STEEL_DARK)
+	_rect(img, 25, 43, 6, 2, C_BOOT)
+	_rect(img, 25, 45, 6, 1, C_LEATHER_DARK)
+	_px(img, 29, 43, C_GOLD_DARK)
+	# Торс, наклонённый вперёд
+	_rect(img, 19, ty, 12, 12, C_STEEL)
+	_rect(img, 19, ty, 2, 12, C_STEEL_LIGHT)
+	_rect(img, 30, ty + 1, 1, 10, C_STEEL_DARK)
+	_rect(img, 21, ty + 2, 6, 8, C_BLUE)
+	_rect(img, 20, ty + 2, 1, 8, C_GOLD_DARK)
+	_rect(img, 27, ty + 2, 1, 8, C_GOLD_DARK)
+	_rect(img, 23, ty + 4, 2, 2, C_GOLD)
+	_px(img, 24, ty + 3, C_GOLD_LIGHT)
+	# Пояс
+	_rect(img, 19, ty + 11, 12, 2, C_LEATHER)
+	_rect(img, 24, ty + 11, 2, 2, C_GOLD)
+	# Опирающаяся рука
+	_rect(img, 17, ty + 3, 3, 9, C_STEEL)
+	_rect(img, 16, ty + 11, 4, 3, C_STEEL_DARK)
+	_px(img, 17, ty + 11, C_GOLD_DARK)
+	# Наплечники
+	_rect(img, 15, ty, 5, 4, C_STEEL)
+	_rect(img, 15, ty + 3, 5, 1, C_GOLD_DARK)
+	_rect(img, 30, ty, 5, 4, C_STEEL_DARK)
+	_rect(img, 30, ty + 3, 5, 1, C_GOLD_DARK)
+	# Меховой воротник
+	_rect(img, 18, ty - 3, 12, 3, C_COLLAR)
+	_rect(img, 18, ty - 1, 12, 1, C_COLLAR_SHADE)
+	# Опущенная голова
+	_draw_lion_head(img, 25 - depth, ty - 8, C_FUR, C_FUR_LIGHT, C_FUR_DARK, C_FACE, C_MUZZLE, C_NOSE, C_EYE, true)
+	# Молот опирается на землю
+	_draw_hammer(img, 32, ty + 6, 66.0, 11, 1, depth >= 1)
 
 func _draw_lie(img: Image, stage: int) -> void:
-	# Лежит на земле: голова слева, ноги справа; во второй фазе глаза закрыты, краски тускнеют.
+	# Лежит на земле: голова слева, ноги справа; во второй фазе краски тускнеют.
 	var dim := stage == 1
-	var coat := C_COAT_DARK if dim else C_COAT
-	var skin := C_SKIN_SHADE if dim else C_SKIN
+	var steel := _dim(C_STEEL, dim)
+	var steel_light := _dim(C_STEEL_LIGHT, dim)
+	var steel_dark := _dim(C_STEEL_DARK, dim)
+	var gold := _dim(C_GOLD, dim)
+	var gold_dark := _dim(C_GOLD_DARK, dim)
+	var blue := _dim(C_BLUE, dim)
+	var blue_dark := _dim(C_BLUE_DARK, dim)
+	var fur := _dim(C_FUR, dim)
+	var fur_light := _dim(C_FUR_LIGHT, dim)
+	var fur_dark := _dim(C_FUR_DARK, dim)
+	var face := _dim(C_FACE, dim)
+	var muzzle := _dim(C_MUZZLE, dim)
+	var boot := _dim(C_BOOT, dim)
 	# Тень под телом
-	_rect(img, 10, 46, 31, 1, Color(0.08, 0.08, 0.12, 0.55))
-	# Плащ/ноги
-	_rect(img, 22, 41, 12, 5, coat)
-	_rect(img, 32, 42, 9, 4, C_TROUSER)
-	_rect(img, 39, 43, 4, 3, C_BOOT)
-	_px(img, 40, 44, C_BOOT_LIGHT)
-	# Торс и рука
-	_rect(img, 20, 40, 8, 6, C_COAT_LIGHT if not dim else C_COAT)
-	_rect(img, 24, 41, 1, 4, C_TRIM)
-	_rect(img, 25, 45, 6, 2, coat)
-	_px(img, 30, 46, C_GLOVE)
-	# Шарф
-	_rect(img, 17, 42, 4, 2, C_SCARF)
-	_px(img, 16, 44, C_TRIM)
-	# Голова
-	_rect(img, 11, 39, 7, 6, skin)
-	_rect(img, 10, 40, 9, 4, skin)
-	_rect(img, 10, 38, 8, 2, C_HAIR)
-	_rect(img, 9, 40, 2, 3, C_HAIR_DARK)
-	_px(img, 11, 39, C_EMBER_HAIR)
-	_px(img, 12, 39, C_EMBER_HAIR)
+	_rect(img, 8, 45, 34, 1, C_SHADOW)
+	# Плащ-подложка
+	_rect(img, 18, 40, 16, 5, blue_dark)
+	_rect(img, 20, 39, 10, 1, blue)
+	_rect(img, 30, 44, 5, 1, gold_dark)
+	# Ноги справа
+	_rect(img, 32, 40, 9, 4, steel_dark)
+	_rect(img, 33, 40, 7, 1, steel)
+	_rect(img, 39, 41, 4, 3, boot)
+	_px(img, 40, 43, _dim(C_LEATHER_DARK, dim))
+	# Торс
+	_rect(img, 19, 38, 12, 6, steel)
+	_rect(img, 19, 38, 10, 1, steel_light)
+	_rect(img, 23, 39, 6, 4, blue)
+	_rect(img, 25, 40, 2, 2, gold)
+	_rect(img, 22, 43, 9, 1, _dim(C_LEATHER, dim))
+	# Наплечник и воротник
+	_rect(img, 21, 36, 6, 3, _dim(C_COLLAR, dim))
+	_rect(img, 21, 38, 6, 1, _dim(C_COLLAR_SHADE, dim))
+	# Рука
+	_rect(img, 27, 44, 6, 2, steel_dark)
+	_px(img, 32, 45, gold_dark)
+	# Голова слева
+	_disc(img, 13, 40, 5, fur)
+	_px(img, 9, 36, fur_light)
+	_px(img, 16, 36, fur_dark)
+	_px(img, 8, 41, fur_dark)
+	_rect(img, 11, 38, 5, 4, face)
+	_rect(img, 12, 40, 4, 2, muzzle)
+	_rect(img, 14, 40, 2, 1, _dim(C_NOSE, dim))
 	if dim:
-		_rect(img, 12, 42, 2, 1, C_OUTLINE)
-		_rect(img, 15, 42, 2, 1, C_OUTLINE)
+		_rect(img, 11, 39, 2, 1, C_OUTLINE)
+		_rect(img, 14, 39, 2, 1, C_OUTLINE)
 	else:
-		_rect(img, 12, 41, 2, 1, C_HAIR_DARK)
-		_rect(img, 15, 41, 2, 1, C_HAIR_DARK)
-	# Упавший клинок рядом
-	_line(img, 28, 46, 42, 45, C_BLADE if not dim else C_BLADE_DARK, 1)
-	_px(img, 27, 46, C_GUARD)
+		_px(img, 11, 39, C_EYE)
+		_px(img, 14, 39, C_EYE)
+		_px(img, 11, 38, C_OUTLINE)
+		_px(img, 14, 38, C_OUTLINE)
+	# Упавший молот рядом
+	_draw_hammer(img, 39, 39, 8.0, 12, 1, dim)
 	if dim:
-		_px(img, 28, 34, C_RUNE)
-		_px(img, 29, 32, C_TRIM)
-		_px(img, 27, 30, Color(C_RUNE, 0.6))
+		_px(img, 44, 34, _dim(C_GLOW, true))
 
 # =============================================================================
-# Identity-ассеты: портрет, карточка, полный арт, иконка
+# Identity-ассеты из исходника владельца (docs/art/magnus/identity/magnus_full_art.png)
 # =============================================================================
 
-func _portrait_image() -> Image:
-	var img := _new_image(64, 64)
-	# Плечи и пальто (низ композиции, обрез по нижнему краю)
-	_rect(img, 6, 52, 52, 12, C_COAT)
-	_rect(img, 6, 52, 10, 12, C_COAT_LIGHT)
-	_rect(img, 48, 52, 10, 12, C_COAT_LIGHT)
-	_rect(img, 30, 54, 4, 10, C_TRIM)
-	_px(img, 31, 58, C_RUNE_COOL)
-	# Воротник
-	_rect(img, 22, 48, 8, 6, C_COAT_LIGHT)
-	_rect(img, 34, 48, 8, 6, C_COAT_LIGHT)
-	# Шарф
-	_rect(img, 20, 44, 24, 5, C_SCARF)
-	_rect(img, 22, 45, 20, 1, C_TRIM)
-	_rect(img, 12, 46, 8, 3, C_SCARF)
-	_rect(img, 10, 49, 6, 2, C_TRIM)
-	# Шея
-	_rect(img, 25, 38, 14, 8, C_SKIN_SHADE)
-	# Голова
-	_rect(img, 20, 14, 24, 24, C_SKIN)
-	_rect(img, 18, 18, 28, 18, C_SKIN)
-	_rect(img, 21, 38, 22, 2, C_SKIN_SHADE)
-	# Тень на щеке
-	_rect(img, 41, 22, 4, 14, C_SKIN_SHADE)
-	# Волосы: зачёс назад, прядь у виска, седина
-	_rect(img, 18, 8, 28, 8, C_HAIR)
-	_rect(img, 16, 12, 6, 14, C_HAIR)
-	_rect(img, 20, 6, 20, 3, C_HAIR)
-	_rect(img, 42, 12, 4, 16, C_HAIR_DARK)
-	_rect(img, 24, 12, 14, 3, C_HAIR_DARK)
-	for i in range(4):
-		_px(img, 18 + i * 2, 13 + i, C_EMBER_HAIR)
-	_px(img, 17, 16, C_EMBER_HAIR)
-	_px(img, 18, 17, C_EMBER_HAIR)
-	_px(img, 19, 18, C_EMBER_HAIR)
-	# Брови
-	_rect(img, 23, 22, 7, 2, C_HAIR_DARK)
-	_rect(img, 34, 22, 7, 2, C_HAIR_DARK)
-	# Глаза (янтарные)
-	_rect(img, 24, 26, 5, 4, C_OUTLINE)
-	_rect(img, 35, 26, 5, 4, C_OUTLINE)
-	_rect(img, 25, 27, 3, 2, C_EYE)
-	_rect(img, 36, 27, 3, 2, C_EYE)
-	_px(img, 25, 27, C_SPARK)
-	_px(img, 36, 27, C_SPARK)
-	# Нос и линия рта
-	_rect(img, 31, 28, 2, 6, C_SKIN_SHADE)
-	_rect(img, 27, 39, 10, 2, C_SKIN_SHADE)
-	# Шрам у левой брови (зеркально: правый висок на портрете)
-	_rect(img, 34, 18, 2, 3, C_SKIN_SHADE)
-	_px(img, 35, 21, C_SKIN_SHADE)
-	# Сажа на скуле
-	_px(img, 22, 34, C_SOOT)
-	_px(img, 23, 35, C_SOOT)
-	_px(img, 21, 35, C_SOOT)
+func _portrait_image(source: Image) -> Image:
+	var region: Image = source.get_region(PORTRAIT_CROP)
+	region.resize(64, 64, Image.INTERPOLATE_LANCZOS)
+	return region
+
+func _icon_image(source: Image) -> Image:
+	var region: Image = source.get_region(ICON_CROP)
+	region.resize(24, 24, Image.INTERPOLATE_LANCZOS)
+	return region
+
+func _full_art_image(source: Image) -> Image:
+	var img: Image = source.duplicate()
+	img.resize(FULL_ART_WIDTH, FULL_ART_HEIGHT, Image.INTERPOLATE_LANCZOS)
 	return img
 
-func _card_image() -> Image:
-	var img := _new_image(96, 128)
-	# Рунная рамка-карточка (прозрачный фон вокруг персонажа и знаков)
-	_ellipse_ring(img, 48, 104, 34, 10, C_RUNE, 2)
-	_ellipse_ring(img, 48, 104, 28, 8, C_RUNE_COOL, 3)
-	# Знак Башни-спирали в верхнем углу
-	_line(img, 12, 14, 20, 14, C_TRIM, 1)
-	_line(img, 20, 14, 22, 20, C_TRIM, 1)
-	_line(img, 22, 20, 16, 24, C_TRIM, 1)
-	_line(img, 16, 24, 12, 20, C_TRIM, 1)
-	_px(img, 15, 18, C_RUNE)
-	# Уголки-ограничители
-	_rect(img, 6, 6, 6, 1, C_GOLD_DIM())
-	_rect(img, 6, 6, 1, 6, C_GOLD_DIM())
-	_rect(img, 84, 6, 6, 1, C_GOLD_DIM())
-	_rect(img, 89, 6, 1, 6, C_GOLD_DIM())
-	_rect(img, 6, 121, 6, 1, C_GOLD_DIM())
-	_rect(img, 6, 116, 1, 6, C_GOLD_DIM())
-	_rect(img, 84, 121, 6, 1, C_GOLD_DIM())
-	_rect(img, 89, 116, 1, 6, C_GOLD_DIM())
-	# Персонаж: idle-кадр x2 (96x96), ноги на рунном круге (y = 24 + 46*2 = 116)
-	var frame := _new_image(FRAME_SIZE, FRAME_SIZE)
-	_draw_standing(frame, {"blade_angle": -72.0, "scarf_sway": 1})
-	var scaled := frame.duplicate() as Image
-	scaled.resize(96, 96, Image.INTERPOLATE_NEAREST)
-	img.blend_rect(scaled, Rect2i(0, 0, 96, 96), Vector2i(0, 22))
-	# Искры вокруг
-	for i in range(7):
-		var angle := TAU * float(i) / 7.0 + 0.4
-		var x := 48 + int(round(cos(angle) * 40.0))
-		var y := 64 + int(round(sin(angle) * 46.0))
-		_px(img, x, y, C_RUNE if i % 2 == 0 else C_SPARK)
+func _card_image(source: Image) -> Image:
+	var w := 96
+	var h := 128
+	var img := _new_image(w, h)
+	# Рамка: золото снаружи, тёмно-синяя панель, синий градиент с диагональной штриховкой.
+	for y in range(h):
+		for x in range(w):
+			# Скруглённые прозрачные углы (карточка на прозрачном фоне).
+			var corner_dx := mini(x, w - 1 - x)
+			var corner_dy := mini(y, h - 1 - y)
+			if corner_dx < 5 and corner_dy < 5:
+				var cdx := 4 - corner_dx
+				var cdy := 4 - corner_dy
+				if cdx * cdx + cdy * cdy > 17:
+					continue
+			if x == 0 or y == 0 or x == w - 1 or y == h - 1:
+				_px(img, x, y, C_GOLD)
+				continue
+			if x == 1 or y == 1 or x == w - 2 or y == h - 2:
+				_px(img, x, y, C_GOLD_DARK)
+				continue
+			if x == 2 or y == 2 or x == w - 3 or y == h - 3:
+				_px(img, x, y, C_BLUE_DARK)
+				continue
+			var dx := (float(x) - float(w) * 0.5) / (float(w) * 0.5)
+			var dy := (float(y) - float(h) * 0.5) / (float(h) * 0.5)
+			var v := maxf(0.0, 1.0 - (dx * dx + dy * dy) * 0.9)
+			var r := 20.0 + 26.0 * v
+			var g := 30.0 + 38.0 * v
+			var b := 66.0 + 70.0 * v
+			if (x + y) % 6 == 0 and v < 0.25:
+				r = 30.0
+				g = 44.0
+				b = 92.0
+			_px(img, x, y, Color(r / 255.0, g / 255.0, b / 255.0, 1.0))
+	# Уголки рамки (внутри скруглённых прозрачных углов)
+	for corner in [Vector2i(4, 4), Vector2i(w - 12, 4), Vector2i(4, h - 12), Vector2i(w - 12, h - 12)]:
+		_rect(img, corner.x, corner.y, 8, 2, C_GOLD_LIGHT)
+		_rect(img, corner.x, corner.y, 2, 8, C_GOLD_LIGHT)
+		_rect(img, corner.x + 1, corner.y + 2, 7, 1, C_GOLD_DARK)
+		_rect(img, corner.x + 2, corner.y + 1, 1, 7, C_GOLD_DARK)
+	# Персонаж из исходника: кроп персонажа (без прозрачных полей), fit 86x116 по аспекту.
+	var character: Image = source.get_region(CHARACTER_CROP)
+	var max_w := 86
+	var max_h := 116
+	var scale_w := float(max_w) / float(character.get_width())
+	var scale_h := float(max_h) / float(character.get_height())
+	var scale := minf(scale_w, scale_h)
+	var nw := maxi(1, int(floor(float(character.get_width()) * scale)))
+	var nh := maxi(1, int(floor(float(character.get_height()) * scale)))
+	character.resize(nw, nh, Image.INTERPOLATE_LANCZOS)
+	var px := int((w - nw) / 2)
+	var py := 124 - nh
+	img.blend_rect(character, Rect2i(0, 0, nw, nh), Vector2i(px, py))
 	return img
-
-func _full_art_image() -> Image:
-	var img := _new_image(128, 192)
-	# Задник: рунный круг и силуэт Башни (полупрозрачно, оригинально)
-	for y in range(26, 172):
-		var half := int(float(y - 26) * 0.10) + 6
-		for x in range(64 - half, 64 + half):
-			if (x + y) % 7 == 0:
-				_px(img, x, y, Color(C_RUNE, 0.28))
-	_ellipse_ring(img, 64, 168, 52, 14, C_RUNE, 2)
-	_ellipse_ring(img, 64, 168, 42, 11, C_RUNE_COOL, 3)
-	_ellipse_ring(img, 64, 168, 32, 8, C_TRIM, 4)
-	# Персонаж: idle-кадр x3 (144x144), ноги на y = 34 + 46*3 = 172
-	var frame := _new_image(FRAME_SIZE, FRAME_SIZE)
-	_draw_standing(frame, {"blade_angle": -68.0, "scarf_sway": 1})
-	var scaled := frame.duplicate() as Image
-	scaled.resize(144, 144, Image.INTERPOLATE_NEAREST)
-	img.blend_rect(scaled, Rect2i(0, 0, 144, 144), Vector2i(-8, 30))
-	# Парящие обугленные страницы и искры
-	_rect(img, 22, 52, 14, 18, Color(C_HAIR, 0.55))
-	_rect(img, 24, 54, 10, 14, Color(C_SOOT, 0.55))
-	_px(img, 24, 52, C_TRIM)
-	_px(img, 33, 67, C_TRIM)
-	_rect(img, 92, 40, 12, 16, Color(C_HAIR, 0.5))
-	_rect(img, 94, 42, 8, 12, Color(C_SOOT, 0.5))
-	_px(img, 92, 53, C_TRIM)
-	for i in range(14):
-		var x := 20 + (i * 23) % 92
-		var y := 28 + (i * 37) % 120
-		_px(img, x, y, C_RUNE if i % 3 == 0 else (C_SPARK if i % 3 == 1 else C_TRIM))
-	return img
-
-func _icon_image() -> Image:
-	var img := _new_image(24, 24)
-	# Мини-бюст: волосы, лицо, янтарные глаза, шарф; справа — блик клинка.
-	_rect(img, 7, 4, 10, 4, C_HAIR)
-	_rect(img, 6, 6, 4, 5, C_HAIR)
-	_rect(img, 7, 8, 10, 7, C_SKIN)
-	_rect(img, 16, 7, 2, 5, C_HAIR_DARK)
-	_px(img, 7, 5, C_EMBER_HAIR)
-	_px(img, 8, 5, C_EMBER_HAIR)
-	_px(img, 9, 8, C_OUTLINE)
-	_px(img, 14, 8, C_OUTLINE)
-	_px(img, 9, 9, C_EYE)
-	_px(img, 14, 9, C_EYE)
-	_rect(img, 11, 9, 2, 3, C_SKIN_SHADE)
-	_rect(img, 10, 12, 5, 1, C_SKIN_SHADE)
-	_rect(img, 6, 15, 12, 3, C_SCARF)
-	_rect(img, 7, 16, 10, 1, C_TRIM)
-	_rect(img, 5, 18, 14, 4, C_COAT)
-	_rect(img, 9, 18, 6, 1, C_COAT_LIGHT)
-	_px(img, 18, 6, C_BLADE)
-	_px(img, 19, 5, C_BLADE)
-	_px(img, 20, 4, C_SPARK)
-	_px(img, 18, 7, C_GUARD)
-	return img
-
-func C_GOLD_DIM() -> Color:
-	return Color("8a6a3a")
-
-func _draw_standing(img: Image, opts: Dictionary) -> void:
-	_draw_body(img, opts)
 
 # =============================================================================
 # WAV-синтез (16-bit PCM mono 22050 Hz, детерминированно)
@@ -759,7 +983,7 @@ func _synth(spec: Dictionary) -> PackedFloat32Array:
 			var shimmer := 1.0 + 0.18 * sin(TAU * 11.0 * t)
 			value = env * shimmer * 0.22 * (sin(phase) + 0.3 * sin(phase * 2.0))
 		else:
-			# effect_hit: шумовой щелчок + низкий тон
+			# effect_hit: шумовой щелчок + низкий тон (удар молотом)
 			seed_state = (seed_state * 1103515245 + 12345) & 0x7fffffff
 			var noise := (float(seed_state % 2001) / 1000.0) - 1.0
 			var freq := lerpf(f0, f1, u)
