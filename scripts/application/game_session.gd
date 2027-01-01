@@ -1,6 +1,7 @@
 extends RefCounted
 
 const AuthoredHeroAdapter = preload("res://scripts/infrastructure/content/authored_hero_adapter.gd")
+const FloorContentAdapter = preload("res://scripts/infrastructure/content/floor_content_adapter.gd")
 const BattleResultService = preload("res://scripts/application/battle_result_service.gd")
 const CharacterInitiativeService = preload("res://scripts/domain/character/character_initiative_service.gd")
 const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
@@ -81,6 +82,7 @@ var _rpg_model := RpgProfileModel.new()
 var event_bus = EventBus.new()
 var content_registry = null
 var authored_hero_adapter = null
+var floor_content_adapter = null
 var save_applier = null
 # История событий «Дня гильдии» у жителей (этап 41): кольцевой буфер
 # последних записей в рамках сессии (не сохраняется, сейвы не меняются).
@@ -301,6 +303,9 @@ func _init(save_path: String = "", repository: SaveRepository = null) -> void:
 	# Адаптер хранится в сессии: Callable валидатора должен жить, пока жив реестр.
 	authored_hero_adapter = AuthoredHeroAdapter.new()
 	authored_hero_adapter.register(content_registry)
+	# Валидаторы мира (kind "floors"/"environments") для content_registry.validate_all().
+	floor_content_adapter = FloorContentAdapter.new()
+	floor_content_adapter.register(content_registry)
 	save_applier = SaveApplier.new(content_registry)
 	if repository != null:
 		save_repository = repository
@@ -3840,3 +3845,14 @@ func _generate_new_game_seed() -> int:
 func _get_hero_generator_config() -> Dictionary:
 	var loaded: Variant = content_registry.legacy_data("hero_generator_config")
 	return loaded if typeof(loaded) == TYPE_DICTIONARY else {}
+
+# --- Мир и исследование (этап 2A) ---------------------------------------------
+
+## Загружает нормализованную модель локации через FloorContentLoader
+## (ContentRegistry -> floors/<floor_id>). Возвращает {ok, errors, model}.
+func load_world_model(floor_id: String) -> Dictionary:
+	return floor_content_adapter.load_floor(content_registry, floor_id)
+
+## Id локаций/этажей, доступных в контенте (отсортировано).
+func get_world_floor_ids() -> PackedStringArray:
+	return content_registry.list_ids("floors")

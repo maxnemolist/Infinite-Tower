@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "map",
+  "floor_id": "camp_foothold",
+  "tile_size": 16,
+  "tileset_ref": "environments/env_camp_foothold",
+  "rooms": [
+    "floors/camp_foothold/rooms/room_camp_center",
+    "floors/camp_foothold/rooms/room_gate_path"
+  ],
+  "entry": {
+    "room_ref": "floors/camp_foothold/rooms/room_camp_center",
+    "spawn_id": "spawn_entry"
+  },
+  "content_notes": "Пространственные данные комнат хранятся в rooms/<id>.json (слои тайлов, коллизии, спавны, переходы, объекты, NPC); map.json — каркас карты этажа/локации."
+}

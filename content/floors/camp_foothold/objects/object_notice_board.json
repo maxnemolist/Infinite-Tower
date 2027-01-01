@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "id": "object_notice_board",
+  "type": "interactable",
+  "name": "Доска объявлений",
+  "description": "Доска у тропы: записки искателей и предупреждения о Башне.",
+  "sprite_key": "notice_board",
+  "persistence_id": "floors/camp_foothold/objects/object_notice_board",
+  "interaction": {
+    "prompt": "Прочитать доску объявлений",
+    "action": "read",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["read_notice_board"] },
+    "lines": [
+      "На доске свежие записки искателей: «Кто видел свет в Забытых руинах — вернитесь до заката».",
+      "Ниже нацарапано: «Башня Завоевателей. Этаж 1 — Забытые руины. Не ходи один»."
+    ],
+    "repeat_lines": [
+      "Записки те же. Кто-то приписал углём: «Смотритель знает больше»."
+    ],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "ready" }
+}

@@ -154,6 +154,12 @@ func _prepare_fixture() -> bool:
 		return false
 	if not _copy_tree(REAL_BASE + "/heroes", TEST_BASE + "/heroes"):
 		return false
+	# Этап 2A: фикстура копирует актуальный пак контента (floors/environments),
+	# чтобы validate_all() проверял реальный manifest.json (kinds: heroes, floors, environments).
+	if not _copy_tree(REAL_BASE + "/floors", TEST_BASE + "/floors"):
+		return false
+	if not _copy_tree(REAL_BASE + "/environments", TEST_BASE + "/environments"):
+		return false
 	# manifest/index/starter_pool уже скопированы вместе с heroes; копируем manifest.json.
 	var manifest_text := FileAccess.get_file_as_string(REAL_BASE + "/manifest.json")
 	if not _write_text("manifest.json", manifest_text):

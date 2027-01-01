@@ -1,0 +1,7 @@
+{
+  "schema_version": 1,
+  "kind": "environments",
+  "entries": [
+    { "id": "env_camp_foothold", "path": "environments/env_camp_foothold.json" }
+  ]
+}

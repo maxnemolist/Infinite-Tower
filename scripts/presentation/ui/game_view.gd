@@ -15,6 +15,7 @@ const AssetLibrary = preload("res://scripts/presentation/ui/asset_library.gd")
 const BattleArena = preload("res://scripts/presentation/ui/battle_arena.gd")
 const HeroShowcase = preload("res://scripts/presentation/ui/hero_showcase.gd")
 const HubLobby = preload("res://scripts/presentation/ui/hub_lobby.gd")
+const WorldScreen = preload("res://scripts/presentation/ui/world_screen.gd")
 
 const HERO_CARD_SELECTED_COLOR := Color(0.85, 1.0, 0.95)
 const HERO_CARD_DEFAULT_COLOR := Color(1, 1, 1)
@@ -53,6 +54,8 @@ signal hub_location_selected(location_id: String)
 # с конкретным жителем в панели выбранной точки хаба (обучение/назначение).
 signal gacha_category_changed(category: String)
 signal hub_citizen_action_requested(citizen_id: String, action: String)
+# Этап 2A: запрос закрытия мира (кнопка «Назад» на экране мира).
+signal world_close_requested
 
 var host: Control
 var input_adapter
@@ -130,6 +133,10 @@ var hub_citizen_actions_row: HFlowContainer
 var hub_log: RichTextLabel
 var _hub_log_lines: Array[String] = []
 
+# --- Мир и исследование (этап 2A) ---------------------------------------------
+var world_toggle_button: Button
+var world_screen = null
+
 # --- Витрина авторского героя (этап H1) --------------------------------------
 var authored_views: Dictionary = {}
 var last_selected_hero_id := ""
@@ -160,6 +167,7 @@ func build(host_control: Control, adapter) -> void:
 	_build_columns()
 	_build_hub_overlay()
 	_build_showcase_overlay()
+	_build_world_screen()
 	if not host.resized.is_connected(_on_host_resized):
 		host.resized.connect(_on_host_resized)
 	# В режиме `stretch/expand` логический размер host не меняется при
@@ -293,6 +301,15 @@ func _build_margin_and_header() -> void:
 	_apply_button_icon(hub_toggle_button, "hub", TAB_ICON_MAX_WIDTH)
 	input_adapter.bind_button(hub_toggle_button, InputAdapter.CMD_TOGGLE_HUB)
 	header.add_child(hub_toggle_button)
+	# Кнопка входа в мир (этап 2A): «В лагерь» — открывает лагерь «Приют Подножия».
+	world_toggle_button = Button.new()
+	world_toggle_button.text = "В лагерь"
+	world_toggle_button.tooltip_text = "Исследовать лагерь «Приют Подножия» (W)"
+	world_toggle_button.custom_minimum_size = Vector2(92, UiTheme.MIN_TOUCH_TARGET)
+	world_toggle_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	world_toggle_button.focus_mode = Control.FOCUS_NONE
+	input_adapter.bind_button(world_toggle_button, InputAdapter.CMD_ENTER_WORLD)
+	header.add_child(world_toggle_button)
 
 	subtitle_label = Label.new()
 	subtitle_label.text = "ПЕРВЫЙ ПРОТОТИП  •  ОТРЯД ПРИЗЫВАТЕЛЯ"
@@ -633,6 +650,26 @@ func _card_icon_texture(hero_id: String, hero_class: String, rarity: String) -> 
 		if authored_texture != null:
 			return authored_texture
 	return assets.hero_texture(hero_id, hero_class, rarity)
+
+# --- Мир и исследование: экран мира (этап 2A) ---------------------------------
+
+func _build_world_screen() -> void:
+	world_screen = WorldScreen.new()
+	world_screen.name = "WorldScreen"
+	host.add_child(world_screen)
+	world_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	world_screen.setup({"input_adapter": input_adapter, "assets": assets})
+	world_screen.visible = false
+	world_screen.close_requested.connect(func() -> void: world_close_requested.emit())
+	if world_toggle_button != null:
+		world_toggle_button.disabled = false
+
+## Основной экран меню (корень UI) — для ScreenStack (скрывается на время мира).
+func main_screen_node() -> Control:
+	return margin
+
+func is_world_visible() -> bool:
+	return world_screen != null and world_screen.visible
 
 # --- Хаб-лобби: сборка оверлея -----------------------------------------------
 

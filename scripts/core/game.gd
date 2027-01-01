@@ -12,10 +12,16 @@ const MissionFormatter = preload("res://scripts/presentation/mission_formatter.g
 const RpgProfileFormatter = preload("res://scripts/presentation/rpg_profile_formatter.gd")
 const InputAdapter = preload("res://scripts/input/input_adapter.gd")
 const SaveManager = preload("res://scripts/core/save_manager.gd")
+const ScreenStack = preload("res://scripts/application/screen_stack.gd")
+const WorldHost = preload("res://scripts/application/world_host.gd")
 
 var battle: Battle
 var session := GameSession.new()
 var input_adapter := InputAdapter.new()
+# Этап 2A: стек экранов и хост мирового слоя реально подключены к рантайму
+# (main.tscn -> "main" / "world"; WorldHost монтирует сцену мира в SubViewport 640x360).
+var screen_stack := ScreenStack.new()
+var world_host := WorldHost.new()
 var civilian_formatter := CivilianFormatter.new()
 var event_log_formatter := EventLogFormatter.new()
 var hero_collection_formatter := HeroCollectionFormatter.new()
@@ -143,6 +149,12 @@ var hub_lobby: Control:
 var hub_actions_row: HBoxContainer:
 	get:
 		return view.hub_actions_row if view != null else null
+var world_toggle_button: Button:
+	get:
+		return view.world_toggle_button if view != null else null
+var world_screen:
+	get:
+		return view.world_screen if view != null else null
 
 func _ready() -> void:
 	input_adapter.command_requested.connect(_on_command_requested)
@@ -151,6 +163,7 @@ func _ready() -> void:
 	# при недоступном файле используется согласованный fallback).
 	battle_rules = session.get_battle_rules()
 	_build_ui()
+	screen_stack.push("main", {}, view.main_screen_node())
 	_refresh_ui()
 	if not session.load_notice.is_empty():
 		_append_log(session.load_notice)
@@ -163,6 +176,11 @@ func _notification(what: int) -> void:
 	_on_save()
 
 func _unhandled_input(event: InputEvent) -> void:
+	# Пока открыт мир, ввод идёт в world-контроллер (меню-клавиши не срабатывают).
+	if view != null and view.is_world_visible():
+		if view.world_screen.handle_input_event(event) and is_inside_tree():
+			get_viewport().set_input_as_handled()
+		return
 	if input_adapter.handle_key_event(event) and is_inside_tree():
 		get_viewport().set_input_as_handled()
 
@@ -173,6 +191,8 @@ func _build_ui() -> void:
 	view.gacha_category_changed.connect(_on_gacha_category_changed)
 	view.hub_citizen_action_requested.connect(_on_hub_citizen_action)
 	view.build(self, input_adapter)
+	if view.world_screen != null:
+		view.world_close_requested.connect(_close_world)
 	view.set_gacha_category(gacha_category)
 	# Подписи кнопок призыва/наград зависят от загруженного контента.
 	view.summon_button.text = _summon_button_caption(false)
@@ -231,6 +251,12 @@ func _on_command_requested(command: String, _payload: Dictionary = {}) -> void:
 			_on_hub_citizen_assign_quick()
 		InputAdapter.CMD_HUB_CITIZEN_UNASSIGN:
 			_on_hub_citizen_unassign_quick()
+		InputAdapter.CMD_ENTER_WORLD:
+			_open_world()
+		InputAdapter.CMD_WORLD_ACTION:
+			_on_world_action()
+		InputAdapter.CMD_WORLD_BACK:
+			_close_world()
 		InputAdapter.CMD_SAVE:
 			_release_arena_result_hold()
 			_on_save()
@@ -325,6 +351,8 @@ func _refresh_controls() -> void:
 	demote_button.tooltip_text = lock_hint if guild_locked else ""
 	if hub_toggle_button != null:
 		hub_toggle_button.disabled = battle_running
+	if view != null and view.world_toggle_button != null:
+		view.world_toggle_button.disabled = battle_running
 
 # Подпись кнопки, закрытой до открытия гильдии: «<действие> (после этажа N)».
 func _locked_caption(base_caption: String, guild_locked: bool) -> String:
@@ -1362,3 +1390,72 @@ func _on_save() -> void:
 	else:
 		_append_log("[color=#ff9d9d]Не удалось сохранить прогресс: %s[/color]" % session.save_repository.last_save_error)
 	_refresh_ui()
+
+# --- Мир и исследование: вход/выход из мира (этап 2A) -----------------------------
+
+## Открывает лагерь «Приют Подножия»: модель из FloorContentLoader (ContentRegistry),
+## ведущий герой — авторский Магнус (idle/walk), мир монтируется через WorldHost,
+## экран — через ScreenStack (main -> world).
+func _open_world() -> void:
+	if view == null or battle_running or view.is_world_visible():
+		return
+	_release_arena_result_hold()
+	if view.is_hub_visible():
+		_close_hub()
+	if view.is_showcase_visible():
+		view.set_showcase_visible(false)
+	var model_result: Dictionary = session.load_world_model("camp_foothold")
+	if not bool(model_result.get("ok", false)):
+		var first_error := ""
+		var raw_errors: Variant = model_result.get("errors", [])
+		if typeof(raw_errors) == TYPE_ARRAY and not (raw_errors as Array).is_empty():
+			var raw_first: Variant = (raw_errors as Array)[0]
+			if typeof(raw_first) == TYPE_DICTIONARY:
+				first_error = String((raw_first as Dictionary).get("message", ""))
+		if first_error.is_empty():
+			_append_log("[color=#ff9d9d]Не удалось открыть лагерь.[/color]")
+		else:
+			_append_log("[color=#ff9d9d]Не удалось открыть лагерь: %s[/color]" % first_error)
+		_refresh_ui()
+		return
+	var hero_id := ""
+	if not session.heroes.is_empty():
+		hero_id = String((session.heroes[0] as Dictionary).get("id", "")).strip_edges()
+	var hero_view: Dictionary = {}
+	var hero_name := "Герой"
+	if not hero_id.is_empty():
+		hero_view = session.get_authored_hero_view(hero_id)
+		hero_name = String(hero_view.get("name", "Герой"))
+	var opened: bool = bool(view.world_screen.open_world({
+		"model": model_result.get("model", {}),
+		"input_adapter": input_adapter,
+		"assets": view.assets,
+		"world_host": world_host,
+		"event_bus": session.event_bus,
+		"hero_view": hero_view,
+		"hero_id": hero_id,
+		"hero_name": hero_name,
+	}))
+	if not opened:
+		_append_log("[color=#ff9d9d]Не удалось открыть экран мира: %s[/color]" % String(view.world_screen.last_error))
+		_refresh_ui()
+		return
+	if screen_stack.current_id() == "":
+		screen_stack.push("main", {}, view.main_screen_node())
+	screen_stack.push("world", {"world_id": "camp_foothold"}, view.world_screen)
+
+## Закрывает мир и возвращает основной экран меню (ScreenStack: pop -> main).
+func _close_world() -> void:
+	if view == null or not view.is_world_visible():
+		return
+	view.world_screen.close_world()
+	while not screen_stack.is_empty() and screen_stack.current_id() != "main":
+		screen_stack.pop()
+	if screen_stack.is_empty():
+		screen_stack.push("main", {}, view.main_screen_node())
+	_refresh_ui()
+
+func _on_world_action() -> void:
+	if view == null or not view.is_world_visible():
+		return
+	view.world_screen.request_action()

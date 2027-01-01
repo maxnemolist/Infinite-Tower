@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "id": "object_signpost",
+  "type": "interactable",
+  "name": "Указатель",
+  "description": "Деревянный указатель на развилке тропы.",
+  "sprite_key": "signpost",
+  "persistence_id": "floors/camp_foothold/objects/object_signpost",
+  "interaction": {
+    "prompt": "Прочитать указатель",
+    "action": "read",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["read_signpost"] },
+    "lines": [
+      "Указатель: «Врата Башни — на север. Приют Подножия — здесь»."
+    ],
+    "repeat_lines": [
+      "«Врата Башни — на север»."
+    ],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "ready" }
+}
