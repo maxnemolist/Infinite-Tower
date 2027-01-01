@@ -3,6 +3,11 @@
 .import/
 .export/
 
+# Local export outputs (APK/AAB and build artifacts must not be committed)
+build/
+*.apk
+*.aab
+
 # Local Godot binaries (never commit the editor or exported builds)
 /Godot*.exe
 /Godot*.pck

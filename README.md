@@ -7,6 +7,11 @@
 2. Открыть `project.godot` через Project Manager.
 3. Нажать F5.
 
+## Сборка Android APK
+- Пресет `Android` — в `export_presets.cfg` (пакет `com.maxnemolist.infinitetower`, версия `0.1.0`, `arm64-v8a`, иконки `assets/export/*`, ETC2/ASTC включён).
+- Нужны: Godot 4.8 + export templates `4.8.stable` (Android-шаблоны), Android SDK (`platform-tools`, `platforms/android-36`, `build-tools/36.1.0`), JDK 17+ (подходит JBR из Android Studio), debug-keystore.
+- Команда: `& .\Godot_v4.8-stable_win64.exe --headless --path . --export-debug "Android" <путь>\InfiniteTower-debug.apk` (подробности, настройки путей и проверка APK — `docs/ANDROID_BUILD.md`).
+
 ## Платформы
 - Windows: мышь и клавиатура.
 - Android: сенсорное управление, landscape.
