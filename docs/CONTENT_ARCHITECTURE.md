@@ -1,0 +1,521 @@
+# CONTENT_ARCHITECTURE — Content System INFINITE TOWER (целевая архитектура)
+
+**Статус:** проектная архитектура этапа 0 (директива владельца FINAL V2 DEVELOPMENT DIRECTIVE §7, §12; `docs/CONCEPT_V2.md`). **Код на этапе 0 не менялся**: документ описывает целевую Content System, план её внедрения по этапам 0–10 и связь с существующими механизмами. Ничего из описанного здесь не считается реализованным, пока не подтверждено кодом, тестами и фактическим прогоном.
+**Связанные документы:** `docs/CONCEPT_V2.md` (концепция), `docs/ARCHITECTURE.md` (слои и интерфейсы), `docs/ROADMAP_V2.md` (этапы 0–10), `docs/TECHNICAL_DEBT.md` (TD-54+, TD-68), `docs/CONCEPT_ALIGNMENT_AUDIT.md` (факт), `docs/PLACEHOLDER_ASSETS.md` (текущие ассеты), `docs/RPG_CONTENT_SLICE.md` / `docs/DND_RPG_INTEGRATION.md` (RPG-каталоги), `docs/PLACEHOLDER_ASSETS.md` / `docs/HUB_LOBBY.md` / `docs/BATTLE_ARENA.md` (визуал).
+**Обозначения:** `цель` — проектируемое поведение; `факт` — существующий код/данные этого репозитория (проверено на этапе 0).
+
+---
+
+## 0. Задача Content System
+
+1. Герои, существа, этажи, карты, комнаты, предметы, экипировка, способности, классы, народы, окружения, фракции и аудио — **самостоятельные контентные единицы**, добавляемые данными, а не переписыванием кода.
+2. Игровые системы **не зависят от жёстких путей файлов** и не содержат контент в коде.
+3. Данные отделены от логики: домен/приложение получают из `ContentRegistry` валидированные данные; Presentation получает ресурсы (спрайты, звук, шрифты) через контентную систему.
+4. Ссылки между сущностями проверяются; обязательные ресурсы ищет валидатор; ошибки понятны разработчику; форматы версионируются; сохранения совместимы.
+5. Общие ресурсы переиспользуются (классовые визуалы, видовые способности, общее аудио); варианты существ и костюмы героев — данными.
+6. Всё работает offline, без обязательных облака/LLM, на Windows и слабых Android-устройствах.
+
+**Исходное правило этапа 0:** перед внедрением изучены существующие механизмы (см. §10). Ничего не дублируется: там, где существующий загрузчик/каталог подходит, Content System его **обёртывает и расширяет**, а не создаёт второй параллельный мир.
+
+---
+
+## 1. Целевая логическая структура `content/`
+
+```text
+content/
+├── manifest.json             # манифест контента: версия, паки, индексы, лицензии/атрибуция
+├── heroes/
+│   └── h001/                 # папка одного героя (авторский контентный герой)
+│       ├── hero.json         # Character Data + Character Behaviour + ссылки на визуал/аудио/диалоги
+│       ├── identity/         # portrait.png, card.png, full_art.png, icon.png
+│       ├── sprites/          # idle/, walk/, attack/, skill/, hurt/, death/
+│       ├── animations/       # animations.json (кадры, fps, события, зацикливание)
+│       ├── audio/            # voice/, effects/
+│       ├── dialogue/         # introduction.json, personal_story.json
+│       └── costumes/         # (опционально) дополнительные образы: costumes/<costume_id>/...
+├── creatures/
+│   └── goblin/
+│       ├── creature.json     # id, name, type, origin, stats, level, traits, abilities, тактика, поведение, варианты
+│       ├── sprites/          # idle/, walk/, attack/, skill/, hurt/, death/
+│       ├── animations/
+│       ├── abilities/        # creature-специфичные способности (данными; общие — ссылками)
+│       └── audio/
+├── floors/
+│   └── floor_001/
+│       ├── floor.json        # id, название, описание, сложность, связи, конфигурация, ссылки
+│       ├── map/              # карта(ы), тайлсеты, пространственные данные, точки переходов
+│       ├── rooms/            # отдельные помещения (room_001.json, ...), связи, входы/выходы
+│       ├── objects/          # двери, ловушки, сундуки, механизмы, рычаги, разрушаемые/интерактивные
+│       ├── encounters/       # состав противников, сценарии встреч, условия запуска, параметры боя
+│       ├── npcs/             # размещение, расписания, поведение, взаимодействия
+│       └── rewards/          # награды, предметы, опыт, добыча, условия получения
+├── items/
+├── equipment/
+├── abilities/
+├── classes/
+├── races/
+├── environments/
+├── factions/
+└── audio/
+    ├── music/
+    ├── sfx/
+    ├── ambient/
+    ├── ui/
+    └── audio.json            # реестр аудиоключей (bus, gain, loop, файл, вариант)
+```
+
+**Факт (этап 0):** каталога `content/` в репозитории **нет**; существуют `data/*.json` (10 файлов) и `data/rpg/*` (13 каталогов + `manifest.json`), `assets/generated/` (122 PNG + `manifest.json`), `assets/ui/` (тема). Целевая структура выше — логическая; в Godot она размещается в `res://content/...` (см. §2.2).
+
+### 1.1 Правила размещения файлов
+
+- Имена каталогов и файлов — `snake_case`, латиница/цифры/`_`; `id` сущности = имя её каталога (герой/существо/этаж) или `id` внутри файла (общие каталоги).
+- Один файл — одна сущность (или один индекс/реестр вида). Крупные списки (индексы, таблицы наград, расписания) допускаются как отдельные файлы внутри папки сущности.
+- Ассеты — только внутри папки своей сущности или общих каталогов (`content/audio`, `content/environments`, классовые визуалы в `content/classes/<class_id>/visual/`). «Общие» ассеты не копируются в папку каждой сущности — на них ссылаются.
+- Дополнительные материалы (артбук, дополнительные истории) — в папке сущности; индексация — через `manifest.json`/индекс вида.
+- Язык текстов в данных — русский (текущая политика проекта; вынос строк в ключи — TD-66/этап 10). Тексты **контента** (имена, описания, реплики, диалоги) лежат в JSON, а не в коде.
+
+### 1.2 Размещение в Godot и экспорт
+
+- `content/manifest.json`, индексы и все `*.json` — обычные файлы; в `export_presets.cfg` уже есть `include_filter="*.json"` (факт), т.е. JSON контента попадут в сборку. При появлении других форматов (например, BMFont `*.fnt`) — добавить в `include_filter`.
+- PNG-ассеты контента используют стандартный импорт Godot (`.import`, `--import` при первом добавлении). Для пиксель-арта: `compress/mode=0`, mipmaps off, nearest filtering (настройка рендера — `ARCHITECTURE.md`/этап 2); `process/fix_alpha_border` для пиксель-арта не применять (меняет прозрачные пиксели; сейчас `fix_alpha_border=true` у `assets/generated`).
+- Служебные файлы (`*.md`, включая `content/**/README*` и `CREDITS.md`) уже покрываются `exclude_filter="...*.md"` (`export_presets.cfg`, факт) и в экспорт не попадают; при появлении форматов, не покрытых `include_filter="*.json"` (например, BMFont `*.fnt`), — добавить их в `include_filter`; `tools/`, `tests/`, `docs/` уже исключены.
+- Пути внутри контента — **относительные ссылки-ключи** (`<kind>/<id>`, имена файлов внутри папки сущности), а не `res://...`. Абсолютные пути разрешает только `ContentRegistry`/резолвер Presentation-слоя.
+
+---
+
+## 2. Единые схемы, идентификаторы и версии
+
+### 2.1 Общие соглашения форматов
+
+| Соглашение | Значение |
+|---|---|
+| Кодировка | JSON UTF-8 без BOM; отступ 2 пробела; `snake_case` для ключей; числа — обычные JSON-числа (int/float) |
+| Версия схемы файла | обязательное целое `"schema_version": N` в корне каждого файла сущности/индекса/манифеста; поддерживаемые версии объявляет загрузчик (`SUPPORTED_SCHEMA_VERSIONS`) |
+| Версия контента | `content_version` (semver, строка) в `content/manifest.json` — версия всего набора контента; в RPG-каталогах уже используется (`data/rpg/manifest.json` → `"2.1.0"`, факт) |
+| Обратная совместимость схем | добавление необязательного поля — та же `schema_version` (валидатор предупреждает о неизвестных ключах только там, где это политика набора); изменение смысла/удаление/обязательное поле — `schema_version + 1`; будущая версия → понятная ошибка (`schema_version_unsupported`), без падения игры |
+| Идемпотентность | чтение валидатором не мутирует исходные данные; `ContentRegistry` отдаёт копии/только-чтение; запись в контент во время игры запрещена |
+| Детерминизм | порядок обхода сущностей — по `id` (отсортированно), а не по порядку файлов в файловой системе; никакого скрытого RNG/времени при загрузке |
+| Никаких абсолютных путей | внутри контента только относительные ссылки; базовый каталог (`res://content`) инжектируется в `ContentRegistry` (для тестов — временный каталог/фикстуры) |
+| Лицензии/атрибуция | для каждого внешнего ассета — `source/author/license` в `manifest.json` (или `content/CREDITS.md` + запись в индексе); без лицензии — ассет не добавляется |
+| Оригинальность | имена, тексты, образы, звук — собственные; защищённые материалы сторонних сеттингов не переносятся (TD-67); импортированные D&D-имена из `data/rpg/*` в контент/нарратив не выводятся |
+
+### 2.2 Идентификаторы и ссылки
+
+- **Канонический ключ сущности** — `<kind>/<id>`, где `kind` — каталог верхнего уровня `content/` (`heroes`, `creatures`, `floors`, `items`, `equipment`, `abilities`, `classes`, `races`, `environments`, `factions`, `audio`), `id` — идентификатор сущности (или ключ аудио).
+  Примеры: `heroes/h001`, `heroes/g101`, `creatures/goblin`, `floors/floor_001`, `items/item_restoration_draught`, `classes/class_warrior`, `races/race_human`.
+- **Правила `id`:**
+  - `id` сущности — строка (`slug`), `[a-z0-9_]+`, длина ≤ 64; без пробелов и кириллицы; уникален внутри своего `kind` (ошибка `duplicate_id`);
+  - **глобальная уникальность:** `id` не должен совпадать между разными `kind` (ошибка `duplicate_id_global`); это правило уже выполняется в существующих данных: в `data/*.json` и `data/rpg/*` **4 850** идентификаторов, коллизий между каталогами нет (проверено на этапе 0);
+  - новые `id` используют префикс вида (`creature_...`, `floor_...`, `env_...`, `faction_...`), но правило уникальности не зависит от префикса;
+  - существующие `id` сохраняются без переименования (совместимость сохранений): `h001`–`h005`, `g101`–`g119`, `hero_<8hex>` (генерируемые), `item_restoration_draught`, `class_*`, `race_*`, `spell_*`, `ability_*`, `monster_*` и т.д.
+- **Ссылки между сущностями:** строка `"<kind>/<id>"` в поле с суффиксом `_ref` (одна ссылка) или `_refs` (массив). Необязательные уточнения — объект:
+  ```json
+  "class_ref": "classes/class_warrior",
+  "abilities": [
+    { "ref": "abilities/ability_second_wind", "min_level": 1 },
+    { "ref": "abilities/ability_action_surge", "min_level": 1, "source": "class" }
+  ],
+  "loot_table": { "rolls": 2, "entries": [ { "ref": "items/item_restoration_draught", "weight": 30, "min": 1, "max": 2 } ] }
+  ```
+- **Виртуальные пространства имён (`kind`), унаследованные из RPG-каталогов:** `spells`, `skills`, `subclasses`, `backgrounds`, `conditions`, `feats`, `monsters`, `progression` — на этапе миграции они остаются в `data/rpg/*` и доступны через те же правила ссылок (`spells/spell_ember_bolt`, `monsters/monster_cave_beast`, `subclasses/subclass_vanguard`, ...). `ContentRegistry` обслуживает их адаптером (`RpgCatalogLoader`), не копируя данные; при переносе в `content/` ссылки не меняются (сохраняется `kind/id`).
+- **Ссылка «по экземпляру» vs «по контенту»:** сущности контента адресуются ключом `kind/id`; **экземпляры** в сохранении (сгенерированный герой `hero_<8hex>`, сохранённый объект комнаты `floor_001/room_001/object_003`) адресуются своим runtime-id и хранят ссылку на контент отдельным полем.
+- **Отсутствующие ссылки:** валидатор контента — ошибка (`unknown_ref`). В рантайме при загрузке сохранения отсутствующий контент — по политике §7.4 (не удалять данные пользователя).
+
+### 2.3 Формат ошибок (валидатор и загрузчики)
+
+```json
+{
+  "code": "unknown_ref",
+  "kind": "floors", "id": "floor_001",
+  "file": "content/floors/floor_001/encounters/encounter_001.json",
+  "field": "waves[0].entries[1].creature_ref",
+  "message": "Ссылка 'creatures/goblin' не найдена (kind=creatures)",
+  "hint": "Добавьте content/creatures/goblin/creature.json или исправьте ссылку"
+}
+```
+
+| Код | Когда | Поведение загрузчика/игры |
+|---|---|---|
+| `file_not_found` | файл/папка отсутствует | ошибка, пустой результат, `last_error`; игра работает с fallback |
+| `invalid_json` | синтаксическая ошибка JSON | ошибка с номером строки/символа |
+| `schema_version_unsupported` | `schema_version` > поддерживаемой / не число | ошибка, сущность не загружается, остальные грузятся |
+| `missing_field` / `unknown_field` | отсутствует обязательное / лишнее поле (там, где политика строгая — как в существующих загрузчиках) | ошибка с путём поля |
+| `bad_id` / `duplicate_id` / `duplicate_id_global` | неверный формат / дубликат | ошибка; второй дубликат отклоняется |
+| `unknown_ref` | ссылка не разрешилась | ошибка (контент) / мягкая обработка (сейв) |
+| `out_of_range` / `bad_type` | число/строка/enum вне правил | ошибка |
+| `missing_asset` | обязательный файл ассета (портрет/спрайт/звук/диалог) не существует/не импортируется | ошибка валидатора; в рантайме — fallback-плейсхолдер |
+| `manifest_mismatch` | `sha256`/`entry_count`/`asset_count` не совпали с манифестом | ошибка `--check` (как в `RpgCatalogLoader` и `build_placeholder_assets -- --check`) |
+| `limit_exceeded` | превышен лимит размера/количества (лимиты сохраняются, как в существующих загрузчиках: `MAX_ENTRIES=4096`, `MAX_TEXT_LENGTH=240`, `MAX_LOCATIONS=12` и т.д.) | ошибка |
+
+Требования к сообщениям: путь к файлу, сущность, поле, что ожидалось, что получено, подсказка; **без** молчаливого игнорирования. Формат `last_error` у существующих загрузчиков — строка; новые загрузчики дополнительно отдают структурированный список (`errors()`) при сохранении строкового `last_error` для совместимости.
+
+---
+
+## 3. Герой (`content/heroes/<hero_id>/`)
+
+### 3.1 Разделение сущностей
+
+| Блок | Что содержит | Где хранится | Меняется костюмом? |
+|---|---|---|---|
+| **Character Data** | `id`, имя, редкость, класс/народ/подкласс/предыстория (ссылки), RPG-профиль (характеристики, навыки, заклинания, способности, экипировка), базовая экипировка/инвентарь | `hero.json` → `data` | нет |
+| **Character Behaviour** | личность (черты, ценности, био, сильные/слабые стороны, предпочтения), стартовые цели, шаблоны реплик/реакций, диалоги (вступление, личная история) | `hero.json` → `behaviour`, `dialogue/*` | нет (личность/память/отношения/цели — часть Character Life и не зависят от внешнего вида) |
+| **Character Visual** | портрет, карточка, полный арт, иконка, спрайты и анимации (`idle/walk/attack/skill/hurt/death`), голос/эффекты, привязка к общему классовому визуалу или индивидуальный | `identity/`, `sprites/`, `animations/`, `audio/`, `hero.json` → `visual` | да (костюм/образ) |
+
+Связь блоков — через **`hero_id`** (`id` в `hero.json` = имя папки; ключ `heroes/<hero_id>`). `CharacterVisual` представлен в Presentation-слое объектом `CharacterVisual` (резолвер ресурсов по `hero_id` + `costume_id` + `class_ref`), а не в домене. Домен (RPG Identity, Character Life, AI) о визуале не знает и в сохранении хранит только `hero_id` + выбранный `costume_id` (секция визуала, не влияет на личность/память/отношения).
+
+**Костюмы и альтернативные образы.** Базовый образ лежит в корне папки героя (`identity/`, `sprites/`, `animations/`, `audio/`). Дополнительные — в `costumes/<costume_id>/` с такой же структурой (переопределяют только указанные файлы/анимации; остальное наследуется от базового). `hero.json`:
+```json
+"visual": {
+  "default_costume": "default",
+  "costumes": [
+    { "id": "default", "title": "Походный", "path": "." },
+    { "id": "festival", "title": "Праздничный", "path": "costumes/festival", "unlock": { "flag_ref": null, "story_beat": null } }
+  ],
+  "class_visual": "classes/class_warrior",
+  "sprites": { "frame_size": [32, 48], "pivot": [16, 44], "anim_file": "animations/animations.json" }
+}
+```
+Инвариант: смена `costume_id` меняет только разрешение ресурсов Presentation; `life` (память, отношения, цели, состояние) и RPG-профиль не затрагиваются. Смена костюма сохраняется отдельным полем (в секции визуала/презентации сейва).
+
+### 3.2 `hero.json` — схема `hero/1`
+
+```json
+{
+  "schema_version": 1,
+  "id": "h001",
+  "name": "Имя героя",
+  "rarity": "R",
+  "data": {
+    "rpg": {
+      "race_ref": "races/race_human",
+      "class_ref": "classes/class_warrior",
+      "subclass_ref": null,
+      "background_ref": "backgrounds/background_veteran_guard",
+      "ability_scores": { "STR": 15, "DEX": 12, "CON": 14, "INT": 10, "WIS": 11, "CHA": 8 },
+      "skills": ["skill_athletics", "skill_perception"],
+      "proficiencies": ["simple_weapons", "all_armor", "shields"],
+      "known_spells": [],
+      "abilities": ["ability_second_wind", "ability_action_surge"],
+      "equipment": { "weapon": "item_guard_blade", "armor": "item_chain_mail", "trinket": null },
+      "inventory": [ { "item_id": "item_restoration_draught", "quantity": 2 } ]
+    },
+    "base": { "hp": 14, "attack": 10, "defense": 4, "level": 1 }
+  },
+  "behaviour": {
+    "life": { "personality": { "traits": { "courage": 72, "caution": 55, "empathy": 60 }, "values": { "loyalty": 70 }, "bio": "…", "strengths": ["…"], "weaknesses": ["…"], "preferences": ["…"] }, "state": { "mood": 60, "stress": 20, "fatigue": 10, "confidence": 55, "satisfaction": 60, "trust_in_commander": 50, "motivation": 60 }, "goals": [ { "id": "goal_…", "title": "…", "description": "…", "progress": 0, "status": "active", "trigger": "battle_victory", "progress_per_trigger": 1 } ] },
+    "life_schema_ref": "legacy:CharacterLifeModel"
+  },
+  "visual": { "default_costume": "default", "costumes": [ … ], "class_visual": "classes/class_warrior" },
+  "audio": { "voice": "audio/voice/", "effects": "audio/effects/" },
+  "dialogue": { "introduction_ref": "dialogue/introduction.json", "personal_story_ref": "dialogue/personal_story.json" },
+  "abilities_refs": [ … ],
+  "tags": ["starter", "original_world"],
+  "content_notes": "…"
+}
+```
+
+Правила:
+- `data.rpg` — это **Character Data** (источник RPG Identity); значения `race_ref`/`class_ref`/`background_ref` — ссылки на общие каталоги (`races`, `classes`, `backgrounds`), а `skills`/`proficiencies`/`known_spells`/`abilities`/`item_id` — на `skills`, `spells`, `abilities`, `items` (в т.ч. legacy-виды `data/rpg/*`, §2.2).
+- `behaviour.life` — **Character Behaviour** (стартовые значения, валидируемые `CharacterLifeModel.validate`); дальше жизнь героя меняется в Character Life и сохраняется в сейве — контент не перетирает состояние.
+- Визуальные ключи (`portrait`/`icon`/...) по умолчанию берутся по фиксированным именам файлов внутри `identity/` (`portrait.png`, `card.png`, `full_art.png`, `icon.png`); допускается явное переопределение путём внутри папки сущности, абсолютные пути запрещены.
+- `dialogue/introduction.json` и `dialogue/personal_story.json` — данные Narrative (схема `dialogue/1`, см. `ARCHITECTURE.md`, этап 8); на этапе 0/2 допускаются как заготовки (пустые узлы не обязательны: отсутствие файла — не ошибка, если `dialogue` не ссылается на него).
+- `audio/voice/`, `audio/effects/` — ссылки на аудиоключи `audio/<key>`; файлы могут лежать как в папке героя, так и в общем `content/audio` (тогда — только ссылка).
+
+### 3.3 Переиспользование общих классовых ресурсов
+
+- Если у героя нет собственного файла анимации/спрайта — он наследует `content/classes/<class_id>/visual/` (`class_visual`), а при его отсутствии — процедурный fallback (`ProceduralArt`), как сейчас: любой неизвестный `hero_id` (включая сгенерированных `hero_<8hex>`) получает портрет/спрайт (факт: тесты `test_hero_generator`/`test_homebrew_classes` требуют fallback для произвольного id — сохранить!).
+- Порядок разрешения визуала: `heroes/<hero_id>/costumes/<costume_id>` → `heroes/<hero_id>` (базовый костюм) → `classes/<class_id>/visual` → `ProceduralArt` fallback. Каждый шаг — только для отсутствующих ресурсов; явное переопределение героем сильнее классового.
+- В `hero.json` не дублируются общие тексты/способности/спрайты классов — только ссылки.
+
+### 3.4 Сгенерированные герои и совместимость
+
+- Авторские герои (24: `h001`–`h005` стартовые + `g101`–`g119` шаблоны призыва, факт) переезжают в `content/heroes/<id>/hero.json` на этапе 2; `id`, имя, класс/редкость и прочие поля — **без изменения** (совместимость сохранений и существующих тестов).
+- Генерируемые `HeroGenerator` (`hero_<8hex>`, факт) — **runtime-экземпляры**, а не контентные папки; папка героя на каждый seed не создаётся. Их визуал — `class_visual`/`ProceduralArt`; при желании — «шаблон героя» может быть описан контентным героем (например, будущий сюжетный герой), но генератор этого не требует.
+- `HeroGenerator` остаётся **производителем данных** (`data/hero_generator.json` — шаблоны/пулы генератора, не каталог героев); при переносе героев в `content/` генератор не меняет контракт `generate(seed, catalogs, config, options)`.
+
+---
+
+## 4. Существо (`content/creatures/<creature_id>/`)
+
+### 4.1 `creature.json` — схема `creature/1`
+
+Обязательные блоки по директиве §7.3: идентификатор, название, тип, происхождение, характеристики, уровень, особенности, способности, тактические предпочтения, параметры поведения, визуальные ресурсы, звуки.
+
+```json
+{
+  "schema_version": 1,
+  "id": "goblin",
+  "name": "Гоблин-разведчик",
+  "type": "humanoid",
+  "origin": "tower_foothills",
+  "level": 1,
+  "stats": { "hp": 18, "attack": 8, "defense": 12, "speed": 3, "ability_scores": { "STR": 8, "DEX": 14, "CON": 10, "INT": 10, "WIS": 8, "CHA": 8 } },
+  "traits": [ { "id": "trait_cowardly", "title": "Трусливый", "description": "…", "effects": { "retreat_hp_percent": 35 } } ],
+  "abilities": [ { "ref": "creatures/goblin/abilities/sling_shot", "weight": 60 }, { "ref": "abilities/ability_scurry", "weight": 40 } ],
+  "tactics": {
+    "role": "skirmisher",
+    "preferred_range": 2,
+    "target_priority": [ { "kind": "lowest_hp", "weight": 40 }, { "kind": "healer", "weight": 30 }, { "kind": "nearest", "weight": 30 } ],
+    "protect_allies": 0.2,
+    "focus_fire": 0.5
+  },
+  "behavior": {
+    "aggression": 55,
+    "caution": 40,
+    "retreat_below_hp_percent": 30,
+    "regroup_on_ally_death": 0.4,
+    "threat_weight": 1.0,
+    "initiative": 12,
+    "commander_focus_override": 0.0
+  },
+  "visual": {
+    "sprite_frame": [32, 32], "pivot": [16, 28],
+    "sprite_key": "creatures/goblin",
+    "anim_scale": 1.0,
+    "portrait": "portraits/goblin.png"
+  },
+  "sounds": { "voice": "creatures/goblin/voice", "effects": "creatures/goblin/effects" },
+  "rpg_ref": null,
+  "variants": [
+    { "id": "scout", "title": "Разведчик", "level_min": 1, "level_max": 3, "stat_multipliers": { "hp": 0.9, "attack": 0.9 }, "traits": [], "abilities": [] },
+    { "id": "elite_raider", "title": "Элитный налётчик", "elite": true, "level_min": 3, "level_max": 6, "stat_multipliers": { "hp": 1.6, "attack": 1.3 }, "modifiers": ["trait_tough"], "loot_ref": "floors/floor_001/rewards/loot_goblin_raider.json", "visual": { "tint": [1.0, 0.85, 0.7], "scale": 1.1 } },
+    { "id": "boss_warchief", "title": "Вождь", "boss": true, "level": 5, "stat_multipliers": { "hp": 3.0, "attack": 1.5 }, "abilities": [ { "ref": "creatures/goblin/abilities/war_cry", "weight": 100 } ], "boss_phase_rules": [ { "hp_below_percent": 50, "adds": [ { "creature_ref": "creatures/goblin", "variant": "scout", "count": 2 } ] } ] }
+  ]
+}
+```
+
+Правила:
+- **Один общий движок ИИ существ** (Combat Simulation + Autonomous Character AI, этап 6): поведение задаётся `tactics`/`behavior`/`traits`/`abilities` и `variants`, а не отдельными классами/скриптами на существо. Различия гоблина, скелета, дракона — данные.
+- Варианты (уровень, экипировка, модификаторы, способности, особенности, элита, босс) — **данные** в `variants`; копии базового существа на каждое появление не создаются. Встреча ссылается на `creatures/<id>` + `variant` + `level`/`count` (см. §6.5).
+- `rpg_ref` — необязательная ссылка на запись RPG-каталога (`monsters/monster_...` в `data/rpg/monsters.json`, 2 675 записей, факт) для механики (спасброски/сопротивления/атаки). Связь — ссылкой; данные монстра не копируются в контент без необходимости; при противоречии приоритет у `creature.json` (контент), а RPG-каталог — справочная механика.
+- `abilities/` внутри папки существа — его собственные способности (схема `ability/1`, та же, что в общем `content/abilities/`); общие способности — ссылками `abilities/<id>`.
+- `sprites/` содержит те же анимации, что и герой (`idle/walk/attack/skill/hurt/death`); при отсутствии — `ProceduralArt` fallback (как сейчас для 3 врагов: `enemy_*`, факт).
+- **Идентификация в бою:** события боя, `EncounterResult` и арена используют `creature_id` + `variant` (а не только отображаемое `name`); два существа с одинаковым `name` не должны смешиваться (fallback-сопоставление по имени — только для legacy 3 врагов до этапа 4–5).
+
+---
+
+## 5. Этаж Башни (`content/floors/<floor_id>/`)
+
+### 5.1 `floor.json` — схема `floor/1`
+
+```json
+{
+  "schema_version": 1,
+  "id": "floor_001",
+  "name": "Порог",
+  "description": "Первый этаж Башни: входной зал, галерея с рычагом и тайник.",
+  "difficulty": { "tier": 1, "party_size_min": 1, "party_size_max": 5, "level_hint": [1, 2] },
+  "links": {
+    "parent_ref": "floors/floor_000",
+    "next_ref": null,
+    "exits": [ { "id": "exit_gate", "room_ref": "floors/floor_001/rooms/room_001", "to_floor_ref": null, "to_exit_id": "to_camp" } ]
+  },
+  "config": {
+    "environment_ref": "environments/env_tower_foothold",
+    "theme": "tower_draft",
+    "tile_size": 16,
+    "music_ref": "audio/music/tower_floor_01",
+    "battle_rules_ref": null,
+    "ambient_ref": "audio/ambient/tower_draft"
+  },
+  "rooms": [ "floors/floor_001/rooms/room_001", "floors/floor_001/rooms/room_002", "floors/floor_001/rooms/room_003" ],
+  "entry_point": { "room_ref": "floors/floor_001/rooms/room_001", "spawn_id": "spawn_entry" },
+  "rewards": [ "floors/floor_001/rewards/reward_floor_clear" ],
+  "content_notes": "…"
+}
+```
+
+`floor.json` содержит: идентификатор, название, описание, параметры сложности, связи (выходы/переходы, предыдущий/следующий этаж, внешние локации вроде лагеря), конфигурацию (окружение, тема, размер тайла, музыка/эмбиент, ссылка на правила боя при необходимости), ссылки на комнаты/награды/точку входа.
+
+### 5.2 Семантика разделов
+
+| Раздел | Что содержит | Ключевые поля / правила |
+|---|---|---|
+| `map/` | Основная карта (тайловые слои/компоновка комнат), тайлсеты, пространственные данные (границы, коллизии, зоны), точки переходов | `map/map.json`: `schema_version`, `tile_size: 16`, `layers[]` (ground/decor/walls/foreground), `bounds`, `tilesets[]` (ссылки на PNG + описание тайлов), `transitions[]` (`id`, `room_ref`/`floor_ref`, `rect`/`point`, `kind`: door/stairs/portal, `condition_ref`), `spawns[]`. Тайлсеты — в `content/environments/<env_id>/tilesets/` или в `map/` этажа (этаж может переиспользовать окружение). |
+| `rooms/` | Отдельные помещения: конфигурация, связи, точки входа и выхода | `rooms/room_XXX.json`: `id`, `title`, `kind`: open/room/dungeon/treasure/puzzle/story/arena/secret, `size` (в тайлах), `tiles` или ссылка на часть карты, `entrances[]`/`exits[]` (`id`, `spawn_id`, `to_room_ref`/`to_floor_ref`), `objects[]` (ссылки на экземпляры объектов `objects/<id>.json` с позицией), `triggers[]` (зоны встреч/сцен/секретов), `npcs[]` (ссылки на `npcs/`), `ambient_ref`, `secret_of` (для секретных комнат), `reusable`: да (комнату можно переиспользовать в другом этаже по `room_ref`). |
+| `objects/` | Определения и экземпляры: двери, ловушки, сундуки, механизмы, рычаги, разрушаемые и интерактивные объекты | `objects/object_XXX.json`: `id`, `type` (`door`/`chest`/`lever`/`trap`/`mechanism`/`breakable`/`interactable`/`note`), `name`, `description`, `sprite_key`, `interaction` (`prompt`, `action`: open/unlock/activate/pickup/read/break/toggle, `requires` (`item_ref`/`flag_ref`/`check`), `consumes`, `grants` (флаг, предмет, открытие прохода, награда `rewards_ref`)), `state` (начальное: `locked`/`closed`/`hidden`/`active`, `hidden_until`), `persistence_id` — канонический ключ для сохранения состояния объекта: `floors/<floor_id>/objects/<object_id>` (совпадает с ключами `objects` в Save v3, `ARCHITECTURE.md` §3.7). |
+| `encounters/` | Состав противников, сценарии встреч, условия запуска, параметры боевых событий | `encounters/encounter_XXX.json`: `id`, `title`, `trigger` (`zone_ref`/`on_enter`/`on_interact`/`flag_ref` + `condition`), `once` (bool; идемпотентность), `waves[]` (за `waves` допустимо несколько; `entries[]` — `creature_ref`, `variant`, `level`, `count`), `battle` (`arena_ref`, `music_ref`, `victory_condition`, `escape_allowed`, `max_rounds`, `bonus_initiative_if` (условие «незаметно подобраться»)), `on_victory` (флаги, награды `rewards_ref`, `unlock`), `on_defeat` (последствия без необратимой потери героев — память/состояние/откат), `seed_salt` (детерминизм при одинаковом состоянии). |
+| `npcs/` | Размещение, расписания, поведение, взаимодействия | `npcs/npc_XXX.json`: `id`, `name`, `kind` (`hero`/`ally`/`npc`/`creature_talk`), `spawn` (комната/точка/расписание), `schedule[]` (`phase`/`time`, `room_ref`/`point`, `activity`), `behavior` (`wander`/`idle`/`scripted`, `dialogue_ref`, `repeatable`, `conditions`), `interactions[]` (`prompt`, `action`, `requires`, `grants`), `persistence_id` — канонический ключ `floors/<floor_id>/npcs/<npc_id>` (совпадает с ключами `npcs` в Save v3). Расписания согласуются с `services/GuildLife` (домен) — контент описывает данные, время считает домен. |
+| `rewards/` | Награды: предметы, опыт, золото, добыча, условия получения | `rewards/reward_XXX.json`: `id`, `title`, `kind` (`floor_clear`/`chest`/`encounter`/`puzzle`/`secret`), `entries[]` (`items`/`gold`/`xp`; fixed или `loot_table` с `rolls`/`entries[{item_ref, weight, min, max}]`), `once` (bool), `conditions[]` (`flag_ref`, `skill_check`, `first_visit`), `on_grant` (флаги/память). |
+
+Дополнительно (по директиве §7.4): объединение комнат, переходы между областями, секретные помещения (`secret_of` + условие входа), несколько маршрутов (граф комнат без обязательной линейности), повторное использование комнат (ссылка `room_ref` без копирования файлов), расширяемость этажей (добавление комнат/встреч без изменения кода; новые поля — аддитивно с `schema_version`).
+
+### 5.3 Лагерь и не-Башенные пространства
+
+Лагерь «Приют Подножия» (обязательный контент вертикального среза) описывается той же моделью пространства: `content/floors/camp_foothold/` (или `content/floors/hub_foothold/` в терминах домена `HubService`; размещение — решением этапа 2) с `floor.json`, комнатами/зонами, объектами (Врата, костёр, таверна, Круг Призыва, доска заказов), NPC (смотритель у Врат) и `npcs/` для героев по расписанию. Лагерь — не «этаж Башни» по смыслу, но использует ту же контентную модель пространства (`kind: location`, `type: camp|town|wild|tower_floor|room`). Это устраняет дублирование между миром и гильдией.
+
+---
+
+## 6. Общие каталоги (`content/{items,equipment,abilities,classes,races,environments,factions,audio}`)
+
+Единые схемы (JSON), глобально уникальные `id`, ссылки `<kind>/<id>`. Общие поля любой записи: `schema_version`, `id`, `name`, `description`, `tags[]`, `visual` (опционально: `sprite_key`/`icon`/`art`), `audio` (опционально: `sfx`/`voice`).
+
+| Каталог | Схема | Ключевые поля | Связи и текущее соответствие |
+|---|---|---|---|
+| `items/` | `item/1` | `kind` (consumable/treasure/quest/key), `rarity`, `value_gp`, `stack_max`, `use_effect` (например, `heal_dice: "2d4+2"`), `visual.icon` | Ссылки из инвентарей, наград, сундуков. **Факт:** `data/rpg/items.json` (929) + `item_restoration_draught`; перенос/обёртка — §10. `equipment` ссылается на `items` или содержит собственные записи (политика: экипировка — свой каталог, при необходимости `item_ref`). |
+| `equipment/` | `equipment/1` | `slot` (weapon/armor/shield/trinket), `damage_dice*`, `damage_type`, `defense_bonus`, `properties[]`, `value_gp`, `proficiencies[]`, `visual.icon` | Ссылки из `hero.json` (`equipment.weapon/armor/trinket`), `classes` (ограничения владений). Опирается на `RpgEquipmentService` (факт). |
+| `abilities/` | `ability/1` | `kind` (active/passive/reaction/spell-like), `min_level`, `activation` (action/bonus/reaction), `uses`/`cooldown`, `target` (self/ally/enemy/all_enemies/all_allies), `range`, `effects[]` (allowlist типов: `damage_dice`, `heal`, `self_damage`, `condition_apply`, `action_grant`, `defense_bonus`, `move`, ...), `visual.fx`, `audio.sfx` | Ссылки из `classes`, `creatures`, `hero.json`. **Факт:** `data/rpg/class_abilities.json` (40) + `abilities.json` (6 — «характеристики»-эффекты, отдельного смысла «способности»; не путать), `spells.json` (528). Новый общий `abilities/` объединяет классовые способности (классовые — по-прежнему в `data/rpg/class_abilities.json` до этапа 10), существа ссылаются на `<ability_ref>`. |
+| `classes/` | `class/1` | `id` (совместимый `class_warrior`...), `role` (warrior/guardian/archer/mage/support + хоумбрю), `hit_die`, `primary_abilities[]`, `proficiencies[]`, `spellcasting` (опц.), `visual` (классовый визуал: `visual/sprites/*`, `visual/identity/*`), `starting_equipment_refs[]`, `ability_refs[]` | Ссылки из `heroes` (`data.rpg.class_ref`), `creatures` (редко), генератора (`data/hero_generator.json` `class_ids`). **Факт:** `data/rpg/classes.json` (36), 20 играбельных; `hero_generator.json` (20 классов). |
+| `races/` | `race/1` | `ability_bonuses`, `traits[]`, `languages[]`, `visual` (опц.), `lore_ref` | Не определяет жёстко класс/характер (директива §8). **Факт:** `data/rpg/races.json` (87). |
+| `environments/` | `environment/1` | `kind` (tower_floor/camp/town/wild/ruins/dungeon), `tilesets[]` (`sheet`, `tile_size: 16`, `tiles`), `palette[]`, `ambient_light`, `weather[]`, `music_ref`/`ambient_ref`, `collision_hints`, `autotile_rules` | Новый каталог (сейчас ближайшее — `data/hub_locations.json` как точки хаба). Используется `floors` (`config.environment_ref`) и сценой мира. |
+| `factions/` | `faction/1` | `id`, `name`, `kind`, `relations` (другие фракции), `emblems`/`colors`, `lore_ref`, `reputation_hooks` | Новый каталог (для Narrative этапа 8/10; сейчас нет). |
+| `audio/` | `audio/1` (реестр `audio/audio.json`) | `key`, `file`, `bus` (Music/SFX/Voice/UI/Ambient), `gain_db`, `loop`, `variants[]`, `preload` (bool, по умолчанию false) | Новый каталог (аудиофайлов сейчас 0 — факт). Ссылки из героев/существ/этажей/UI через `audio.<key>`. |
+
+---
+
+## 7. ContentRegistry и загрузчики
+
+### 7.1 Состав (целевые классы, `scripts/infrastructure/content/`)
+
+| Класс | Ответственность |
+|---|---|
+| `ContentRegistry` | Единая точка доступа: манифест, индексы видов, ленивая загрузка через зарегистрированные загрузчики, кэш, разрешение ссылок, глобальная проверка, ошибки, выгрузка. Без знания форматов конкретных сущностей (делегирует загрузчикам). |
+| `ContentLoader` (базовый контракт) | `kind()`, `load_index(base_dir)`, `load_entity(ctx, kind, id)`, `validate(ctx, entity)`, `errors()`, `last_error`. |
+| `HeroContentLoader` | `heroes/*`: `hero.json`, ссылки на ассеты, `dialogue/*`, костюмы. **Примечание:** в проекте нет `class_name` ни в одном скрипте — «имя класса» задаётся локальным алиасом `const X = preload("res://...")`. Существующий `scripts/infrastructure/hero_content_loader.gd` читает `data/heroes.json`/`data/gacha_heroes.json` (стартовый отряд/шаблоны призыва) и подключён по этому пути в 44 файлах (30 тестов, скрипты, tools). Поэтому старый файл **не переименовывается и не перемещается** — остаётся по тому же пути как legacy-адаптер (`load_starting_party`/`load_hero_templates`), а новый загрузчик контента создаётся в `scripts/infrastructure/content/hero_content_loader.gd` (локальный алиас в новом коде — `HeroContentLoader`); коллизии на уровне GDScript нет. После этапа 2 старый адаптер читает/сверяет данные `content/heroes` или выводится из эксплуатации отдельным PR с обновлением 30 тестов. |
+| `CreatureContentLoader` | `creatures/*`: `creature.json`, варианты, ссылки, ассеты. |
+| `FloorContentLoader` | `floors/*`: `floor.json`, `map/`, `rooms/`, `objects/`, `encounters/`, `npcs/`, `rewards/`; индексы комнат/встреч объекта этажа. |
+| `CatalogContentLoader` (или отдельные `Item/Equipment/Ability/Class/Race/Environment/Faction`-загрузчики по мере надобности) | Общие каталоги `items/equipment/abilities/classes/races/environments/factions`. |
+| `AudioContentLoader` | `audio/audio.json` и аудиофайлы (без загрузки потоков в память). |
+| `ContentValidator` | Полная проверка: схемы → id → ссылки (2 прохода) → ассеты → кросс-сущности. CLI: `tools/validate_content.gd -- --check` (exit 1 при ошибках). |
+| Адаптеры legacy | `RpgCatalogAdapter` (обёртка `RpgCatalogLoader`), `LegacyDataAdapter` (`data/*.json`: `hero_generator.json`, `gacha_banners.json`, `battle_rules.json`, `professions.json`, `missions.json`, `hub_locations.json`, `hub_events.json`, `guild_activities.json`). |
+
+### 7.2 API `ContentRegistry` (контракт; имена могут быть уточнены на этапе 1)
+
+```gdscript
+class_name ContentRegistry      # RefCounted; владелец — Application (не глобальный синглтон)
+func configure(base_dir: String, loader_ctx: Dictionary) -> void
+func load_manifest() -> bool                                  # content/manifest.json; false + last_error/errors()
+func available_kinds() -> PackedStringArray
+func read_index(kind: String) -> Dictionary                   # content/<kind>/index.json (лениво, кэш)
+func has(kind: String, id: String) -> bool
+func get_entity(kind: String, id: String) -> Dictionary       # глубокая копия; {} при ошибке + error
+func require_entity(kind: String, id: String) -> Dictionary   # как get_entity, но фиксирует ошибку «обязательная сущность»
+func list_ids(kind: String) -> PackedStringArray              # отсортировано, детерминированно
+func get_index(kind: String, index_name: String) -> Dictionary# напр. индексы kinds: "floors/floor_001/rooms"
+func resolve_ref(ref: String) -> Dictionary                   # "<kind>/<id>" → сущность или ошибка unknown_ref
+func validate_all(opts: Dictionary = {}) -> Array             # массив ContentError; [] — чисто
+func errors() -> Array
+func last_error() -> String
+func unload(kind: String) -> void                             # освобождение кэша (память Android)
+func stats() -> Dictionary                                    # загружено/кэш/ошибки/время
+```
+
+Правила: реестр **не** знает абсолютных путей в бизнес-логике; базовый каталог и пути индексов инжектируются; загрузка ленива (манифест → индекс вида по запросу → сущность по запросу); кэш с `unload`; `GameSession` перестаёт держать `_get_*`-кэш и загрузчики напрямую (этап 1).
+
+### 7.3 Индексы и manifest
+
+- `content/manifest.json`: `schema_version`, `content_version`, `packs[]` (имя, список `kind`, `sha256` файлов/индексов), `credits[]` (ассеты/лицензии). Манифест не перечисляет все сущности — только паки и индексы (лёгкий старт).
+- `content/<kind>/index.json`: `schema_version`, `kind`, `ids[]` (или `entries: [{id, path}]` для сущностей-файлов), `sha256` содержимого (опционально; для `--check`).
+- Ленивость: загрузка `heroes` не тянет `floors`; вход в `content/floors/floor_001` не читает `floor_002`; `monsters.json` (5.46 МБ, факт) не парсится, пока нет ссылки/запроса.
+
+### 7.4 Совместимость с сохранениями
+
+- Сохранение хранит **id контента строками** (`floor_id`, `room_id`, `object_id`, `encounter_id`, `npc_id`, `hero_id`, `costume_id`) и версию контента (`content_version` на момент сохранения) — не индексы и не пути.
+- При загрузке: неизвестный/удалённый контент — **данные пользователя не удаляются**; секция помечается как «неизвестная»/`orphaned` и сохраняется; игра предлагает безопасный fallback (пропуск сущности/переход в лагерь), ошибка пишется в лог; валидатор контента заранее сообщает о несоответствии. Конкретная политика (коды, поведение) фиксируется вместе со схемой сейва v3 (`ARCHITECTURE.md`, этап 3) и тестируется.
+- Переименование id контента запрещено в пределах одной мажорной версии контента; при переименовании — алиас (`"aliases": ["old_id"]`) и повышение `schema_version`/`content_version` с записью в `docs/DECISIONS.md`.
+
+### 7.5 Связи с Presentation (визуал/аудио)
+
+- `CharacterVisual` (Presentation, `scripts/presentation/content/`): резолвер `hero_id + costume_id + class_ref` → текстуры/кадры/анимации/аудио; источник правды — `animations/animations.json` и `sprites/`; `AnimatedSprite2D`/`SpriteFrames` собираются из данных; `AnimationPlayer` не обязателен. Порядок: контент → классовый визуал → `ProceduralArt` fallback (`TEST`-совместимо).
+- `AssetLibrary` (факт) сохраняет существующий API и остаётся fallback-слоем; новый резолвер расширяет его порядок поиска (`content/**` → `assets/generated/**` → `ProceduralArt`), не меняя 122 существующих ассета и `manifest.json` (иначе красные `test_procedural_assets`/`test_battle_arena`).
+- Аудио: `AudioDirector` (Presentation; создаётся на этапе 9) читает `content/audio/audio.json`, играет по `audio`-ключам; шины `Master→Music/SFX/Voice/UI/Ambient`; по умолчанию — без предзагрузки тяжёлых потоков (музыка — `load_threaded_request`), выгрузка при смене сцены.
+
+---
+
+## 8. Миграция существующего в Content System (без дублирования)
+
+### 8.1 Что уже есть (факт этапа 0)
+
+- 10 JSON-загрузчиков (`scripts/infrastructure/*.gd`, все `RefCounted`, строгая валидация, `last_error`, ошибка → `{}`/`[]` + предупреждение): `rpg/rpg_catalog_loader.gd` (1946 строк, 13 каталогов + manifest, sha256, 2-проходная проверка ссылок), `hero_content_loader.gd` (149), `gacha_content_loader.gd` (394), `hub_loader.gd` (235), `hub_events_loader.gd` (258), `professions_loader.gd` (406), `missions_loader.gd` (166), `hero_generator_config_loader.gd` (511), `guild_activities_loader.gd` (83), `battle_rules_loader.gd` (183).
+- `GameSession` (`scripts/application/game_session.gd`, 3968 строк) держит ленивые кэши и обёртки `_get_*` (`_get_battle_rules` :250, `_get_hub_content` :389, `_get_hub_events_content` :416, `_get_professions_content` :723, `_get_gacha_content` :3031, `_get_missions` :3555, `_get_rpg_catalogs` :3814, `_get_hero_generator_config` :3936, `_ensure_guild_activities` :3873, `_ensure_content_heroes` :3784). В `game_session.gd` нет путей `res://data/...` (они в `DEFAULT_PATH` загрузчиков) — загрузчики уже принимают путь параметром.
+- Данные: `data/heroes.json` (5 героев `h001`–`h005`, поля `id,name,class,rarity,hp,attack,defense,rpg,life`), `gacha_heroes.json` (19 шаблонов `g101`–`g119`), `hero_generator.json` (22 корневых поля, 20 классов, 7 народов, 10 предысторий, пулы имён/личности, 57 запрещённых имён), `gacha_banners.json` (2 баннера), `hub_locations.json` (10 точек), `hub_events.json` (18+5+6), `professions.json` (6), `missions.json` (9), `guild_activities.json` (5), `battle_rules.json` (38 ключей). `data/rpg/*`: 13 каталогов (abilities 6, skills 18, races 87, classes 36, subclasses 241, backgrounds 86, class_abilities 40, spells 528, items 929, monsters 2675, conditions 20, feats 105, progression 20) + `manifest.json` (`content_version` 2.1.0, sha256, 4 источника).
+- Визуал: `ProceduralArt` (3983 строки; `SUPERSAMPLE=2` + `INTERPOLATE_BILINEAR`, 122 PNG в `assets/generated/`, `manifest.json` с `sha256`/`pixel_sha256`), `AssetLibrary` (310 строк; порядок: импортированный ресурс → PNG из байтов → `ProceduralArt` fallback), `tools/build_placeholder_assets.gd` (`--check`). Сопоставление id → (класс, редкость) захардкожено в `ProceduralArt.HERO_SPECS` (24) и дублирует `data/heroes.json`/`gacha_heroes.json` (синхронизируется тестом); враги — по отображаемому имени (`ENEMY_SPECS`, 3, совпадает с `battle_rules.enemy_names`); обыватели — `CITIZEN_PROFESSION_IDS` (6).
+- RPG-модели (`scripts/domain/rpg/`): `RpgProfileModel`, `RpgProgressionService`, `RpgCombatService`, `RpgEquipmentService`, `RpgSkillCheckService` — все принимают `catalogs` = результат `RpgCatalogLoader.load_all()`.
+- `HeroGenerator`: `generate(seed, catalogs, config, options)`, `generate_fallback`, `validate_hero`, `generate_person_name`, `config_has_rarity`; детерминирован (FNV-1a + xorshift32), id `hero_<8hex>`.
+- `ContentRegistry`/`WorldLoader`/`HeroContentLoader` (нового формата)/`CreatureContentLoader`/`FloorContentLoader`/каталога `content/` — **нет** (проверено; упоминания только в планирующих документах).
+
+### 8.2 Решение по каждому существующему элементу
+
+| Существующее | Решение | Когда (этап) | Почему без дублирования |
+|---|---|---|---|
+| `RpgCatalogLoader` + `data/rpg/*` (13 каталогов + manifest) | **Сохранить как есть**; обернуть `RpgCatalogAdapter` в `ContentRegistry`; `kind`-ссылки совместимы (`spells/...`, `monsters/...`) | 1 | Уже версионируемый каталог с sha256 и строгой валидацией — прототип Content System; копировать в `content/` не нужно |
+| `data/heroes.json` + `gacha_heroes.json` | **Перенести** в `content/heroes/<id>/hero.json` (те же id/поля) на этапе 2; на этапе 1 — адаптер `HeroRosterLoader` | 1 (адаптер) → 2 (перенос) | Не держать два источника: `hero.json` становится единственным; `HeroContentLoader` (старый) → тонкий адаптер на время миграции |
+| `data/hero_generator.json` | **Оставить** как конфигурацию генератора (не каталог сущностей); `ContentRegistry` отдаёт через адаптер; при переносе шаблонов/пулов в `content/` — отдельным решением (этап 10) | 1 | Генератор — производитель, а не контент-единица |
+| `data/gacha_banners.json` | **Оставить** как механическую конфигурацию до переработки призыва (этап 7/10: Круг Призыва) | 7/10 | Баннеры — правила механики, не сущность мира |
+| `data/battle_rules.json`, `data/guild_activities.json`, `data/hub_events.json`, `data/professions.json`, `data/missions.json`, `data/hub_locations.json` | **Обернуть адаптерами**; `hub_locations`/`hub_events`/`missions`/`professions` постепенно мигрируют в `content/` (пространственный лагерь — `floors`-модель; поручения — `Narrative`/`missions`-контент); до миграции — единственный источник — `data/` | 1 (адаптеры), 7–8 (миграция по нужде) | Не переписывать работающее; чистый шов реестра |
+| `HeroGenerator` | **Сохранить**; получает `catalogs`/`config` через реестр; `hero_<8hex>` — runtime, не контент | 1 | Контент героев — данные; генератор — алгоритм |
+| RPG-модели (`RpgProfileModel` и др.) | **Сохранить**; вход — данные из реестра (копии, не мутируются) | — | Домен не знает про файлы |
+| `AssetLibrary` + `ProceduralArt` + `assets/generated` (122 PNG) | **Сохранить** как слой плейсхолдеров/fallback; расширить порядок поиска контентом; 122 PNG и их тесты не трогать | 2 (расширение), 9 (пиксельные ассеты) | `content/` хранит только новые пиксельные ассеты; `assets/generated` не перегенерируется под `content/` (иначе `--check` увидит лишние PNG) |
+| `GameSession` `_get_*`-кэши и загрузчики | **Перенести** логику загрузки/кэша/ошибок в `ContentRegistry`; `GameSession` получает контент через реестр | 1 | TD-61; снимает god-object |
+| `SaveManager` (`scripts/core/save_manager.gd`, 901) | **Перенести** в `scripts/infrastructure/` и расширить схемой v3; `SaveMigrations.LATEST_SCHEMA_VERSION` 2 → 3 | 1 (перенос), 3 (v3) | Сейв хранит id контента строками; политика §7.4 |
+| `ProceduralArt.HERO_SPECS`/`ENEMY_SPECS`/`CITIZEN_PROFESSION_IDS` (дублируют данные) | На этапе 2–9 **заменить** чтением из контента (id → класс/редкость/визуал), списки — из реестра; тесты синхронизации обновить осознанно (проверки сохранить) | 2/9 | Устраняет ручную синхронизацию; до замены — тесты паритета остаются |
+| `data/rpg/monsters.json` (2675) | **Остаётся** RPG-каталогом (`monsters/<id>`); контентные существа ссылаются `rpg_ref`; массовый перенос не нужен | 4 | 2 675 записей — справочная механика; контент существ — отдельные авторские единицы |
+| `data/rpg/items.json` (929), `spells.json` (528), `classes.json` (36), `races.json` (87) | На этапе 10 — выборочно в `content/{items,abilities,classes,races}` (с `source`-тегом) при необходимости; до тех пор — legacy-виды через адаптер | 10 | Не копировать всё; переносить только то, что нужно игре |
+
+### 8.3 Волны миграции
+
+- **M0 (этап 0, этот PR):** только документация (этот файл, `ARCHITECTURE.md`, `ROADMAP_V2.md`). Код/данные не меняются.
+- **M1 (этап 1):** `ContentRegistry` + адаптеры над существующими загрузчиками; перенос загрузки/кэша из `GameSession`; `content/manifest.json` (пока пустой/с `legacy`-паками); тесты реестра. Поведение и 51 набор зелёные.
+- **M2 (этап 2):** `content/heroes/` (24 героя), `content/floors/camp_foothold/`, `content/floors/floor_001/` (пилотный этаж), `content/environments/` (первый тайлсет), `content/creatures/` (2–3 существа среза), `content/audio/audio.json` (каркас); `HeroContentLoader`/`CreatureContentLoader`/`FloorContentLoader`; `ContentValidator` + `tools/validate_content.gd`; переключение героев на `content/`.
+- **M3 (этап 4):** `encounters/`, `rewards/` этого этажа; существующие 3 имени врагов заменяются существами из данных.
+- **M4 (этап 7):** пространственный лагерь и NPC/расписания — в `floors`-модель; `professions`/`missions`/`hub_events` — по мере переработки.
+- **M5 (этап 9):** пиксельные спрайты/анимации/тайлсеты/UI/шрифты/звук в `content/`; `CharacterVisual`/`AudioDirector`; `ProceduralArt` остаётся fallback.
+- **M6 (этап 10):** новые этажи/регионы/герои/существа/классы/предметы и (выборочно) общие каталоги `items/equipment/abilities/classes/races/factions`.
+
+---
+
+## 9. Производительность Android и ленивая загрузка
+
+- **Индексы и ленивая загрузка:** старт читает `content/manifest.json` и только нужные индексы видов; сущности — по требованию; в кадре — только ресурсы текущей локации; `unload(kind)`/выгрузка при смене этажа.
+- **Без тяжёлых preload:** запрещены `preload` больших JSON/текстур/аудио; `data/rpg/monsters.json` (5.46 МБ) и `items.json` (1.44 МБ) — по требованию; аудио-потоки — `load_threaded_request` (музыка) / короткие SFX в пуле; текстуры — атласы/тайлсеты.
+- **Ориентиры бюджета (уточняются замерами на этапах 2/3/9):** текстуры контента ≤ ~25 МБ (RGBA8, без mipmaps, ETC2 для пиксель-арта не включать — «мылит»); аудио ≤ ~40 МБ; активный кэш спрайтов LRU ≤ ~16 МБ; `data/` в сборке ≤ ~10 МиБ до сжатия/выборочной упаковки (`data/` ≈ 8.94 МиБ, факт; TD-64); время входа в локацию — ориентир ≤ 1.5 с; инициализация реестра — не блокирует первый кадр (лениво).
+- **Сохранение параметров при росте контента:** число файлов в `content/` растёт, но стоимость старта зависит от `manifest.json` + используемых видов, а не от общего числа сущностей; валидация `validate_all` — офлайн/инструмент (`tools/validate_content.gd`), не в рантайме (в рантайме — только мягкая проверка загружаемого).
+- **Примерный формат манифеста** не должен перечислять все сущности (запрет: один гигантский JSON).
+
+---
+
+## 10. Стратегия тестирования Content System
+
+**Стиль (факт проекта):** отдельный файл `tests/test_*.gd`, `extends SceneTree`, собственные `_check(condition, message)`, итог `print("<Name> tests: N passed, M failed")`, `quit(1 if _failed > 0 else 0)`; запуск `Godot --headless --path . --script res://tests/test_<name>.gd` (агрегатора нет). Все 51 существующих набора остаются зелёными (при осознанном изменении ожиданий проверки сохраняются).
+
+**Новые наборы (имена — проектируемые; состав уточняется на этапе 1):**
+
+| Набор | Что проверяет (требования директивы §16) |
+|---|---|
+| `test_content_manifest.gd` | `manifest.json`: схема, `content_version` (semver), паки/индексы, `sha256`/`--check`, отсутствующий/битый манифест → понятная ошибка, будущая `schema_version` → `schema_version_unsupported` |
+| `test_content_registry.gd` | `ContentRegistry`: ленивость (загрузка `heroes` не читает `floors`), кэш/`unload`, детерминированный порядок `list_ids`, копии (вход не мутируется), `resolve_ref`, ошибки не «залипают», `GameSession` не читает файлы напрямую (граничный тест по исходнику, как в существующих тестах слоёв) |
+| `test_content_validation.gd` | **Уникальность id**: внутри вида (`duplicate_id`) и глобально (`duplicate_id_global`, в т.ч. между унаследованными RPG-видами); формат id; `missing_field`/`unknown_field`/`bad_type`/`out_of_range`; лимиты |
+| `test_content_links.gd` | **Ссылки корректны**: все `*_ref`/`*_refs` разрешаются; `unknown_ref` с путём/полем/подсказкой; 2-проходная проверка (сущность ссылается на ещё не загруженную); циклические ссылки допустимы там, где предусмотрены (комнаты ↔ переходы), недопустимые циклы — ошибка |
+| `test_content_errors.gd` | **Понятные ошибки**: битый JSON, отсутствующий файл, отсутствующий обязательный ассет (`missing_asset`), `manifest_mismatch`, будущая версия; игра не падает, fallback, `last_error`; ошибка не кэшируется (повторная попытка) |
+| `test_content_reuse.gd` | **Переиспользование ресурсов**: классовый визуал (`class_visual`) используется героем без собственных спрайтов; комната переиспользуется двумя этажами по ссылке без копирования файлов; общая способность доступна нескольким существам/классам; общее аудио — одному файлу у нескольких записей; изменения базовой сущности видны ссылающимся; `deep-copy` входов |
+| `test_content_variants.gd` | **Варианты не ломают базовые сущности**: `variants` существа (уровень/элита/босс/модификаторы) не меняют базовую запись; одинаковый seed/состояние → один и тот же выбор варианта; некорректный вариант (неизвестная способность/черта) отклоняется; костюмы героя не меняют `life`/RPG-профиль |
+| `test_hero_content.gd` | `hero.json`: все поля/ссылки, `identity/`+`sprites/`+`animations/`+`audio/`+`dialogue/`, костюмы и наследование, совместимость id `h001`–`h005`/`g101`–`g119`, сгенерированный `hero_<8hex>` получает классовый/процедурный fallback |
+| `test_creature_content.gd` | `creature.json`: обязательные поля по директиве, `tactics`/`behavior`, варианты, `rpg_ref`, общий движок ИИ читает параметры (без per-creature кода) |
+| `test_floor_content.gd` | `floor.json`/`map/`/`rooms/`/`objects/`/`encounters/`/`npcs/`/`rewards/`: схемы, связи, достижимость комнат (граф), точки входа/выхода, уникальность `persistence_id`, переиспользование комнат |
+| `test_content_performance.gd` (этап 2/9) | Время инициализации реестра, чтения индекса, загрузки этажа; число читаемых файлов на старте (не зависит от общего объёма); память кэша |
+| `tools/validate_content.gd -- --check` | Офлайн-проверка всего контента (аналог `build_placeholder_assets -- --check` и `rpg` manifest); exit 0/1; используется в регрессии |
+
+**Проверки интеграции:** контент-система дополнительно тестируется через сценарные наборы вертикального среза (`test_vertical_slice_flow.gd` — E2E) и существующие наборы (`test_hero_content_loader`, `test_gacha_content_loader`, `test_rpg_catalog_loader`, `test_procedural_assets`, `test_battle_arena` и др.) — они должны оставаться зелёными.
+
+**Риски для существующих тестов (известны заранее):**
+- `test_procedural_assets.gd` жёстко фиксирует 122 спецификации, размеры, пути `res://assets/generated/...`, `asset_count`, `sha256`/`pixel_sha256` и паритет с живым рендером → контент класть только в `content/`, `assets/generated` не трогать; `-- --check` считает лишние PNG в `assets/generated` ошибкой.
+- `test_battle_arena.gd` сравнивает `AssetLibrary` с генератором → новый резолвер не должен подменять существующие ответы `AssetLibrary` для 24 героев/3 врагов до этапа 9; делать «content → generated → procedural» только поверх.
+- `test_hero_generator.gd`/`test_homebrew_classes.gd` требуют fallback-портрет/спрайт для произвольного `hero_<hex>` → процедурный fallback обязателен всегда.
+- `test_project_settings.gd` проверяет `stretch/mode=canvas_items`/`expand`/orientation → смена настроек рендера для pixel art (этап 2) потребует осознанной правки теста с сохранением проверок.
+- `test_procedural_assets.gd` проверяет паритет имён врагов (`enemy_names.size() == 3`, `ENEMY_SPECS` ↔ `battle_rules.enemy_names`), `test_battle_arena.gd` содержит проверку коллизии одинаковых имён врагов → замена 3 врагов на существ из контента (этап 4/5) требует осознанного обновления этих проверок с сохранением смысла и теста на два существа с одинаковым именем.
+- `HeroContentLoader` (имя) и `AssetLibrary` (пути) — менять аккуратно и поэтапно; на переходный период — адаптеры и тесты совместимости.
+
+---
+
+## 11. Определение готовности Content System (по этапам)
+
+- **Этап 1:** `ContentRegistry`/адаптеры работают поверх существующих данных; `GameSession` не читает файлы; все 51 набор зелёные; новые тесты реестра/валидации проходят; `--import`/headless smoke exit 0.
+- **Этап 2:** `content/heroes`, `content/floors` (лагерь + этаж 1), `content/creatures` (2–3), `content/environments` (первый тайлсет), `content/audio/audio.json`; загрузчики `Hero/Creature/FloorContentLoader`; валидатор + `--check`; тесты Content System зелёные; сохранения совместимы.
+- **Этап 4/7/8/9/10:** расширение контента и каталогов по волнам M3–M6; каждый шаг — отдельный PR с тестами и `docs/CONTENT_ARCHITECTURE.md` в актуальном состоянии.
+
+## 12. Открытые вопросы (не решаются этим документом)
+
+1. Источник финальных пиксельных ассетов и звука (этап 9; внешняя зависимость) — вопрос владельцу (`docs/ROADMAP_V2.md` §8).
+2. Название/канон мира и терминология (`tower_draft` — кодовое имя) — вопрос владельцу.
+3. Окончательные имена загрузчиков и файлов (`index.json` vs манифест с сущностями) — уточняются на этапе 1 по фактической архитектуре; направление — ленивые индексы из этого документа.
+4. Локализация: тексты контента сейчас на русском; вынос в ключи (`text_key`) — этап 10 (TD-66); формат ключей будет добавлен аддитивно.
