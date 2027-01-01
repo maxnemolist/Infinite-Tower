@@ -360,15 +360,17 @@ func _test_new_session_has_rpg_and_roundtrip() -> void:
 	var session = GameSession.new(TEST_PATH_SESSION)
 	session.new_game_seed = 424242
 	session.load_or_create()
-	_check(session.heroes.size() == 1, "new session: one generated starter hero")
+	_check(session.heroes.size() == 1, "new session: one authored starter hero")
 	_check(session.solo_start and session.starter_seed == 424242, "new session: solo start flag and injected seed")
 	var starter_id := ""
 	var starter_rpg: Dictionary = {}
 	if session.heroes.size() == 1:
 		var starter: Dictionary = session.heroes[0]
 		starter_id = String(starter.get("id", ""))
-		_check(starter_id.begins_with("hero_") and starter_id.length() == 13, "new session: generated hero id (%s)" % starter_id)
-		_check(starter_id != "h001", "new session: starter is not a fixed roster hero")
+		# Этап H1: стартовый герой — авторский Магнус из стартового пула.
+		_check(starter_id == "magnus", "new session: authored starter id (%s)" % starter_id)
+		_check(not starter.has("generation_seed"), "new session: starter is not procedurally generated")
+		_check(starter_id != "h001", "new session: starter is not a fixed legacy roster hero")
 		var raw_rpg: Variant = starter.get("rpg", null)
 		_check(typeof(raw_rpg) == TYPE_DICTIONARY and not (raw_rpg as Dictionary).is_empty(), "new session: starter has rpg")
 		if typeof(raw_rpg) == TYPE_DICTIONARY:

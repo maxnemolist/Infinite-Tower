@@ -13,6 +13,7 @@ const UiTheme = preload("res://scripts/presentation/ui/ui_theme.gd")
 const UiLayout = preload("res://scripts/presentation/ui/ui_layout.gd")
 const AssetLibrary = preload("res://scripts/presentation/ui/asset_library.gd")
 const BattleArena = preload("res://scripts/presentation/ui/battle_arena.gd")
+const HeroShowcase = preload("res://scripts/presentation/ui/hero_showcase.gd")
 const HubLobby = preload("res://scripts/presentation/ui/hub_lobby.gd")
 
 const HERO_CARD_SELECTED_COLOR := Color(0.85, 1.0, 0.95)
@@ -129,6 +130,19 @@ var hub_citizen_actions_row: HFlowContainer
 var hub_log: RichTextLabel
 var _hub_log_lines: Array[String] = []
 
+# --- Витрина авторского героя (этап H1) --------------------------------------
+var authored_views: Dictionary = {}
+var last_selected_hero_id := ""
+var _last_hero_id := ""
+var _last_hero_class := ""
+var _last_hero_rarity := ""
+var showcase_button: Button
+var showcase_overlay: PanelContainer
+var showcase_title_label: Label
+var showcase_subtitle_label: Label
+var showcase_close_button: Button
+var hero_showcase: HeroShowcase
+
 var layout_mode := "wide"
 var compact_tab := "battle"
 var applied_viewport_size := Vector2.ZERO
@@ -145,6 +159,7 @@ func build(host_control: Control, adapter) -> void:
 	_build_margin_and_header()
 	_build_columns()
 	_build_hub_overlay()
+	_build_showcase_overlay()
 	if not host.resized.is_connected(_on_host_resized):
 		host.resized.connect(_on_host_resized)
 	# В режиме `stretch/expand` логический размер host не меняется при
@@ -340,6 +355,16 @@ func _build_columns() -> void:
 	hero_detail_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hero_detail_portrait.visible = false
 	party_scroll_content.add_child(hero_detail_portrait)
+	# Витрина авторского героя (этап H1): доступна только для authored-героев;
+	# размещена над длинным описанием героя, чтобы быть видимой без прокрутки.
+	showcase_button = Button.new()
+	showcase_button.text = "Витрина героя"
+	showcase_button.custom_minimum_size.y = UiTheme.MIN_TOUCH_TARGET
+	showcase_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	showcase_button.focus_mode = Control.FOCUS_NONE
+	showcase_button.disabled = true
+	showcase_button.pressed.connect(_on_showcase_pressed)
+	party_scroll_content.add_child(showcase_button)
 	hero_detail_label = Label.new()
 	hero_detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hero_detail_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -476,6 +501,138 @@ func _build_columns() -> void:
 	controls_list.add_child(rest_button)
 	save_button = _make_button("Сохранить", InputAdapter.CMD_SAVE, "save")
 	controls_list.add_child(save_button)
+
+# --- Витрина авторского героя: оверлей (этап H1) -----------------------------
+
+## Оверлей «Витрина героя»: identity-ресурсы и проигрывание анимаций по
+## манифесту (HeroShowcase). Скрыт по умолчанию; открывается кнопкой
+## «Витрина героя» в панели выбранного героя (только для authored-героев).
+func _build_showcase_overlay() -> void:
+	showcase_overlay = PanelContainer.new()
+	showcase_overlay.visible = false
+	margin.add_child(showcase_overlay)
+	var overlay_margin := MarginContainer.new()
+	overlay_margin.add_theme_constant_override("margin_left", 12)
+	overlay_margin.add_theme_constant_override("margin_right", 12)
+	overlay_margin.add_theme_constant_override("margin_top", 12)
+	overlay_margin.add_theme_constant_override("margin_bottom", 12)
+	showcase_overlay.add_child(overlay_margin)
+	var overlay_scroll := ScrollContainer.new()
+	overlay_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	overlay_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	overlay_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	overlay_margin.add_child(overlay_scroll)
+	var overlay_box := VBoxContainer.new()
+	overlay_box.add_theme_constant_override("separation", 8)
+	overlay_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	overlay_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	overlay_scroll.add_child(overlay_box)
+	var header_row := HBoxContainer.new()
+	header_row.add_theme_constant_override("separation", 10)
+	header_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	overlay_box.add_child(header_row)
+	var title_box := VBoxContainer.new()
+	title_box.add_theme_constant_override("separation", 0)
+	title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header_row.add_child(title_box)
+	showcase_title_label = Label.new()
+	showcase_title_label.text = "ВИТРИНА ГЕРОЯ"
+	showcase_title_label.add_theme_font_size_override("font_size", 20)
+	showcase_title_label.add_theme_color_override("font_color", UiTheme.COLOR_ACCENT)
+	showcase_title_label.clip_text = true
+	title_box.add_child(showcase_title_label)
+	showcase_subtitle_label = Label.new()
+	showcase_subtitle_label.text = "Авторский комплект: identity, спрайты и анимации по манифесту (pixel art, nearest, 48×48)."
+	showcase_subtitle_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
+	showcase_subtitle_label.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
+	showcase_subtitle_label.clip_text = true
+	title_box.add_child(showcase_subtitle_label)
+	showcase_close_button = Button.new()
+	showcase_close_button.text = "Закрыть"
+	showcase_close_button.custom_minimum_size = Vector2(120, UiTheme.MIN_TOUCH_TARGET)
+	showcase_close_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	showcase_close_button.focus_mode = Control.FOCUS_NONE
+	showcase_close_button.pressed.connect(_on_showcase_close_pressed)
+	header_row.add_child(showcase_close_button)
+	hero_showcase = HeroShowcase.new()
+	hero_showcase.set_assets(assets)
+	hero_showcase.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hero_showcase.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	overlay_box.add_child(hero_showcase)
+
+## View-модели авторских героев {hero_id: view} (от контроллера/сессии).
+## Чужие/legacy герои просто отсутствуют в карте — для них остаётся fallback.
+func set_authored_views(views: Dictionary) -> void:
+	if typeof(views) == TYPE_DICTIONARY:
+		authored_views = views.duplicate(true)
+	else:
+		authored_views = {}
+	_refresh_showcase_button()
+	if is_showcase_visible():
+		_refresh_showcase()
+	_apply_detail_portrait()
+
+func set_showcase_visible(visible_flag: bool) -> void:
+	if showcase_overlay == null:
+		return
+	showcase_overlay.visible = visible_flag
+	if visible_flag:
+		_refresh_showcase()
+	elif hero_showcase != null:
+		hero_showcase.stop()
+
+func is_showcase_visible() -> bool:
+	return showcase_overlay != null and showcase_overlay.visible
+
+func _on_showcase_pressed() -> void:
+	if not authored_views.has(last_selected_hero_id):
+		return
+	set_showcase_visible(true)
+
+func _on_showcase_close_pressed() -> void:
+	set_showcase_visible(false)
+
+func _authored_identity(hero_id: String) -> Dictionary:
+	if hero_id.is_empty() or not authored_views.has(hero_id):
+		return {}
+	var raw_view: Variant = authored_views[hero_id]
+	if typeof(raw_view) != TYPE_DICTIONARY:
+		return {}
+	var raw_identity: Variant = (raw_view as Dictionary).get("identity", null)
+	return raw_identity if typeof(raw_identity) == TYPE_DICTIONARY else {}
+
+func _refresh_showcase_button() -> void:
+	if showcase_button == null:
+		return
+	var has_authored := not _authored_identity(last_selected_hero_id).is_empty()
+	showcase_button.disabled = not has_authored
+	showcase_button.tooltip_text = "" if has_authored else "У выбранного героя нет авторского комплекта"
+
+func _refresh_showcase() -> void:
+	if hero_showcase == null:
+		return
+	var raw_view: Variant = authored_views.get(last_selected_hero_id, null)
+	if typeof(raw_view) == TYPE_DICTIONARY:
+		# Не перезапускаем анимацию, если витрина уже показывает этого же героя
+		# с теми же данными (обновление UI/выбор не сбрасывают воспроизведение);
+		# при изменении view-модели (например, hot-reload контента) — обновляем.
+		var view: Dictionary = raw_view
+		if hero_showcase.has_hero() and hero_showcase.current_hero_id() == last_selected_hero_id and hero_showcase.view_signature() == HeroShowcase.view_signature_of(view):
+			return
+		hero_showcase.show_hero(view)
+	else:
+		if not hero_showcase.has_hero() and hero_showcase.empty_label_visible():
+			return
+		hero_showcase.show_hero({})
+
+func _card_icon_texture(hero_id: String, hero_class: String, rarity: String) -> Texture2D:
+	var identity := _authored_identity(hero_id)
+	var portrait_path := String(identity.get("portrait", ""))
+	if not portrait_path.is_empty():
+		var authored_texture := assets.texture_from_path(portrait_path)
+		if authored_texture != null:
+			return authored_texture
+	return assets.hero_texture(hero_id, hero_class, rarity)
 
 # --- Хаб-лобби: сборка оверлея -----------------------------------------------
 
@@ -967,13 +1124,32 @@ func set_mission_text(text: String) -> void:
 func set_hero_detail(text: String, hero_id: String = "", hero_class: String = "", rarity: String = "") -> void:
 	if hero_detail_label != null:
 		hero_detail_label.text = text
+	_last_hero_id = hero_id.strip_edges()
+	_last_hero_class = hero_class
+	_last_hero_rarity = rarity
+	# Пустой выбор (например, «Нет героев.») сбрасывает и id для витрины,
+	# чтобы кнопка не открывала ранее выбранного героя.
+	last_selected_hero_id = _last_hero_id
+	_apply_detail_portrait()
+	_refresh_showcase_button()
+	if is_showcase_visible():
+		_refresh_showcase()
+
+func _apply_detail_portrait() -> void:
 	if hero_detail_portrait == null:
 		return
-	if hero_id.strip_edges().is_empty():
+	if _last_hero_id.is_empty():
 		hero_detail_portrait.texture = null
 		hero_detail_portrait.visible = false
 		return
-	hero_detail_portrait.texture = assets.hero_texture(hero_id, hero_class, rarity)
+	var identity := _authored_identity(_last_hero_id)
+	var portrait_path := String(identity.get("portrait", ""))
+	var texture: Texture2D = null
+	if not portrait_path.is_empty():
+		texture = assets.texture_from_path(portrait_path)
+	if texture == null:
+		texture = assets.hero_texture(_last_hero_id, _last_hero_class, _last_hero_rarity)
+	hero_detail_portrait.texture = texture
 	hero_detail_portrait.visible = true
 
 func append_log(message: String) -> void:
@@ -1009,7 +1185,7 @@ func render_hero_cards(display_heroes: Array, selected_id: String) -> void:
 		card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		card.text = _hero_card_text(hero)
 		var hero_id := _safe_text(hero.get("id", ""), "")
-		card.icon = assets.hero_texture(hero_id, _safe_text(hero.get("class", ""), ""), _safe_text(hero.get("rarity", ""), ""))
+		card.icon = _card_icon_texture(hero_id, _safe_text(hero.get("class", ""), ""), _safe_text(hero.get("rarity", ""), ""))
 		card.expand_icon = false
 		card.add_theme_constant_override("icon_max_width", CARD_PORTRAIT_MAX_WIDTH)
 		card.pressed.connect(_on_hero_card_pressed.bind(hero_id))
@@ -1056,7 +1232,7 @@ func render_collection(entries: Array, selected_id: String) -> void:
 		card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		card.text = _collection_card_text(entry)
 		var hero_id := _safe_text(entry.get("hero_id", ""), "")
-		card.icon = assets.hero_texture(hero_id, _safe_text(entry.get("class", ""), ""), _safe_text(entry.get("rarity", ""), ""))
+		card.icon = _card_icon_texture(hero_id, _safe_text(entry.get("class", ""), ""), _safe_text(entry.get("rarity", ""), ""))
 		card.expand_icon = false
 		card.add_theme_constant_override("icon_max_width", CARD_PORTRAIT_MAX_WIDTH)
 		card.pressed.connect(_on_hero_card_pressed.bind(hero_id))

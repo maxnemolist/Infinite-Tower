@@ -45,6 +45,17 @@ static func battle_seed_for(world_seed: int, floor_number: int, guild_time: int 
 static func gacha_seed_for(world_seed: int, banner_id: String, total_pulls: int, guild_time: int = 0) -> int:
 	return derive_seed(world_seed, "gacha|%s|pulls=%d|day=%d" % [banner_id, maxi(0, total_pulls), maxi(0, guild_time)])
 
+## Детерминированный индекс героя в настраиваемом стартовом пуле авторских героев
+## (этап H1; docs/AUTHORED_HEROES.md). Один и тот же seed и размер пула всегда дают
+## один индекс; для пула из 1 героя индекс всегда 0; для пула ≥ 2 разные seed
+## могут давать разные индексы (достижимость обоих проверяется тестами, при
+## большом пуле возможны коллизии mod N). Случайность — только в seed новой игры.
+static func starter_pool_index(seed_value: int, pool_size: int) -> int:
+	if pool_size <= 1:
+		return 0
+	var mixed := mix_int(normalize_seed(seed_value), "starter_pool|size=%d" % pool_size)
+	return mixed % pool_size
+
 ## Явное создание seed новой игры: единственное место, где допускается энтропия
 ## (вызывается один раз при новой игре, результат сохраняется в `starter_seed`).
 static func new_game_entropy_seed(ticks_usec: int, first_rand: int, second_rand: int) -> int:

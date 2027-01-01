@@ -561,8 +561,10 @@ func _test_solo_start_gating_and_new_missions() -> void:
 	var hero_id := ""
 	if not session.heroes.is_empty():
 		hero_id = String(session.heroes[0].get("id", ""))
-		_check(hero_id.begins_with("hero_") and hero_id.length() == 13, "solo: generated starter id format (%s)" % hero_id)
-		_check(not ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"].has(hero_id), "solo: starter not from fixed roster")
+		# Этап H1: новая игра стартует авторским героем из стартового пула (Магнус).
+		_check(hero_id == "magnus", "solo: authored starter id magnus (%s)" % hero_id)
+		_check(not (session.heroes[0] as Dictionary).has("generation_seed"), "solo: starter is not procedurally generated")
+		_check(not ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"].has(hero_id), "solo: starter not from fixed legacy roster")
 	_check(session.is_guild_locked(), "solo: guild locked at start")
 	# Гильдейские операции отклоняются без изменений состояния.
 	var before_state := JSON.stringify({

@@ -47,6 +47,10 @@ var _last_error := ""
 # постоянной истории errors()).
 var _collecting_errors := false
 var _collected_errors: Array = []
+# Валидаторы видов контента (этап H1): kind -> Callable(registry, kind, id, entity) -> Array ошибок.
+# Регистрируются адаптерами (например, AuthoredHeroAdapter для kind "heroes"),
+# чтобы ContentRegistry не зависел от конкретных схем контента.
+var _kind_validators: Dictionary = {}
 
 func _init(bus = null) -> void:
 	event_bus = bus
@@ -252,6 +256,7 @@ func validate_all(opts: Dictionary = {}) -> Array:
 	var collected: Array = []
 	_collecting_errors = true
 	_collected_errors = collected
+	var global_ids := {}
 	for kind in _content_validation_kinds():
 		var index := read_index(kind)
 		if index.is_empty():
@@ -261,14 +266,42 @@ func validate_all(opts: Dictionary = {}) -> Array:
 			continue
 		for raw_id in (raw_ids as Array):
 			var id := String(raw_id)
+			if global_ids.has(id):
+				_record_error("duplicate_global_id", kind, id, String(index.get("path", "")), "id", "id '%s' уже используется видом '%s' (глобальная уникальность id контента)" % [id, String(global_ids[id])], "Переименуйте id: канонический ключ <kind>/<id> должен быть уникальным")
+			else:
+				global_ids[id] = kind
 			var entity := get_entity(kind, id)
 			if entity.is_empty():
 				continue
 			if validate_refs:
 				_validate_entity_refs(entity, kind, id, "")
+			if _kind_validators.has(kind):
+				_run_kind_validator(kind, id, entity)
 	_collecting_errors = previous_collecting
 	_collected_errors = previous_collected
 	return collected
+
+## Регистрирует валидатор вида контента: callable(registry, kind, id, entity) -> Array ошибок.
+## Валидатор вызывается в validate_all() для каждой сущности вида и его ошибки
+## попадают в общий структурированный список (code/kind/id/file/field/message/hint).
+func set_kind_validator(kind_value: String, validator: Callable) -> bool:
+	var kind := _normalize_kind(kind_value)
+	if kind.is_empty() or not validator.is_valid():
+		return false
+	_kind_validators[kind] = validator
+	return true
+
+func clear_kind_validators() -> void:
+	_kind_validators.clear()
+
+func _run_kind_validator(kind: String, id: String, entity: Dictionary) -> void:
+	var validator: Callable = _kind_validators[kind]
+	var result: Variant = validator.call(self, kind, id, entity)
+	if typeof(result) != TYPE_ARRAY:
+		return
+	for raw_error in (result as Array):
+		if typeof(raw_error) == TYPE_DICTIONARY:
+			_record_error_dict((raw_error as Dictionary).duplicate(true))
 
 ## Накопленные структурированные ошибки (копия).
 func errors() -> Array:

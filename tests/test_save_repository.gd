@@ -123,13 +123,15 @@ func _test_game_session_with_in_memory_repository() -> void:
 	session.save_repository = repository
 	session.new_game_seed = 424242
 	session.load_or_create()
-	_check(session.heroes.size() == 1, "in-memory: new session creates one generated starter hero")
+	_check(session.heroes.size() == 1, "in-memory: new session creates one authored starter hero")
 	_check(session.solo_start and session.starter_seed == 424242, "in-memory: new session is a solo start")
 	_check(session.reserve.is_empty(), "in-memory: new session reserve is empty")
 	if session.heroes.size() == 1:
 		var starter_id := String(session.heroes[0].get("id", ""))
-		_check(starter_id.begins_with("hero_") and starter_id.length() == 13, "in-memory: starter id is generated (%s)" % starter_id)
-		_check(not starter_id in ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"], "in-memory: starter is not from fixed roster")
+		# Этап H1: новая игра стартует авторским героем из стартового пула (Магнус).
+		_check(starter_id == "magnus", "in-memory: authored starter id magnus (%s)" % starter_id)
+		_check(not (session.heroes[0] as Dictionary).has("generation_seed"), "in-memory: starter is not procedurally generated")
+		_check(not starter_id in ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"], "in-memory: starter is not from fixed legacy roster")
 	_check(repository.last_load_status == SaveRepository.LOAD_NOT_FOUND, "in-memory: missing snapshot status")
 	_check(session.load_notice.is_empty(), "in-memory: no notice for clean new game")
 	session.floor_number = 3
@@ -146,7 +148,7 @@ func _test_game_session_with_in_memory_repository() -> void:
 	var loaded = GameSession.new(TEST_PATH, repository)
 	loaded.load_or_create()
 	_check(int(loaded.floor_number) == 3 and int(loaded.gold) == 220 and int(loaded.guild_time) == 6, "in-memory: session loads from repository")
-	_check(loaded.heroes.size() == 1, "in-memory: generated starter loaded")
+	_check(loaded.heroes.size() == 1 and String(loaded.heroes[0].get("id", "")) == "magnus", "in-memory: authored starter loaded")
 	_check(loaded.solo_start and loaded.starter_seed == 424242, "in-memory: solo start flags loaded")
 	_check(not loaded.load_notice.is_empty() and loaded.load_notice.contains("резервная копия"), "in-memory: recovered notice built from repository status")
 	# Legacy snapshot (5 content heroes, no solo_start/starter_seed) loads as before.

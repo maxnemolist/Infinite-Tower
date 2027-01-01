@@ -83,7 +83,7 @@ func _test_new_session_from_content() -> void:
 	var session = GameSession.new(TEST_PATH)
 	session.new_game_seed = 424242
 	session.load_or_create()
-	_check(session.heroes.size() == 1, "new session: one generated starter hero loaded")
+	_check(session.heroes.size() == 1, "new session: one authored starter hero loaded")
 	_check(session.floor_number == 1 and session.gold == 100, "new session: default floor and gold")
 	_check(session.load_notice.is_empty(), "new session: no notice")
 	_check(session.solo_start and session.starter_seed == 424242, "new session: solo start flag and injected seed")
@@ -91,14 +91,16 @@ func _test_new_session_from_content() -> void:
 	if session.heroes.size() == 1:
 		var starter: Dictionary = session.heroes[0]
 		var starter_id := String(starter.get("id", ""))
-		_check(starter_id.begins_with("hero_") and starter_id.length() == 13, "new session: generated hero id (%s)" % starter_id)
-		_check(not FIXED_HERO_IDS.has(starter_id), "new session: starter is not from fixed roster")
+		# Этап H1: новая игра стартует авторским героем из стартового пула
+		# (content/heroes/magnus), а не сгенерированным hero_<hex>.
+		_check(starter_id == "magnus" and not FIXED_HERO_IDS.has(starter_id), "new session: authored starter id magnus (%s)" % starter_id)
+		_check(not starter.has("generation_seed"), "new session: authored starter has no generation_seed")
 		_check(starter.has("rpg") and starter.has("life"), "new session: starter has rpg and life")
 		var life: Dictionary = starter.get("life", {})
-		_check(not (life.get("personality", {}) as Dictionary).is_empty(), "new session: starter personality generated")
-		_check(not (life.get("state", {}) as Dictionary).is_empty(), "new session: starter state generated")
+		_check(not (life.get("personality", {}) as Dictionary).is_empty(), "new session: starter has authored personality")
+		_check(not (life.get("state", {}) as Dictionary).is_empty(), "new session: starter has authored state")
 		var goals: Array = life.get("goals", [])
-		_check(not goals.is_empty(), "new session: starter goals generated")
+		_check(not goals.is_empty(), "new session: starter has authored goals")
 		if not goals.is_empty():
 			_check(int((goals[0] as Dictionary).get("progress", -1)) == 0, "new session: starter goal starts at 0")
 
@@ -187,10 +189,11 @@ func _test_corrupt_save_falls_back_to_new_game() -> void:
 	session.floor_number = 5
 	session.gold = 300
 	session.load_or_create()
-	_check(session.heroes.size() == 1 and session.solo_start and session.starter_seed > 0, "corrupt: single generated starter created")
+	_check(session.heroes.size() == 1 and session.solo_start and session.starter_seed > 0, "corrupt: single authored starter created")
 	if session.heroes.size() == 1:
 		var starter_id := String(session.heroes[0].get("id", ""))
-		_check(starter_id.begins_with("hero_") and not FIXED_HERO_IDS.has(starter_id), "corrupt: starter is generated, not fixed roster")
+		_check(starter_id == "magnus" and not FIXED_HERO_IDS.has(starter_id), "corrupt: starter is authored Magnus, not fixed legacy roster")
+		_check(not (session.heroes[0] as Dictionary).has("generation_seed"), "corrupt: starter is not procedurally generated")
 	_check(session.floor_number == 1 and session.gold == 100, "corrupt: defaults restored")
 	_check(session.guild_time == 0, "corrupt: guild time reset to 0")
 	_check(not session.load_notice.is_empty(), "corrupt: notice prepared for UI")

@@ -593,7 +593,7 @@ func _test_persistence_roundtrip() -> void:
 
 func _test_solo_start_defaults_and_guild_lock() -> void:
 	var session = _new_solo_session()
-	_check(session.heroes.size() == 1, "solo: new game has one generated hero (got %d)" % session.heroes.size())
+	_check(session.heroes.size() == 1, "solo: new game has one authored hero (got %d)" % session.heroes.size())
 	_check(session.reserve.is_empty(), "solo: reserve empty on new game")
 	_check(session.solo_start and session.starter_seed == 424242, "solo: solo flag and injected seed")
 	_check(session.floor_number == 1 and session.gold == 100, "solo: floor 1 and 100 gold")
@@ -601,8 +601,10 @@ func _test_solo_start_defaults_and_guild_lock() -> void:
 	if session.heroes.size() != 1:
 		return
 	var starter_id := String(session.heroes[0].get("id", ""))
-	_check(starter_id.begins_with("hero_") and starter_id.length() == 13, "solo: generated starter id format (%s)" % starter_id)
-	_check(not ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"].has(starter_id), "solo: starter not from fixed roster")
+	# Этап H1: стартовый герой — авторский Магнус из стартового пула.
+	_check(starter_id == "magnus", "solo: authored starter id magnus (%s)" % starter_id)
+	_check(not ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"].has(starter_id), "solo: starter not from fixed legacy roster")
+	_check(not (session.heroes[0] as Dictionary).has("generation_seed"), "solo: starter is not procedurally generated")
 	var view: Array = session.get_collection_view()
 	_check(view.size() == 1 and String((view[0] as Dictionary).get("hero_id", "")) == starter_id and String((view[0] as Dictionary).get("location", "")) == "party", "solo: collection shows single starter in party")
 	# Операции состава закрыты до открытия гильдии и не меняют состояние.

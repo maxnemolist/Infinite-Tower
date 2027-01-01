@@ -1,0 +1,921 @@
+extends SceneTree
+
+## Этап H1: авторские герои (эталонный комплект Магнуса) — контент, строгая
+## валидация, ContentRegistry kind "heroes", настраиваемый стартовый пул,
+## детерминированный выбор по seed, runtime-конвертация, save/load v2 и
+## совместимость со старыми сохранениями. docs/AUTHORED_HEROES.md.
+
+const AssetLibrary = preload("res://scripts/presentation/ui/asset_library.gd")
+const AuthoredHeroAdapter = preload("res://scripts/infrastructure/content/authored_hero_adapter.gd")
+const ContentRegistry = preload("res://scripts/infrastructure/content/content_registry.gd")
+const GameSession = preload("res://scripts/application/game_session.gd")
+const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
+const HeroGenerator = preload("res://scripts/domain/heroes/hero_generator.gd")
+const HeroGeneratorConfigLoader = preload("res://scripts/infrastructure/hero_generator_config_loader.gd")
+const MemorySaveRepository = preload("res://tools/memory_save_repository.gd")
+const RpgCatalogLoader = preload("res://scripts/infrastructure/rpg/rpg_catalog_loader.gd")
+const SaveManagerScript = preload("res://scripts/core/save_manager.gd")
+const SeedPolicy = preload("res://scripts/infrastructure/seed_policy.gd")
+
+const REAL_BASE := "res://content"
+const TEST_DIR := "user://authored_hero_tests"
+const TEST_BASE := "user://authored_hero_tests/content"
+const FILE_SAVE_PATH := "user://authored_hero_tests/save_v2.json"
+const LEGACY_SAVE_PATH := "user://authored_hero_tests/legacy_save.json"
+
+var _passed := 0
+var _failed := 0
+var _loader := HeroContentLoader.new()
+var _catalogs: Dictionary = {}
+var _originals: Dictionary = {}
+
+func _init() -> void:
+	call_deferred("_run")
+
+func _run() -> void:
+	var catalog_loader = RpgCatalogLoader.new()
+	_catalogs = catalog_loader.load_all()
+	if _catalogs.is_empty():
+		printerr("FAIL: RPG catalogs unavailable: %s" % catalog_loader.last_error)
+		quit(1)
+		return
+	_test_real_content_and_registry()
+	if not _prepare_fixture():
+		printerr("FAIL: unable to prepare content fixture")
+		quit(1)
+		return
+	_test_validation_clean_fixture()
+	_test_validation_hero_json_errors()
+	_test_validation_asset_errors()
+	_test_validation_animation_errors()
+	_test_validation_dialogue_audio_pool_errors()
+	_test_validation_kind_orphans_and_paths()
+	_test_registry_validator_integration()
+	_test_starter_selection_and_configurable_pool()
+	_test_export_like_runtime_and_pool_filtering()
+	_test_train_resident_guard()
+	_test_runtime_new_game_and_save_roundtrip()
+	_test_legacy_saves_and_dev_tools()
+	_test_authored_view_model()
+	_remove_tree(TEST_DIR)
+	print("\nAuthored heroes tests: %d passed, %d failed" % [_passed, _failed])
+	quit(1 if _failed > 0 else 0)
+
+func _check(condition: bool, message: String) -> void:
+	if condition:
+		_passed += 1
+	else:
+		_failed += 1
+		printerr("FAIL: " + message)
+
+func _has_code(errors: Array, code: String, kind: String = "") -> bool:
+	for raw_error in errors:
+		if typeof(raw_error) != TYPE_DICTIONARY:
+			continue
+		var entry: Dictionary = raw_error
+		if String(entry.get("code", "")) != code:
+			continue
+		if kind.is_empty() or String(entry.get("kind", "")) == kind:
+			return true
+	return false
+
+func _codes_summary(errors: Array) -> String:
+	var parts: Array[String] = []
+	for raw_error in errors:
+		if typeof(raw_error) == TYPE_DICTIONARY:
+			var entry: Dictionary = raw_error
+			parts.append("%s@%s" % [String(entry.get("code", "")), String(entry.get("field", ""))])
+	return ", ".join(parts)
+
+# --- 1. Реальный контент и ContentRegistry ------------------------------------
+
+func _test_real_content_and_registry() -> void:
+	var registry = ContentRegistry.new()
+	registry.configure(REAL_BASE, {})
+	_check(registry.load_manifest(), "real content: manifest loads")
+	var manifest_errors := registry.errors()
+	_check(manifest_errors.is_empty(), "real content: manifest has no errors (%s)" % _codes_summary(manifest_errors))
+	var adapter = AuthoredHeroAdapter.new()
+	_check(adapter.register(registry), "real content: authored adapter registers kind validator")
+	var ids: PackedStringArray = registry.list_ids("heroes")
+	_check(ids.size() == 1 and String(ids[0]) == "magnus", "real content: heroes index lists magnus only (%s)" % str(ids))
+	var entity: Dictionary = registry.get_entity("heroes", "magnus")
+	_check(not entity.is_empty() and String(entity.get("id", "")) == "magnus", "real content: get_entity(heroes, magnus)")
+	_check(String(entity.get("name", "")) == "Магнус" and String(entity.get("class", "")) == "Магус", "real content: Magnus name/class")
+	_check(String(entity.get("rarity", "")) == "SR", "real content: Magnus rarity SR")
+	_check(registry.errors().is_empty(), "real content: entity load has no errors (%s)" % _codes_summary(registry.errors()))
+	registry.clear_errors()
+	var all_errors: Array = registry.validate_all()
+	_check(all_errors.is_empty(), "real content: validate_all passes for authored heroes (%s)" % _codes_summary(all_errors))
+	var pool_errors: Array = adapter.validate_starter_pool(registry)
+	_check(pool_errors.is_empty(), "real content: starter pool validation passes (%s)" % _codes_summary(pool_errors))
+	var pool: Dictionary = registry.get_index("heroes", "starter_pool")
+	var raw_pool_heroes: Variant = pool.get("heroes", [])
+	_check(typeof(raw_pool_heroes) == TYPE_ARRAY and (raw_pool_heroes as Array).size() == 1 and String((raw_pool_heroes as Array)[0]) == "magnus", "real content: starter pool contains magnus")
+	# Прямая валидация реальным загрузчиком.
+	var direct_errors: Array = _loader.validate_authored_hero(REAL_BASE, "magnus", entity, _catalogs)
+	_check(direct_errors.is_empty(), "real content: direct authored hero validation passes (%s)" % _codes_summary(direct_errors))
+	var pool_read: Dictionary = _loader.read_authored_starter_pool(REAL_BASE)
+	_check(bool(pool_read.get("ok", false)), "real content: starter pool file readable")
+
+# --- 2. Фикстура ---------------------------------------------------------------
+
+func _prepare_fixture() -> bool:
+	_remove_tree(TEST_DIR)
+	var err := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(TEST_BASE))
+	if err != OK and DirAccess.open(TEST_BASE) == null:
+		return false
+	if not _copy_tree(REAL_BASE + "/heroes", TEST_BASE + "/heroes"):
+		return false
+	# manifest/index/starter_pool уже скопированы вместе с heroes; копируем manifest.json.
+	var manifest_text := FileAccess.get_file_as_string(REAL_BASE + "/manifest.json")
+	if not _write_text("manifest.json", manifest_text):
+		return false
+	var tracked := [
+		"heroes/magnus/hero.json",
+		"heroes/magnus/animations/animations.json",
+		"heroes/magnus/dialogue/introduction.json",
+		"heroes/magnus/dialogue/personal_story.json",
+		"heroes/index.json",
+		"heroes/starter_pool.json",
+		"manifest.json",
+	]
+	for rel in tracked:
+		_originals[rel] = FileAccess.get_file_as_bytes(TEST_BASE + "/" + String(rel))
+	_originals["heroes/magnus/identity/portrait.png"] = FileAccess.get_file_as_bytes(TEST_BASE + "/heroes/magnus/identity/portrait.png")
+	_originals["heroes/magnus/sprites/idle/000.png"] = FileAccess.get_file_as_bytes(TEST_BASE + "/heroes/magnus/sprites/idle/000.png")
+	_originals["heroes/magnus/sprites/walk/002.png"] = FileAccess.get_file_as_bytes(TEST_BASE + "/heroes/magnus/sprites/walk/002.png")
+	_originals["heroes/magnus/audio/voice/line_intro_01.wav"] = FileAccess.get_file_as_bytes(TEST_BASE + "/heroes/magnus/audio/voice/line_intro_01.wav")
+	return true
+
+func _copy_tree(src: String, dst: String) -> bool:
+	var dir := DirAccess.open(src)
+	if dir == null:
+		return false
+	if DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dst)) != OK and DirAccess.open(dst) == null:
+		return false
+	dir.list_dir_begin()
+	var entry_name := dir.get_next()
+	while not entry_name.is_empty():
+		if entry_name != "." and entry_name != ".." and not entry_name.ends_with(".import"):
+			var src_path := src + "/" + entry_name
+			var dst_path := dst + "/" + entry_name
+			if dir.current_is_dir():
+				if not _copy_tree(src_path, dst_path):
+					dir.list_dir_end()
+					return false
+			else:
+				var bytes := FileAccess.get_file_as_bytes(src_path)
+				var out := FileAccess.open(dst_path, FileAccess.WRITE)
+				if out == null:
+					dir.list_dir_end()
+					return false
+				out.store_buffer(bytes)
+				out.close()
+		entry_name = dir.get_next()
+	dir.list_dir_end()
+	return true
+
+func _remove_tree(path: String) -> void:
+	var dir := DirAccess.open(path)
+	if dir != null:
+		dir.list_dir_begin()
+		var entry_name := dir.get_next()
+		while not entry_name.is_empty():
+			if entry_name != "." and entry_name != "..":
+				var full := path + "/" + entry_name
+				if dir.current_is_dir():
+					_remove_tree(full)
+				else:
+					DirAccess.remove_absolute(ProjectSettings.globalize_path(full))
+			entry_name = dir.get_next()
+		dir.list_dir_end()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+func _write_text(rel_path: String, text: String) -> bool:
+	return _write_bytes(rel_path, text.to_utf8_buffer())
+
+func _write_bytes(rel_path: String, bytes: PackedByteArray) -> bool:
+	var full := TEST_BASE + "/" + rel_path
+	var dir_err := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(full.get_base_dir()))
+	if dir_err != OK and DirAccess.open(full.get_base_dir()) == null:
+		return false
+	var file := FileAccess.open(full, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_buffer(bytes)
+	file.close()
+	return true
+
+func _restore(rel_path: String) -> void:
+	var original: Variant = _originals.get(rel_path, null)
+	if original == null:
+		return
+	_write_bytes(rel_path, original)
+
+func _read_json(rel_path: String) -> Dictionary:
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(TEST_BASE + "/" + rel_path))
+	return parsed if typeof(parsed) == TYPE_DICTIONARY else {}
+
+func _write_json(rel_path: String, data: Dictionary) -> void:
+	_write_text(rel_path, JSON.stringify(data, "  ", false))
+
+func _fixture_hero_errors() -> Array:
+	var entity := _read_json("heroes/magnus/hero.json")
+	return _loader.validate_authored_hero(TEST_BASE, "magnus", entity, _catalogs)
+
+# --- 3. Валидация --------------------------------------------------------------
+
+func _test_validation_clean_fixture() -> void:
+	var errors := _fixture_hero_errors()
+	_check(errors.is_empty(), "fixture: clean copy passes validation (%s)" % _codes_summary(errors))
+	var registry = ContentRegistry.new()
+	registry.configure(TEST_BASE, {})
+	_check(registry.load_manifest(), "fixture: manifest loads")
+	var adapter = AuthoredHeroAdapter.new()
+	adapter.register(registry)
+	var all_errors: Array = registry.validate_all()
+	_check(all_errors.is_empty(), "fixture: registry validate_all clean (%s)" % _codes_summary(all_errors))
+
+func _test_validation_hero_json_errors() -> void:
+	var base := _read_json("heroes/magnus/hero.json")
+	# unknown_field
+	var data := base.duplicate(true)
+	data["mystery_field"] = 1
+	_write_json("heroes/magnus/hero.json", data)
+	var errors := _fixture_hero_errors()
+	_check(_has_code(errors, "unknown_field"), "validate: unknown top-level field rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/hero.json")
+	# missing_field (title)
+	data = base.duplicate(true)
+	data.erase("title")
+	_write_json("heroes/magnus/hero.json", data)
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "missing_field"), "validate: missing title rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/hero.json")
+	# id mismatch
+	data = base.duplicate(true)
+	data["id"] = "other_id"
+	_write_json("heroes/magnus/hero.json", data)
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "bad_id"), "validate: id mismatch rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/hero.json")
+	# rarity
+	data = base.duplicate(true)
+	data["rarity"] = "UR"
+	_write_json("heroes/magnus/hero.json", data)
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "bad_type"), "validate: unsupported rarity rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/hero.json")
+	# invalid rpg (unknown class)
+	data = base.duplicate(true)
+	data["rpg"]["class_id"] = "class_unknown_xyz"
+	_write_json("heroes/magnus/hero.json", data)
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "invalid_rpg"), "validate: unknown rpg class rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/hero.json")
+	# class label mismatch
+	data = base.duplicate(true)
+	data["class"] = "Воин"
+	_write_json("heroes/magnus/hero.json", data)
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "class_label_mismatch"), "validate: class label must match RPG class name (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/hero.json")
+	# invalid life
+	data = base.duplicate(true)
+	data["life"]["personality"]["traits"]["courage"] = 500
+	_write_json("heroes/magnus/hero.json", data)
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "invalid_life"), "validate: invalid life rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/hero.json")
+	# missing authored personality bio
+	data = base.duplicate(true)
+	data["life"]["personality"]["bio"] = ""
+	_write_json("heroes/magnus/hero.json", data)
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "missing_authored_personality"), "validate: empty authored bio rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/hero.json")
+	# starting abilities mismatch with rpg
+	data = base.duplicate(true)
+	var spells: Array = data["identity"]["starting_abilities"]["spells"]
+	spells.pop_back()
+	_write_json("heroes/magnus/hero.json", data)
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "starting_abilities_mismatch"), "validate: starting spells must match rpg.known_spells (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/hero.json")
+	# signature technique references unknown ability
+	data = base.duplicate(true)
+	data["identity"]["starting_abilities"]["signature_techniques"][0]["id"] = "ability_does_not_exist"
+	_write_json("heroes/magnus/hero.json", data)
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "unknown_ref"), "validate: unknown signature technique id rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/hero.json")
+	# behavior bad activity
+	data = base.duplicate(true)
+	data["behavior"]["preferred_activities"] = ["dancing"]
+	_write_json("heroes/magnus/hero.json", data)
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "bad_value"), "validate: invalid preferred activity rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/hero.json")
+	# appearance bad palette color
+	data = base.duplicate(true)
+	data["identity"]["appearance"]["palette"][0] = "red"
+	_write_json("heroes/magnus/hero.json", data)
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "bad_type"), "validate: invalid palette color rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/hero.json")
+	# costumes non-array
+	data = base.duplicate(true)
+	data["costumes"] = "none"
+	_write_json("heroes/magnus/hero.json", data)
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "bad_type"), "validate: costumes must be array (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/hero.json")
+	_check(_fixture_hero_errors().is_empty(), "validate: hero.json restored clean")
+
+func _test_validation_asset_errors() -> void:
+	# wrong PNG size
+	var small := Image.create(10, 10, false, Image.FORMAT_RGBA8)
+	small.fill(Color(0, 0, 0, 0))
+	_write_bytes("heroes/magnus/identity/portrait.png", small.save_png_to_buffer())
+	var errors := _fixture_hero_errors()
+	_check(_has_code(errors, "bad_asset_size"), "assets: wrong portrait size rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/identity/portrait.png")
+	# corrupt PNG
+	_write_text("heroes/magnus/identity/portrait.png", "not a png")
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "invalid_png"), "assets: corrupt PNG rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/identity/portrait.png")
+	# missing PNG
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_BASE + "/heroes/magnus/identity/portrait.png"))
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "missing_asset"), "assets: missing portrait PNG rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/identity/portrait.png")
+	# opaque background PNG (no transparency) -> alpha check
+	var opaque := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	opaque.fill(Color(1, 0, 0, 1))
+	_write_bytes("heroes/magnus/identity/portrait.png", opaque.save_png_to_buffer())
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "bad_asset_alpha"), "assets: PNG without transparent background rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/identity/portrait.png")
+	# wrong identity path in hero.json
+	var data := _read_json("heroes/magnus/hero.json")
+	data["assets"]["identity"]["portrait"] = "identity/other.png"
+	_write_json("heroes/magnus/hero.json", data)
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "bad_value"), "assets: non-standard identity path rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/hero.json")
+	# non-standard animations path
+	data = _read_json("heroes/magnus/hero.json")
+	data["assets"]["animations"] = "animations/other.json"
+	_write_json("heroes/magnus/hero.json", data)
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "bad_value"), "assets: non-standard animations path rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/hero.json")
+	_check(_fixture_hero_errors().is_empty(), "assets: restored clean")
+
+func _test_validation_animation_errors() -> void:
+	var base := _read_json("heroes/magnus/animations/animations.json")
+	# fps 0
+	var data := base.duplicate(true)
+	data["animations"]["idle"]["fps"] = 0
+	_write_json("heroes/magnus/animations/animations.json", data)
+	var errors := _fixture_hero_errors()
+	_check(_has_code(errors, "bad_value"), "animations: fps=0 rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/animations/animations.json")
+	# wrong loop for attack
+	data = base.duplicate(true)
+	data["animations"]["attack"]["loop"] = true
+	_write_json("heroes/magnus/animations/animations.json", data)
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "bad_loop"), "animations: attack loop=true rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/animations/animations.json")
+	# too few frames for attack (remove last frame from manifest)
+	data = base.duplicate(true)
+	data["animations"]["attack"]["frames"].pop_back()
+	_write_json("heroes/magnus/animations/animations.json", data)
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "bad_value"), "animations: too few attack frames rejected (%s)" % _codes_summary(errors))
+	_check(_has_code(errors, "orphan_frame"), "animations: unreferenced frame reported (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/animations/animations.json")
+	# missing animation entry
+	data = base.duplicate(true)
+	data["animations"].erase("death")
+	_write_json("heroes/magnus/animations/animations.json", data)
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "missing_field"), "animations: missing death animation rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/animations/animations.json")
+	# unknown animation
+	data = base.duplicate(true)
+	data["animations"]["jump"] = {"fps": 8, "loop": true, "frames": []}
+	_write_json("heroes/magnus/animations/animations.json", data)
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "unknown_animation"), "animations: unknown animation rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/animations/animations.json")
+	# wrong anchor
+	data = base.duplicate(true)
+	data["anchor"] = {"x": 0, "y": 0}
+	_write_json("heroes/magnus/animations/animations.json", data)
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "bad_value"), "animations: non-standard anchor rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/animations/animations.json")
+	# event frame out of range
+	data = base.duplicate(true)
+	data["animations"]["attack"]["events"][0]["frame"] = 99
+	_write_json("heroes/magnus/animations/animations.json", data)
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "bad_value"), "animations: out-of-range event frame rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/animations/animations.json")
+	# non-sequential frame path
+	data = base.duplicate(true)
+	data["animations"]["idle"]["frames"][1] = "sprites/idle/005.png"
+	_write_json("heroes/magnus/animations/animations.json", data)
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "bad_value"), "animations: non-sequential frame name rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/animations/animations.json")
+	# wrong hero_id in manifest
+	data = base.duplicate(true)
+	data["hero_id"] = "someone_else"
+	_write_json("heroes/magnus/animations/animations.json", data)
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "bad_id"), "animations: hero_id mismatch rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/animations/animations.json")
+	# missing frame file
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_BASE + "/heroes/magnus/sprites/walk/002.png"))
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "missing_asset"), "animations: missing frame PNG rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/sprites/walk/002.png")
+	# orphan extra frame
+	_write_bytes("heroes/magnus/sprites/idle/004.png", _originals["heroes/magnus/sprites/idle/000.png"])
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "orphan_frame"), "animations: extra idle frame rejected (%s)" % _codes_summary(errors))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_BASE + "/heroes/magnus/sprites/idle/004.png"))
+	_check(_fixture_hero_errors().is_empty(), "animations: restored clean")
+
+func _test_validation_dialogue_audio_pool_errors() -> void:
+	# dialogue: empty lines
+	var base := _read_json("heroes/magnus/dialogue/introduction.json")
+	var data := base.duplicate(true)
+	data["lines"] = []
+	_write_json("heroes/magnus/dialogue/introduction.json", data)
+	var errors := _fixture_hero_errors()
+	_check(_has_code(errors, "bad_value"), "dialogue: empty lines rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/dialogue/introduction.json")
+	# dialogue: wrong hero_id
+	data = base.duplicate(true)
+	data["hero_id"] = "wrong"
+	_write_json("heroes/magnus/dialogue/introduction.json", data)
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "bad_id"), "dialogue: hero_id mismatch rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/dialogue/introduction.json")
+	# dialogue: missing file
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_BASE + "/heroes/magnus/dialogue/personal_story.json"))
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "file_not_found"), "dialogue: missing personal_story rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/dialogue/personal_story.json")
+	# audio: corrupt wav
+	_write_text("heroes/magnus/audio/voice/line_intro_01.wav", "XXXXnot a wav")
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "invalid_audio"), "audio: corrupt WAV rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/audio/voice/line_intro_01.wav")
+	_check(_fixture_hero_errors().is_empty(), "dialogue/audio: restored clean")
+	# starter pool errors
+	var pool_base := _read_json("heroes/starter_pool.json")
+	for case in [
+		{"name": "empty", "pool": {"schema_version": 1, "kind": "starter_pool", "heroes": []}, "code": "empty_list"},
+		{"name": "duplicate", "pool": {"schema_version": 1, "kind": "starter_pool", "heroes": ["magnus", "magnus"]}, "code": "duplicate_id"},
+		{"name": "unknown_ref", "pool": {"schema_version": 1, "kind": "starter_pool", "heroes": ["ghost"]}, "code": "unknown_ref"},
+		{"name": "bad_id", "pool": {"schema_version": 1, "kind": "starter_pool", "heroes": ["Bad-Id"]}, "code": "bad_id"},
+		{"name": "bad kind", "pool": {"schema_version": 1, "kind": "other", "heroes": ["magnus"]}, "code": "bad_type"},
+		{"name": "bad schema", "pool": {"schema_version": 2, "heroes": ["magnus"]}, "code": "schema_version_unsupported"},
+	]:
+		_write_json("heroes/starter_pool.json", case["pool"])
+		var registry = ContentRegistry.new()
+		registry.configure(TEST_BASE, {})
+		registry.load_manifest()
+		var adapter = AuthoredHeroAdapter.new()
+		adapter.register(registry)
+		var pool_errors: Array = adapter.validate_starter_pool(registry)
+		_check(_has_code(pool_errors, String(case["code"])), "starter pool: %s rejected (%s)" % [String(case["name"]), _codes_summary(pool_errors)])
+	_write_json("heroes/starter_pool.json", pool_base)
+	var registry_ok = ContentRegistry.new()
+	registry_ok.configure(TEST_BASE, {})
+	registry_ok.load_manifest()
+	var adapter_ok = AuthoredHeroAdapter.new()
+	adapter_ok.register(registry_ok)
+	_check(adapter_ok.validate_starter_pool(registry_ok).is_empty(), "starter pool: restored clean")
+
+func _test_validation_kind_orphans_and_paths() -> void:
+	# kind обязателен в hero.json
+	var base := _read_json("heroes/magnus/hero.json")
+	var data := base.duplicate(true)
+	data.erase("kind")
+	_write_json("heroes/magnus/hero.json", data)
+	var errors := _fixture_hero_errors()
+	_check(_has_code(errors, "missing_field"), "validate: hero.json without kind rejected (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/hero.json")
+	# kind обязателен в starter_pool.json
+	var pool_base := _read_json("heroes/starter_pool.json")
+	var pool := pool_base.duplicate(true)
+	pool.erase("kind")
+	_write_json("heroes/starter_pool.json", pool)
+	var registry = ContentRegistry.new()
+	registry.configure(TEST_BASE, {})
+	registry.load_manifest()
+	var adapter = AuthoredHeroAdapter.new()
+	adapter.register(registry)
+	var pool_errors: Array = adapter.validate_starter_pool(registry)
+	_check(_has_code(pool_errors, "missing_field"), "starter pool: missing kind rejected (%s)" % _codes_summary(pool_errors))
+	_restore("heroes/starter_pool.json")
+	# лишний PNG в identity/
+	_write_bytes("heroes/magnus/identity/extra.png", _originals["heroes/magnus/identity/portrait.png"])
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "orphan_asset"), "assets: extra identity PNG rejected (%s)" % _codes_summary(errors))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_BASE + "/heroes/magnus/identity/extra.png"))
+	# лишний файл в корне героя / animations
+	_write_text("heroes/magnus/readme.txt", "x")
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "orphan_asset"), "assets: extra root file rejected (%s)" % _codes_summary(errors))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_BASE + "/heroes/magnus/readme.txt"))
+	_write_text("heroes/magnus/animations/extra.json", "{}")
+	errors = _fixture_hero_errors()
+	_check(_has_code(errors, "orphan_asset"), "assets: extra animations file rejected (%s)" % _codes_summary(errors))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_BASE + "/heroes/magnus/animations/extra.json"))
+	# безопасность путей view-модели: небезопасные пути не попадают в view
+	var entity := _read_json("heroes/magnus/hero.json")
+	entity["assets"]["identity"]["portrait"] = "../escape.png"
+	var view: Dictionary = _loader.build_authored_hero_view(entity, TEST_BASE)
+	var identity_view: Dictionary = view.get("identity", {})
+	_check(not identity_view.has("portrait") and identity_view.has("icon"), "view: unsafe identity path filtered out")
+	_check(_loader.resolve_authored_asset_path(TEST_BASE, "magnus", "/abs.png") == "", "paths: leading slash rejected")
+	_check(_loader.resolve_authored_asset_path(TEST_BASE, "magnus", "../escape.png") == "", "paths: traversal rejected")
+	_check(_loader.resolve_authored_asset_path(TEST_BASE, "magnus", "identity/portrait.png").ends_with("heroes/magnus/identity/portrait.png"), "paths: safe relative path resolved")
+	var asset_library = AssetLibrary.new()
+	_check(asset_library.texture_from_path("../x.png") == null, "asset library: traversal path rejected")
+	_check(asset_library.texture_from_path("/abs.png") == null, "asset library: absolute path rejected")
+	_check(asset_library.texture_from_path("res://content/heroes/magnus/identity/portrait.png") != null, "asset library: safe content path loads")
+	_check(_fixture_hero_errors().is_empty(), "kind/orphans: restored clean")
+
+func _write_text_at(base_dir: String, rel_path: String, text: String) -> bool:
+	var full := base_dir + "/" + rel_path
+	var dir_err := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(full.get_base_dir()))
+	if dir_err != OK and DirAccess.open(full.get_base_dir()) == null:
+		return false
+	var file := FileAccess.open(full, FileAccess.WRITE)
+	if file == null:
+		return false
+	file.store_string(text)
+	file.close()
+	return true
+
+func _copy_json_only_content(dst_base: String) -> bool:
+	var rels := [
+		"manifest.json",
+		"heroes/index.json",
+		"heroes/starter_pool.json",
+		"heroes/magnus/hero.json",
+		"heroes/magnus/animations/animations.json",
+		"heroes/magnus/dialogue/introduction.json",
+		"heroes/magnus/dialogue/personal_story.json",
+	]
+	for rel in rels:
+		var bytes := FileAccess.get_file_as_bytes(TEST_BASE + "/" + String(rel))
+		if bytes.is_empty():
+			return false
+		var full := dst_base + "/" + String(rel)
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(full.get_base_dir()))
+		var file := FileAccess.open(full, FileAccess.WRITE)
+		if file == null:
+			return false
+		file.store_buffer(bytes)
+		file.close()
+	return true
+
+func _test_export_like_runtime_and_pool_filtering() -> void:
+	# Имитация экспортированной сборки: в PCK нет исходных PNG/WAV (они
+	# упакованы импортированными ресурсами), есть только JSON контента.
+	# Runtime-конвертация не должна зависеть от файлового I/O по бинарям.
+	var base := TEST_DIR + "/export_like_content"
+	_remove_tree(base)
+	_check(_copy_json_only_content(base), "export-like: JSON-only content copied")
+	_write_text_at(base, "heroes/starter_pool.json", JSON.stringify({
+		"schema_version": 1,
+		"kind": "starter_pool",
+		"heroes": ["ghost_hero", "magnus", "magnus"],
+	}))
+	var session = GameSession.new("", MemorySaveRepository.new())
+	session.content_registry.configure(base, {})
+	session.new_game_seed = 424242
+	session.load_or_create()
+	_check(session.heroes.size() == 1 and String(session.heroes[0].get("id", "")) == "magnus", "export-like: new game creates authored Magnus without raw PNG/WAV (%s)" % (String(session.heroes[0].get("id", "")) if session.heroes.size() == 1 else "no hero"))
+	if session.heroes.size() == 1:
+		_check(String(session.heroes[0].get("content_source", "")) == "authored", "export-like: runtime hero marked authored")
+		_check((session.heroes[0].get("rpg", {}) as Dictionary).get("class_id", "") == "class_magus", "export-like: rpg profile normalized")
+	_check(session.get_authored_starter_pool_ids() == ["magnus"], "pool runtime: unknown and duplicate ids filtered (%s)" % str(session.get_authored_starter_pool_ids()))
+	var view: Dictionary = session.get_authored_hero_view("magnus")
+	_check(bool(view.get("available", false)), "export-like: view available from JSON without raw binaries")
+	_check((view.get("animations", {}) as Dictionary).size() == 6, "export-like: animation manifest parsed from JSON")
+	_check(String((view.get("identity", {}) as Dictionary).get("portrait", "")).ends_with("heroes/magnus/identity/portrait.png"), "export-like: identity path resolved")
+	var registry = ContentRegistry.new()
+	registry.configure(base, {})
+	registry.load_manifest()
+	var adapter = AuthoredHeroAdapter.new()
+	adapter.register(registry)
+	var errors: Array = registry.validate_all()
+	_check(_has_code(errors, "missing_asset"), "export-like: full validator still reports missing raw assets (%s)" % _codes_summary(errors))
+	_remove_tree(base)
+
+func _test_train_resident_guard() -> void:
+	# Новая игра с авторским ростером: тренировка обывателя в сгенерированного
+	# героя заблокирована до решения владельца (authored_roster_only).
+	var authored = _new_session(424242)
+	authored.floor_number = 6
+	_check(not authored.is_guild_locked(), "train guard: authored session unlocked after floor 5")
+	var authored_result: Dictionary = authored.train_resident_class("civ_missing")
+	_check(String(authored_result.get("reason", "")) == "authored_roster_only", "train guard: authored roster blocks procedural hero (%s)" % String(authored_result.get("reason", "")))
+	# Legacy-сейв без авторских героев сохраняет прежнее поведение (совместимость).
+	_remove_tree(TEST_DIR + "/legacy_train.json")
+	var manager = SaveManagerScript.new(TEST_DIR + "/legacy_train.json")
+	_check(manager.save_game({"heroes": _loader.load_starting_party(), "reserve": [], "floor": 1, "gold": 5000}), "train guard: legacy save written")
+	var legacy = GameSession.new(TEST_DIR + "/legacy_train.json")
+	legacy.load_or_create()
+	_check(not legacy.is_guild_locked(), "train guard: legacy session unlocked")
+	var legacy_result: Dictionary = legacy.train_resident_class("civ_missing")
+	_check(String(legacy_result.get("reason", "")) == "resident_not_found", "train guard: legacy session not blocked by authored guard (%s)" % String(legacy_result.get("reason", "")))
+	_remove_tree(TEST_DIR + "/legacy_train.json")
+	# Fallback-старт новой игры (каталоги недоступны) тоже считается авторским
+	# новым стартом и не должен открывать генерацию в ростер.
+	var fallback_session = GameSession.new("", MemorySaveRepository.new())
+	fallback_session.new_game_seed = 777
+	fallback_session._rpg_loader = FailingCatalogLoader.new()
+	fallback_session.load_or_create()
+	fallback_session.floor_number = 6
+	_check(String(fallback_session.heroes[0].get("content_source", "")) == "authored_fallback", "train guard: fallback starter marked authored_fallback")
+	_check(not fallback_session.is_guild_locked(), "train guard: fallback session unlocked at floor 6")
+	var fallback_result: Dictionary = fallback_session.train_resident_class("civ_missing")
+	_check(String(fallback_result.get("reason", "")) == "authored_roster_only", "train guard: fallback authored start blocks procedural hero (%s)" % String(fallback_result.get("reason", "")))
+
+func _test_registry_validator_integration() -> void:
+	var registry = ContentRegistry.new()
+	var adapter = AuthoredHeroAdapter.new()
+	adapter.register(registry)
+	registry.configure(TEST_BASE, {})
+	_check(registry.load_manifest(), "registry: manifest loads")
+	_check(registry.validate_all().is_empty(), "registry: clean fixture validate_all empty")
+	# ломаем hero.json -> validate_all отдаёт структурированную ошибку валидатора kind heroes
+	var data := _read_json("heroes/magnus/hero.json")
+	data.erase("title")
+	_write_json("heroes/magnus/hero.json", data)
+	registry.configure(TEST_BASE, {})
+	registry.load_manifest()
+	var errors: Array = registry.validate_all()
+	_check(_has_code(errors, "missing_field", "heroes"), "registry: authored validator errors flow into validate_all (%s)" % _codes_summary(errors))
+	_restore("heroes/magnus/hero.json")
+	# глобальная уникальность id: коллизия с другим видом
+	_write_json("creatures/index.json", {"schema_version": 1, "kind": "creatures", "ids": ["magnus"]})
+	_write_json("creatures/magnus.json", {"schema_version": 1, "id": "magnus", "name": "Дубль"})
+	registry.configure(TEST_BASE, {})
+	registry.load_manifest()
+	errors = registry.validate_all()
+	_check(_has_code(errors, "duplicate_global_id"), "registry: global duplicate id detected (%s)" % _codes_summary(errors))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_BASE + "/creatures/index.json"))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_BASE + "/creatures/magnus.json"))
+	# нестандартный путь сущности в индексе
+	var index_base := _read_json("heroes/index.json")
+	var hero_bytes := FileAccess.get_file_as_bytes(TEST_BASE + "/heroes/magnus/hero.json")
+	_write_bytes("heroes/magnus/hero_copy.json", hero_bytes)
+	var bad_index := index_base.duplicate(true)
+	bad_index["entries"][0]["path"] = "heroes/magnus/hero_copy.json"
+	_write_json("heroes/index.json", bad_index)
+	registry.configure(TEST_BASE, {})
+	registry.load_manifest()
+	errors = registry.validate_all()
+	_check(_has_code(errors, "bad_entity_path"), "registry: non-standard entity path rejected (%s)" % _codes_summary(errors))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(TEST_BASE + "/heroes/magnus/hero_copy.json"))
+	_restore("heroes/index.json")
+	registry.configure(TEST_BASE, {})
+	registry.load_manifest()
+	_check(registry.validate_all().is_empty(), "registry: restored clean")
+
+# --- 4. Стартовый пул и выбор по seed -----------------------------------------
+
+func _test_starter_selection_and_configurable_pool() -> void:
+	_check(_loader.select_starter_hero_id([], 1) == "", "seed select: empty pool -> empty")
+	_check(_loader.select_starter_hero_id(["magnus"], 12345) == "magnus", "seed select: single pool -> that hero")
+	_check(_loader.select_starter_hero_id(["magnus"], 0) == "magnus", "seed select: single pool with zero seed")
+	var pool2 := ["magnus", "other_hero"]
+	_check(_loader.select_starter_hero_id(pool2, 7) == _loader.select_starter_hero_id(pool2, 7), "seed select: same seed deterministic")
+	var seen := {}
+	for seed_value in range(1, 65):
+		seen[_loader.select_starter_hero_id(pool2, seed_value)] = true
+	_check(seen.size() == 2, "seed select: different seeds pick both heroes (%s)" % str(seen.keys()))
+	_check(SeedPolicy.starter_pool_index(42, 1) == 0, "seed policy: pool size 1 -> index 0")
+	_check(SeedPolicy.starter_pool_index(42, 2) == SeedPolicy.starter_pool_index(42, 2), "seed policy: deterministic")
+	# Настраиваемый пул из 2 авторских героев: второй герой — копия комплекта с другим id.
+	if not _copy_tree(TEST_BASE + "/heroes/magnus", TEST_BASE + "/heroes/magnus_alt"):
+		_check(false, "config pool: unable to copy alt hero")
+		return
+	var alt_hero := _read_json("heroes/magnus_alt/hero.json")
+	alt_hero["id"] = "magnus_alt"
+	alt_hero["name"] = "Магнус из второго пула"
+	_write_json("heroes/magnus_alt/hero.json", alt_hero)
+	var alt_anim := _read_json("heroes/magnus_alt/animations/animations.json")
+	alt_anim["hero_id"] = "magnus_alt"
+	_write_json("heroes/magnus_alt/animations/animations.json", alt_anim)
+	for dialogue_rel in ["heroes/magnus_alt/dialogue/introduction.json", "heroes/magnus_alt/dialogue/personal_story.json"]:
+		var dialogue_data := _read_json(dialogue_rel)
+		dialogue_data["hero_id"] = "magnus_alt"
+		_write_json(dialogue_rel, dialogue_data)
+	var index_base := _read_json("heroes/index.json")
+	index_base["entries"].append({"id": "magnus_alt", "path": "heroes/magnus_alt/hero.json"})
+	_write_json("heroes/index.json", index_base)
+	_write_json("heroes/starter_pool.json", {"schema_version": 1, "kind": "starter_pool", "heroes": ["magnus", "magnus_alt"]})
+	var registry = ContentRegistry.new()
+	registry.configure(TEST_BASE, {})
+	registry.load_manifest()
+	var adapter = AuthoredHeroAdapter.new()
+	adapter.register(registry)
+	_check(registry.validate_all().is_empty(), "config pool: two heroes validate clean (%s)" % _codes_summary(registry.validate_all()))
+	_check(adapter.validate_starter_pool(registry).is_empty(), "config pool: two-hero pool valid")
+	# Находим seed'а, дающих разные индексы пула.
+	var seed_a := 0
+	var seed_b := 0
+	for seed_value in range(1, 65):
+		if SeedPolicy.starter_pool_index(seed_value, 2) == 0 and seed_a == 0:
+			seed_a = seed_value
+		if SeedPolicy.starter_pool_index(seed_value, 2) == 1 and seed_b == 0:
+			seed_b = seed_value
+		if seed_a != 0 and seed_b != 0:
+			break
+	_check(seed_a != 0 and seed_b != 0, "config pool: seeds for both indices found")
+	if seed_a == 0 or seed_b == 0:
+		return
+	var session_a := GameSession.new("", MemorySaveRepository.new())
+	session_a.content_registry.configure(TEST_BASE, {})
+	session_a.new_game_seed = seed_a
+	session_a.load_or_create()
+	var session_b := GameSession.new("", MemorySaveRepository.new())
+	session_b.content_registry.configure(TEST_BASE, {})
+	session_b.new_game_seed = seed_b
+	session_b.load_or_create()
+	var picked_a := String(session_a.heroes[0].get("id", "")) if session_a.heroes.size() == 1 else "<none>"
+	var picked_b := String(session_b.heroes[0].get("id", "")) if session_b.heroes.size() == 1 else "<none>"
+	_check(session_a.heroes.size() == 1 and picked_a == "magnus", "config pool: seed A picks magnus (%s)" % picked_a)
+	_check(session_b.heroes.size() == 1 and picked_b == "magnus_alt", "config pool: seed B picks magnus_alt (%s)" % picked_b)
+	if session_b.heroes.size() == 1:
+		_check(String(session_b.heroes[0].get("name", "")) == "Магнус из второго пула", "config pool: selected hero uses its own authored data")
+		_check(session_b.starter_seed == seed_b and session_b.solo_start, "config pool: seed stored and solo start kept")
+		_check(not (session_b.heroes[0] as Dictionary).has("generation_seed"), "config pool: authored hero is not procedurally generated")
+	# Возвращаем пул из одного Магнуса и индекс.
+	_restore("heroes/starter_pool.json")
+	_restore("heroes/index.json")
+	_remove_tree(TEST_BASE + "/heroes/magnus_alt")
+
+# --- 5. Runtime новой игры, сохранение/загрузка --------------------------------
+
+func _new_session(seed_value: int) -> GameSession:
+	var session = GameSession.new("", MemorySaveRepository.new())
+	session.new_game_seed = seed_value
+	session.load_or_create()
+	return session
+
+func _test_runtime_new_game_and_save_roundtrip() -> void:
+	_remove_tree(FILE_SAVE_PATH)
+	var session := _new_session(424242)
+	_check(session.heroes.size() == 1, "runtime: new game creates exactly one hero")
+	_check(session.reserve.is_empty() and session.solo_start and session.starter_seed == 424242, "runtime: solo start flags and seed")
+	_check(session.is_guild_locked() and session.floor_number == 1 and session.gold == 100, "runtime: new game gating and defaults")
+	if session.heroes.size() != 1:
+		return
+	var hero: Dictionary = session.heroes[0]
+	_check(String(hero.get("id", "")) == "magnus", "runtime: starter is authored Magnus (%s)" % String(hero.get("id", "")))
+	_check(String(hero.get("name", "")) == "Магнус" and String(hero.get("class", "")) == "Магус" and String(hero.get("rarity", "")) == "SR", "runtime: Magnus identity fields")
+	_check(String(hero.get("title", "")) == "Хранитель обугленных страниц", "runtime: authored title kept in runtime record")
+	_check(String(hero.get("content_source", "")) == "authored", "runtime: content_source marks authored hero")
+	_check(not hero.has("generation_seed"), "runtime: no generation_seed on authored hero")
+	_check(int(hero.get("level", 0)) == 1 and int(hero.get("xp", -1)) == 0, "runtime: level 1 and xp 0")
+	_check(int(hero.get("hp", 0)) == int(hero.get("max_hp", -1)) and int(hero.get("max_hp", 0)) == 118, "runtime: full hp from hero.json")
+	_check(int(hero.get("attack", 0)) == 26 and int(hero.get("defense", 0)) == 6, "runtime: attack/defense from hero.json")
+	var rpg: Dictionary = hero.get("rpg", {})
+	_check(String(rpg.get("class_id", "")) == "class_magus" and String(rpg.get("race_id", "")) == "race_human", "runtime: rpg class/race")
+	_check(String(rpg.get("subclass_id", "")) == "subclass_magus_orden_charobortsev", "runtime: rpg subclass")
+	_check((rpg.get("known_spells", []) as Array).has("spell_shield") and (rpg.get("abilities", []) as Array).has("ability_magus_runic_ward"), "runtime: rpg spells/abilities from authored set")
+	var life: Dictionary = hero.get("life", {})
+	var bio := String((life.get("personality", {}) as Dictionary).get("bio", ""))
+	_check(bio.contains("переписчик"), "runtime: authored personality bio loaded (%s)" % bio.left(40))
+	_check((life.get("goals", []) as Array).size() == 2, "runtime: authored goals loaded")
+	var appearance: Dictionary = hero.get("appearance", {})
+	_check(int(appearance.get("height_cm", 0)) == 186 and String(appearance.get("hair", "")).contains("пепельно"), "runtime: appearance mapped for SaveManager")
+	# Детерминизм по seed: тот же seed — тот же герой.
+	var again := _new_session(424242)
+	_check(again.heroes.size() == 1 and JSON.stringify(again.heroes[0]) == JSON.stringify(hero), "runtime: same seed gives identical Magnus")
+	# Сохранение schema v2 -> загрузка (roundtrip) с id magnus.
+	var file_session = GameSession.new(FILE_SAVE_PATH)
+	file_session.new_game_seed = 424242
+	file_session.load_or_create()
+	file_session.apply_battle_result(true, {})
+	_check(file_session.save_progress(), "runtime: authored hero saved in v2 save")
+	var saved: Variant = JSON.parse_string(FileAccess.get_file_as_string(FILE_SAVE_PATH))
+	_check(typeof(saved) == TYPE_DICTIONARY and int((saved as Dictionary).get("schema_version", 0)) == 2, "runtime: save schema_version 2")
+	var saved_hero: Dictionary = ((saved as Dictionary).get("heroes", []) as Array)[0]
+	_check(String(saved_hero.get("id", "")) == "magnus", "runtime: saved hero id magnus")
+	var reloaded = GameSession.new(FILE_SAVE_PATH)
+	reloaded.load_or_create()
+	_check(reloaded.heroes.size() == 1 and String(reloaded.heroes[0].get("id", "")) == "magnus", "runtime: reloaded authored hero")
+	_check(reloaded.heroes.size() == 1 and int((reloaded.heroes[0] as Dictionary).get("xp", 0)) > 0 and reloaded.floor_number == 2, "runtime: progress/xp persisted")
+	_check(reloaded.starter_seed == 424242 and reloaded.solo_start and reloaded.is_guild_locked(), "runtime: solo state persisted")
+	if reloaded.heroes.size() == 1:
+		var reloaded_hero: Dictionary = reloaded.heroes[0]
+		_check(String(reloaded_hero.get("content_source", "")) == "authored", "runtime: authored marker survives save")
+		_check(String(((reloaded_hero.get("life", {}) as Dictionary).get("personality", {}) as Dictionary).get("bio", "")).contains("переписчик"), "runtime: authored life survives save")
+		_check(String(((reloaded_hero.get("rpg", {}) as Dictionary)).get("class_id", "")) == "class_magus", "runtime: rpg survives save")
+		_check(int((reloaded_hero.get("appearance", {}) as Dictionary).get("height_cm", 0)) == 186, "runtime: appearance survives save")
+	_check(reloaded.get_authored_hero_view("magnus").get("available", false), "runtime: reloaded session resolves authored view")
+	_remove_tree(FILE_SAVE_PATH)
+
+func _test_legacy_saves_and_dev_tools() -> void:
+	# Старое сохранение (v2, 5 авторских legacy-героев h001..h005) читается как раньше.
+	_remove_tree(LEGACY_SAVE_PATH)
+	var party: Array[Dictionary] = _loader.load_starting_party()
+	var manager = SaveManagerScript.new(LEGACY_SAVE_PATH)
+	_check(manager.save_game({"heroes": party, "reserve": [], "floor": 3, "gold": 150}), "legacy: five-hero save written")
+	var legacy = GameSession.new(LEGACY_SAVE_PATH)
+	legacy.load_or_create()
+	_check(legacy.heroes.size() == 5 and String(legacy.heroes[0].get("id", "")) == "h001", "legacy: old save loads five fixed heroes")
+	_check(not legacy.solo_start and not legacy.is_guild_locked() and legacy.floor_number == 3, "legacy: old save not solo and unlocked")
+	_check(legacy.get_authored_hero_view("h001").is_empty(), "legacy: h001 has no authored view")
+	_check(legacy.get_authored_views(["h001", "g101"]).is_empty(), "legacy: legacy ids produce no authored views")
+	_remove_tree(LEGACY_SAVE_PATH)
+	# HeroGenerator остаётся инструментом разработчика/тестов и работает.
+	var config_loader = HeroGeneratorConfigLoader.new()
+	var config: Dictionary = config_loader.load_config()
+	_check(not config.is_empty(), "dev tool: hero generator config loads")
+	var generator = HeroGenerator.new()
+	var generated: Dictionary = generator.generate(424242, _catalogs, config)
+	_check(bool(generated.get("ok", false)), "dev tool: HeroGenerator still generates heroes")
+	var generated_hero: Dictionary = generated.get("hero", {}) if typeof(generated.get("hero", null)) == TYPE_DICTIONARY else {}
+	_check(String(generated_hero.get("id", "")).begins_with("hero_") and String(generated_hero.get("id", "")).length() == 13, "dev tool: generated id format preserved")
+	_check(generated_hero.has("generation_seed") and generated_hero.has("rpg") and generated_hero.has("life"), "dev tool: generated hero record complete")
+	# Новая игра не использует генератор даже при недоступных RPG-каталогах:
+	# fallback — минимальная валидная запись без rpg, не сгенерированный герой.
+	var fallback_session = GameSession.new("", MemorySaveRepository.new())
+	fallback_session.new_game_seed = 777
+	fallback_session._rpg_loader = FailingCatalogLoader.new()
+	fallback_session.load_or_create()
+	_check(fallback_session.heroes.size() == 1 and not fallback_session.heroes[0].has("rpg"), "runtime fallback: catalogs unavailable -> minimal hero without rpg")
+	_check(not fallback_session.heroes[0].has("generation_seed"), "runtime fallback: not a procedurally generated hero")
+	_check(String(fallback_session.heroes[0].get("id", "")) != String(generated_hero.get("id", "never")), "runtime fallback: does not reuse generated hero id")
+
+class FailingCatalogLoader:
+	var last_error := ""
+	func load_all() -> Dictionary:
+		last_error = "fake catalog failure"
+		return {}
+
+func _test_authored_view_model() -> void:
+	var session := _new_session(424242)
+	_check(session.get_authored_starter_pool_ids() == ["magnus"] || (session.get_authored_starter_pool_ids().size() == 1 and String(session.get_authored_starter_pool_ids()[0]) == "magnus"), "view: starter pool ids readable")
+	var view: Dictionary = session.get_authored_hero_view("magnus")
+	_check(bool(view.get("available", false)) and String(view.get("hero_id", "")) == "magnus", "view: available for magnus")
+	_check(String(view.get("name", "")) == "Магнус" and String(view.get("title", "")) == "Хранитель обугленных страниц", "view: name/title")
+	var identity: Dictionary = view.get("identity", {})
+	for key in ["portrait", "card", "full_art", "icon"]:
+		var path := String(identity.get(key, ""))
+		_check(not path.is_empty() and FileAccess.file_exists(path), "view: identity %s path exists (%s)" % [key, path])
+	var animations: Dictionary = view.get("animations", {})
+	_check(animations.size() == 6, "view: six animations in manifest (%d)" % animations.size())
+	var expected_counts := {"idle": 4, "walk": 6, "attack": 5, "skill": 6, "hurt": 2, "death": 5}
+	var expected_loop := {"idle": true, "walk": true, "attack": false, "skill": false, "hurt": false, "death": false}
+	var expected_fps := {"idle": 6, "walk": 10, "attack": 12, "skill": 10, "hurt": 10, "death": 8}
+	for anim_name in expected_counts.keys():
+		var entry: Dictionary = animations.get(anim_name, {}) if animations.has(anim_name) else {}
+		_check(not entry.is_empty(), "view: animation %s present" % anim_name)
+		if entry.is_empty():
+			continue
+		_check(int(entry.get("fps", 0)) == int(expected_fps[anim_name]), "view: %s fps %d" % [anim_name, int(expected_fps[anim_name])])
+		_check(bool(entry.get("loop", false)) == bool(expected_loop[anim_name]), "view: %s loop=%s" % [anim_name, str(expected_loop[anim_name])])
+		var frames: Array = entry.get("frames", [])
+		_check(frames.size() == int(expected_counts[anim_name]), "view: %s frame count %d (got %d)" % [anim_name, int(expected_counts[anim_name]), frames.size()])
+		for frame_path in frames:
+			_check(FileAccess.file_exists(String(frame_path)), "view: %s frame file exists (%s)" % [anim_name, String(frame_path)])
+	var frame_size: Dictionary = view.get("frame_size", {})
+	_check(int(frame_size.get("width", 0)) == 48 and int(frame_size.get("height", 0)) == 48, "view: frame_size 48x48")
+	var anchor: Dictionary = view.get("anchor", {})
+	_check(int(anchor.get("x", 0)) == 24 and int(anchor.get("y", 0)) == 46, "view: anchor (24,46)")
+	var attack_events: Array = (animations.get("attack", {}) as Dictionary).get("events", []) if animations.has("attack") else []
+	_check(attack_events.size() == 1 and int((attack_events[0] as Dictionary).get("frame", -1)) == 2 and String((attack_events[0] as Dictionary).get("type", "")) == "hit", "view: attack hit event at frame 2")
+	var dialogue_titles: Dictionary = view.get("dialogue_titles", {})
+	_check(String(dialogue_titles.get("introduction", "")).contains("Знакомство"), "view: introduction title")
+	_check(String(dialogue_titles.get("personal_story", "")).contains("Обугленные страницы"), "view: personal story title")
+	var views: Dictionary = session.get_authored_views(["magnus", "h001", "g101"])
+	_check(views.size() == 1 and views.has("magnus"), "view: authored views map filters non-authored ids")
+	var identity_map: Dictionary = session.get_authored_identity_map(["magnus", "h001"])
+	_check(identity_map.size() == 1 and (identity_map["magnus"] as Dictionary).has("portrait"), "view: identity map")
+	_check(session.get_authored_hero_view("h001").is_empty(), "view: legacy hero has no authored view")
+	_check(session.get_authored_hero_view("").is_empty(), "view: empty id has no authored view")
+	# Реестр сессии: kind heroes валиден и стартовый пул валиден.
+	_check(session.content_registry.load_manifest(), "session registry: manifest loads")
+	var session_errors: Array = session.content_registry.validate_all()
+	_check(session_errors.is_empty(), "session registry: validate_all clean (%s)" % _codes_summary(session_errors))
+	var adapter = AuthoredHeroAdapter.new()
+	_check(adapter.validate_starter_pool(session.content_registry).is_empty(), "session registry: starter pool clean")

@@ -1,0 +1,272 @@
+{
+  "schema_version": 1,
+  "kind": "hero",
+  "id": "magnus",
+  "name": "Магнус",
+  "title": "Хранитель обугленных страниц",
+  "class": "Магус",
+  "rarity": "SR",
+  "hp": 118,
+  "attack": 26,
+  "defense": 6,
+  "rpg": {
+    "race_id": "race_human",
+    "class_id": "class_magus",
+    "subclass_id": "subclass_magus_orden_charobortsev",
+    "background_id": "background_sage",
+    "ability_scores": {
+      "STR": 13,
+      "DEX": 14,
+      "CON": 14,
+      "INT": 16,
+      "WIS": 13,
+      "CHA": 9
+    },
+    "skills": [
+      "skill_arcana",
+      "skill_history",
+      "skill_investigation",
+      "skill_athletics"
+    ],
+    "proficiencies": [
+      "armor_light",
+      "armor_medium",
+      "shield",
+      "weapons_simple",
+      "weapons_martial"
+    ],
+    "known_spells": [
+      "spell_ray_of_frost",
+      "spell_shocking_grasp",
+      "spell_shield",
+      "spell_magic_missile"
+    ],
+    "abilities": [
+      "ability_magus_arcane_strike",
+      "ability_magus_runic_ward"
+    ],
+    "equipment": {
+      "weapon": "item_guard_blade",
+      "armor": "item_leather_armor",
+      "trinket": "item_scout_lantern"
+    },
+    "inventory": [
+      {
+        "item_id": "item_restoration_draught",
+        "quantity": 2
+      }
+    ]
+  },
+  "life": {
+    "personality": {
+      "traits": {
+        "courage": 62,
+        "caution": 71,
+        "pride": 44,
+        "patience": 76,
+        "curiosity": 84,
+        "empathy": 58,
+        "discipline": 79,
+        "ambition": 48,
+        "independence": 66
+      },
+      "values": {
+        "loyalty": 66,
+        "justice": 70,
+        "duty": 74,
+        "freedom": 62,
+        "glory": 30,
+        "security": 56,
+        "mutual_aid": 58
+      },
+      "bio": "Бывший переписчик библиотеки у Подножия, потерявший архив в ночном пожаре. С тех пор Магнус собирает обугленные страницы и учится читать знаки, что не боятся огня. В Башню он идёт не за славой, а за ответом: кто и зачем сжёг книги, которые помнили её первые этажи.",
+      "strengths": [
+        "Терпение в исследовании",
+        "Точная память на знаки",
+        "Хладнокровие под огнём"
+      ],
+      "weaknesses": [
+        "Не доверяет поспешным решениям",
+        "Берёт на себя вину за чужую беспечность"
+      ],
+      "preferences": [
+        "Тишина архивов",
+        "Разбор древних записей",
+        "Проверенные заклинания"
+      ]
+    },
+    "state": {
+      "mood": 60,
+      "stress": 18,
+      "fatigue": 12,
+      "confidence": 58,
+      "satisfaction": 58,
+      "trust_in_commander": 54,
+      "motivation": 70
+    },
+    "goals": [
+      {
+        "id": "goal_magnus_scorched_pages",
+        "title": "Собрать обугленные страницы Башни",
+        "description": "Найти и прочитать то, что уцелело после пожара в библиотеке.",
+        "progress": 0,
+        "status": "active",
+        "trigger": "study",
+        "progress_per_trigger": 20
+      },
+      {
+        "id": "goal_magnus_hold_the_line",
+        "title": "Не допустить нового пожара",
+        "description": "Научиться вовремя ставить рунную преграду перед товарищами.",
+        "progress": 0,
+        "status": "active",
+        "trigger": "battle_victory",
+        "progress_per_trigger": 15
+      }
+    ]
+  },
+  "identity": {
+    "origin": "Библиотека у Подножия Башни",
+    "affiliation": "Гильдия у Подножия",
+    "biography": "Магнус родился в квартале переписчиков у подножия Башни и с детства знал, что чернила пахнут иначе, чем гарь. Он переписывал старые хроники, пока однажды ночью архив не загорелся: пламя пощадило лишь несколько страниц с рунами, которые не желали гореть. С тех пор Магнус носит в сумке обугленные обрывки, а в руке — клинок, выученный держать вместе с заклинанием. Орден Чароборцев принял его не за силу, а за упрямство: он умеет ждать нужного мгновения и снимать чужую магию прежде, чем она успеет ударить. В Башне он ищет продолжение сгоревшей рукописи — и надеется, что однажды сможет защитить чужой дом от того же огня.",
+    "history": [
+      "Работал переписчиком в библиотеке у Подножия Башни.",
+      "Пережил ночной пожар, уничтоживший архив; уцелели лишь страницы с рунными записями.",
+      "Вступил в Орден Чароборцев, чтобы соединить клинок и защитную магию.",
+      "Присоединился к Гильдии у Подножия, чтобы подняться по этажам Башни и найти источник пожара."
+    ],
+    "personality_summary": "Сдержанный и очень внимательный. Говорит мало, слушает долго и предпочитает сначала понять чужую магию, а потом отвечать. Не ищет славы: ему важно, чтобы рядом с ним никто не сгорел.",
+    "appearance": {
+      "height_cm": 186,
+      "build": "сухощавое, выправка переписчика",
+      "hair": "пепельно-серые пряди, зачёсанные назад, с огненно-рыжей прядью у виска",
+      "eyes": "янтарные",
+      "feature": "тонкий ожог у левой брови и перепачканные сажей пальцы",
+      "palette": [
+        "#14121c",
+        "#2d3246",
+        "#c94f2c",
+        "#e2853a",
+        "#b8b2a8",
+        "#d9a07a",
+        "#ffb347",
+        "#7ed8e8"
+      ]
+    },
+    "starting_abilities": {
+      "spells": [
+        "spell_ray_of_frost",
+        "spell_shocking_grasp",
+        "spell_shield",
+        "spell_magic_missile"
+      ],
+      "abilities": [
+        "ability_magus_arcane_strike",
+        "ability_magus_runic_ward"
+      ],
+      "signature_techniques": [
+        {
+          "name": "Тайный выпад",
+          "type": "ability",
+          "id": "ability_magus_arcane_strike",
+          "description": "Короткий удар клинком, в который вплетена искра заклинания."
+        },
+        {
+          "name": "Рунная защита",
+          "type": "ability",
+          "id": "ability_magus_runic_ward",
+          "description": "Знак, начерченный на бегу, принимает удар на себя и гасит чужую магию."
+        },
+        {
+          "name": "Щит",
+          "type": "spell",
+          "id": "spell_shield",
+          "description": "Плотный барьер, который Магнус держит, пока товарищи перестраиваются."
+        }
+      ],
+      "equipment": {
+        "weapon": "item_guard_blade",
+        "armor": "item_leather_armor",
+        "trinket": "item_scout_lantern"
+      },
+      "inventory": [
+        {
+          "item_id": "item_restoration_draught",
+          "quantity": 2
+        }
+      ]
+    }
+  },
+  "behavior": {
+    "role": "spellblade_support_frontline",
+    "temperament": "сдержанный, наблюдательный",
+    "decision_style": "Сначала оценивает, откуда исходит главная угроза, и прикрывает самого уязвимого союзника рунной преградой; затем бьёт по опасной цели, стараясь не тратить силы впустую.",
+    "combat_priorities": [
+      "protect_vulnerable_ally",
+      "disrupt_caster_enemy",
+      "focus_dangerous_target",
+      "hold_position"
+    ],
+    "preferred_activities": [
+      "study",
+      "training",
+      "rest"
+    ],
+    "initiative_bias": {
+      "study": 30,
+      "training": 20,
+      "explore": 12,
+      "social": 10,
+      "rest": 14
+    },
+    "refusal_triggers": [
+      "бессмысленный риск для отряда",
+      "приказ бросить раненого товарища"
+    ],
+    "battle_lines": [
+      {
+        "situation": "battle_start",
+        "text": "Я прикрою. Смотрите на руки врага, не на его крик."
+      },
+      {
+        "situation": "ally_hurt",
+        "text": "Держись, я ставлю знак перед тобой."
+      },
+      {
+        "situation": "low_hp",
+        "text": "Ещё не сейчас. Страница ещё не дописана."
+      },
+      {
+        "situation": "skill_use",
+        "text": "Руна, держи!"
+      },
+      {
+        "situation": "victory",
+        "text": "Тише. Здесь что-то ещё пахнет гарью."
+      },
+      {
+        "situation": "defeat",
+        "text": "Уходим. Я не дам этому повториться."
+      }
+    ]
+  },
+  "assets": {
+    "identity": {
+      "portrait": "identity/portrait.png",
+      "card": "identity/card.png",
+      "full_art": "identity/full_art.png",
+      "icon": "identity/icon.png"
+    },
+    "sprites_dir": "sprites",
+    "animations": "animations/animations.json",
+    "audio": {
+      "voice": "audio/voice",
+      "effects": "audio/effects"
+    },
+    "dialogue": {
+      "introduction": "dialogue/introduction.json",
+      "personal_story": "dialogue/personal_story.json"
+    }
+  },
+  "costumes": []
+}

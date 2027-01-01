@@ -125,7 +125,9 @@ func _test_session_seed_lifecycle() -> void:
 	_check(session_a.starter_seed == 424242, "session: injected new_game_seed becomes starter_seed")
 	_check(session_a.new_game_seed == 0, "session: new_game_seed consumed once")
 	_check(session_a.world_seed == SeedPolicy.world_seed_from_starter(424242) and session_a.world_seed > 0, "session: world_seed derived from starter_seed")
-	_check(session_a.heroes.size() == 1 and String(session_a.heroes[0].get("id", "")).begins_with("hero_"), "session: starter hero generated")
+	# Этап H1: новая игра стартует авторским героем из стартового пула (Магнус),
+	# а не процедурно сгенерированным hero_<hex>.
+	_check(session_a.heroes.size() == 1 and String(session_a.heroes[0].get("id", "")) == "magnus", "session: starter hero is authored Magnus")
 	_check(session_a.save_progress(), "session: saved for roundtrip")
 	var battle_seed_before := session_a.derive_battle_seed()
 	var repo_b := InMemoryRepository.new()
@@ -136,13 +138,15 @@ func _test_session_seed_lifecycle() -> void:
 	_check(session_b.world_seed == session_a.world_seed, "session: world_seed restored identically")
 	_check(session_b.derive_battle_seed() == battle_seed_before, "session: derived battle seed stable after reload")
 	_check(JSON.stringify(session_b.heroes) == JSON.stringify(session_a.heroes), "session: restored hero identical")
-	# Другой seed -> другой мир и герой.
+	# Другой seed -> другой мир; при пуле из одного авторского героя стартовый
+	# герой одинаков (выбор разных героев из пула 2+ проверяется в
+	# test_authored_heroes.gd).
 	var repo_c := InMemoryRepository.new()
 	var session_c = GameSession.new("", repo_c)
 	session_c.new_game_seed = 424243
 	session_c.load_or_create()
 	_check(session_c.starter_seed == 424243 and session_c.world_seed != session_a.world_seed, "session: different new_game_seed -> different world_seed")
-	_check(JSON.stringify(session_c.heroes) != JSON.stringify(session_a.heroes), "session: different seed -> different starter hero")
+	_check(JSON.stringify(session_c.heroes) == JSON.stringify(session_a.heroes), "session: single-hero starter pool yields same authored starter for another seed")
 	# seed 0 (без инъекции): новая игра получает ненулевой seed явным действием, без randomize() в бою.
 	var repo_d := InMemoryRepository.new()
 	var session_d = GameSession.new("", repo_d)

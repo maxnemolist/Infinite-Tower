@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "hero_id": "magnus",
+  "frame_size": {
+    "width": 48,
+    "height": 48
+  },
+  "anchor": {
+    "x": 24,
+    "y": 46
+  },
+  "animations": {
+    "idle": {
+      "fps": 6,
+      "loop": true,
+      "frames": [
+        "sprites/idle/000.png",
+        "sprites/idle/001.png",
+        "sprites/idle/002.png",
+        "sprites/idle/003.png"
+      ],
+      "events": []
+    },
+    "walk": {
+      "fps": 10,
+      "loop": true,
+      "frames": [
+        "sprites/walk/000.png",
+        "sprites/walk/001.png",
+        "sprites/walk/002.png",
+        "sprites/walk/003.png",
+        "sprites/walk/004.png",
+        "sprites/walk/005.png"
+      ],
+      "events": []
+    },
+    "attack": {
+      "fps": 12,
+      "loop": false,
+      "frames": [
+        "sprites/attack/000.png",
+        "sprites/attack/001.png",
+        "sprites/attack/002.png",
+        "sprites/attack/003.png",
+        "sprites/attack/004.png"
+      ],
+      "events": [
+        {
+          "frame": 2,
+          "type": "hit"
+        }
+      ]
+    },
+    "skill": {
+      "fps": 10,
+      "loop": false,
+      "frames": [
+        "sprites/skill/000.png",
+        "sprites/skill/001.png",
+        "sprites/skill/002.png",
+        "sprites/skill/003.png",
+        "sprites/skill/004.png",
+        "sprites/skill/005.png"
+      ],
+      "events": [
+        {
+          "frame": 4,
+          "type": "cast"
+        }
+      ]
+    },
+    "hurt": {
+      "fps": 10,
+      "loop": false,
+      "frames": [
+        "sprites/hurt/000.png",
+        "sprites/hurt/001.png"
+      ],
+      "events": []
+    },
+    "death": {
+      "fps": 8,
+      "loop": false,
+      "frames": [
+        "sprites/death/000.png",
+        "sprites/death/001.png",
+        "sprites/death/002.png",
+        "sprites/death/003.png",
+        "sprites/death/004.png"
+      ],
+      "events": []
+    }
+  }
+}
