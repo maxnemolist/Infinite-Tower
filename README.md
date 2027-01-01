@@ -1,4 +1,4 @@
-# INFINITE TOWER: Summoner's Path
+﻿# INFINITE TOWER: Summoner's Path
 
 Оригинальная одиночная RPG на Godot 4.x (GDScript) для **Windows и Android** (альбомная ориентация), offline-first.
 
@@ -10,7 +10,7 @@
 >
 > **Этап 1 (2027-01-01, PR #55):** декомпозиция и фундамент — `ContentRegistry`, `EventBus`/`ScreenStack`/`WorldHost`, `SaveApplier`, `SeedPolicy`, TD-35; 56 наборов / 21135 проверок. Ветка `feature/v2-stage1-foundation`.
 >
-> **Этап H1 (2027-01-01, ветка `feature/authored-heroes-magnus`, PR открыт, не слит):** авторские герои — эталонный комплект Магнуса `content/heroes/magnus/`, стандарт authored-hero, настраиваемый стартовый пул (новая игра = авторский герой по seed, без `HeroGenerator`), расширение `hero_content_loader.gd` + `AuthoredHeroAdapter` + `ContentRegistry` kind `heroes`, валидатор `tools/validate_content.gd -- --check`, витрина `HeroShowcase` в UI; остальные 9 героев и переделка призыва/дубликатов — после решения владельца (`docs/AUTHORED_HEROES.md`).
+> **Этап H1 (2027-01-01, ветка `feature/authored-heroes-magnus`, PR #56 открыт, не слит):** авторские герои — эталонный комплект Магнуса `content/heroes/magnus/`, стандарт authored-hero, настраиваемый стартовый пул (новая игра = авторский герой по seed, без `HeroGenerator`), расширение `hero_content_loader.gd` + `AuthoredHeroAdapter` + `ContentRegistry` kind `heroes`, валидатор `tools/validate_content.gd -- --check`, витрина `HeroShowcase` в UI; остальные 9 героев и переделка призыва/дубликатов — после решения владельца (`docs/AUTHORED_HEROES.md`).
 
 ## Сейчас и цель
 
@@ -163,7 +163,7 @@ python -X utf8 -m unittest discover -s tests/python -p "test_*.py"
 - **Документы:** `docs/HOMEBREW_CLASSES.md` §11 (способности/шаблоны/призыв/визуал/тесты/аудит/остатки), `HERO_GENERATION`, `GACHA_SUMMON`, `RPG_COMBAT_ADAPTATION`, `BALANCE_PASS` §16, `ECONOMY_SIM` §14, `PLACEHOLDER_ASSETS`, `HUB_LOBBY` (+TD-53), `TECHNICAL_DEBT` (TD-52/TD-53), `ROADMAP`, `DEVELOPMENT_LOG` (этап 7.38), `DEVELOPMENT_WORKFLOW`.
 - **Вторая часть (живое лобби)** — расписания/перемещения жителей день/вечер по `guild_time`, реплики/иконки профессий, события «Дня гильдии» у жителей, `tests/test_hub_life.gd` — вынесена в backlog **TD-53** (`docs/HUB_LOBBY.md`, `docs/TECHNICAL_DEBT.md`, `docs/ROADMAP.md`).
 
-## Этап 45 (этап H1, ветка `feature/authored-heroes-magnus`, PR открыт, не слит): авторские герои — эталонный комплект Магнуса
+## Этап 45 (этап H1, ветка `feature/authored-heroes-magnus`, PR #56 открыт, не слит): авторские герои — эталонный комплект Магнуса
 
 - **Решения владельца по героям** (`docs/DECISIONS.md`, `docs/AUTHORED_HEROES.md`): хранение в `content/heroes/<hero_id>/` (hero.json + identity + sprites по папкам + animations/animations.json + audio/{voice,effects} + dialogue/{introduction,personal_story}); старт новой игры — случайный герой настраиваемого стартового пула (`content/heroes/starter_pool.json`), не процедурная генерация; `HeroGenerator` не удаляется (dev/тесты/legacy-совместимость; случайные герои не допускаются в основной ростер новых игр); автор фиксирует идентичность/народ/класс/специализацию/характер/биографию/внешность/поведение/стартовые способности, игрок развивает уровень/навыки в рамках класса/экипировку/отношения/личную историю; герои уникальны, дубликат → ресурс развития (аудит и предложение — `docs/AUTHORED_HEROES.md` §9, ожидает решения владельца); сначала эталон Магнуса, остальные 9 героев — после утверждения стандарта.
 - **Контент:** `content/heroes/magnus/` — оригинальный эталонный комплект (hero.json schema 1: человек, Магус/Орден Чароборцев, Мудрец, SR, hp 118/attack 26/defense 6, личность/биография/цели/поведение/стартовые способности; `identity/{portrait 64×64, card 96×128, full_art 128×192, icon 24×24}.png`; 28 кадров 48×48 (idle 4, walk 6, attack 5, skill 6, hurt 2, death 5); `animations/animations.json` (fps/loop/кадры/события `hit`@2, `cast`@4); 8 оригинальных WAV; 2 диалога); `content/heroes/index.json`, `starter_pool.json`; `content/manifest.json` 0.2.0 (`kinds: ["heroes"]`, пак `authored_heroes`). Генератор `tools/build_hero_assets.gd -- --check` (40 файлов) и валидатор `tools/validate_content.gd -- --check` (exit 0).
