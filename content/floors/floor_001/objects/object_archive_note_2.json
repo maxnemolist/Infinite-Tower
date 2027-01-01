@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "object_archive_note_2",
+  "type": "note",
+  "name": "Запись вторая: учебный комплекс",
+  "description": "Пожелтевший лист из Архива Башни.",
+  "sprite_key": "note_scroll",
+  "persistence_id": "floors/floor_001/objects/object_archive_note_2",
+  "interaction": {
+    "prompt": "Прочитать вторую запись",
+    "action": "read",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["read_archive_note_2"] },
+    "lines": ["Запись вторая: «В этих залах готовили будущих покорителей: полигон, механизмы и испытания. Учителя верили, что сила без знания — просто камень»."],
+    "repeat_lines": ["«Сила без знания — просто камень»."],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "unread" }
+}

@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "id": "encounter_training_hall",
+  "title": "Учебный полигон",
+  "level": 3,
+  "trigger": { "kind": "zone", "zone_id": "trigger_training_encounter" },
+  "once": true,
+  "waves": [
+    {
+      "entries": [
+        { "creature_ref": "creatures/training_automaton", "count": 1, "variant": "stone_guard", "level": 3 },
+        { "creature_ref": "creatures/ruin_sentinel", "count": 1, "variant": "patrol", "level": 2 }
+      ]
+    }
+  ],
+  "battle": { "arena_ref": null, "music_ref": null, "escape_allowed": true },
+  "on_victory": {
+    "flags": ["cleared_training_hall"],
+    "reward_ref": null,
+    "floor_cleared": false
+  },
+  "seed_salt": "floor_001_training"
+}

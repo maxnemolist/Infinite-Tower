@@ -2,6 +2,7 @@ extends RefCounted
 
 const AuthoredHeroAdapter = preload("res://scripts/infrastructure/content/authored_hero_adapter.gd")
 const FloorContentAdapter = preload("res://scripts/infrastructure/content/floor_content_adapter.gd")
+const CreatureContentAdapter = preload("res://scripts/infrastructure/content/creature_content_adapter.gd")
 const BattleResultService = preload("res://scripts/application/battle_result_service.gd")
 const CharacterInitiativeService = preload("res://scripts/domain/character/character_initiative_service.gd")
 const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
@@ -83,6 +84,7 @@ var event_bus = EventBus.new()
 var content_registry = null
 var authored_hero_adapter = null
 var floor_content_adapter = null
+var creature_content_adapter = null
 var save_applier = null
 # История событий «Дня гильдии» у жителей (этап 41): кольцевой буфер
 # последних записей в рамках сессии (не сохраняется, сейвы не меняются).
@@ -107,6 +109,14 @@ var starter_seed := 0
 var solo_start := false
 # Кэш view-моделей авторских героев (этап H1); сбрасывается в load_or_create.
 var _authored_view_cache: Dictionary = {}
+# In-memory состояние мира этапа 2B (не сохраняется на диск до этапа 3): ключи
+# наград floors/<floor>/rewards/<id>, встреч floors/<floor>/encounters/<id> и предметы.
+var _world_reward_claims: Dictionary = {}
+var _world_encounter_clears: Dictionary = {}
+var world_items: Dictionary = {}
+# Кэш нормализованных моделей этажей в рамках сессии (этап 2B: не перечитывать
+# JSON/PNG на каждую награду/встречу); сбрасывается в load_or_create.
+var _world_model_cache: Dictionary = {}
 # Явный world_seed (этап 1, директива V2): выводится детерминированно из
 # сохранённого starter_seed (schema v2 хранит starter_seed; в v3 — отдельное поле).
 # Все производные seed (бой/призыв) считаются из него, без randomize() по умолчанию.
@@ -306,6 +316,9 @@ func _init(save_path: String = "", repository: SaveRepository = null) -> void:
 	# Валидаторы мира (kind "floors"/"environments") для content_registry.validate_all().
 	floor_content_adapter = FloorContentAdapter.new()
 	floor_content_adapter.register(content_registry)
+	# Валидатор существ (kind "creatures") — этап 2B.
+	creature_content_adapter = CreatureContentAdapter.new()
+	creature_content_adapter.register(content_registry)
 	save_applier = SaveApplier.new(content_registry)
 	if repository != null:
 		save_repository = repository
@@ -333,6 +346,12 @@ func load_or_create() -> void:
 	hub_events_history.clear()
 	residents.clear()
 	civilian_state = civilian_service.default_state()
+	# In-memory журнал мира (этап 2B): полученные награды, побеждённые встречи,
+	# собранные предметы. Сбрасывается при новой игре/загрузке (полное сохранение — этап 3).
+	_world_reward_claims.clear()
+	_world_encounter_clears.clear()
+	world_items.clear()
+	_world_model_cache.clear()
 	# Сброс ленивого кэша контента, который прежний load_or_create сбрасывал
 	# (rpg_catalogs и guild_activities не сбрасывались — семантика сохранена).
 	for kind in ["gacha", "missions", "hub", "hub_events", "professions", "hero_generator_config", "battle_rules", "hero_content"]:
@@ -3850,9 +3869,239 @@ func _get_hero_generator_config() -> Dictionary:
 
 ## Загружает нормализованную модель локации через FloorContentLoader
 ## (ContentRegistry -> floors/<floor_id>). Возвращает {ok, errors, model}.
+## Успешная модель кэшируется на сессию (копия наружу); ошибки не кэшируются.
 func load_world_model(floor_id: String) -> Dictionary:
-	return floor_content_adapter.load_floor(content_registry, floor_id)
+	var key := floor_id.strip_edges()
+	if not key.is_empty() and _world_model_cache.has(key):
+		return {"ok": true, "errors": [], "model": (_world_model_cache[key] as Dictionary).duplicate(true)}
+	var result: Dictionary = floor_content_adapter.load_floor(content_registry, key)
+	if bool(result.get("ok", false)) and typeof(result.get("model", null)) == TYPE_DICTIONARY:
+		_world_model_cache[key] = (result.get("model", {}) as Dictionary).duplicate(true)
+	return result
 
 ## Id локаций/этажей, доступных в контенте (отсортировано).
 func get_world_floor_ids() -> PackedStringArray:
 	return content_registry.list_ids("floors")
+
+# --- Существа (этап 2B) ---------------------------------------------------------
+
+## Загружает нормализованную модель существа (CreatureContentLoader). {ok, errors, model}.
+func load_creature_model(creature_id: String) -> Dictionary:
+	return creature_content_adapter.load_creature(content_registry, creature_id)
+
+## Id существ, доступных в контенте (отсортировано).
+func get_creature_ids() -> PackedStringArray:
+	return content_registry.list_ids("creatures")
+
+# --- Награды/встречи мира (этап 2B; in-memory, персистентность — этап 3) --------
+
+func _parse_floor_sub_ref(ref_value: String, section: String) -> Dictionary:
+	var normalized := ref_value.strip_edges()
+	var parts := normalized.split("/", true)
+	if parts.size() != 4 or String(parts[0]) != "floors" or String(parts[2]) != section:
+		return {}
+	var floor_id := String(parts[1]).strip_edges()
+	var entry_id := String(parts[3]).strip_edges()
+	if floor_id.is_empty() or entry_id.is_empty():
+		return {}
+	return {"ref": normalized, "floor_id": floor_id, "id": entry_id}
+
+func _first_model_error(model_result: Dictionary) -> String:
+	var raw_errors: Variant = model_result.get("errors", [])
+	if typeof(raw_errors) == TYPE_ARRAY and not (raw_errors as Array).is_empty():
+		var first: Variant = (raw_errors as Array)[0]
+		if typeof(first) == TYPE_DICTIONARY:
+			return String((first as Dictionary).get("message", "Ошибка контента"))
+	return "Модель этажа недоступна"
+
+## Применяет награду этажа (gold/flag/item) один раз за сессию (in-memory журнал).
+## Возвращает {ok, reason, reward_ref, floor_id, reward_id, gold, items, flags, message}.
+func apply_world_reward(reward_ref: String) -> Dictionary:
+	var parsed := _parse_floor_sub_ref(reward_ref, "rewards")
+	if parsed.is_empty():
+		return {"ok": false, "reason": "bad_reward_ref", "reward_ref": reward_ref, "message": "Некорректная ссылка награды."}
+	var normalized := String(parsed["ref"])
+	if _world_reward_claims.has(normalized):
+		return {"ok": false, "reason": "already_claimed", "reward_ref": normalized, "message": "Награда уже получена ранее."}
+	var model_result: Dictionary = load_world_model(String(parsed["floor_id"]))
+	if not bool(model_result.get("ok", false)):
+		return {"ok": false, "reason": "model_unavailable", "reward_ref": normalized, "message": _first_model_error(model_result)}
+	var model: Dictionary = model_result.get("model", {})
+	var rewards: Dictionary = model.get("rewards", {})
+	var reward: Dictionary = rewards.get(String(parsed["id"]), {})
+	if reward.is_empty():
+		return {"ok": false, "reason": "unknown_reward", "reward_ref": normalized, "message": "Награда не найдена в этаже."}
+	var entries: Array = reward.get("entries", [])
+	var gold_gain := 0
+	var items_gain: Array = []
+	var flags_gain: Array = []
+	for raw_entry in entries:
+		if typeof(raw_entry) != TYPE_DICTIONARY:
+			continue
+		var entry: Dictionary = raw_entry
+		if entry.has("gold"):
+			var amount := int(entry.get("gold", 0))
+			if amount < 0:
+				return {"ok": false, "reason": "bad_reward_entry", "reward_ref": normalized, "message": "Некорректная награда золота."}
+			gold_gain += amount
+		elif entry.has("flag"):
+			var flag := String(entry.get("flag", "")).strip_edges()
+			if not flag.is_empty() and not flags_gain.has(flag):
+				flags_gain.append(flag)
+		elif entry.has("item"):
+			var raw_item: Variant = entry.get("item", null)
+			if typeof(raw_item) != TYPE_DICTIONARY:
+				continue
+			var item: Dictionary = raw_item
+			var item_id := String(item.get("id", "")).strip_edges()
+			if item_id.is_empty():
+				continue
+			var quantity := maxi(1, int(item.get("quantity", 1)))
+			items_gain.append({
+				"id": item_id,
+				"name": String(item.get("name", item_id)),
+				"quantity": quantity,
+				"category": String(item.get("category", "loot")),
+			})
+	if gold_gain > 0 and gold > 2147483647 - gold_gain:
+		return {"ok": false, "reason": "gold_limit", "reward_ref": normalized, "message": "Достигнут предел золота."}
+	gold += gold_gain
+	for raw_item_gain in items_gain:
+		var item_entry: Dictionary = raw_item_gain
+		var item_key := String(item_entry["id"])
+		var current: Dictionary = {}
+		if typeof(world_items.get(item_key, null)) == TYPE_DICTIONARY:
+			current = (world_items[item_key] as Dictionary).duplicate(true)
+		current["id"] = item_key
+		current["name"] = String(item_entry["name"])
+		current["category"] = String(item_entry["category"])
+		current["quantity"] = int(current.get("quantity", 0)) + int(item_entry["quantity"])
+		world_items[item_key] = current
+	_world_reward_claims[normalized] = true
+	var parts := PackedStringArray()
+	if gold_gain > 0:
+		parts.append("%d золота" % gold_gain)
+	for raw_item_gain in items_gain:
+		var item_entry: Dictionary = raw_item_gain
+		parts.append("%s ×%d" % [String(item_entry["name"]), int(item_entry["quantity"])])
+	for raw_flag in flags_gain:
+		parts.append("флаг «%s»" % String(raw_flag))
+	var message := "Награда получена"
+	if not parts.is_empty():
+		message += ": " + ", ".join(parts) + "."
+	else:
+		message += "."
+	event_bus.publish("world_reward_granted", {
+		"reward_ref": normalized,
+		"floor_id": String(parsed["floor_id"]),
+		"reward_id": String(parsed["id"]),
+		"gold": gold_gain,
+		"items": items_gain.duplicate(true),
+		"flags": flags_gain.duplicate(),
+		"message": message,
+	})
+	return {
+		"ok": true,
+		"reason": "",
+		"reward_ref": normalized,
+		"floor_id": String(parsed["floor_id"]),
+		"reward_id": String(parsed["id"]),
+		"gold": gold_gain,
+		"items": items_gain,
+		"flags": flags_gain,
+		"message": message,
+	}
+
+## Завершает встречу (этап 2B — тестовый API/заглушка без реального боя):
+## применяет on_victory.flags, награду (однократно) и floor_cleared.
+func complete_world_encounter(encounter_ref: String) -> Dictionary:
+	var parsed := _parse_floor_sub_ref(encounter_ref, "encounters")
+	if parsed.is_empty():
+		return {"ok": false, "reason": "bad_encounter_ref", "encounter_ref": encounter_ref, "message": "Некорректная ссылка встречи."}
+	var normalized := String(parsed["ref"])
+	var model_result: Dictionary = load_world_model(String(parsed["floor_id"]))
+	if not bool(model_result.get("ok", false)):
+		return {"ok": false, "reason": "model_unavailable", "encounter_ref": normalized, "message": _first_model_error(model_result)}
+	var model: Dictionary = model_result.get("model", {})
+	var encounters: Dictionary = model.get("encounters", {})
+	var encounter: Dictionary = encounters.get(String(parsed["id"]), {})
+	if encounter.is_empty():
+		return {"ok": false, "reason": "unknown_encounter", "encounter_ref": normalized, "message": "Встреча не найдена в этаже."}
+	var on_victory: Dictionary = {}
+	if typeof(encounter.get("on_victory", null)) == TYPE_DICTIONARY:
+		on_victory = encounter.get("on_victory") as Dictionary
+	var flags: Array = []
+	for raw_flag in (on_victory.get("flags", []) as Array):
+		var flag := String(raw_flag).strip_edges()
+		if not flag.is_empty() and not flags.has(flag):
+			flags.append(flag)
+	var floor_cleared := bool(on_victory.get("floor_cleared", false))
+	if _world_encounter_clears.has(normalized):
+		# Идемпотентно возвращаем on_victory-флаги: после переоткрытия мира домен
+		# нового визита «чистый», и приложению нужно восстановить флаг победы (напр. guardian_defeated).
+		return {
+			"ok": false,
+			"reason": "already_cleared",
+			"encounter_ref": normalized,
+			"floor_id": String(parsed["floor_id"]),
+			"encounter_id": String(parsed["id"]),
+			"flags": flags,
+			"floor_cleared": floor_cleared,
+			"message": "Встреча уже побеждена.",
+		}
+	var reward_result: Dictionary = {}
+	var reward_ref := String(on_victory.get("reward_ref", "")).strip_edges()
+	if not reward_ref.is_empty():
+		reward_result = apply_world_reward(reward_ref)
+		if not bool(reward_result.get("ok", false)) and String(reward_result.get("reason", "")) != "already_claimed":
+			return {
+				"ok": false,
+				"reason": "reward_failed",
+				"reward_reason": String(reward_result.get("reason", "")),
+				"encounter_ref": normalized,
+				"reward": reward_result,
+				"flags": [],
+				"floor_cleared": false,
+				"message": "Награда встречи не выдана: %s" % String(reward_result.get("message", "")),
+			}
+	_world_encounter_clears[normalized] = true
+	var message := "Встреча пройдена: %s." % String(encounter.get("title", String(parsed["id"])))
+	if bool(reward_result.get("ok", false)):
+		message += " " + String(reward_result.get("message", ""))
+	if floor_cleared:
+		message += " Этаж пройден!"
+	event_bus.publish("world_encounter_completed", {
+		"encounter_ref": normalized,
+		"floor_id": String(parsed["floor_id"]),
+		"encounter_id": String(parsed["id"]),
+		"flags": flags.duplicate(),
+		"floor_cleared": floor_cleared,
+		"reward": reward_result.duplicate(true),
+		"message": message,
+	})
+	return {
+		"ok": true,
+		"reason": "",
+		"encounter_ref": normalized,
+		"floor_id": String(parsed["floor_id"]),
+		"encounter_id": String(parsed["id"]),
+		"flags": flags,
+		"reward": reward_result,
+		"floor_cleared": floor_cleared,
+		"message": message,
+	}
+
+func world_reward_claimed(reward_ref: String) -> bool:
+	return _world_reward_claims.has(reward_ref.strip_edges())
+
+func world_encounter_cleared(encounter_ref: String) -> bool:
+	return _world_encounter_clears.has(encounter_ref.strip_edges())
+
+func get_world_items() -> Dictionary:
+	return world_items.duplicate(true)
+
+func get_world_reward_claims() -> Dictionary:
+	return _world_reward_claims.duplicate(true)
+
+func get_world_encounter_clears() -> Dictionary:
+	return _world_encounter_clears.duplicate(true)

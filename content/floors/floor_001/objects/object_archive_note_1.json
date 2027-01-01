@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "object_archive_note_1",
+  "type": "note",
+  "name": "Запись первая: первые покорители",
+  "description": "Пожелтевший лист из Архива Башни.",
+  "sprite_key": "note_scroll",
+  "persistence_id": "floors/floor_001/objects/object_archive_note_1",
+  "interaction": {
+    "prompt": "Прочитать первую запись",
+    "action": "read",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["read_archive_note_1"] },
+    "lines": ["Запись первая: «Башня стояла здесь задолго до нас. Первые покорители не строили её — они учились её проходить»."],
+    "repeat_lines": ["«Первые покорители не строили Башню — они учились её проходить»."],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "unread" }
+}

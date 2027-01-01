@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "id": "room_entrance_hall",
+  "floor_id": "floor_001",
+  "title": "Входной зал",
+  "kind": "room",
+  "description": "Начало исследования: разрушенная арка, каменные ступени и следы древнего лагеря у входа в Башню.",
+  "size": { "w": 30, "h": 22 },
+  "layers": {
+    "ground": {
+      "fill": "floor_stone",
+      "patches": [
+        { "tile": "floor_stone_alt", "rect": { "x": 11, "y": 6, "w": 8, "h": 10 } },
+        { "tile": "floor_rune", "rect": { "x": 14, "y": 8, "w": 2, "h": 1 } },
+        { "tile": "floor_crack", "rect": { "x": 5, "y": 5, "w": 3, "h": 2 } },
+        { "tile": "floor_moss", "rect": { "x": 4, "y": 14, "w": 4, "h": 3 } },
+        { "tile": "floor_moss", "rect": { "x": 22, "y": 12, "w": 4, "h": 3 } },
+        { "tile": "carpet_red", "rect": { "x": 14, "y": 15, "w": 2, "h": 5 } },
+        { "tile": "wall_stone", "rect": { "x": 0, "y": 0, "w": 14, "h": 2 } },
+        { "tile": "wall_stone", "rect": { "x": 17, "y": 0, "w": 13, "h": 2 } },
+        { "tile": "wall_stone", "rect": { "x": 0, "y": 20, "w": 14, "h": 2 } },
+        { "tile": "wall_stone", "rect": { "x": 17, "y": 20, "w": 13, "h": 2 } },
+        { "tile": "wall_moss", "rect": { "x": 0, "y": 0, "w": 2, "h": 22 } },
+        { "tile": "wall_moss", "rect": { "x": 28, "y": 0, "w": 2, "h": 22 } },
+        { "tile": "pillar_tile", "rect": { "x": 6, "y": 7, "w": 1, "h": 1 } },
+        { "tile": "pillar_tile", "rect": { "x": 23, "y": 7, "w": 1, "h": 1 } },
+        { "tile": "pillar_tile", "rect": { "x": 6, "y": 14, "w": 1, "h": 1 } },
+        { "tile": "pillar_tile", "rect": { "x": 23, "y": 14, "w": 1, "h": 1 } }
+      ]
+    },
+    "decor": {
+      "tiles": [
+        { "tile": "rune_wall", "rect": { "x": 16, "y": 0, "w": 1, "h": 1 } },
+        { "tile": "stairs", "rect": { "x": 14, "y": 19, "w": 3, "h": 1 } },
+        { "tile": "leaves_floor", "rect": { "x": 8, "y": 11, "w": 2, "h": 2 } },
+        { "tile": "leaves_floor", "rect": { "x": 20, "y": 16, "w": 2, "h": 2 } }
+      ]
+    }
+  },
+  "collisions": [
+    { "x": 0, "y": 0, "w": 14, "h": 2 },
+    { "x": 17, "y": 0, "w": 13, "h": 2 },
+    { "x": 0, "y": 20, "w": 14, "h": 2 },
+    { "x": 17, "y": 20, "w": 13, "h": 2 },
+    { "x": 0, "y": 0, "w": 2, "h": 22 },
+    { "x": 28, "y": 0, "w": 2, "h": 22 },
+    { "x": 6, "y": 7, "w": 1, "h": 1 },
+    { "x": 23, "y": 7, "w": 1, "h": 1 },
+    { "x": 6, "y": 14, "w": 1, "h": 1 },
+    { "x": 23, "y": 14, "w": 1, "h": 1 }
+  ],
+  "spawns": [
+    { "id": "spawn_from_camp", "x": 240, "y": 312 },
+    { "id": "spawn_from_corridors", "x": 240, "y": 56 }
+  ],
+  "objects": [
+    { "ref": "floors/floor_001/objects/object_camp_remains", "position": { "x": 160, "y": 232 } }
+  ],
+  "npcs": [],
+  "props": [
+    { "sprite": "arch", "x": 240, "y": 336 },
+    { "sprite": "star_circle", "x": 240, "y": 200 },
+    { "sprite": "torch", "x": 176, "y": 120 },
+    { "sprite": "torch", "x": 304, "y": 120 },
+    { "sprite": "torch", "x": 176, "y": 264 },
+    { "sprite": "torch", "x": 304, "y": 264 },
+    { "sprite": "banner", "x": 64, "y": 96 },
+    { "sprite": "banner", "x": 416, "y": 96 },
+    { "sprite": "banner", "x": 64, "y": 224 },
+    { "sprite": "banner", "x": 416, "y": 224 },
+    { "sprite": "rubble", "x": 96, "y": 152 },
+    { "sprite": "rubble", "x": 384, "y": 152 },
+    { "sprite": "rubble", "x": 112, "y": 296 },
+    { "sprite": "rubble", "x": 368, "y": 296 },
+    { "sprite": "pillar", "x": 96, "y": 120 },
+    { "sprite": "pillar", "x": 384, "y": 120 }
+  ],
+  "exits": [
+    {
+      "id": "exit_to_corridors",
+      "title": "В Разрушенные коридоры",
+      "kind": "zone",
+      "rect": { "x": 224, "y": 0, "w": 48, "h": 16 },
+      "to_room_ref": "floors/floor_001/rooms/room_ruined_corridors",
+      "to_spawn_id": "spawn_from_entrance",
+      "to_floor_ref": null,
+      "requires": {},
+      "blocked_message": ""
+    },
+    {
+      "id": "exit_to_camp",
+      "title": "В лагерь «Приют Подножия»",
+      "kind": "zone",
+      "rect": { "x": 224, "y": 336, "w": 48, "h": 16 },
+      "to_room_ref": null,
+      "to_spawn_id": "spawn_from_gate",
+      "to_floor_ref": "floors/camp_foothold",
+      "requires": {},
+      "blocked_message": ""
+    }
+  ],
+  "triggers": []
+}

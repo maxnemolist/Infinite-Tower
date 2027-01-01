@@ -22,6 +22,11 @@ var input_adapter := InputAdapter.new()
 # (main.tscn -> "main" / "world"; WorldHost монтирует сцену мира в SubViewport 640x360).
 var screen_stack := ScreenStack.new()
 var world_host := WorldHost.new()
+# In-memory состояние мира в рамках одного визита из меню (этап 2B): сервисы
+# исследования по floor_id переживают переходы между этажами; закрытие мира в
+# меню очищает (полное сохранение исследования — этап 3).
+var _world_services: Dictionary = {}
+var _world_floor_id := ""
 var civilian_formatter := CivilianFormatter.new()
 var event_log_formatter := EventLogFormatter.new()
 var hero_collection_formatter := HeroCollectionFormatter.new()
@@ -193,6 +198,10 @@ func _build_ui() -> void:
 	view.build(self, input_adapter)
 	if view.world_screen != null:
 		view.world_close_requested.connect(_close_world)
+		view.world_screen.travel_requested.connect(_on_world_travel_requested)
+		view.world_screen.save_requested.connect(_on_world_save_requested)
+		view.world_screen.reward_requested.connect(_on_world_reward_requested)
+		view.world_screen.encounter_requested.connect(_on_world_encounter_requested)
 	view.set_gacha_category(gacha_category)
 	# Подписи кнопок призыва/наград зависят от загруженного контента.
 	view.summon_button.text = _summon_button_caption(false)
@@ -1395,7 +1404,8 @@ func _on_save() -> void:
 
 ## Открывает лагерь «Приют Подножия»: модель из FloorContentLoader (ContentRegistry),
 ## ведущий герой — авторский Магнус (idle/walk), мир монтируется через WorldHost,
-## экран — через ScreenStack (main -> world).
+## экран — через ScreenStack (main -> world). Начало нового визита в мир:
+## in-memory состояние исследования предыдущего визита сбрасывается (этап 3 — сохранение).
 func _open_world() -> void:
 	if view == null or battle_running or view.is_world_visible():
 		return
@@ -1404,7 +1414,16 @@ func _open_world() -> void:
 		_close_hub()
 	if view.is_showcase_visible():
 		view.set_showcase_visible(false)
-	var model_result: Dictionary = session.load_world_model("camp_foothold")
+	_world_services.clear()
+	_world_floor_id = ""
+	_open_world_floor("camp_foothold", "", null, false)
+
+## Открывает указанный этаж/локацию из ContentRegistry. service_override — ранее
+## созданный ExplorationService (переход между этажами в рамках визита).
+func _open_world_floor(floor_id: String, spawn_id: String, service_override: Variant, from_travel: bool) -> bool:
+	if view == null:
+		return false
+	var model_result: Dictionary = session.load_world_model(floor_id)
 	if not bool(model_result.get("ok", false)):
 		var first_error := ""
 		var raw_errors: Variant = model_result.get("errors", [])
@@ -1413,11 +1432,25 @@ func _open_world() -> void:
 			if typeof(raw_first) == TYPE_DICTIONARY:
 				first_error = String((raw_first as Dictionary).get("message", ""))
 		if first_error.is_empty():
-			_append_log("[color=#ff9d9d]Не удалось открыть лагерь.[/color]")
+			_append_log("[color=#ff9d9d]Не удалось открыть локацию «%s».[/color]" % floor_id)
 		else:
-			_append_log("[color=#ff9d9d]Не удалось открыть лагерь: %s[/color]" % first_error)
+			_append_log("[color=#ff9d9d]Не удалось открыть локацию «%s»: %s[/color]" % [floor_id, first_error])
 		_refresh_ui()
-		return
+		return false
+	var model: Dictionary = (model_result.get("model", {}) as Dictionary).duplicate(true)
+	var spawn_override_applied := false
+	if not spawn_id.is_empty():
+		var entry: Dictionary = {}
+		if typeof(model.get("entry", null)) == TYPE_DICTIONARY:
+			entry = (model.get("entry") as Dictionary).duplicate(true)
+		var entry_room_id := String(entry.get("room_id", ""))
+		var rooms: Dictionary = model.get("rooms", {}) if typeof(model.get("rooms", null)) == TYPE_DICTIONARY else {}
+		if rooms.has(entry_room_id):
+			var spawns: Dictionary = (rooms[entry_room_id] as Dictionary).get("spawns", {})
+			if spawns.has(spawn_id):
+				entry["spawn_id"] = spawn_id
+				model["entry"] = entry
+				spawn_override_applied = true
 	var hero_id := ""
 	if not session.heroes.is_empty():
 		hero_id = String((session.heroes[0] as Dictionary).get("id", "")).strip_edges()
@@ -1426,8 +1459,8 @@ func _open_world() -> void:
 	if not hero_id.is_empty():
 		hero_view = session.get_authored_hero_view(hero_id)
 		hero_name = String(hero_view.get("name", "Герой"))
-	var opened: bool = bool(view.world_screen.open_world({
-		"model": model_result.get("model", {}),
+	var context := {
+		"model": model,
 		"input_adapter": input_adapter,
 		"assets": view.assets,
 		"world_host": world_host,
@@ -1435,20 +1468,118 @@ func _open_world() -> void:
 		"hero_view": hero_view,
 		"hero_id": hero_id,
 		"hero_name": hero_name,
-	}))
+	}
+	if service_override != null:
+		context["service"] = service_override
+	var opened: bool = bool(view.world_screen.open_world(context))
 	if not opened:
 		_append_log("[color=#ff9d9d]Не удалось открыть экран мира: %s[/color]" % String(view.world_screen.last_error))
 		_refresh_ui()
+		return false
+	_world_floor_id = floor_id
+	if service_override == null and not spawn_id.is_empty() and not spawn_override_applied and view.world_screen.is_open():
+		view.world_screen.append_notice("Точка прибытия не найдена — вход по умолчанию.")
+	if from_travel:
+		if screen_stack.current_id() == "world":
+			screen_stack.replace("world", {"world_id": floor_id}, view.world_screen)
+		else:
+			screen_stack.push("world", {"world_id": floor_id}, view.world_screen)
+	else:
+		if screen_stack.current_id() == "":
+			screen_stack.push("main", {}, view.main_screen_node())
+		screen_stack.push("world", {"world_id": floor_id}, view.world_screen)
+	return true
+
+## Переход между этажами (Врата лагеря -> floor_001, выход из Входного зала -> лагерь
+## и т.д.). Состояние исследования каждого этажа сохраняется в рамках визита.
+func _on_world_travel_requested(floor_ref: String, spawn_id: String) -> void:
+	if view == null or not view.is_world_visible():
 		return
-	if screen_stack.current_id() == "":
-		screen_stack.push("main", {}, view.main_screen_node())
-	screen_stack.push("world", {"world_id": "camp_foothold"}, view.world_screen)
+	var parts := floor_ref.strip_edges().split("/", true)
+	if parts.size() != 2 or String(parts[0]) != "floors":
+		_append_log("[color=#ff9d9d]Некорректный переход: %s[/color]" % floor_ref)
+		return
+	var target_floor_id := String(parts[1]).strip_edges()
+	if target_floor_id.is_empty():
+		return
+	var current_service = view.world_screen.current_service()
+	if current_service != null and not _world_floor_id.is_empty():
+		_world_services[_world_floor_id] = current_service
+	var target_service: Variant = _world_services.get(target_floor_id, null)
+	var opened := _open_world_floor(target_floor_id, spawn_id, target_service, true)
+	if not opened and view.world_screen != null and view.world_screen.is_open():
+		view.world_screen.append_notice("Переход не удался: цель недоступна.")
+
+## Точка сохранения в мире (Кристалл памяти): запрос сохранения прогресса.
+func _on_world_save_requested() -> void:
+	if view == null:
+		return
+	var saved := session.save_progress()
+	var message := "Сохранение выполнено у Кристалла памяти." if saved else "Не удалось сохранить прогресс у Кристалла памяти."
+	if view.world_screen != null:
+		view.world_screen.append_notice(message)
+	if saved:
+		_append_log("[color=#9fe0ff]%s[/color]" % message)
+	else:
+		_append_log("[color=#ff9d9d]%s[/color]" % message)
+	_refresh_ui()
+
+## Награда сундука/объекта: применяется application-слоем (GameSession.apply_world_reward)
+## однократно; флаги награды пробрасываются в домен текущего мира.
+func _on_world_reward_requested(reward_ref: String, _context: Dictionary) -> void:
+	if view == null or view.world_screen == null:
+		return
+	var result: Dictionary = session.apply_world_reward(reward_ref)
+	var message := String(result.get("message", ""))
+	if bool(result.get("ok", false)):
+		var flags: Array = result.get("flags", []) if typeof(result.get("flags", [])) == TYPE_ARRAY else []
+		view.world_screen.apply_flags(flags)
+		view.world_screen.append_notice(message)
+		_append_log("[color=#ffe27a]%s[/color]" % message)
+	elif String(result.get("reason", "")) == "already_claimed":
+		view.world_screen.append_notice("Награда уже получена ранее.")
+	else:
+		view.world_screen.append_notice("Награда недоступна: %s" % message)
+	_refresh_ui()
+
+## Заглушка встречи (этап 4 подключит бой): фиксируем событие в журнале.
+func _on_world_encounter_requested(payload: Dictionary) -> void:
+	var title := String(payload.get("title", "Встреча"))
+	_append_log("[color=#ffd37a]Встреча: %s (заглушка: бой — этап 4).[/color]" % title)
+
+## Тестовый API этапа 2B: завершить встречу без реального боя (награда/флаги/завершение этажа).
+## Синхронизирует домен текущего мира: mark_encounter_cleared + on_victory-флаги; при
+## already_cleared (после переоткрытия мира) идемпотентно применяет флаги победы к домену.
+func complete_world_encounter(encounter_ref: String) -> Dictionary:
+	var result: Dictionary = session.complete_world_encounter(encounter_ref)
+	var result_floor_id := String(result.get("floor_id", ""))
+	var world_open: bool = view != null and view.world_screen != null and view.world_screen.is_open()
+	var matches_floor := world_open and not result_floor_id.is_empty() and result_floor_id == _world_floor_id
+	var flags: Array = result.get("flags", []) if typeof(result.get("flags", [])) == TYPE_ARRAY else []
+	var ok := bool(result.get("ok", false))
+	var reason := String(result.get("reason", ""))
+	if ok and matches_floor:
+		var encounter_id := String(result.get("encounter_id", ""))
+		var service = view.world_screen.current_service()
+		if service != null and not encounter_id.is_empty():
+			service.mark_encounter_cleared(encounter_id)
+	if (ok or reason == "already_cleared") and matches_floor and (not flags.is_empty() or ok):
+		view.world_screen.apply_flags(flags)
+		view.world_screen.append_notice(String(result.get("message", "")))
+	if ok:
+		_append_log("[color=#ffe27a]%s[/color]" % String(result.get("message", "")))
+		_refresh_ui()
+	elif reason == "already_cleared" and matches_floor:
+		_refresh_ui()
+	return result
 
 ## Закрывает мир и возвращает основной экран меню (ScreenStack: pop -> main).
 func _close_world() -> void:
 	if view == null or not view.is_world_visible():
 		return
 	view.world_screen.close_world()
+	_world_services.clear()
+	_world_floor_id = ""
 	while not screen_stack.is_empty() and screen_stack.current_id() != "main":
 		screen_stack.pop()
 	if screen_stack.is_empty():

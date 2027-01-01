@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "object_gear_alpha",
+  "type": "mechanism",
+  "name": "Малый механизм полигона",
+  "description": "Бронзовая шестерня на каменном щитке. Часть головоломки «Механический мост».",
+  "sprite_key": "gear_mechanism",
+  "persistence_id": "floors/floor_001/objects/object_gear_alpha",
+  "interaction": {
+    "prompt": "Запустить малый механизм",
+    "action": "activate",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["gear_alpha_on"] },
+    "lines": [
+      "Шестерня с тяжёлым скрипом поворачивается. Где-то в стене щёлкает ответный замок.",
+      "Подсказка на щитке: «Малый механизм пробуждает большой. Большой — в зале над водой»."
+    ],
+    "repeat_lines": ["Малый механизм мерно гудит."],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "idle" }
+}

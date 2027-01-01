@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "reward_corridors_chest",
+  "title": "Золото из сундука коридоров",
+  "kind": "chest",
+  "entries": [
+    { "gold": 35 }
+  ],
+  "once": true,
+  "conditions": [],
+  "on_grant": { "flags": [] }
+}

@@ -14,6 +14,10 @@ extends Control
 signal close_requested
 signal world_opened(world_id: String)
 signal world_closed(world_id: String)
+signal travel_requested(floor_ref: String, spawn_id: String)
+signal save_requested
+signal encounter_requested(payload: Dictionary)
+signal reward_requested(reward_ref: String, context: Dictionary)
 
 const PixelScale = preload("res://scripts/presentation/world/pixel_scale.gd")
 const ExplorationService = preload("res://scripts/domain/exploration/exploration_service.gd")
@@ -205,8 +209,6 @@ func current_world_id() -> String:
 	return _world_id
 
 func open_world(context: Dictionary) -> bool:
-	if is_open():
-		close_world()
 	last_error = ""
 	var model: Dictionary = context.get("model", {}) if typeof(context.get("model", {})) == TYPE_DICTIONARY else {}
 	if model.is_empty():
@@ -223,15 +225,15 @@ func open_world(context: Dictionary) -> bool:
 	setup(context)
 	if event_bus == null:
 		event_bus = context.get("event_bus", null)
-	var new_service = ExplorationService.new()
-	if not new_service.configure(model):
-		last_error = "world_model_invalid"
-		return false
-	service = new_service
+	var new_service = context.get("service", null)
+	if new_service == null or not (new_service is ExplorationService) or new_service.current_room_model().is_empty():
+		new_service = ExplorationService.new()
+		if not new_service.configure(model):
+			last_error = "world_model_invalid"
+			return false
 	var new_scene: Node = (packed as PackedScene).instantiate()
 	if not (new_scene is Node2D) or not new_scene.has_method("configure") or not new_scene.has_method("apply_room"):
 		new_scene.free()
-		service = null
 		last_error = "world_scene_invalid"
 		return false
 	new_scene.configure({
@@ -241,6 +243,10 @@ func open_world(context: Dictionary) -> bool:
 		"hero_id": String(context.get("hero_id", "")),
 		"hero_name": String(context.get("hero_name", "")),
 	})
+	# Валидация и подготовка нового мира завершены — только теперь закрываем старый.
+	if is_open():
+		close_world()
+	service = new_service
 	world_scene = new_scene
 	_world_id = String(model.get("floor_id", "world"))
 	_location_name = String(model.get("name", _world_id))
@@ -258,7 +264,17 @@ func open_world(context: Dictionary) -> bool:
 		input_adapter.reset_world_state()
 		input_adapter.set_world_active(true)
 	touch_controls.reset_state()
-	_last_spawn_id = String((model.get("entry", {}) as Dictionary).get("spawn_id", "")) if typeof(model.get("entry", {})) == TYPE_DICTIONARY else ""
+	var entry_room_id := ""
+	var entry_spawn_id := ""
+	if typeof(model.get("entry", null)) == TYPE_DICTIONARY:
+		entry_room_id = String((model.get("entry") as Dictionary).get("room_id", ""))
+		entry_spawn_id = String((model.get("entry") as Dictionary).get("spawn_id", ""))
+	var actual_spawn_id := ""
+	if entry_room_id == service.current_room_id() and not entry_spawn_id.is_empty():
+		var entry_spawns: Dictionary = (service.current_room_model().get("spawns", {}) as Dictionary)
+		if entry_spawns.has(entry_spawn_id) and (entry_spawns[entry_spawn_id] as Vector2) == service.position():
+			actual_spawn_id = entry_spawn_id
+	_last_spawn_id = actual_spawn_id
 	_last_blocked_exit = ""
 	world_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	visible = true
@@ -309,31 +325,108 @@ func _process(delta: float) -> void:
 	handle_move_result(result)
 	_refresh_prompt()
 
-## Обработка результата шага домена: заблокированный проход показывает
-## сообщение из контента (blocked_message) в панели реплики (один раз на вход).
+## Обработка результата шага домена: переход на другую локацию (requires_load),
+## триггеры (встречи/ловушки/сюжет) и заблокированный проход (blocked_message).
 func handle_move_result(result: Dictionary) -> void:
 	if result.is_empty() or service == null:
 		return
+	var transition: Variant = result.get("transition", {})
+	if typeof(transition) == TYPE_DICTIONARY and bool((transition as Dictionary).get("ok", false)) and bool((transition as Dictionary).get("requires_load", false)):
+		var to_ref := String((transition as Dictionary).get("to_ref", ""))
+		var spawn_id := String((transition as Dictionary).get("spawn_id", ""))
+		if not to_ref.is_empty():
+			travel_requested.emit(to_ref, spawn_id)
+			return
 	var blocked := String(result.get("blocked_exit", ""))
 	if blocked.is_empty():
 		_last_blocked_exit = ""
+	else:
+		if blocked != _last_blocked_exit:
+			_last_blocked_exit = blocked
+			var message := "Проход закрыт."
+			var room: Dictionary = service.current_room_model()
+			for raw_exit in (room.get("exits", []) as Array):
+				if typeof(raw_exit) != TYPE_DICTIONARY:
+					continue
+				var exit: Dictionary = raw_exit
+				if String(exit.get("id", "")) != blocked:
+					continue
+				var blocked_message := String(exit.get("blocked_message", "")).strip_edges()
+				if not blocked_message.is_empty():
+					message = blocked_message
+				break
+			# Триггеры (ловушка/сюжет) и блокировка выхода могут сработать в одном шаге:
+			# не перетираем сообщение триггера, а дополняем его.
+			var had_trigger := _result_has_step_trigger(result)
+			handle_step_triggers(result)
+			if had_trigger:
+				append_notice(message)
+			else:
+				show_dialogue(message)
+			return
+	handle_step_triggers(result)
+
+func _result_has_step_trigger(result: Dictionary) -> bool:
+	for key in ["trap_triggered", "story_triggered", "encounter_requested"]:
+		var value: Variant = result.get(key, {})
+		if typeof(value) == TYPE_DICTIONARY and not (value as Dictionary).is_empty():
+			return true
+	return false
+
+## Триггеры шага: встреча (encounter_requested), ловушка (trap_triggered), сюжет (story_triggered).
+func handle_step_triggers(result: Dictionary) -> void:
+	var trap: Variant = result.get("trap_triggered", {})
+	if typeof(trap) == TYPE_DICTIONARY and not (trap as Dictionary).is_empty():
+		var trap_payload: Dictionary = (trap as Dictionary).duplicate(true)
+		var trap_message := String(trap_payload.get("message", "")).strip_edges()
+		if trap_message.is_empty():
+			trap_message = "Ловушка сработала! (урон и последствия — этап 4/6)"
+		_publish("world_trap_triggered", trap_payload)
+		show_dialogue(trap_message)
+	var story: Variant = result.get("story_triggered", {})
+	if typeof(story) == TYPE_DICTIONARY and not (story as Dictionary).is_empty():
+		var story_payload: Dictionary = (story as Dictionary).duplicate(true)
+		_publish("world_story_event", story_payload)
+		var story_message := String(story_payload.get("message", "")).strip_edges()
+		if not story_message.is_empty():
+			show_dialogue(story_message)
+	var encounter: Variant = result.get("encounter_requested", {})
+	if typeof(encounter) == TYPE_DICTIONARY and not (encounter as Dictionary).is_empty():
+		_emit_encounter_requested(encounter as Dictionary)
+
+## Заглушка встречи (этап 4 подключит бой): сообщение в панели + событие encounter_requested.
+func _emit_encounter_requested(payload: Dictionary) -> void:
+	var encounter_payload: Dictionary = payload.duplicate(true)
+	var encounter_id := String(encounter_payload.get("encounter_id", ""))
+	var encounter_model: Dictionary = service.encounter_model(encounter_id) if service != null else {}
+	var title := String(encounter_model.get("title", "Встреча"))
+	encounter_payload["title"] = title
+	encounter_payload["wave_count"] = (encounter_model.get("waves", []) as Array).size() if typeof(encounter_model.get("waves", [])) == TYPE_ARRAY else 0
+	encounter_payload["level"] = int(encounter_model.get("level", 0))
+	_publish("encounter_requested", encounter_payload)
+	encounter_requested.emit(encounter_payload)
+	show_dialogue("%s\nБой с противниками станет доступен на этапе 4." % title)
+
+## Дополняет текущую панель текста строкой уведомления (награды/сохранение и т.п.).
+func append_notice(text: String) -> void:
+	var line := text.strip_edges()
+	if line.is_empty():
 		return
-	if blocked == _last_blocked_exit:
+	var current := dialogue_text()
+	if current.strip_edges().is_empty():
+		show_dialogue(line)
+	else:
+		show_dialogue(current + "\n" + line)
+
+## Применяет флаги к домену текущего мира (награды/завершение встречи).
+func apply_flags(flags: Array) -> void:
+	if service == null:
 		return
-	_last_blocked_exit = blocked
-	var message := "Проход закрыт."
-	var room: Dictionary = service.current_room_model()
-	for raw_exit in (room.get("exits", []) as Array):
-		if typeof(raw_exit) != TYPE_DICTIONARY:
-			continue
-		var exit: Dictionary = raw_exit
-		if String(exit.get("id", "")) != blocked:
-			continue
-		var blocked_message := String(exit.get("blocked_message", "")).strip_edges()
-		if not blocked_message.is_empty():
-			message = blocked_message
-		break
-	show_dialogue(message)
+	for raw_flag in flags:
+		service.set_flag(String(raw_flag))
+
+func current_service():
+	return service
 
 ## Переопределение физического размера окна для раскладки (тесты/превью).
 func set_layout_override(physical_size: Vector2) -> void:
@@ -421,6 +514,32 @@ func _on_interaction(result: Dictionary) -> void:
 		"persistence_id": String(result.get("persistence_id", "")),
 		"first_time": bool(result.get("first_time", false)),
 	})
+	var grants: Dictionary = {}
+	if typeof(result.get("grants", null)) == TYPE_DICTIONARY:
+		grants = result.get("grants") as Dictionary
+	var reward_ref := String(grants.get("reward_ref", "")).strip_edges()
+	if not reward_ref.is_empty():
+		reward_requested.emit(reward_ref, {
+			"object_id": String(result.get("target_id", "")),
+			"persistence_id": String(result.get("persistence_id", "")),
+			"target_ref": String(result.get("target_ref", "")),
+			"first_time": bool(result.get("first_time", false)),
+		})
+	if bool(result.get("save_point", false)):
+		var save_payload := {
+			"object_id": String(result.get("target_id", "")),
+			"persistence_id": String(result.get("persistence_id", "")),
+		}
+		_publish("world_save_point", save_payload)
+		save_requested.emit()
+	var encounter_raw: Variant = result.get("encounter_requested", {})
+	if typeof(encounter_raw) == TYPE_DICTIONARY and not (encounter_raw as Dictionary).is_empty():
+		_emit_encounter_requested(encounter_raw as Dictionary)
+	var travel_raw: Variant = result.get("travel_to", null)
+	if typeof(travel_raw) == TYPE_DICTIONARY:
+		var travel_floor := String((travel_raw as Dictionary).get("floor_ref", "")).strip_edges()
+		if not travel_floor.is_empty():
+			travel_requested.emit(travel_floor, String((travel_raw as Dictionary).get("spawn_id", "")))
 
 ## Показывает реплику в панели диалога (заглушка Narrative этапа 8).
 func show_dialogue(text: String) -> void:

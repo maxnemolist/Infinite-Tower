@@ -90,8 +90,9 @@ func _test_real_content() -> void:
 	var registry = ctx["registry"]
 	var adapter = ctx["adapter"]
 	_check(registry.load_manifest(), "real: manifest loads")
-	_check(registry.list_ids("floors") == PackedStringArray(["camp_foothold"]), "real: floors index lists camp_foothold")
-	_check(registry.list_ids("environments") == PackedStringArray(["env_camp_foothold"]), "real: environments index lists env_camp_foothold")
+	# Этап 2B: в индексах добавлены floor_001 и env_tower_floor_001.
+	_check(registry.list_ids("floors") == PackedStringArray(["camp_foothold", "floor_001"]), "real: floors index lists camp_foothold and floor_001")
+	_check(registry.list_ids("environments") == PackedStringArray(["env_camp_foothold", "env_tower_floor_001"]), "real: environments index lists both environments")
 	var env_result: Dictionary = adapter.load_environment(registry, "env_camp_foothold")
 	_check(bool(env_result.get("ok", false)), "real env: loads clean (%s)" % str(env_result.get("errors", [])))
 	var env: Dictionary = env_result.get("model", {})
@@ -150,9 +151,11 @@ func _test_real_content() -> void:
 	var objects: Dictionary = model.get("objects", {})
 	var gate_def: Dictionary = objects.get("object_gate", {})
 	_check(String(gate_def.get("persistence_id", "")) == "floors/camp_foothold/objects/object_gate", "real camp: gate persistence id")
-	_check(String(gate_def.get("interaction", {}).get("action", "")) == "inspect", "real camp: gate action inspect")
+	# Этап 2B: Врата ведут на этаж 1 (действие enter + travel_to), а не заглушка 2B.
+	_check(String(gate_def.get("interaction", {}).get("action", "")) == "enter", "real camp: gate action enter")
+	_check(String(gate_def.get("interaction", {}).get("travel_to", "")) == "floors/floor_001", "real camp: gate travels to floor_001")
 	var gate_lines: Array = gate_def.get("interaction", {}).get("lines", [])
-	_check(not gate_lines.is_empty() and String(gate_lines[gate_lines.size() - 1]).contains("2B"), "real camp: gate stub mentions 2B")
+	_check(not gate_lines.is_empty() and String(gate_lines[gate_lines.size() - 1]).contains("Входной зал"), "real camp: gate lines mention entrance hall")
 	var npcs: Dictionary = model.get("npcs", {})
 	var gatekeeper: Dictionary = npcs.get("npc_gatekeeper", {})
 	_check(String(gatekeeper.get("persistence_id", "")) == "floors/camp_foothold/npcs/npc_gatekeeper", "real camp: gatekeeper persistence id")
@@ -399,6 +402,9 @@ func _write_fixture(mutator: Callable = Callable()) -> String:
 	_write_json(TEST_BASE.path_join("floors/floor_test/npcs/npc_guide.json"), _fixture_npc())
 	_write_json(TEST_BASE.path_join("floors/floor_test/encounters/encounter_1.json"), _fixture_encounter())
 	_write_json(TEST_BASE.path_join("floors/floor_test/rewards/reward_1.json"), _fixture_reward())
+	# Этап 2B: encounter.creature_ref проверяется на существование файла и членство в индексе creatures.
+	_write_json(TEST_BASE.path_join("creatures/test_slime/creature.json"), {"schema_version": 1, "id": "test_slime"})
+	_write_json(TEST_BASE.path_join("creatures/index.json"), {"schema_version": 1, "kind": "creatures", "entries": [{"id": "test_slime", "path": "creatures/test_slime/creature.json"}]})
 	if mutator.is_valid():
 		mutator.call(TEST_BASE)
 	return TEST_BASE

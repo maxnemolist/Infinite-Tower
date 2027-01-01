@@ -160,17 +160,28 @@ func _test_environment_assets() -> void:
 	_check(library.texture_from_path("/abs/path.png") == null, "assets: AssetLibrary rejects non-res path")
 
 func _test_palette_sync() -> void:
-	# Палитра окружения синхронизирована с генератором: все hex-цвета
-	# tools/build_world_assets.gd присутствуют в content/environments/env_camp_foothold.json.
+	# Палитры синхронизированы с генератором: цвета лагеря — до маркера
+	# TOWER_ASSETS_BEGIN (env_camp_foothold), цвета Башни — внутри блока
+	# TOWER_ASSETS_BEGIN..TOWER_ASSETS_END (env_tower_floor_001, этап 2B).
 	var generator_source := FileAccess.get_file_as_string("res://tools/build_world_assets.gd")
 	_check(not generator_source.is_empty(), "palette: generator source readable")
+	var tower_start := generator_source.find("# TOWER_ASSETS_BEGIN")
+	var tower_end := generator_source.find("# TOWER_ASSETS_END")
+	_check(tower_start > 0 and tower_end > tower_start, "palette: generator tower markers present")
+	var camp_source := generator_source.substr(0, tower_start) if tower_start > 0 else generator_source
+	var tower_source := generator_source.substr(tower_start, tower_end - tower_start) if tower_start > 0 and tower_end > tower_start else ""
+	var camp_result := _palette_matches(camp_source, "res://content/environments/env_camp_foothold.json")
+	_check(bool(camp_result.get("ok", false)), "palette camp: all generator colours present in env_camp_foothold (missing %s, palette %d)" % [str(camp_result.get("missing", [])), int(camp_result.get("palette_size", 0))])
+	var tower_result := _palette_matches(tower_source, "res://content/environments/env_tower_floor_001.json")
+	_check(bool(tower_result.get("ok", false)), "palette tower: all generator colours present in env_tower_floor_001 (missing %s, palette %d)" % [str(tower_result.get("missing", [])), int(tower_result.get("palette_size", 0))])
+
+func _palette_matches(generator_source: String, env_path: String) -> Dictionary:
 	var regex := RegEx.new()
 	regex.compile("Color\\(\\s*\"([0-9a-fA-F]{6})\"")
 	var generator_colors := {}
 	for result in regex.search_all(generator_source):
 		generator_colors[("#" + result.get_string(1).to_lower())] = true
-	_check(generator_colors.size() >= 30, "palette: generator defines many hex colours (%d)" % generator_colors.size())
-	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://content/environments/env_camp_foothold.json"))
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(env_path))
 	var env: Dictionary = parsed if typeof(parsed) == TYPE_DICTIONARY else {}
 	var palette := {}
 	for raw_color in (env.get("palette", []) as Array):
@@ -183,8 +194,8 @@ func _test_palette_sync() -> void:
 		checked_colors += 1
 		if not palette.has(color_key):
 			missing.append(color_key)
-	_check(missing.is_empty(), "palette: all generator colours present in env palette (missing %s)" % str(missing))
-	_check(palette.size() >= checked_colors, "palette: env palette covers generator colours (%d vs %d)" % [palette.size(), checked_colors])
+	var ok := missing.is_empty() and palette.size() >= checked_colors and checked_colors >= 30
+	return {"ok": ok, "missing": missing, "palette_size": palette.size(), "checked": checked_colors}
 
 func _test_magnus_sprite_standard() -> void:
 	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://content/heroes/magnus/animations/animations.json"))

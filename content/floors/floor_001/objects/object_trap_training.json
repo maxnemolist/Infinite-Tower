@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "object_trap_training",
+  "type": "trap",
+  "name": "Учебная ловушка полигона",
+  "description": "Тренировочная ловушка с тупыми зубцами: часть старого испытания полигона.",
+  "sprite_key": "spike_trap",
+  "persistence_id": "floors/floor_001/objects/object_trap_training",
+  "interaction": {
+    "prompt": "Обезвредить учебную ловушку",
+    "action": "toggle",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["trap_training_disarmed"] },
+    "lines": ["Вы выдернули стопорный клин: учебная ловушка с щелчком сложила зубцы."],
+    "repeat_lines": ["Учебная ловушка обезврежена."],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "armed" }
+}
