@@ -238,6 +238,7 @@ func _on_command_requested(command: String, _payload: Dictionary = {}) -> void:
 func _refresh_ui() -> void:
 	if view == null:
 		return
+	_refresh_authored_views()
 	_ensure_selected_hero()
 	if session.is_solo_phase():
 		view.set_status("Сольный этаж %d/%d   •   Этаж %d   •   Золото %d   •   Гильдия: день %d" % [floor_number, session.get_solo_floor_limit(), floor_number, gold, session.guild_time])
@@ -258,6 +259,19 @@ func _refresh_ui() -> void:
 	_refresh_controls()
 	if view.is_hub_visible():
 		_refresh_hub()
+
+# View-модели авторских героев для UI (этап H1): identity-ассеты и манифест
+# анимаций. Пути ресурсов разрешает infrastructure-загрузчик; UI получает
+# готовую view-модель и не знает жёстких путей content/heroes.
+func _refresh_authored_views() -> void:
+	if view == null:
+		return
+	var hero_ids: Array = []
+	for hero in heroes:
+		hero_ids.append(_hero_id(hero))
+	for hero in session.reserve:
+		hero_ids.append(_hero_id(hero))
+	view.set_authored_views(session.get_authored_views(hero_ids))
 
 func _refresh_collection() -> void:
 	if view == null:

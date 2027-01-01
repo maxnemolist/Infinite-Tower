@@ -431,28 +431,23 @@ func _test_full_flow() -> void:
 	if scene == null:
 		return
 
-	# Новая игра (без сохранения): одиночный старт с одним сгенерированным
-	# героем и закрытой до этажа 5 гильдией.
+	# Новая игра (без сохранения): одиночный старт с одним авторским героем
+	# из стартового пула (этап H1: Магнус) и закрытой до этажа 5 гильдией.
 	_cleanup()
 	var solo_game = scene.instantiate()
 	solo_game.save_manager.save_path = SAVE_PATH
 	solo_game.session.new_game_seed = 424242
 	root.add_child(solo_game)
 	await process_frame
-	_check(solo_game.heroes.size() == 1, "flow: new game starts with exactly one generated hero (%d)" % solo_game.heroes.size())
+	_check(solo_game.heroes.size() == 1, "flow: new game starts with exactly one authored hero (%d)" % solo_game.heroes.size())
 	_check(solo_game.session.reserve.is_empty() and solo_game.session.solo_start and solo_game.session.starter_seed == 424242, "flow: solo new game sets flags and injected seed")
 	var solo_hero: Dictionary = solo_game.heroes[0] if solo_game.heroes.size() == 1 else {}
 	var solo_id := String(solo_hero.get("id", ""))
 	var solo_fixed_ids := ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"]
-	_check(solo_id.begins_with("hero_") and solo_id.length() == 13 and not solo_fixed_ids.has(solo_id), "flow: new game starter is generated hero (%s)" % solo_id)
-	_check([
-		"Воин", "Лучник", "Маг", "Поддержка", "Страж",
-		"Алхимик", "Кровавый охотник", "Шаман", "Воевода", "Звездочёт", "Магус",
-		"Мистик", "Егерь", "Хранитель рун", "Савант", "Альтернативный Варвар",
-		"Альтернативный Воин", "Альтернативный монах", "Альтернативный Плут",
-		"Неупокоенная душа",
-	].has(String(solo_hero.get("class", ""))), "flow: starter class is one of twenty playable classes (%s)" % String(solo_hero.get("class", "")))
-	_check(String(solo_hero.get("rarity", "")) == "N" or String(solo_hero.get("rarity", "")) == "R", "flow: starter rarity N or R (%s)" % String(solo_hero.get("rarity", "")))
+	_check(solo_id == "magnus" and not solo_fixed_ids.has(solo_id), "flow: new game starter is authored Magnus (%s)" % solo_id)
+	_check(not solo_hero.has("generation_seed"), "flow: starter is not procedurally generated")
+	_check(String(solo_hero.get("name", "")) == "Магнус" and String(solo_hero.get("class", "")) == "Магус", "flow: starter identity from content/heroes/magnus (%s / %s)" % [String(solo_hero.get("name", "")), String(solo_hero.get("class", ""))])
+	_check(String(solo_hero.get("rarity", "")) == "SR", "flow: starter rarity from authored hero.json (%s)" % String(solo_hero.get("rarity", "")))
 	_check(solo_hero.has("rpg") and solo_hero.has("life") and solo_hero.has("appearance"), "flow: starter has rpg, life and appearance")
 	_check(int(solo_game.floor_number) == 1 and int(solo_game.gold) == 100, "flow: solo new game starting floor and gold")
 	_check(solo_game.session.is_guild_locked(), "flow: solo new game has guild locked")

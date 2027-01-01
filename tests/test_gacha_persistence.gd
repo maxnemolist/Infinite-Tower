@@ -168,14 +168,16 @@ func _test_session_defaults_and_real_content() -> void:
 	_check(session.reserve.is_empty(), "defaults: reserve empty on new game")
 	var gacha_state: Dictionary = session.gacha_state
 	_check(int(gacha_state.get("total_pulls", -1)) == 0 and (gacha_state.get("banners", {}) as Dictionary).is_empty() and (gacha_state.get("duplicates", {}) as Dictionary).is_empty(), "defaults: gacha state empty")
-	_check(session.heroes.size() == 1, "defaults: new game solo start has one generated hero")
+	_check(session.heroes.size() == 1, "defaults: new game solo start has one authored hero")
 	_check(session.solo_start and session.starter_seed == 424242, "defaults: new game is solo start with injected seed")
 	_check(session.floor_number == 1 and session.gold == 100, "defaults: new game floor 1 and 100 gold")
 	_check(session.is_guild_locked(), "defaults: guild locked on new game")
 	if session.heroes.size() == 1:
 		var starter_id := String(session.heroes[0].get("id", ""))
-		_check(starter_id.begins_with("hero_") and starter_id.length() == 13, "defaults: generated starter id format (%s)" % starter_id)
-		_check(not ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"].has(starter_id), "defaults: generated starter not from fixed roster")
+		# Этап H1: стартовый герой — авторский Магнус из content/heroes/starter_pool.json.
+		_check(starter_id == "magnus", "defaults: authored starter id is magnus (%s)" % starter_id)
+		_check(not ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"].has(starter_id), "defaults: authored starter not from fixed legacy roster")
+		_check(not (session.heroes[0] as Dictionary).has("generation_seed"), "defaults: authored starter not procedurally generated")
 	var content: Dictionary = session.get_gacha_content()
 	_check(not content.is_empty(), "defaults: real gacha content loads")
 	var banners: Array = content.get("banners", [])

@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "hero_id": "magnus",
+  "story_id": "magnus_personal_story",
+  "title": "Обугленные страницы",
+  "chapters": [
+    {
+      "id": "chapter_01",
+      "title": "Запах гари",
+      "trigger": "first_camp_rest",
+      "required_level": 1,
+      "lines": [
+        {
+          "id": "story_01_01",
+          "speaker": "magnus",
+          "emotion": "quiet",
+          "portrait": "identity/portrait.png",
+          "text": "В библиотеке пахло пылью и воском. Я помню каждый стеллаж — и то, как они горели."
+        },
+        {
+          "id": "story_01_02",
+          "speaker": "magnus",
+          "emotion": "calm",
+          "portrait": "identity/portrait.png",
+          "text": "Огонь был не обычный. Он обходил стороной полки с рунными записями, будто искал что-то одно."
+        },
+        {
+          "id": "story_01_03",
+          "speaker": "narrator",
+          "emotion": "neutral",
+          "text": "Магнус достаёт лист с обгоревшим краем. На уцелевшей полосе проступает знак, похожий на спираль Башни."
+        }
+      ]
+    },
+    {
+      "id": "chapter_02",
+      "title": "Руна на ладони",
+      "trigger": "floor_1_cleared",
+      "required_level": 2,
+      "lines": [
+        {
+          "id": "story_02_01",
+          "speaker": "magnus",
+          "emotion": "thoughtful",
+          "portrait": "identity/portrait.png",
+          "text": "Орден Чароборцев учил: чужая магия — это чужая воля. Её можно погасить, если вовремя назвать."
+        },
+        {
+          "id": "story_02_02",
+          "speaker": "magnus",
+          "emotion": "serious",
+          "portrait": "identity/portrait.png",
+          "text": "Но этот знак не гасится. Он ждёт, пока его допишут. И мне кажется, я уже видел его продолжение на первом этаже."
+        },
+        {
+          "id": "story_02_03",
+          "speaker": "magnus",
+          "emotion": "determined",
+          "portrait": "identity/portrait.png",
+          "text": "Пойдём выше. Если рукопись уцелела, она должна быть там."
+        }
+      ]
+    },
+    {
+      "id": "chapter_03",
+      "title": "Тот, кто хранил огонь",
+      "trigger": "floor_3_cleared",
+      "required_level": 4,
+      "lines": [
+        {
+          "id": "story_03_01",
+          "speaker": "magnus",
+          "emotion": "quiet",
+          "portrait": "identity/portrait.png",
+          "text": "Я думал, что потерял архив из-за случая. Теперь я знаю: пожар был началом чьей-то работы."
+        },
+        {
+          "id": "story_03_02",
+          "speaker": "magnus",
+          "emotion": "resolute",
+          "portrait": "identity/portrait.png",
+          "text": "Но и моя работа ещё не кончена. Пока я помню эти знаки, огонь не заберёт их дважды."
+        }
+      ]
+    }
+  ]
+}

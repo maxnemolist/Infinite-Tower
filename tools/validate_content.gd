@@ -1,0 +1,126 @@
+extends SceneTree
+## Валидатор контента content/ (этап H1; docs/AUTHORED_HEROES.md).
+## Проверяет: manifest.json, индексы видов, сущности, ссылки `*_ref`/`*_refs`,
+## authored-героев (схема hero.json, RPG-ссылки, CharacterLife, identity PNG,
+## кадры и манифест анимаций, аудио WAV/OGG, диалоги, костюмы), глобальную
+## уникальность id и стартовый пул content/heroes/starter_pool.json.
+##
+## Запуск (из корня проекта):
+##   Godot_v4.8-stable_win64.exe --headless --path . --script res://tools/validate_content.gd -- --check
+## Код возврата: 0 — ошибок нет; 1 — найдены ошибки (печатаются структурированно).
+## Необязательный аргумент `--base=<путь>` проверяет другой каталог контента.
+
+const ContentRegistry = preload("res://scripts/infrastructure/content/content_registry.gd")
+const AuthoredHeroAdapter = preload("res://scripts/infrastructure/content/authored_hero_adapter.gd")
+const HEROES_KIND := "heroes"
+
+func _init() -> void:
+	var requested_base := ""
+	for arg in OS.get_cmdline_user_args():
+		var text := String(arg)
+		if text.begins_with("--base="):
+			requested_base = text.trim_prefix("--base=")
+	var registry = ContentRegistry.new()
+	if not requested_base.is_empty():
+		registry.configure(requested_base, {})
+	var base_dir := String(registry.base_dir).trim_suffix("/")
+	var adapter = AuthoredHeroAdapter.new()
+	adapter.register(registry)
+	var errors: Array = []
+	if not registry.load_manifest():
+		errors = registry.errors().duplicate(true)
+	else:
+		errors.append_array(_manifest_kind_errors(base_dir))
+		errors.append_array(registry.validate_all())
+		errors.append_array(adapter.validate_starter_pool(registry))
+	errors.append_array(_index_errors(base_dir))
+	if errors.is_empty():
+		var hero_ids: PackedStringArray = registry.list_ids(HEROES_KIND)
+		var content_version := _content_version(base_dir)
+		print("Content validation passed: content_version=%s, kinds=%s, heroes=%d, errors=0" % [content_version, str(registry.available_kinds()), hero_ids.size()])
+		quit(0)
+		return
+	for raw_error in errors:
+		if typeof(raw_error) != TYPE_DICTIONARY:
+			printerr("Content validation error: %s" % str(raw_error))
+			continue
+		var entry: Dictionary = raw_error
+		var field := String(entry.get("field", ""))
+		var file := String(entry.get("file", ""))
+		var location := file if field.is_empty() else "%s#%s" % [file, field]
+		var hint := String(entry.get("hint", ""))
+		printerr("CONTENT_ERROR [%s] %s/%s %s: %s%s" % [
+			String(entry.get("code", "")),
+			String(entry.get("kind", "")),
+			String(entry.get("id", "")),
+			location,
+			String(entry.get("message", "")),
+			(" | hint: " + hint) if not hint.is_empty() else "",
+		])
+	printerr("Content validation FAILED: %d error(s)" % errors.size())
+	quit(1)
+
+func _content_version(base_dir: String) -> String:
+	var manifest_path := base_dir.path_join("manifest.json")
+	if not FileAccess.file_exists(manifest_path):
+		return "?"
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(manifest_path))
+	if typeof(parsed) == TYPE_DICTIONARY:
+		return String((parsed as Dictionary).get("content_version", "?"))
+	return "?"
+
+func _manifest_kind_errors(base_dir: String) -> Array:
+	var errors: Array = []
+	var manifest_path := base_dir.path_join("manifest.json")
+	if not FileAccess.file_exists(manifest_path):
+		return errors
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(manifest_path))
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return errors
+	var raw_kinds: Variant = (parsed as Dictionary).get("kinds", [])
+	var has_heroes := false
+	if typeof(raw_kinds) == TYPE_ARRAY:
+		for raw_kind in (raw_kinds as Array):
+			if typeof(raw_kind) == TYPE_STRING and String(raw_kind) == HEROES_KIND:
+				has_heroes = true
+	if not has_heroes:
+		errors.append({
+			"code": "missing_field",
+			"kind": "manifest",
+			"id": "manifest",
+			"file": manifest_path,
+			"field": "kinds",
+			"message": "content/manifest.json: в kinds отсутствует вид 'heroes' (этап H1)",
+			"hint": "Добавьте \"heroes\" в manifest.kinds",
+		})
+	return errors
+
+func _index_errors(base_dir: String) -> Array:
+	var errors: Array = []
+	var index_path := base_dir.path_join(HEROES_KIND).path_join("index.json")
+	if not FileAccess.file_exists(index_path):
+		errors.append({
+			"code": "file_not_found",
+			"kind": HEROES_KIND,
+			"id": "index",
+			"file": index_path,
+			"field": "",
+			"message": "content/heroes/index.json не найден",
+			"hint": "Создайте индекс authored-героев (docs/AUTHORED_HEROES.md)",
+		})
+		return errors
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(index_path))
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return errors
+	var raw_entries: Variant = (parsed as Dictionary).get("entries", [])
+	if typeof(raw_entries) != TYPE_ARRAY or (raw_entries as Array).is_empty():
+		errors.append({
+			"code": "empty_list",
+			"kind": HEROES_KIND,
+			"id": "index",
+			"file": index_path,
+			"field": "entries",
+			"message": "content/heroes/index.json: entries не должен быть пустым",
+			"hint": "Добавьте хотя бы одного authored-героя",
+		})
+	return errors

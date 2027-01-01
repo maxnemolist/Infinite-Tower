@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "hero_id": "magnus",
+  "dialogue_id": "magnus_introduction",
+  "title": "Знакомство: Магнус",
+  "context": "first_meeting",
+  "lines": [
+    {
+      "id": "intro_01",
+      "speaker": "narrator",
+      "emotion": "neutral",
+      "text": "У входа в гильдию стоит человек в тёмном плаще с прожжённой полой. Он перебирает обугленные листы так бережно, будто они вот-вот рассыплются."
+    },
+    {
+      "id": "intro_02",
+      "speaker": "magnus",
+      "emotion": "calm",
+      "portrait": "identity/portrait.png",
+      "text": "Ты ищешь Башню? Тогда нам по пути. Я Магнус, бывший переписчик. Теперь читаю то, что огонь не смог забрать."
+    },
+    {
+      "id": "intro_03",
+      "speaker": "magnus",
+      "emotion": "serious",
+      "portrait": "identity/portrait.png",
+      "text": "Эти страницы помнят первые этажи. Если Башня откроет свои двери, я хочу быть рядом — и не дать повториться тому пожару."
+    },
+    {
+      "id": "intro_04",
+      "speaker": "narrator",
+      "emotion": "neutral",
+      "text": "Он прячет листы в сумку и кладёт ладонь на рукоять клинка. В другой руке у него вспыхивает и гаснет крошечная руна."
+    },
+    {
+      "id": "intro_05",
+      "speaker": "magnus",
+      "emotion": "determined",
+      "portrait": "identity/portrait.png",
+      "text": "Я умею держать удар и читать чужие чары. Скажи, куда идти, — и я прикрою тыл."
+    }
+  ],
+  "next": "personal_story"
+}

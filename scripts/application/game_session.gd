@@ -1,5 +1,6 @@
 extends RefCounted
 
+const AuthoredHeroAdapter = preload("res://scripts/infrastructure/content/authored_hero_adapter.gd")
 const BattleResultService = preload("res://scripts/application/battle_result_service.gd")
 const CharacterInitiativeService = preload("res://scripts/domain/character/character_initiative_service.gd")
 const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
@@ -79,6 +80,7 @@ var _rpg_model := RpgProfileModel.new()
 # Application-шина событий и ContentRegistry (этап 1): владелец — сессия, без autoload.
 var event_bus = EventBus.new()
 var content_registry = null
+var authored_hero_adapter = null
 var save_applier = null
 # История событий «Дня гильдии» у жителей (этап 41): кольцевой буфер
 # последних записей в рамках сессии (не сохраняется, сейвы не меняются).
@@ -101,6 +103,8 @@ var load_notice := ""
 var new_game_seed := 0
 var starter_seed := 0
 var solo_start := false
+# Кэш view-моделей авторских героев (этап H1); сбрасывается в load_or_create.
+var _authored_view_cache: Dictionary = {}
 # Явный world_seed (этап 1, директива V2): выводится детерминированно из
 # сохранённого starter_seed (schema v2 хранит starter_seed; в v3 — отдельное поле).
 # Все производные seed (бой/призыв) считаются из него, без randomize() по умолчанию.
@@ -293,6 +297,10 @@ var _professions_attempted: bool:
 
 func _init(save_path: String = "", repository: SaveRepository = null) -> void:
 	content_registry = ContentRegistry.new(event_bus)
+	# Валидатор authored-героев (kind "heroes") для content_registry.validate_all().
+	# Адаптер хранится в сессии: Callable валидатора должен жить, пока жив реестр.
+	authored_hero_adapter = AuthoredHeroAdapter.new()
+	authored_hero_adapter.register(content_registry)
 	save_applier = SaveApplier.new(content_registry)
 	if repository != null:
 		save_repository = repository
@@ -312,6 +320,7 @@ func load_or_create() -> void:
 	gold = 100
 	starter_seed = 0
 	solo_start = false
+	_authored_view_cache.clear()
 	reserve.clear()
 	gacha_state = gacha_service.default_state()
 	missions_state = mission_service.default_state()
@@ -947,6 +956,10 @@ func get_resident_view(citizen_id: String) -> Dictionary:
 		assign_reason = String(check.get("reason", ""))
 	var can_unassign := not assigned_location.is_empty()
 	var train_reason := _train_class_block_reason(resident, index, professions_index)
+	# Этап H1: в игре с авторским ростером обучение жителя в процедурного героя
+	# недоступно (решение владельца — без случайных героев в основном ростере).
+	if _has_authored_roster_hero() and not is_guild_locked():
+		train_reason = "authored_roster_only"
 	var train_cost := get_combat_train_cost()
 	var raw_talent: Variant = resident.get("talent", {})
 	var talent_map: Dictionary = raw_talent if typeof(raw_talent) == TYPE_DICTIONARY else {}
@@ -1014,6 +1027,18 @@ func get_master_promote_cost() -> int:
 	var progression := _professions_progression()
 	var base_cost := maxi(0, int(progression.get("promote_cost_gold", 60)))
 	return civilian_service.discounted_cost(base_cost, get_training_discount_percent())
+
+# Есть ли в ростере (отряд/резерв) авторский герой (этап H1): для таких игр
+# процедурная генерация в ростер (train_resident_class) заблокирована до
+# решения владельца; legacy-сейвы без authored-героев работают как раньше.
+func _has_authored_roster_hero() -> bool:
+	for hero in heroes:
+		if String(hero.get("content_source", "")) == "authored":
+			return true
+	for hero in reserve:
+		if String(hero.get("content_source", "")) == "authored":
+			return true
+	return false
 
 func _roster_space_storage() -> String:
 	if heroes.size() < SaveManager.MAX_PARTY_SIZE:
@@ -1520,9 +1545,14 @@ func unassign_last_at(location_id: String) -> Dictionary:
 ## имя, внешность, характер (жизненный профиль), память и отношения; герой
 ## встаёт в свободный слот отряда (или резерва), житель убирается из
 ## жителей и назначений. При отказе состояние не меняется. Причины:
-## `guild_locked`, `resident_not_found`, `no_combat_talent`, `class_unavailable`,
-## `roster_full`, `professions_unavailable`, `generator_unavailable`,
+## `guild_locked`, `authored_roster_only`, `resident_not_found`,
+## `no_combat_talent`, `class_unavailable`, `roster_full`,
+## `professions_unavailable`, `generator_unavailable`,
 ## `catalogs_unavailable`, `not_enough_gold`, `generation_failed`.
+## Этап H1: в играх с авторским ростером (есть герой с `content_source =
+## "authored"`) процедурно сгенерированные герои не допускаются в основной
+## ростер до отдельного решения владельца (`authored_roster_only`); старые
+## сейвы без авторских героев сохраняют прежнее поведение (совместимость).
 func train_resident_class(citizen_id: String) -> Dictionary:
 	var normalized_id := citizen_id.strip_edges()
 	var result := {
@@ -1544,6 +1574,11 @@ func train_resident_class(citizen_id: String) -> Dictionary:
 	}
 	if is_guild_locked():
 		result["reason"] = "guild_locked"
+		return result
+	# Этап H1: в играх с авторским ростером процедурно сгенерированные герои не
+	# допускаются в основной ростер до отдельного решения владельца.
+	if _has_authored_roster_hero():
+		result["reason"] = "authored_roster_only"
 		return result
 	var resident_index := _resident_index_of(normalized_id)
 	if resident_index < 0:
@@ -3655,42 +3690,140 @@ func _ensure_guild_activities() -> void:
 		if typeof(raw_activity) == TYPE_DICTIONARY:
 			guild_activities.append(raw_activity)
 
-# Новая игра: ровно один СЛУЧАЙНО СГЕНЕРИРОВАННЫЙ герой (не из фиксированного
-# ростера h001–h005/g101–g104). Seed выбирается случайно (или инъектируется
-# через `new_game_seed` для тестов/симуляторов) и сохраняется в сейве.
+# Новая игра (этап H1; docs/AUTHORED_HEROES.md): ровно один герой — случайный
+# герой из НАСТРАИВАЕМОГО стартового пула авторских героев
+# (content/heroes/starter_pool.json). Выбор детерминирован по seed новой игры
+# (SeedPolicy.starter_pool_index): при пуле из 1 героя — всегда он, при 2+ —
+# разные seed дают разных героев. HeroGenerator для новых игр не используется
+# (остаётся для инструментов/тестов/совместимости старых сохранений).
+# Seed выбирается случайно (или инъектируется через `new_game_seed` для
+# тестов/симуляторов) и сохраняется в сейве (`starter_seed`).
 func _create_starting_party() -> void:
 	heroes.clear()
 	var used_seed := _generate_new_game_seed()
 	# Инъектированный seed потребляется один раз (фактический сохраняется в starter_seed).
 	new_game_seed = 0
-	var starter_hero: Dictionary = {}
-	var catalogs := _get_rpg_catalogs()
-	var config := _get_hero_generator_config()
-	if catalogs.is_empty():
-		push_warning("Hero generator skipped: RPG catalogs unavailable (%s)" % _rpg_catalogs_error)
-	elif config.is_empty():
-		push_warning("Hero generator skipped: config unavailable (%s)" % _hero_generator_config_error)
-	else:
-		var generated: Dictionary = hero_generator.generate(used_seed, catalogs, config)
-		if bool(generated.get("ok", false)):
-			var candidate: Variant = generated.get("hero", {})
-			if typeof(candidate) == TYPE_DICTIONARY:
-				starter_hero = candidate
-		else:
-			push_warning("Hero generator failed (%s); using fallback starter." % String(generated.get("error", "")))
+	var starter_hero := _pick_authored_starter(used_seed)
 	if starter_hero.is_empty():
-		var fallback: Dictionary = hero_generator.generate_fallback(used_seed)
-		var fallback_hero: Variant = fallback.get("hero", {})
-		if typeof(fallback_hero) == TYPE_DICTIONARY:
-			starter_hero = fallback_hero
-	if starter_hero.is_empty():
-		# Последний рубеж: минимальная валидная запись героя без RPG-блока.
+		# Последний рубеж (авторский контент недоступен): минимальная валидная
+		# запись героя без RPG-блока; это не случайно сгенерированный герой.
 		starter_hero = SaveApplier.make_hero("hero_00000001", "Путник", "Воин", 100, 12, 5)
 		starter_hero["rarity"] = "N"
 		starter_hero["life"] = _life_model.default_life()
 	heroes.append(starter_hero)
 	starter_seed = used_seed
 	solo_start = true
+
+# Выбор стартового героя из стартового пула по seed новой игры.
+func _pick_authored_starter(seed_value: int) -> Dictionary:
+	var pool_ids := get_authored_starter_pool_ids()
+	if pool_ids.is_empty():
+		push_warning("Authored starter pool unavailable: using minimal fallback starter.")
+		return {}
+	var hero_id: String = hero_content_loader.select_starter_hero_id(pool_ids, seed_value)
+	if hero_id.is_empty():
+		return {}
+	var starter := _load_authored_hero_runtime(hero_id)
+	if starter.is_empty():
+		push_warning("Authored starter '%s' unavailable: using minimal fallback starter." % hero_id)
+	return starter
+
+## Настраиваемый стартовый пул авторских героев: content/heroes/starter_pool.json
+## (через ContentRegistry.get_index("heroes", "starter_pool")). Пустой список,
+## если пул недоступен или некорректен (ошибка фиксируется в ContentRegistry).
+## Runtime-фильтр: дубликаты id пропускаются, неизвестные индексу герои
+## отбрасываются с предупреждением (валидатор ловит их заранее), чтобы
+## повреждённый пул не приводил к fallback при наличии валидных героев.
+func get_authored_starter_pool_ids() -> Array[String]:
+	var result: Array[String] = []
+	var pool_index: Dictionary = content_registry.get_index("heroes", "starter_pool")
+	var raw_heroes: Variant = pool_index.get("heroes", null)
+	if typeof(raw_heroes) != TYPE_ARRAY:
+		return result
+	var seen := {}
+	for raw_id in (raw_heroes as Array):
+		if typeof(raw_id) != TYPE_STRING:
+			continue
+		var hero_id := String(raw_id).strip_edges()
+		if hero_id.is_empty() or seen.has(hero_id):
+			continue
+		seen[hero_id] = true
+		if not content_registry.has("heroes", hero_id):
+			push_warning("Authored starter pool references unknown hero '%s'; skipped." % hero_id)
+			continue
+		result.append(hero_id)
+	return result
+
+# Конвертирует authored-героя content/heroes/<id>/hero.json в runtime-запись
+# героя (id/name/class/rarity/hp/attack/defense/rpg/life/appearance).
+func _load_authored_hero_runtime(hero_id: String) -> Dictionary:
+	var normalized_id := hero_id.strip_edges()
+	if normalized_id.is_empty() or not content_registry.has("heroes", normalized_id):
+		return {}
+	var entity: Dictionary = content_registry.get_entity("heroes", normalized_id)
+	if entity.is_empty():
+		return {}
+	var converted: Dictionary = hero_content_loader.authored_hero_to_runtime(entity, content_registry.base_dir, _get_rpg_catalogs())
+	if not bool(converted.get("ok", false)):
+		push_warning("Authored hero '%s' is invalid: %s" % [normalized_id, String(converted.get("error", ""))])
+		return {}
+	var hero: Variant = converted.get("hero", {})
+	return hero if typeof(hero) == TYPE_DICTIONARY else {}
+
+## View-модель авторского героя для UI: identity-пути, манифест анимаций
+## (fps/loop/кадры/события), подписи диалогов. Пути разрешены infrastructure-
+## загрузчиком относительно content base_dir. Пустой словарь — герой не
+## authored (legacy h001..h005, g101..g119, сгенерированные hero_<hex>).
+func get_authored_hero_view(hero_id: String) -> Dictionary:
+	var normalized_id := hero_id.strip_edges()
+	if normalized_id.is_empty():
+		return {}
+	if _authored_view_cache.has(normalized_id):
+		var cached: Variant = _authored_view_cache[normalized_id]
+		return (cached as Dictionary).duplicate(true) if typeof(cached) == TYPE_DICTIONARY else {}
+	if not content_registry.has("heroes", normalized_id):
+		return {}
+	var entity: Dictionary = content_registry.get_entity("heroes", normalized_id)
+	if entity.is_empty():
+		return {}
+	var view: Dictionary = hero_content_loader.build_authored_hero_view(entity, content_registry.base_dir)
+	if not bool(view.get("available", false)):
+		return {}
+	_authored_view_cache[normalized_id] = view.duplicate(true)
+	return view
+
+## View-модели авторских героев {hero_id: view} только для authored-героев из
+## переданного списка id (identity, анимации по манифесту; для UI/витрины).
+func get_authored_views(hero_ids: Array) -> Dictionary:
+	var result := {}
+	for raw_id in hero_ids:
+		if typeof(raw_id) != TYPE_STRING:
+			continue
+		var normalized_id := String(raw_id).strip_edges()
+		if normalized_id.is_empty() or result.has(normalized_id):
+			continue
+		var view := get_authored_hero_view(normalized_id)
+		if not view.is_empty():
+			result[normalized_id] = view
+	return result
+
+## Карта identity-ассетов {hero_id: {portrait, card, full_art, icon}} только для
+## авторских героев из переданного списка id (для карточек/панелей UI).
+func get_authored_identity_map(hero_ids: Array) -> Dictionary:
+	var result := {}
+	for raw_id in hero_ids:
+		if typeof(raw_id) != TYPE_STRING:
+			continue
+		var normalized_id := String(raw_id).strip_edges()
+		if normalized_id.is_empty() or result.has(normalized_id):
+			continue
+		var view := get_authored_hero_view(normalized_id)
+		if view.is_empty():
+			continue
+		var raw_identity: Variant = view.get("identity", null)
+		if typeof(raw_identity) == TYPE_DICTIONARY:
+			result[normalized_id] = (raw_identity as Dictionary).duplicate(true)
+	return result
 
 func _generate_new_game_seed() -> int:
 	if new_game_seed != 0:

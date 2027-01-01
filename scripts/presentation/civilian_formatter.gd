@@ -22,6 +22,7 @@ const RARITY_LABELS := {
 }
 const FAILURE_LABELS := {
 	"guild_locked": "сначала пройдите сольные этажи",
+	"authored_roster_only": "в новых играх с авторским героем обучение жителя в героя пока недоступно",
 	"gacha_content_unavailable": "каталог призыва недоступен",
 	"banner_not_found": "баннер обывателей не найден",
 	"banner_category_mismatch": "баннер другой категории призыва",

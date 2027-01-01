@@ -30,6 +30,9 @@ save_v1.json*
 saves/
 user_data/
 
+# Local manual screenshots/evidence (not shipped; regenerate with game_shot helper)
+preview_screenshots/
+
 # Local configuration and secrets
 *.local
 .env
