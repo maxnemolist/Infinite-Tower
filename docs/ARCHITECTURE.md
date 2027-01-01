@@ -477,3 +477,38 @@ InfiniteTower/
   сбрасывает touch-контролы (возврат при `false`/открытии мира). Компактная панель точки:
   `hub_actions_row`/`hub_citizen_actions_row` под описанием, до списка жителей. Подробности —
   `docs/SPATIAL_HUB.md` §10.
+
+---
+
+## Autonomous Exploration / Expedition (этап N1, редакция V2.1)
+
+**Статус:** архитектура этапа N1 «Автономная экспедиция: ИИ героев в мире и режим наблюдателя» (ветка `feature/v2-autonomous-expedition`, 2027-01-01, этап 54). Основание — решения владельца V2.1 (`docs/CONCEPT_V2.md` §0, `docs/DECISIONS.md`): игрок не управляет героями напрямую; роль игрока — глава гильдии/командир, наблюдающий экспедицию и отдающий приоритеты, приказы, паузу/скорость/отзыв. Подробная модель, формула скоринга, примеры и тест-план — `docs/AUTONOMOUS_EXPEDITION.md`; контракты — `docs/TECHNICAL_SPEC.md` §17. Прежние положения о ручном управлении ведущим героем в исследовании (V2.0) заменены настоящим разделом и сохраняются как исторические.
+
+### Слои и файлы
+
+| Слой | Файл / класс | Ответственность |
+|---|---|---|
+| Domain: навигация | `scripts/domain/exploration/expedition_navigation.gd` (`ExpeditionNavigation`) | Чистый домен без Node/UI/файлов/RNG. Сетка **8 px** над `bounds_px` комнаты; непроходимость по коллайдеру **12×10** в точке ног (`[x-6, x+6] × [y-10, y]`, как у спавна/игрока); детерминированный **BFS/A\*-поиск** кратчайшего пути по **4 направлениям** (`up/right/down/left`, без диагоналей; реализация N1 — BFS с tie-break по индексу клетки, A* с Manhattan-эвристикой — эквивалентная целевая форма для взвешенных расширений); результат — массив waypoint-точек по клеткам (старт → цель), `[]` при отсутствии пути; перестроение при смене цели/комнаты/состояния препятствий |
+| Domain: ИИ экспедиции | `scripts/domain/exploration/expedition_director.gd` (`ExpeditionDirector` / ExplorationAI) | Приоритеты `explore_all` (по умолчанию), `seek_treasure`, `reach_goal`, `retreat`, `avoid_combat`; личность/ценности/состояние из Character Life (`personality_from_life`); оценка кандидатов с `scores`/`reason`/`explanation`; детерминизм без RNG, tie-break по `key`/id; фиксированный шаг **1/60** (`tick()` без dt); статусы `active`/`completed`/`blocked`/`withdrawn`; приказы `disarm_traps`/`engage_encounter` с редким объяснимым отказом; события `intent_decided`, `order_refused`, `order_accepted`, `expedition_status_changed`, `expedition_priority_changed`; лимит тактов, защита от петель и повторного взаимодействия с использованными объектами |
+| Presentation: HUD наблюдателя | `scripts/presentation/ui/expedition_hud.gd` (`ExpeditionHud`) | Показ строки статуса/решения/объяснения ИИ и кнопок «Пауза»/«Продолжить», «Скорость ×N», «Приоритет: …», «Отозвать отряд»; кнопки **48 px** (touch-friendly), без фокуса; сигналы `pause_pressed`/`speed_pressed`/`priority_pressed`/`withdraw_pressed`; клавиши `Space`/`P` — пауза, `F` — скорость, `G` — приоритет, `R` — отозвать; не управляет доменом напрямую — отправляет сигналы |
+| Интеграция: мир | `scripts/presentation/ui/world_screen.gd` (`WorldScreen`), `scripts/presentation/world/player_controller.gd` (`PlayerController`), `game.gd` | Режимы `observer` (по умолчанию для этажей) и `manual` (debug/legacy; флаг `force_manual_world` / `set_control_mode` / `enable_manual_control`); `game.gd` передаёт `control_mode` (`manual` для `camp_foothold` или при `force_manual_world`, иначе `observer`); камера следует за лидером; пауза экспедиции при диалоге/панели/бое с продолжением после закрытия (`notify_world_changed`, `resume_after_battle`, `notify_battle_outcome`); ручной `PlayerController`/джойстик — только debug/legacy |
+
+### Поток данных
+
+1. `ExplorationService`/модель мира и комнат (`FloorContentLoader`) дают геометрию (`bounds_px`, `solids`), объекты, NPC, встречи, переходы и текущее состояние исследования; `location_model()` — только чтение для навигации/ИИ.
+2. `WorldScreen` в режиме `observer` накапливает `delta × observer_speed` и вызывает `ExpeditionDirector.tick()` целыми фиксированными шагами **1/60** (при паузе шаги не выполняются; при ×2/×4 — 2/4 шага на такт, не более `OBSERVER_MAX_STEPS_PER_FRAME = 12` за кадр). `tick()` читает состояние лидера и Character Life, строит кандидатов (`interact`/`trigger`/`exit`), оценивает их (`score`/`scores`/`reason`/`explanation`) и выбирает действие; `ExpeditionNavigation` даёт waypoint-путь (`find_path_to_point`/`find_path_to_rect`).
+3. Действие применяется к домену исследования/миру (движение по waypoint через `ExplorationService.step`, взаимодействие, переход, запуск встречи). Встреча идёт через существующую связку `EncounterRequest` → бой → `EncounterResult` → возврат в мир; на время боя/диалога/панели экспедиция ставится на паузу и продолжается после закрытия; итог боя передаётся `notify_battle_outcome(encounter_id, victory)`.
+4. События (`intent_decided`, `order_refused`, `order_accepted`, `expedition_status_changed`, `expedition_priority_changed`) вычитываются `drain_events()` и публикуются в `EventBus`/журнал и HUD наблюдателя; `reason`/`explanation`/`scores` объясняют каждое решение. Отзыв (`withdraw_expedition`) переводит директор в `withdrawn` и через `withdraw_requested` возвращает отряд в хаб с автосохранением.
+
+### Границы и детерминизм
+
+- Domain-слой (`expedition_navigation.gd`, `expedition_director.gd`) — чистый GDScript без `Node`, сцен, файлового I/O, UI и генераторов случайных чисел; никакого RNG, tie-break по стабильному id; одинаковые входные данные и шаг дают одинаковую последовательность решений и путей.
+- Presentation (`expedition_hud.gd`, `WorldScreen`) не читает и не пишет сохранения и не мутирует домен в обход команд; `game.gd` — контроллер, передающий `control_mode` и команды наблюдателя.
+- Offline-first: без обязательных LLM/облака/сети; ассеты только оригинальные.
+
+### Временные ограничения N1 (переносы)
+
+- **Пространственный хаб `camp_foothold`** в N1 остаётся в **ручном режиме навигации** (WASD/джойстик) до UX-каркаса N2 — явное временное ограничение; `observer` включается для этажей/экспедиций, а не для хаба.
+- **Спутники** участвуют в бою через существующий ростер (`BattleManager`/`party`), но в мире визуально не отображаются и не следуют строем — только лидер; визуальное следование/строй — перенос (N2/N5, `TD-71`).
+- Автоотчёт для пройденных этажей и забеги — N3 (`TD-73`); призыв/«Печати Зова»/обучение — N3 (`TD-74`); боевая глубина (позиции + 5 приказов) — N4 (`TD-75`); расширенное влияние Character Life в экспедиции — N5 (`TD-76`); хаб в автономном режиме — N2 (`TD-72`).
+- Ручной режим (`manual`) сохраняется как debug/legacy для тестов и старых сценариев и не является основным игровым управлением V2.1.

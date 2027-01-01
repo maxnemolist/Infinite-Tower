@@ -3,6 +3,8 @@
 **Статус:** актуализировано (2027-01-01) под **FINAL V2 DEVELOPMENT DIRECTIVE** (решение владельца) и `docs/CONCEPT_V2.md`. Это целевое техническое задание; оно **явно разделяет «реализовано сейчас» и «цель»** (см. §13 и `docs/CONCEPT_ALIGNMENT_AUDIT.md`). Приоритет документов: `docs/CONCEPT_V2.md` (концепция) и директива → настоящий документ → прежние описания прототипа (`docs/ROADMAP.md` — хронология этапов 0–41, профильные `docs/*.md`).
 **Связанные документы:** `docs/CONCEPT_V2.md`, `docs/ARCHITECTURE.md`, `docs/CONTENT_ARCHITECTURE.md`, `docs/ROADMAP_V2.md`, `docs/CHARACTER_LIFE_SYSTEM.md`, `docs/DND_RPG_INTEGRATION.md`, `docs/TECHNICAL_DEBT.md`, `docs/CONCEPT_ALIGNMENT_AUDIT.md`.
 
+> **Редакция V2.1 (2027-01-01, этап 54):** действующие требования по автономной экспедиции — §17 ниже; положения §6 о ручном управлении ведущим героем заменены решениями V2.1 (игрок не управляет героями напрямую; ручной ввод — только debug/legacy). План этапов — N1–N7 в `docs/ROADMAP_V2.md`; подробности N1 — `docs/AUTONOMOUS_EXPEDITION.md`.
+
 ---
 
 ## 1. Концепция
@@ -160,3 +162,46 @@
 - **UI:** тот же world-ввод (WASD/стрелки, E/Enter, Esc, touch-джойстик/кнопка), HUD «Приют Подножия»/название зоны/подсказка/панель реплик, wide 1280×720 и compact 800×450, 640×360 SubViewport nearest.
 - **Проверки:** новые `test_spatial_hub_content` (194), `test_spatial_hub_flow` (235), `test_spatial_hub_actors` (73); полный прогон и GUI-скриншоты — `docs/DEVELOPMENT_LOG.md` (этап 51). Детали — `docs/SPATIAL_HUB.md`.
 - **Остатки:** глубина Character Life/инициативы в хабе — этап 7b; позиционный бой — этап 5; автономный ИИ/приказы — этап 6; финальный арт/звук — этап 9 (процедурная графика).
+
+## 17. Обновление этапа N1 (V2.1) — автономная экспедиция и наблюдатель
+
+**Основание:** решения владельца V2.1 (`docs/CONCEPT_V2.md` §0, `docs/DECISIONS.md`). Настоящий раздел заменяет требования §6 о ручном управлении ведущим героем: игрок не управляет героями напрямую (ни движением, ни атакой); экспедиция автономна, ручной ввод — только debug/legacy. Подробная модель — `docs/AUTONOMOUS_EXPEDITION.md`, слои — `docs/ARCHITECTURE.md` («Autonomous Exploration / Expedition (этап N1)»).
+
+### 17.1 Навигация (`scripts/domain/exploration/expedition_navigation.gd`)
+
+- Чистый домен без `Node`/UI/файлов/RNG: `ExpeditionNavigation` (`class_name`-независимые статические методы `build_grid`, `is_position_walkable`, `find_path_to_point`, `find_path_to_rect`, `move_intent_toward`); сетка **8 px** (`CELL_SIZE = 8.0`) над `bounds_px` комнаты; коллайдер **12×10** в точке ног (`[x-6, x+6] × [y-10, y]`).
+- **BFS/A\*-поиск по 4 направлениям:** детерминированный поиск кратчайшего пути на невзвешенной сетке — **BFS** с фиксированным порядком соседей `up/right/down/left`; без диагоналей, весов и случайности; при равной стоимости — tie-break по индексу клетки `(iy, ix)` и расстоянию до цели (A* с Manhattan-эвристикой — эквивалентная целевая форма для взвешенных расширений; в N1 реализован BFS).
+- Результат — массив waypoint-позиций по клеткам (стартовая → целевая), `[]` при отсутствии пути; движение к waypoint с фиксированной скоростью (`MOVE_SPEED_PX = 96`, `ARRIVE_EPS = 1.7`), радиус взаимодействия `INTERACT_RANGE_PX = 40` (рабочий радиус `INTERACT_RANGE_PX - INTERACT_MARGIN_PX = 36`); перестроение при смене цели/комнаты/препятствий; отсутствие пути — объяснимый отказ, без зацикливания.
+
+### 17.2 Контракт `ExpeditionDirector.tick()` (`scripts/domain/exploration/expedition_director.gd`)
+
+- **Вызов:** `ExpeditionDirector.tick() -> Dictionary` (без аргумента dt; один вызов = один фиксированный шаг **1/60 с**, `FIXED_DT = 1.0 / 60.0`). Накопление времени и скорость выполняет наблюдатель/контроллер (`WorldScreen`: `_observer_accum += delta * observer_speed`, целые шаги с ограничением `OBSERVER_MAX_STEPS_PER_FRAME = 12`); при **паузе** `tick()` не вызывается; скорости **×1/×2/×4** (`OBSERVER_SPEEDS = [1.0, 2.0, 4.0]`) выполняют соответственно 1/2/4 фиксированных шага за реальный такт; содержимое шага не зависит от частоты кадров.
+- **Результат тика:** `{ok: bool, status: String, reason: String, moved: bool, step_result: Dictionary, interaction: Dictionary, decision: Dictionary, summary: String, events: Array}`.
+- **Поля решения (`decision`):** `kind` (`interact` — объект/NPC, `trigger` — триггер встречи, `exit` — переход/выход), `key` (стабильный ключ кандидата), `score` (итог), `scores` (словарь оценок кандидатов и компонентов, например `base`, `curiosity`, `confidence`, `caution`, `duty`, `fatigue`, `stress`, `encounter`, `priority`-бонусы), `reason` (машиночитаемый код, например `curiosity`, `duty`, `caution`, `courage`, `treasure_priority`, `goal_object`, `route_explore`, `retreat`, `order_disarm_traps`, `order_engage`), `explanation` (человекочитаемое объяснение), `target_id`, `target_ref`, `priority`, `hero_id`, `hero_name`, `summary`; для деталей кандидата — `persistence_id`, `action`, `name`, `label`, `goal_type` (`point`/`rect`), `goal_position`/`goal_rect`. Кандидаты оцениваются по Character Life (`courage`, `caution`, `curiosity`, `duty`, `fatigue`, `stress`, `confidence` и др. из `hero.life`), приоритету, целям и состоянию мира; детерминизм без RNG; сортировка по `score` убыванию, затем `key` по возрастанию.
+- **Приоритеты:** `explore_all` (по умолчанию), `seek_treasure`, `reach_goal`, `retreat`, `avoid_combat`; `set_priority(value)` принимает любой из 5; `cycle_priority()` циклически переключает 4 UI-приоритета (`explore_all → seek_treasure → reach_goal → retreat`). Смена приоритета сбрасывает память недостижимых целей и публикует `expedition_priority_changed`.
+- **Коды статусов (`status`):** `active` (активная автономная экспедиция), `completed` (цель достигнута/этаж исследован/сокровища собраны), `blocked` (нет достижимых целей/нет пути отступления/ожидание флагов `awaiting_flags:<...>`/лимит тактов `tick_limit`/встречи не пройдены `encounters_failed`/нет комнаты или сервиса), `withdrawn` (отряд отозван командиром `commander_recall` или достигнут выход с этажа `reached_exit`). Пауза наблюдателя — отдельное состояние `WorldScreen` (`observer_paused`), не статус директора.
+- **События (очередь `drain_events() -> [{event, payload}]`):** `intent_decided` (`hero_id`, `hero_name`, `priority`, `decision`, `summary`); `order_refused` (`hero_id`, `hero_name`, `order_id`, `reason`, `explanation`, `personality` для известных приказов — только редкий объяснимый отказ, без случайного саботажа); `order_accepted` (`hero_id`, `order_id`, `explanation`); `expedition_status_changed` (`hero_id`, `status`, `reason`); `expedition_priority_changed` (`hero_id`, `priority`, `title`).
+- **Приказы командира:** `issue_order(order_id)` поддерживает `disarm_traps` (обезвреживание ловушек) и `engage_encounter` (идти на встречу); возвращает `{ok, accepted, reason, explanation}`. Объяснимые отказы: `unknown_order`; `not_worth_it` (`disarm_traps` при `caution < 30` и `duty < 45`); `exhausted` (`engage_encounter` при `fatigue >= 85`); `afraid` (`engage_encounter` при `courage < 35` и `caution > 65`). `clear_order()` снимает активный приказ.
+- **Защита от зацикливания:** лимит тактов (`DEFAULT_MAX_TICKS = 72000`, настраиваемый `max_ticks`; при превышении — `blocked`/`tick_limit`), счётчики застревания (`STUCK_TICKS_LIMIT = 24`, `STUCK_REPLANS_LIMIT = 2`), чёрный список использованных/недоступных объектов (`_blocked_targets`, `_unreachable`), запрет повторного взаимодействия с объектом, у которого `interactions > 0`, правило «поражение во встрече не повторяется автоматически» (`notify_battle_outcome(encounter_id, victory)`), пересчёт целей при внешнем изменении мира (`notify_world_changed(reason)`).
+- **Отзыв:** `mark_withdrawn("commander_recall")` → статус `withdrawn`, событие `expedition_status_changed`; `WorldScreen.withdraw_expedition()` публикует `expedition_withdrawn` и эмитит сигнал `withdraw_requested` → `game.gd` возвращает отряд в хаб (`floors/camp_foothold`) с автосохранением прогресса.
+
+### 17.3 Наблюдатель и HUD (`scripts/presentation/ui/expedition_hud.gd`)
+
+- `ExpeditionHud` (Control, `MOUSE_FILTER_IGNORE`) показывает строку статуса/решения ИИ и кнопки «Пауза»/«Продолжить», «Скорость ×N», «Приоритет: …», «Отозвать отряд»; высота кнопок/целей — **48 px** (touch-friendly), без фокуса; сигналы `pause_pressed`, `speed_pressed`, `priority_pressed`, `withdraw_pressed`; раскладка адаптивна (одна строка при ширине ≥ 600 px, иначе две).
+- Клавиатура (Windows): `Space`/`P` — пауза/продолжить, `F` — переключить скорость ×1/×2/×4, `G` — приоритет (циклически), `R` — отозвать отряд.
+- В режиме наблюдателя ручное управление героем и джойстик недоступны (скрыты/отключены); HUD скрыт на паузе мира (бой/панель/диалог) и снова появляется после продолжения.
+
+### 17.4 Интеграция (`WorldScreen`, `game.gd`, `PlayerController`)
+
+- `WorldScreen`: режимы `observer` (константа `CONTROL_MODE_OBSERVER`, по умолчанию для этажей) и `manual` (константа `CONTROL_MODE_MANUAL`, debug/legacy; флаг `force_manual_world` / метод `set_control_mode` / `enable_manual_control`); `game.gd` передаёт `control_mode` в контексте мира: `manual` для `camp_foothold` или при `force_manual_world`, иначе `observer`. Ручной `PlayerController` и `WorldTouchControls` работают только в `manual`.
+- Камера следует за лидером экспедиции; при диалоге/панели/бое экспедиция ставится на паузу и продолжается после закрытия (`resume_after_battle` → `notify_world_changed`, `close_dialogue` → `notify_world_changed`); бой идёт через существующую связку `EncounterRequest` → `BattleManager` → `EncounterResult` (спутники участвуют в бою через ростер; `notify_battle_outcome` сообщает директору итог).
+- Пространственный хаб `camp_foothold` в N1 остаётся в ручном режиме навигации до UX-каркаса N2 (временное ограничение, `TD-72`). Визуальное отображение спутников/строй — перенос (`TD-71`).
+- Автоотчёт пройденных этажей и забеги — N3 (`TD-73`); призыв/«Печати Зова»/обучение — N3 (`TD-74`); боевая глубина (позиции + 5 приказов) — N4 (`TD-75`); расширенная модель Character Life в экспедиции — N5 (`TD-76`).
+
+### 17.5 Тесты (планируемые наборы)
+
+- `tests/test_expedition_navigation.gd` — сетка 8 px, коллайдер 12×10, BFS по 4 направлениям (порядок соседей, tie-break), waypoint-движение, отсутствие пути, детерминизм.
+- `tests/test_expedition_ai.gd` — приоритеты (5 значений, цикл UI), скоринг/`scores`/`reason`/`explanation`, Character Life (`personality_from_life`), детерминизм/tie-break, приказы/отказы (`not_worth_it`/`exhausted`/`afraid`/`unknown_order`), лимиты/петли/повторные взаимодействия, статусы.
+- `tests/test_expedition_observer.gd` — HUD наблюдателя, клавиши, скорость/пауза/отзыв, режимы `observer`/`manual`, передача `control_mode`, пауза при диалоге/панели/бое, хаб `camp_foothold` в ручном режиме N1.
+- `tests/test_autonomous_floor_001_flow.gd` — E2E `floor_001` отрядом ИИ без прямого ввода (исследование, взаимодействия, встреча/бой, награды/переход), повторяемость.
+- Фактические счётчики проверок и результаты прогонов — `docs/DEVELOPMENT_LOG.md` (числа в документе не фиксируются).

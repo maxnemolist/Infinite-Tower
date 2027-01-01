@@ -45,6 +45,11 @@ var battle_speed := 1.0
 # Этап 52: запуск сразу в пространственное лобби (primary-экран). Инъекция
 # для тестов старого меню: выставить false до add_child сцены main.tscn.
 var start_in_lobby := true
+# Этап N1: debug/legacy-флаг — ручное управление миром (PlayerController/джойстик)
+# для старых тестов и отладки. В обычной игре false: этажи Башни открываются
+# наблюдателем (автономная экспедиция); пространственный хаб camp_foothold в N1
+# остаётся ручным до UX-каркаса N2 (docs/AUTONOMOUS_EXPEDITION.md).
+var force_manual_world := false
 # Этап 52: политика старта для доавторских сохранений (архив + новая игра V2
 # с Магнусом). Инъекция для тестов с legacy-фикстурами через main.tscn.
 var upgrade_legacy_save_on_start := true
@@ -265,6 +270,7 @@ func _build_ui() -> void:
 		view.world_screen.reward_requested.connect(_on_world_reward_requested)
 		view.world_screen.encounter_requested.connect(_on_world_encounter_requested)
 		view.world_screen.hub_location_requested.connect(_on_world_hub_location_requested)
+		view.world_screen.withdraw_requested.connect(_on_world_withdraw_requested)
 	view.set_gacha_category(gacha_category)
 	# Подписи кнопок призыва/наград зависят от загруженного контента.
 	view.summon_button.text = _summon_button_caption(false)
@@ -1757,6 +1763,15 @@ func _open_world_floor(floor_id: String, spawn_id: String, service_override: Var
 		if fresh_service.configure(model.duplicate(true)):
 			session.restore_exploration_into_service(fresh_service, floor_id, spawn_id)
 			service_for_context = fresh_service
+	var hero_life: Dictionary = {}
+	if not session.heroes.is_empty():
+		var raw_hero_life: Variant = (session.heroes[0] as Dictionary).get("life", {})
+		if typeof(raw_hero_life) == TYPE_DICTIONARY:
+			hero_life = raw_hero_life
+	# Этап N1: режим мира. observer (автономная экспедиция/наблюдатель) — по
+	# умолчанию для этажей Башни; camp_foothold в N1 — manual (хаб до N2);
+	# force_manual_world — debug/legacy для старых тестов и отладки.
+	var control_mode := "manual" if (floor_id == "camp_foothold" or force_manual_world) else "observer"
 	var context := {
 		"model": model,
 		"input_adapter": input_adapter,
@@ -1766,6 +1781,9 @@ func _open_world_floor(floor_id: String, spawn_id: String, service_override: Var
 		"hero_view": hero_view,
 		"hero_id": hero_id,
 		"hero_name": hero_name,
+		"hero_life": hero_life,
+		"control_mode": control_mode,
+		"expedition": {"priority": "explore_all"},
 		"hub_actors": _world_hub_actors(hero_id) if floor_id == "camp_foothold" else {},
 	}
 	if service_for_context != null:
@@ -2099,6 +2117,11 @@ func _return_from_world_battle() -> Dictionary:
 		screen_stack.pop()
 	if ws != null and ws.is_open():
 		ws.resume_after_battle(String(outcome.get("message", "Бой завершён.")))
+		var battle_result: Dictionary = {}
+		if typeof(_world_battle.get("result", null)) == TYPE_DICTIONARY:
+			battle_result = _world_battle.get("result") as Dictionary
+		if ws.has_method("notify_battle_outcome"):
+			ws.notify_battle_outcome(battle_result)
 	_world_battle = {}
 	_last_world_encounter_outcome = {}
 	_refresh_ui()
@@ -2152,6 +2175,17 @@ func _close_world() -> void:
 	if screen_stack.is_empty():
 		screen_stack.push("main", {}, view.main_screen_node())
 	_refresh_ui()
+
+## Этап N1: отзыв отряда из экспедиции (кнопка/клавиша наблюдателя). Возврат в
+## хаб через существующий переход с автосохранением; прогресс не теряется.
+func _on_world_withdraw_requested() -> void:
+	if view == null or not view.is_world_visible():
+		return
+	_sync_world_state()
+	if _world_floor_id == "camp_foothold":
+		_close_world()
+		return
+	_on_world_travel_requested("floors/camp_foothold", "spawn_from_gate")
 
 func _on_world_action() -> void:
 	if view == null or not view.is_world_visible():

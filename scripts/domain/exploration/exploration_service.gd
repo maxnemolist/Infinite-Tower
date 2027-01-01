@@ -97,6 +97,10 @@ func current_room_model() -> Dictionary:
 	var rooms: Dictionary = _model.get("rooms", {})
 	return rooms.get(_room_id, {}) if typeof(rooms) == TYPE_DICTIONARY else {}
 
+## Модель локации (только чтение; используется навигацией/ИИ экспедиции, этап N1).
+func location_model() -> Dictionary:
+	return _model
+
 func position() -> Vector2:
 	return _position
 

@@ -176,7 +176,7 @@ func _spawn(viewport_size: Vector2i, save_path: String, use_startup: bool = true
 	await process_frame
 	return {"viewport": viewport, "game": game}
 
-func _spawn_existing(viewport_size: Vector2i, save_path: String, use_startup: bool = true, use_upgrade: bool = true) -> Dictionary:
+func _spawn_existing(viewport_size: Vector2i, save_path: String, use_startup: bool = true, use_upgrade: bool = true, force_manual: bool = false) -> Dictionary:
 	var viewport := SubViewport.new()
 	viewport.size = viewport_size
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
@@ -187,6 +187,8 @@ func _spawn_existing(viewport_size: Vector2i, save_path: String, use_startup: bo
 	game.save_manager.save_path = save_path
 	game.start_in_lobby = use_startup
 	game.upgrade_legacy_save_on_start = use_upgrade
+	# Этап N1: ручной режим для проверки точной позиции (в observer ИИ идёт сам).
+	game.force_manual_world = force_manual
 	viewport.add_child(game)
 	await process_frame
 	await process_frame
@@ -312,7 +314,7 @@ func _test_startup_resumes_saved_location() -> void:
 	_check(game.session.save_progress(), "resume: fixture saved")
 	await _free(first)
 	# Повторный запуск: сразу сохранённая локация/комната/позиция (не лагерь и не меню).
-	var second: Dictionary = await _spawn_existing(Vector2i(1280, 720), RESUME_SAVE, true, true)
+	var second: Dictionary = await _spawn_existing(Vector2i(1280, 720), RESUME_SAVE, true, true, true)
 	var game2 = second["game"]
 	var view2 = game2.view
 	var ws2 = view2.world_screen
