@@ -61,6 +61,8 @@ const HUB_EVENTS_HISTORY_LIMIT := 24
 const HUB_MOOD_FALLBACK := 60
 # Допустимые направления взгляда в секции exploration (схема v3).
 const FACINGS_FOR_SAVE := ["down", "up", "left", "right"]
+# Этап 52 (hotfix V2): тег архивной копии доавторского сохранения рядом с сейвом.
+const PRE_V2_ARCHIVE_TAG := "pre_v2_archive"
 
 var save_manager: SaveManager
 var save_repository: SaveRepository:
@@ -106,6 +108,18 @@ var civilian_state: Dictionary = {"assignments": {}}
 var floor_number := 1
 var gold := 100
 var load_notice := ""
+# Этап 52: итог политики апгрейда pre-V2 сохранения на старте.
+var legacy_upgrade_archive_path := ""
+var legacy_upgrade_performed := false
+var legacy_upgrade_notice := ""
+# Этап 52: архив pre-V2 не создан — первое сохранение старой игры сначала
+# повторяет архивацию; пока архива нет, оригинал не перезаписывается.
+var _legacy_archive_pending := false
+# Этап 52 (аудит M-1): файловые проверки контента (сырые PNG/сцена) в runtime
+# включены в редакторе/десктоп-разработке (не template) и отключены в
+# экспортированной сборке (APK/PCK: PNG только импортированы, сырых файлов
+# нет). Тесты export-подобной среды выставляют флаг вручную.
+var use_strict_content_file_checks := not OS.has_feature("template")
 # Одиночный старт: seed генерации стартового героя (0 — случайный при новой
 # игре; ненулевой — детерминированный для тестов/симуляторов) и признак того,
 # что партия создана новым стартом с одним героем (старые сейвы — false).
@@ -352,8 +366,18 @@ func _init(save_path: String = "", repository: SaveRepository = null) -> void:
 		save_manager = SaveManager.new(save_path)
 	save_repository = save_manager
 
-func load_or_create() -> void:
+## Загрузка или новая игра. `upgrade_legacy_pre_v2 = true` включает политику
+## старта этапа 52 (hotfix V2): если сохранение — доавторская версия (ни один
+## герой отряда/резерва не входит в authored-пул content/heroes), исходный файл
+## сохраняется байт-в-байт в архив рядом с сейвом, после чего создаётся новая
+## игра V2 со стартовым пулом (Магнус). Прямые вызовы без аргумента (тесты
+## SaveManager/SaveMigrations/сессий) сохраняют прежнее поведение загрузки.
+func load_or_create(upgrade_legacy_pre_v2: bool = false) -> void:
 	load_notice = ""
+	legacy_upgrade_archive_path = ""
+	legacy_upgrade_performed = false
+	legacy_upgrade_notice = ""
+	_legacy_archive_pending = false
 	# In-memory журнал TD-35 привязан к состоянию текущей загрузки/новой игры.
 	character_life_service.reset_event_ledger()
 	guild_time = 0
@@ -389,12 +413,46 @@ func load_or_create() -> void:
 		content_registry.reset_legacy(kind)
 	var saved: Dictionary = save_repository.load_game()
 	var loaded: Dictionary = save_applier.apply_loaded(saved, save_repository)
+	var upgraded_legacy := false
+	var previous_notice := String(loaded.get("load_notice", ""))
+	# Апгрейд pre-V2 выполняется только если доступен стартовый пул authored-
+	# героев (иначе новая игра получила бы fallback-героя — см. needs_pre_v2_upgrade
+	# и аудит H-1: повторный апгрейд fallback-старта недопустим).
+	if upgrade_legacy_pre_v2 and bool(loaded.get("loaded", false)) and needs_pre_v2_upgrade(loaded) and get_authored_starter_pool_ids().size() > 0:
+		var archive_path := String(save_repository.archive_legacy_copy(PRE_V2_ARCHIVE_TAG))
+		if not archive_path.is_empty():
+			# Архив создан и проверен побайтно — можно начинать новую игру V2.
+			legacy_upgrade_archive_path = archive_path
+			legacy_upgrade_performed = true
+			upgraded_legacy = true
+			saved = {}
+			loaded = {"loaded": false, "load_notice": ""}
+		else:
+			# Архив не создан: оригинал не трогаем, старая игра остаётся как была,
+			# а запись поверх оригинала блокируется до успешной архивации.
+			_legacy_archive_pending = true
+			legacy_upgrade_notice = "Не удалось сохранить архив старого сохранения (%s) — загружена прежняя игра без изменений; сохранение заблокировано до создания архива." % String(save_repository.last_archive_error)
 	if not bool(loaded.get("loaded", false)):
 		_create_starting_party()
-		load_notice = String(loaded.get("load_notice", ""))
+		load_notice = previous_notice
 		world_seed = SeedPolicy.world_seed_from_starter(starter_seed)
 		content_version = current_content_version()
+		if upgraded_legacy:
+			var starter_name := "Герой"
+			if not heroes.is_empty():
+				starter_name = String((heroes[0] as Dictionary).get("name", starter_name)).strip_edges()
+				if starter_name.is_empty():
+					starter_name = "Герой"
+			legacy_upgrade_notice = "Старое сохранение сохранено в архив: %s. Начата новая игра V2: %s." % [legacy_upgrade_archive_path, starter_name]
+			# Новая игра V2 сразу фиксируется на диске (старый файл уже в архиве,
+			# SaveManager сохранит его и в .bak): повторный запуск не запускает
+			# апгрейд заново и не создаёт новых архивов.
+			if not save_progress():
+				legacy_upgrade_notice += " Новая игра V2 не сохранена на диск (%s) — при следующем запуске апгрейд повторится." % String(save_repository.last_save_error)
+			load_notice = _combine_notices(previous_notice, "[color=#f6cf83]%s[/color]" % legacy_upgrade_notice)
 		return
+	if not legacy_upgrade_notice.is_empty():
+		load_notice = _combine_notices(previous_notice, "[color=#ffd37a]%s[/color]" % legacy_upgrade_notice)
 	heroes.clear()
 	for hero_entry in (loaded.get("heroes", []) as Array):
 		if typeof(hero_entry) == TYPE_DICTIONARY:
@@ -439,6 +497,18 @@ func load_or_create() -> void:
 	_load_world_ledgers_from_exploration()
 
 func save_progress() -> bool:
+	# Аудит L-4: если pre-V2 архив ещё не создан (ошибка на старте), перед
+	# любой записью поверх старого сейва повторяем архивацию; без архива
+	# оригинал не перезаписывается (возврат false + причина).
+	if _legacy_archive_pending:
+		var archived := String(save_repository.archive_legacy_copy(PRE_V2_ARCHIVE_TAG))
+		if archived.is_empty():
+			var pending_error := "Старое сохранение не сохранено в архив (%s) — запись отменена, чтобы не перезаписать оригинал." % String(save_repository.last_archive_error)
+			save_repository.last_save_error = pending_error
+			event_bus.publish("save_failed", {"ok": false, "error": pending_error})
+			return false
+		_legacy_archive_pending = false
+		legacy_upgrade_archive_path = archived
 	_refresh_exploration_ledger_state()
 	var saved_ok: bool = save_repository.save_game(save_applier.build_snapshot({
 		"heroes": heroes,
@@ -3848,6 +3918,85 @@ func _load_authored_hero_runtime(hero_id: String) -> Dictionary:
 	var hero: Variant = converted.get("hero", {})
 	return hero if typeof(hero) == TYPE_DICTIONARY else {}
 
+## Этап 52: нужно ли апгрейдить загруженное сохранение по политике V2.
+## Истина только для непустого состава героев, в котором НЕТ ни одного
+## authored-героя (content/heroes: magnus и т.п.): legacy h001–h005 и
+## сгенерированные hero_* не считаются авторскими. Если authored-контент
+## недоступен (пустой индекс), политика не применяется (безопасно).
+func needs_pre_v2_upgrade(loaded: Dictionary) -> bool:
+	var authored_ids := {}
+	for raw_id in content_registry.list_ids("heroes"):
+		var id_text := String(raw_id).strip_edges()
+		if not id_text.is_empty():
+			authored_ids[id_text] = true
+	if authored_ids.is_empty():
+		return false
+	var raw_heroes: Variant = loaded.get("heroes", [])
+	if typeof(raw_heroes) != TYPE_ARRAY or (raw_heroes as Array).is_empty():
+		return false
+	for source in [raw_heroes, loaded.get("reserve", [])]:
+		if typeof(source) != TYPE_ARRAY:
+			continue
+		for entry in (source as Array):
+			if typeof(entry) != TYPE_DICTIONARY:
+				continue
+			var hero: Dictionary = entry
+			var hero_id := String(hero.get("id", "")).strip_edges()
+			if authored_ids.has(hero_id):
+				return false
+			# Аудит H-1: герой, созданный V2-стартом (в т.ч. fallback-стартер
+			# «авторский старт недоступен»), — маркер уже V2-игры, повторный
+			# апгрейд/архив на каждом запуске недопустим.
+			if String(hero.get("content_source", "")).strip_edges() in ["authored", "authored_fallback"]:
+				return false
+	return true
+
+func _combine_notices(first: String, second: String) -> String:
+	var a := first.strip_edges()
+	var b := second.strip_edges()
+	if a.is_empty():
+		return b
+	if b.is_empty():
+		return a
+	return a + "\n" + b
+
+## Id героев authored-контента (content/heroes/*), пустой массив при
+## недоступном контенте.
+func get_authored_hero_ids() -> Array[String]:
+	var result: Array[String] = []
+	for raw_id in content_registry.list_ids("heroes"):
+		var id_text := String(raw_id).strip_edges()
+		if not id_text.is_empty() and not result.has(id_text):
+			result.append(id_text)
+	return result
+
+## Путь к кадру анимации authored-героя из манифеста (для арены/хаба:
+## `idle`, кадр 0 и т.п.). "" — для legacy-героя/недоступного кадра.
+func get_authored_hero_sprite_path(hero_id: String, animation: String = "idle", frame_index: int = 0) -> String:
+	var normalized_id := hero_id.strip_edges()
+	if normalized_id.is_empty():
+		return ""
+	if not _authored_view_cache.has(normalized_id):
+		get_authored_hero_view(normalized_id)
+	if not _authored_view_cache.has(normalized_id):
+		return ""
+	var cached_view: Variant = _authored_view_cache[normalized_id]
+	if typeof(cached_view) != TYPE_DICTIONARY:
+		return ""
+	var view: Dictionary = cached_view
+	var raw_animations: Variant = view.get("animations", {})
+	if typeof(raw_animations) != TYPE_DICTIONARY:
+		return ""
+	var raw_anim: Variant = (raw_animations as Dictionary).get(animation, null)
+	if typeof(raw_anim) != TYPE_DICTIONARY:
+		return ""
+	var raw_frames: Variant = (raw_anim as Dictionary).get("frames", [])
+	if typeof(raw_frames) != TYPE_ARRAY or (raw_frames as Array).is_empty():
+		return ""
+	var frames: Array = raw_frames
+	var index := clampi(frame_index, 0, frames.size() - 1)
+	return String(frames[index]).strip_edges()
+
 ## View-модель авторского героя для UI: identity-пути, манифест анимаций
 ## (fps/loop/кадры/события), подписи диалогов. Пути разрешены infrastructure-
 ## загрузчиком относительно content base_dir. Пустой словарь — герой не
@@ -3924,7 +4073,15 @@ func load_world_model(floor_id: String) -> Dictionary:
 	var key := floor_id.strip_edges()
 	if not key.is_empty() and _world_model_cache.has(key):
 		return {"ok": true, "errors": [], "model": (_world_model_cache[key] as Dictionary).duplicate(true)}
-	var result: Dictionary = floor_content_adapter.load_floor(content_registry, key)
+	# Этап 52 (hotfix Android/export): в экспортированной сборке (APK/PCK) PNG
+	# контента лежат только импортированными ресурсами (.ctex/.import), исходных
+	# PNG нет — проверки наличия файлов (check_files=true) там всегда падали и
+	# мир не открывался. В template-сборке runtime строит модель без файловых
+	# проверок (JSON/структура валидируются, сцена проверяется WorldScreen,
+	# текстуры грузятся через ResourceLoader/AssetLibrary); в редакторе/на
+	# десктопе и в тестах сохраняются строгие проверки (fallback на меню при
+	# ошибке контента). Полная файловая валидация — validate_content.gd/тесты.
+	var result: Dictionary = floor_content_adapter.load_floor(content_registry, key, {"check_files": use_strict_content_file_checks})
 	if bool(result.get("ok", false)) and typeof(result.get("model", null)) == TYPE_DICTIONARY:
 		_world_model_cache[key] = (result.get("model", {}) as Dictionary).duplicate(true)
 	return result
@@ -4266,7 +4423,9 @@ func load_creature_model(creature_id: String) -> Dictionary:
 	var key := creature_id.strip_edges()
 	if not key.is_empty() and _creature_model_cache.has(key):
 		return {"ok": true, "errors": [], "model": (_creature_model_cache[key] as Dictionary).duplicate(true)}
-	var result: Dictionary = creature_content_adapter.load_creature(content_registry, key)
+	# Этап 52: runtime без файловых проверок сырых PNG (см. load_world_model и
+	# hotfix Android/export); JSON существ в PCK включены, спрайты — импортом.
+	var result: Dictionary = creature_content_adapter.load_creature(content_registry, key, {"check_files": use_strict_content_file_checks})
 	if bool(result.get("ok", false)) and typeof(result.get("model", null)) == TYPE_DICTIONARY:
 		_creature_model_cache[key] = (result.get("model", {}) as Dictionary).duplicate(true)
 	return result

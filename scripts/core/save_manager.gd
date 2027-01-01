@@ -1567,6 +1567,76 @@ func _remove_file(path: String) -> bool:
 		return false
 	return true
 
+## Архивная копия основного файла сохранения (этап 52, hotfix «старые сейвы»):
+## байт-в-байт копия рядом с сейвом (`<basename>.<tag>-<timestamp>.json`).
+## Идемпотентно: если архив с таким же содержимым уже есть, он переиспользуется
+## (повторный запуск не плодит архивы). Возвращает путь архива или "" при
+## ошибке (тогда оригинал не трогается вызывающим кодом).
+func archive_legacy_copy(tag: String = "pre_v2_archive") -> String:
+	last_archive_error = ""
+	last_archived_path = ""
+	var normalized_tag := tag.strip_edges()
+	if normalized_tag.is_empty():
+		normalized_tag = "pre_v2_archive"
+	# Источник архива: основной файл, а если его нет (повреждён/удалён и
+	# загрузка восстановлена из резервной копии) — сам `.bak` (аудит M-3).
+	var source_path := save_path
+	if not FileAccess.file_exists(source_path) and FileAccess.file_exists(save_path + BACKUP_SUFFIX):
+		source_path = save_path + BACKUP_SUFFIX
+	if not FileAccess.file_exists(source_path):
+		last_archive_error = "основной файл сохранения не найден"
+		return ""
+
+	var source_bytes := FileAccess.get_file_as_bytes(source_path)
+	if source_bytes.is_empty():
+		last_archive_error = "не удалось прочитать основной файл сохранения"
+		return ""
+
+	var existing := _find_identical_archive(normalized_tag, source_bytes)
+	if not existing.is_empty():
+		last_archived_path = existing
+		return existing
+
+	var base := save_path.get_basename()
+	var stamp := Time.get_datetime_string_from_system().replace(":", "-")
+	var candidates: Array[String] = ["%s.%s-%s.json" % [base, normalized_tag, stamp]]
+	for index in range(1, 1000):
+		candidates.append("%s.%s-%s-%d.json" % [base, normalized_tag, stamp, index])
+	for candidate in candidates:
+		if FileAccess.file_exists(candidate):
+			continue
+		if not _copy_file(source_path, candidate):
+			# Аудит L-1: при сбое копирования не оставляем частичный файл.
+			_remove_file(candidate)
+			last_archive_error = "не удалось скопировать файл сохранения в архив"
+			return ""
+		var copied_bytes := FileAccess.get_file_as_bytes(candidate)
+		if copied_bytes != source_bytes:
+			_remove_file(candidate)
+			last_archive_error = "архивная копия не совпала с оригиналом побайтно"
+			return ""
+		last_archived_path = candidate
+		return candidate
+	last_archive_error = "не найдено свободное имя для архива"
+	return ""
+
+func _find_identical_archive(tag: String, source_bytes: PackedByteArray) -> String:
+	if source_bytes.is_empty():
+		return ""
+	var dir_path := save_path.get_base_dir()
+	# Аудит L-2: граница тега — только файлы `<base>.<tag>-<...>.json`.
+	var prefix := save_path.get_file().get_basename() + "." + tag + "-"
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		return ""
+	for file_name in dir.get_files():
+		if not String(file_name).begins_with(prefix) or not String(file_name).ends_with(".json"):
+			continue
+		var candidate := dir_path.path_join(String(file_name))
+		if FileAccess.get_file_as_bytes(candidate) == source_bytes:
+			return candidate
+	return ""
+
 func _archive_file(path: String, tag: String) -> String:
 	if not FileAccess.file_exists(path):
 		return ""

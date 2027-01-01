@@ -479,6 +479,8 @@ func _spawn_game(viewport_size: Vector2i) -> Dictionary:
 	var scene: PackedScene = load("res://scenes/main.tscn")
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
+	game.start_in_lobby = false
+	game.upgrade_legacy_save_on_start = false
 	root.add_child(game)
 	return {"viewport": root, "game": game}
 

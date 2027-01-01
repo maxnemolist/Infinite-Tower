@@ -593,6 +593,34 @@ func set_authored_views(views: Dictionary) -> void:
 	if is_showcase_visible():
 		_refresh_showcase()
 	_apply_detail_portrait()
+	# Этап 52: авторские спрайты героев (magnus) в 2D-сцене хаба хаба-панели.
+	if hub_lobby != null:
+		hub_lobby.set_authored_sprites(_authored_sprite_map())
+
+## Карта {hero_id: Texture2D} первого кадра idle authored-анимации героя
+## (48×48 nearest из content/heroes через AssetLibrary). Legacy-героев в карте нет.
+func _authored_sprite_map() -> Dictionary:
+	var result := {}
+	for raw_id in authored_views.keys():
+		var hero_id := String(raw_id).strip_edges()
+		if hero_id.is_empty():
+			continue
+		var raw_view: Variant = authored_views[raw_id]
+		if typeof(raw_view) != TYPE_DICTIONARY:
+			continue
+		var raw_animations: Variant = (raw_view as Dictionary).get("animations", {})
+		if typeof(raw_animations) != TYPE_DICTIONARY:
+			continue
+		var raw_idle: Variant = (raw_animations as Dictionary).get("idle", null)
+		if typeof(raw_idle) != TYPE_DICTIONARY:
+			continue
+		var raw_frames: Variant = (raw_idle as Dictionary).get("frames", [])
+		if typeof(raw_frames) != TYPE_ARRAY or (raw_frames as Array).is_empty():
+			continue
+		var texture := assets.texture_from_path(String((raw_frames as Array)[0]))
+		if texture != null:
+			result[hero_id] = texture
+	return result
 
 func set_showcase_visible(visible_flag: bool) -> void:
 	if showcase_overlay == null:
@@ -775,12 +803,8 @@ func _build_hub_overlay() -> void:
 	hub_location_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hub_location_desc_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	detail_box.add_child(hub_location_desc_label)
-	hub_residents_label = Label.new()
-	hub_residents_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hub_residents_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
-	hub_residents_label.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
-	hub_residents_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	detail_box.add_child(hub_residents_label)
+	# Этап 52 (mobile UX): кнопки действий точки — сразу под описанием, до списка
+	# жителей: в компактной раскладке (телефон landscape) они видны без прокрутки.
 	hub_actions_row = HBoxContainer.new()
 	hub_actions_row.add_theme_constant_override("separation", 8)
 	hub_actions_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -791,6 +815,12 @@ func _build_hub_overlay() -> void:
 	hub_citizen_actions_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hub_citizen_actions_row.visible = false
 	detail_box.add_child(hub_citizen_actions_row)
+	hub_residents_label = Label.new()
+	hub_residents_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hub_residents_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
+	hub_residents_label.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
+	hub_residents_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail_box.add_child(hub_residents_label)
 	hub_log = RichTextLabel.new()
 	hub_log.bbcode_enabled = true
 	hub_log.scroll_following = true

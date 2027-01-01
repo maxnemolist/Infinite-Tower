@@ -1071,6 +1071,8 @@ func _spawn_game(save_path: String, viewport_size: Vector2i = Vector2i.ZERO) -> 
 	if viewport_size == Vector2i.ZERO:
 		var game = scene.instantiate()
 		game.save_manager.save_path = save_path
+		game.start_in_lobby = false
+		game.upgrade_legacy_save_on_start = false
 		root.add_child(game)
 		return {"game": game, "viewport": null}
 	var viewport := SubViewport.new()
@@ -1079,6 +1081,8 @@ func _spawn_game(save_path: String, viewport_size: Vector2i = Vector2i.ZERO) -> 
 	root.add_child(viewport)
 	var game_in_viewport = scene.instantiate()
 	game_in_viewport.save_manager.save_path = save_path
+	game_in_viewport.start_in_lobby = false
+	game_in_viewport.upgrade_legacy_save_on_start = false
 	viewport.add_child(game_in_viewport)
 	return {"game": game_in_viewport, "viewport": viewport}
 

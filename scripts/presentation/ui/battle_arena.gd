@@ -94,13 +94,27 @@ func set_assets(library: AssetLibrary) -> void:
 		return
 	assets = library
 	for hero in _heroes:
-		hero["sprite"] = assets.battle_hero_texture(
-			String(hero.get("id", "")),
-			String(hero.get("class", "")),
-			String(hero.get("rarity", ""))
-		)
+		hero["sprite"] = _hero_texture(hero)
 	for enemy in _enemies:
 		enemy["sprite"] = _enemy_texture(enemy)
+
+## Текстура героя на арене: для authored-героя (magnus) — его собственный
+## спрайт из content/heroes (sprite_path, 48×48 nearest); иначе (legacy h001..
+## g101.., hero_*) — прежний battle_hero_texture (готовый PNG/процедурный
+## fallback по id/классу/редкости).
+func _hero_texture(hero: Dictionary) -> Texture2D:
+	if assets == null:
+		return null
+	var sprite_path := String(hero.get("sprite_path", "")).strip_edges()
+	if not sprite_path.is_empty():
+		var authored := assets.texture_from_path(sprite_path)
+		if authored != null:
+			return authored
+	return assets.battle_hero_texture(
+		String(hero.get("id", "")),
+		String(hero.get("class", "")),
+		String(hero.get("rarity", ""))
+	)
 
 ## Текстура врага: для существ контента (creature_id/sprite_path из EncounterRequest)
 ## — оригинальный PNG `content/creatures/<id>/sprites/idle.png` через
@@ -219,11 +233,7 @@ func set_roster(heroes: Array, enemies: Array, floor_number: int = 1) -> void:
 	_last_summary = {}
 	_status = "idle"
 	for hero in _heroes:
-		hero["sprite"] = assets.battle_hero_texture(
-			String(hero.get("id", "")),
-			String(hero.get("class", "")),
-			String(hero.get("rarity", ""))
-		)
+		hero["sprite"] = _hero_texture(hero)
 	for enemy in _enemies:
 		enemy["sprite"] = _enemy_texture(enemy)
 	queue_redraw()
@@ -501,7 +511,7 @@ func _signature(heroes: Array[Dictionary], enemies: Array[Dictionary], floor_num
 	for side in [heroes, enemies]:
 		var side_parts: Array[String] = []
 		for unit in side:
-			side_parts.append("%s|%s|%s|%s|%s|%s|%s" % [
+			side_parts.append("%s|%s|%s|%s|%s|%s|%s|%s" % [
 				String(unit.get("kind", "")),
 				String(unit.get("id", "")),
 				String(unit.get("name", "")),
@@ -509,6 +519,7 @@ func _signature(heroes: Array[Dictionary], enemies: Array[Dictionary], floor_num
 				String(unit.get("rarity", "")),
 				String(unit.get("creature_id", "")),
 				String(unit.get("variant", "")),
+				String(unit.get("sprite_path", "")),
 			])
 		parts.append(",".join(side_parts))
 	return "||".join(parts)

@@ -66,6 +66,8 @@ func _test_ui() -> void:
 		return
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
+	game.start_in_lobby = false
+	game.upgrade_legacy_save_on_start = false
 	root.add_child(game)
 	await process_frame
 	_check(game.hero_container.get_child_count() == 5, "ui: five hero cards")
@@ -121,6 +123,8 @@ func _test_ui() -> void:
 
 	var broken = scene.instantiate()
 	broken.save_manager.save_path = SAVE_PATH
+	broken.start_in_lobby = false
+	broken.upgrade_legacy_save_on_start = false
 	root.add_child(broken)
 	await process_frame
 	# Панель героя при старте уже запросила каталоги, поэтому меняем загрузчик и

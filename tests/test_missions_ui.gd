@@ -114,6 +114,8 @@ func _test_ui() -> void:
 	_check(_write_legacy_save(), "ui: legacy save pre-written")
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
+	game.start_in_lobby = false
+	game.upgrade_legacy_save_on_start = false
 	root.add_child(game)
 	await process_frame
 	_check(game.mission_label != null, "ui: mission panel label exists")
@@ -214,6 +216,8 @@ func _test_solo_ui() -> void:
 		return
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
+	game.start_in_lobby = false
+	game.upgrade_legacy_save_on_start = false
 	game.session.new_game_seed = 424242
 	root.add_child(game)
 	await process_frame

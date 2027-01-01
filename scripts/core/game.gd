@@ -42,6 +42,12 @@ var view: GameView
 var battle_rules: Dictionary = {}
 var battle_running := false
 var battle_speed := 1.0
+# Этап 52: запуск сразу в пространственное лобби (primary-экран). Инъекция
+# для тестов старого меню: выставить false до add_child сцены main.tscn.
+var start_in_lobby := true
+# Этап 52: политика старта для доавторских сохранений (архив + новая игра V2
+# с Магнусом). Инъекция для тестов с legacy-фикстурами через main.tscn.
+var upgrade_legacy_save_on_start := true
 # Seed боя: 0 — выводится детерминированно из session.world_seed + этаж + день
 # гильдии (SeedPolicy; без randomize()); ненулевой — явный override (тесты/реплеи).
 var battle_seed := 0
@@ -174,8 +180,16 @@ var world_screen:
 		return view.world_screen if view != null else null
 
 func _ready() -> void:
+	# Этап 52 (hotfix ввода Android): корневой узел игры не должен перехватывать
+	# GUI-ввод — иначе касания по свободной области мира не доходят до
+	# `_unhandled_input` → touch-управление/мир. Дети (кнопки/панели) получают
+	# ввод сами; фон/подписи — MOUSE_FILTER_IGNORE. Дублирует scenes/main.tscn
+	# (страховка при инстанцировании game.gd в другой сцене/тестах — N-3).
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	input_adapter.command_requested.connect(_on_command_requested)
-	session.load_or_create()
+	# Этап 52 (hotfix V2): на старте — политика апгрейда доавторского сохранения
+	# (v2 без authored-героев: архив копии + новая игра V2 с Магнусом).
+	session.load_or_create(upgrade_legacy_save_on_start)
 	# Схема v3 (этап 3): живые взаимодействия мира (включая NPC: событие
 	# world_object_interacted публикуется и для них) синхронизируют состояние
 	# исследования/объектов/NPC в сессию (на диск — по значимым действиям/сохранению).
@@ -188,6 +202,27 @@ func _ready() -> void:
 	_refresh_ui()
 	if not session.load_notice.is_empty():
 		_append_log(session.load_notice)
+	# Этап 52: основной экран после запуска — пространственное лобби (мир,
+	# сохранённая локация/позиция или «Приют Подножия» для новой игры), а не
+	# старый пульт. Старый main UI остаётся вторичным меню (Esc/«Назад»).
+	# Тесты, проверяющие старое поведение меню, могут выставить
+	# `start_in_lobby = false` до добавления сцены в дерево.
+	if start_in_lobby:
+		_open_startup_lobby()
+
+## Открывает стартовое лобби (пространственный хаб/сохранённую локацию).
+## При ошибке контента остаётся старое меню с сообщением в журнале (fallback).
+func _open_startup_lobby() -> void:
+	if view == null or battle_running or view.is_world_visible():
+		return
+	_open_world()
+	if view.is_world_visible():
+		if not session.legacy_upgrade_notice.is_empty() and view.world_screen != null:
+			view.world_screen.append_notice(session.legacy_upgrade_notice)
+		return
+	if not session.legacy_upgrade_notice.is_empty():
+		_append_log("[color=#ffd37a]%s[/color]" % session.legacy_upgrade_notice)
+	_append_log("[color=#ff9d9d]Не удалось открыть лобби — показано основное меню.[/color]")
 
 func _notification(what: int) -> void:
 	if what != NOTIFICATION_WM_CLOSE_REQUEST and what != NOTIFICATION_APPLICATION_PAUSED and what != NOTIFICATION_WM_GO_BACK_REQUEST:
@@ -547,11 +582,15 @@ func _arena_heroes(source: Array) -> Array:
 		var alive := hp > 0
 		if typeof(hero.get("alive")) == TYPE_BOOL:
 			alive = bool(hero.get("alive")) and hp > 0
+		var hero_id := String(hero.get("id", ""))
 		result.append({
-			"id": String(hero.get("id", "")),
+			"id": hero_id,
 			"name": String(hero.get("name", "Герой")),
 			"class": String(hero.get("class", "")),
 			"rarity": String(hero.get("rarity", "")),
+			# Этап 52: для authored-героя (magnus) — его sprite-кадр из
+			# content/heroes (idle 48×48); для legacy — "" (прежний fallback).
+			"sprite_path": session.get_authored_hero_sprite_path(hero_id, "idle", 0),
 			"hp": hp,
 			"max_hp": max_hp,
 			"alive": alive,

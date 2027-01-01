@@ -93,6 +93,8 @@ func _test_restock_ui() -> void:
 		return
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
+	game.start_in_lobby = false
+	game.upgrade_legacy_save_on_start = false
 	root.add_child(game)
 	await process_frame
 	game.session.floor_number = 3
@@ -165,6 +167,8 @@ func _test_purchase_ui() -> void:
 		return
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
+	game.start_in_lobby = false
+	game.upgrade_legacy_save_on_start = false
 	root.add_child(game)
 	await process_frame
 	_check(game.buy_button != null and game.buy_button.focus_mode == Control.FOCUS_NONE, "purchase UI: buy button created without focus")
@@ -230,6 +234,8 @@ func _test_item_ui() -> void:
 		return
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
+	game.start_in_lobby = false
+	game.upgrade_legacy_save_on_start = false
 	root.add_child(game)
 	await process_frame
 	_check(game.sell_button != null and game.sell_button.focus_mode == Control.FOCUS_NONE, "item UI: sell button created without focus")
@@ -358,6 +364,8 @@ func _test_consumable_persistence_ui() -> void:
 		return
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
+	game.start_in_lobby = false
+	game.upgrade_legacy_save_on_start = false
 	root.add_child(game)
 	await process_frame
 	_check(int(((game.session.heroes[0]["rpg"]["inventory"] as Array)[0] as Dictionary).get("quantity", 0)) == 1, "consumable UI: h001 starts with 1 draught")
@@ -409,12 +417,16 @@ func _test_consumable_persistence_ui() -> void:
 	await process_frame
 	var reloaded = scene.instantiate()
 	reloaded.save_manager.save_path = SAVE_PATH
+	reloaded.start_in_lobby = false
+	reloaded.upgrade_legacy_save_on_start = false
 	root.add_child(reloaded)
 	_check((reloaded.session.heroes[1]["rpg"]["inventory"] as Array).is_empty(), "consumable UI: spent inventory persists after reload")
 	reloaded.queue_free()
 	await process_frame
 	var null_battle_game = scene.instantiate()
 	null_battle_game.save_manager.save_path = SAVE_PATH
+	null_battle_game.start_in_lobby = false
+	null_battle_game.upgrade_legacy_save_on_start = false
 	root.add_child(null_battle_game)
 	await process_frame
 	null_battle_game.battle = null
@@ -436,6 +448,8 @@ func _test_full_flow() -> void:
 	_cleanup()
 	var solo_game = scene.instantiate()
 	solo_game.save_manager.save_path = SAVE_PATH
+	solo_game.start_in_lobby = false
+	solo_game.upgrade_legacy_save_on_start = false
 	solo_game.session.new_game_seed = 424242
 	root.add_child(solo_game)
 	await process_frame
@@ -472,6 +486,8 @@ func _test_full_flow() -> void:
 	_check(_write_legacy_save(), "flow: legacy save seeded")
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
+	game.start_in_lobby = false
+	game.upgrade_legacy_save_on_start = false
 	root.add_child(game)
 	_check(game.heroes.size() == 5, "flow: legacy starting party has 5 heroes")
 	_check(not game.session.solo_start and not game.session.is_guild_locked(), "flow: legacy save is not solo and guild unlocked")
@@ -635,6 +651,8 @@ func _test_full_flow() -> void:
 
 	var reloaded = scene.instantiate()
 	reloaded.save_manager.save_path = SAVE_PATH
+	reloaded.start_in_lobby = false
+	reloaded.upgrade_legacy_save_on_start = false
 	root.add_child(reloaded)
 	_check(int(reloaded.floor_number) == 2 and int(reloaded.gold) == 175, "flow: reload restores floor and gold")
 	_check(reloaded.heroes.size() == 5 and _all_heroes_full(reloaded.heroes), "flow: reload restores heroes")
@@ -706,6 +724,8 @@ func _test_full_flow() -> void:
 	await process_frame
 	var reloaded_after = scene.instantiate()
 	reloaded_after.save_manager.save_path = SAVE_PATH
+	reloaded_after.start_in_lobby = false
+	reloaded_after.upgrade_legacy_save_on_start = false
 	root.add_child(reloaded_after)
 	_check(int(reloaded_after.floor_number) == 3 and reloaded_after.session.guild_time == 1, "flow: reload restores floor and guild day")
 	_check(reloaded_after.status_label.text.contains("Гильдия: день 1"), "flow: reloaded status shows persisted guild day")
