@@ -74,7 +74,12 @@ const ACTOR_TALK_PRIORITY_MARGIN := 8.0
 
 func _init() -> void:
 	visible = false
-	mouse_filter = Control.MOUSE_FILTER_STOP
+	# Этап 52 (hotfix ввода Android): сам экран мира не перехватывает GUI-ввод —
+	# касания/клики по свободной области мира доходят до `_unhandled_input`
+	# (game.gd) → `handle_input_event` → WorldTouchControls (джойстик/действие).
+	# Интерактивные элементы мира (кнопка «Назад») — обычные Button и получают
+	# ввод сами; HUD-подписи/фон имеют MOUSE_FILTER_IGNORE.
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_build_ui()
 	set_process(false)
 	resized.connect(_on_resized)
@@ -205,7 +210,18 @@ func platform_uses_touch() -> bool:
 
 func enable_touch_controls(enabled: bool) -> void:
 	touch_controls.set_touch_enabled(enabled)
+	_sync_touch_controls_visibility()
 	_update_hud()
+
+## Видимость/активность виртуальных touch-контролов: скрыты на паузе мира
+## (панель точки хаба/бой/результат), чтобы не перекрывать панель и не
+## принимать ввод, пока мир приостановлен (этап 52).
+func _sync_touch_controls_visibility() -> void:
+	if touch_controls == null:
+		return
+	touch_controls.visible = touch_controls.is_touch_enabled() and not _paused
+	if _paused:
+		touch_controls.reset_state()
 
 func touch_enabled() -> bool:
 	return touch_controls.is_touch_enabled()
@@ -219,6 +235,11 @@ func is_open() -> bool:
 func set_world_paused(value: bool) -> void:
 	_paused = value
 	touch_controls.reset_state()
+	# Пока мир на паузе (панель точки/бой), кнопка «Назад» и touch-контролы
+	# недоступны: панель не перекрывается и ввод не «проваливается» в мир.
+	if back_button != null:
+		back_button.disabled = value
+	_sync_touch_controls_visibility()
 	if input_adapter != null:
 		input_adapter.set_world_active(not value and is_open())
 		if value:
@@ -308,6 +329,9 @@ func open_world(context: Dictionary) -> bool:
 		input_adapter.reset_world_state()
 		input_adapter.set_world_active(true)
 	touch_controls.reset_state()
+	if back_button != null:
+		back_button.disabled = false
+	_sync_touch_controls_visibility()
 	var entry_room_id := ""
 	var entry_spawn_id := ""
 	if typeof(model.get("entry", null)) == TYPE_DICTIONARY:
@@ -336,6 +360,9 @@ func close_world() -> void:
 	var closing_id := _world_id
 	_paused = false
 	touch_controls.reset_state()
+	if back_button != null:
+		back_button.disabled = false
+	_sync_touch_controls_visibility()
 	if input_adapter != null:
 		input_adapter.set_world_active(false)
 	if world_host != null:

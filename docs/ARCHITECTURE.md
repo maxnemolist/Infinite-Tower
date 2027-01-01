@@ -450,3 +450,30 @@ InfiniteTower/
 - **Application/контроллер:** `game.gd._on_world_hub_location_requested` (посещение + панель точки поверх паузы мира; Врата → `travel_to floor_001`), `_open_spatial_hub` («Хаб»/H/«В лагерь» → мир), `_open_hub_panel`/`_close_hub` (legacy-диорама как панель точки, возобновление мира на той же позиции), `_world_hub_actors`/`_refresh_world_hub_actors` (расписание → актёры мира), день гильдии обновляет актёров/пузыри; `InputAdapter.CMD_HUB_PANEL` (P) — доступ к legacy-панели; `InputAdapter.CMD_TOGGLE_HUB` (H) — пространственный хаб.
 - **Presentation:** `WorldScreen` — сигнал `hub_location_requested` (после `world_object_interacted`, до `travel_to`), `set_hub_actors`, разговор с актёром по «Действию» (`world_actor_talked`), подсказка «Поговорить: Имя»; `WorldScene` — слой актёров (24×32 nearest, idle/walk, патруль, `advance_actors`/`actor_entries`/`nearest_actor`), `ActorBubbleLayer` (пузыри над актёрами, TTL/лимит 3); `GameView` — оверлей хаба (`hub_root`+`hub_root_margin` в `host` над `world_screen`, отступы зеркалят `margin`) может открываться поверх мира. Границы слоёв сохранены (WorldScene без сессии/файлов, GameView без логики).
 - **Сохранение:** схема v3 без изменений (`exploration` + `hub`). Подробности — `docs/SPATIAL_HUB.md`.
+
+## Обновление этапа 52 (hotfix V2): старт в лобби, апгрейд pre-V2, визуал Магнуса, ввод
+
+- **Точка входа (`game.gd._ready`):** после `session.load_or_create(upgrade_legacy_save_on_start)`
+  и `_build_ui`/`screen_stack.push("main")` вызывается `_open_startup_lobby()` → `_open_world()`
+  (сохранённая локация/позиция либо лагерь «Приют Подножия»); ошибка контента → fallback на
+  меню с сообщением в журнале. `ScreenStack` по-прежнему `main→world`, `_close_world` (Esc/
+  «Назад») возвращает вторичное меню, «Хаб»/H из меню — обратно в лобби. Инъекции для тестов:
+  `start_in_lobby`, `upgrade_legacy_save_on_start` (по умолчанию true).
+- **Сохранения (`GameSession`/`SaveRepository`/`SaveManager`):** политика старта
+  `GameSession.load_or_create(upgrade_legacy_pre_v2)` + `needs_pre_v2_upgrade` (нет authored-героев
+  в отряде/резерве) + `SaveRepository.archive_legacy_copy(tag)`/`SaveManager.archive_legacy_copy`
+  (байт-в-байт архив рядом с сейвом, проверка копии, переиспользование идентичного архива,
+  `last_archive_error`). Ошибка архивации → оригинал не трогается. Схема v3/миграции не менялись;
+  прямые вызовы `load_or_create()` без политики читают v2 как раньше (`docs/SAVE_SYSTEM_V3.md` §14).
+- **Визуал authored-героя:** `GameSession.get_authored_hero_sprite_path`; `game._arena_heroes`
+  передаёт `sprite_path`; `BattleArena._hero_texture` (authored idle-кадр 48×48 → fallback
+  `battle_hero_texture`), `HubLobby.set_authored_sprites`/`authored_sprite_for` (из
+  `GameView._authored_sprite_map`). Legacy-герои — прежний fallback (`docs/AUTHORED_HEROES.md` §13).
+- **Ввод (Presentation):** `scenes/main.tscn`/`Game._ready` и `WorldScreen` —
+  `MOUSE_FILTER_IGNORE` (тач/клик по свободной области мира доходит до `_unhandled_input` →
+  `WorldScreen.handle_input_event` → `WorldTouchControls`; кнопки/панели-дети получают GUI-ввод
+  сами; `hub_root`/`hub_root_margin` IGNORE, `hub_overlay` STOP только когда открыт и лежит в
+  `host` над `world_screen`). `WorldScreen.set_world_paused(true)` отключает «Назад» и прячет/
+  сбрасывает touch-контролы (возврат при `false`/открытии мира). Компактная панель точки:
+  `hub_actions_row`/`hub_citizen_actions_row` под описанием, до списка жителей. Подробности —
+  `docs/SPATIAL_HUB.md` §10.

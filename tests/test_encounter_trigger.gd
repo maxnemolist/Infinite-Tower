@@ -62,6 +62,8 @@ func _spawn_game(save_path: String = SAVE_PATH):
 	var scene: PackedScene = load("res://scenes/main.tscn")
 	var game = scene.instantiate()
 	game.save_manager.save_path = save_path
+	game.start_in_lobby = false
+	game.upgrade_legacy_save_on_start = false
 	game.session.new_game_seed = NEW_GAME_SEED
 	viewport.add_child(game)
 	await process_frame

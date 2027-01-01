@@ -94,6 +94,8 @@ func _test_ui() -> void:
 	_check(_write_legacy_save(), "ui: legacy save pre-written")
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
+	game.start_in_lobby = false
+	game.upgrade_legacy_save_on_start = false
 	root.add_child(game)
 	await process_frame
 	_check(not game.session.solo_start and not game.session.is_guild_locked(), "ui: legacy save loads unlocked")
@@ -262,6 +264,8 @@ func _test_ui() -> void:
 	await process_frame
 	var reloaded = scene.instantiate()
 	reloaded.save_manager.save_path = SAVE_PATH
+	reloaded.start_in_lobby = false
+	reloaded.upgrade_legacy_save_on_start = false
 	root.add_child(reloaded)
 	await process_frame
 	_check(_hero_ids(reloaded.heroes) == ["g101", "h002", "h003", "h004", "h005"], "reload: party restored")
@@ -306,6 +310,8 @@ func _test_solo_ui() -> void:
 		return
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
+	game.start_in_lobby = false
+	game.upgrade_legacy_save_on_start = false
 	game.session.new_game_seed = 424242
 	root.add_child(game)
 	await process_frame

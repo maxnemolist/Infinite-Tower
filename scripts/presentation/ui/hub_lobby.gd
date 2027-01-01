@@ -70,6 +70,10 @@ var assets: AssetLibrary
 var _locations: Array[Dictionary] = []
 var _selected_id := ""
 var _sprites: Dictionary = {}
+# Этап 52: авторские спрайты героев {hero_id: Texture2D} (idle-кадр 48×48 из
+# content/heroes) — приоритетнее классового chibi-плейсхолдера; legacy-герои
+# отсутствуют в карте и получают прежний fallback.
+var _authored_sprites: Dictionary = {}
 var _idle_enabled := true
 var _ambient_enabled := true
 var _idle_time := 0.0
@@ -97,6 +101,30 @@ func set_assets(library: AssetLibrary) -> void:
 	assets = library
 	_sprites.clear()
 	queue_redraw()
+
+## Авторские спрайты героев {hero_id: Texture2D} (этап 52): для magnus и других
+## authored-героев вместо общего синего chibi-плейсхолдера.
+func set_authored_sprites(sprites: Dictionary) -> void:
+	var normalized := {}
+	if typeof(sprites) == TYPE_DICTIONARY:
+		for key in (sprites as Dictionary).keys():
+			var hero_id := String(key).strip_edges()
+			var texture: Variant = (sprites as Dictionary)[key]
+			if not hero_id.is_empty() and texture is Texture2D:
+				normalized[hero_id] = texture
+	# Аудит N-2: не сбрасываем кэш спрайтов и не перерисовываем, если набор тот же
+	# (set_authored_sprites вызывается из GameView на каждом _refresh_ui).
+	if normalized == _authored_sprites:
+		return
+	_authored_sprites = normalized
+	_sprites.clear()
+	queue_redraw()
+
+func authored_sprite_for(hero_id: String) -> Texture2D:
+	var key := hero_id.strip_edges()
+	if key.is_empty() or not _authored_sprites.has(key):
+		return null
+	return _authored_sprites[key] as Texture2D
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
@@ -1277,6 +1305,9 @@ func _gui_input(event: InputEvent) -> void:
 # --- Вспомогательные ----------------------------------------------------------
 
 func _sprite_for(hero_id: String, hero_class: String, rarity: String) -> Texture2D:
+	var authored := authored_sprite_for(hero_id)
+	if authored != null:
+		return authored
 	var key := "%s|%s|%s" % [hero_id, hero_class, rarity]
 	if _sprites.has(key):
 		return _sprites[key] as Texture2D

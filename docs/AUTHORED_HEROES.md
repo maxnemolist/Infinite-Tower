@@ -494,3 +494,47 @@ Godot_v4.8-stable_win64.exe --headless --path . --script res://tools/validate_co
 Повторная проверка после исправлений (follow-up read-only `auditor`): Critical/High — нет; подтверждены H-1, M-1…M-4, L-1…L-7. Дополнительно закрыты замечания follow-up: (M-new) в документах убрана несходящаяся дельта «+67» — указана фактическая базовая линия H2 (59 наборов / 21639 passed / 0 failed) и раздельные счётчики изменённых наборов с примечанием о расхождении 2 проверок в зафиксированной сумме H1 (21572 vs 21570 по счётчикам); (Low) в ITDS `state/DEVELOPMENT_LOG.md` исправлено `content_version=0.3.0`; (Low) тест повреждённого IHDR уточнён — он проверяет падение декодера (CRC/IHDR → `invalid_png`), а ветка несовпадения decoded/IHDR закрыта код-ревью и описана в комментарии (валидно декодируемый PNG с размером, отличным от IHDR, стандартным энкодером не строится); (Nit) тест H1-сейва использует полный H1-профиль Магнуса (rpg class_magus/subclass/background/skills/spells/abilities/equipment/inventory, life, appearance, title); (Nit) в шапке `AUTHORED_HEROES.md` добавлены номера PR #57 и ITDS PR #15. После follow-up правок повторно прогнан `test_authored_heroes.gd` — 285 passed, 0 failed (счётчики не изменились).
 
 Итог: `tools/validate_content.gd -- --check` exit 0; `tools/build_hero_assets.gd -- --check` exit 0; целевые наборы (`test_authored_heroes` 285, `test_hero_animation` 98, `test_hero_showcase` 75, `test_save_manager` 222, `test_game_flow` 231) — 0 failed; полный прогон — §12.5 (59 наборов / 21639 passed / 0 failed).
+
+---
+
+## 13. Этап 52 (hotfix V2): визуал Магнуса в старом UI, бою и хабе
+
+Обратная связь владельца: «персонаж тоже старый, хоть Магнус добавлен» — в старом UI/арене и
+2D-сцене хаба для Магнуса оставался общий синий chibi/классовый плейсхолдер. Исправлено без
+изменения контента (ассеты `content/heroes/magnus` не менялись):
+
+- **Мир/хаб (лидер).** Как и в H1: `WorldScreen`/`WorldScene` получают view-модель authored-героя
+  и проигрывают idle/walk по манифесту (48×48, anchor (24,46), nearest); `WorldScreen` передаёт
+  `hero_view`/`hero_id` ведущего (Магнус). Проверено в `test_startup_lobby_hotfix`.
+- **Боевая арена (`BattleArena`).** Для authored-героя спрайт берётся НЕ из
+  `battle_hero_texture` (процедурный классовый chibi), а из его кадров: `game._arena_heroes`
+  добавляет в запись бойца `sprite_path = GameSession.get_authored_hero_sprite_path(hero_id,
+  "idle", 0)` (путь `content/heroes/<id>/sprites/idle/000.png` из манифеста анимаций);
+  `BattleArena._hero_texture` грузит его через `AssetLibrary.texture_from_path` (проверка пути
+  res:///user:// без `..`) и при неудаче откатывается на `battle_hero_texture`. Отрисовка
+  сохраняет пропорции текстуры (`_draw_units` уже вписывает не-96×128 текстуры: 48×48
+  масштабируется по высоте слота, nearest из глобальной настройки). Сигнатура состава
+  учитывает `sprite_path` (смена спрайта пересобирает ростер). В бою (legacy-бой из меню и
+  бой из мира) и в предпросмотре отряда арены — спрайт Магнуса, а не старый синий маг.
+- **Старый UI (`GameView`).** Карточки отряда/коллекции (`_card_icon_texture`) и панель героя
+  (`_apply_detail_portrait`) уже используют `identity.portrait` из authored view-модели
+  (`content/heroes/magnus/identity/portrait.png`) при наличии authored-героя; для legacy-героя
+  остаётся `AssetLibrary.hero_texture` (процедурный портрет). Проверено тестом (is_same с
+  authored portrait / fallback для `h001`).
+- **2D-сцена legacy-хаба (`HubLobby`).** `GameView.set_authored_views` строит карту
+  `{hero_id: Texture2D}` первых кадров idle authored-анимаций (`_authored_sprite_map`) и передаёт
+  её в `hub_lobby.set_authored_sprites`; `_sprite_for` приоритетно возвращает authored-спрайт
+  (`authored_sprite_for("magnus")` → idle 48×48), иначе прежний `battle_hero_texture` (жители,
+  актёры-герои в диораме).
+- **Паритет legacy.** Для героев без authored-контента (`h001–h005`, `g101+`, `hero_*`)
+  поведение прежнее: `battle_hero_texture`/`hero_texture`/процедурные ассеты. Тесты
+  `test_procedural_assets` (2632) и `test_battle_arena` (540) не ослаблялись и зелёные.
+- **Тесты.** `tests/test_startup_lobby_hotfix.gd`: для Магнуса — лидер мира (authored view
+  idle/walk), арена (sprite == idle-кадр 48×48, не `battle_hero_texture`), бой (та же текстура
+  в бою), карточки/коллекция/детальная панель (portrait), `HubLobby` (`authored_sprite_for`/
+  `_sprite_for("magnus")`); для legacy `h001` — арена/карточки/панель/`HubLobby` используют
+  прежний fallback.
+- **Ограничения.** В арене используется статичный idle-кадр (без покадровой анимации
+  attack/hurt для спрайта героя — анимации героев на арене остаются этапом 9/анимаций VFX);
+  полный набор `attack/hurt` доступен в витрине (`HeroShowcase`) и мире. `BattleArena` для
+  authored-героя не проверяет размер/содержимое кадра, кроме загрузки через AssetLibrary.

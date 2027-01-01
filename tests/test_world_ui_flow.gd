@@ -61,6 +61,8 @@ func _spawn_game(viewport_size: Vector2i, save_path: String):
 	var scene: PackedScene = load("res://scenes/main.tscn")
 	var game = scene.instantiate()
 	game.save_manager.save_path = save_path
+	game.start_in_lobby = false
+	game.upgrade_legacy_save_on_start = false
 	game.session.new_game_seed = NEW_GAME_SEED
 	viewport.add_child(game)
 	await process_frame
@@ -422,6 +424,8 @@ func _test_legacy_save_world_fallback() -> void:
 	var scene: PackedScene = load("res://scenes/main.tscn")
 	var game = scene.instantiate()
 	game.save_manager.save_path = LEGACY_SAVE
+	game.start_in_lobby = false
+	game.upgrade_legacy_save_on_start = false
 	viewport.add_child(game)
 	await process_frame
 	await process_frame
