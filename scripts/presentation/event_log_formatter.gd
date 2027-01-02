@@ -15,7 +15,17 @@ const DECISION_REASON_LABELS := {
 	"protect_allies": "защищает раненого союзника",
 	"counter_threat": "устраняет главную угрозу",
 	"exploit_weakness": "использует слабость цели",
-	"commander_focus_order": "выполняет приказ"
+	"commander_focus_order": "выполняет приказ",
+	"order_protect_ally": "защищает союзника по приказу",
+	"order_hold_position": "удерживает позицию по приказу",
+	"order_retreat_regroup": "отходит, прикрывая отряд"
+}
+const ORDER_REFUSAL_REASON_LABELS := {
+	"no_abandon_allies": "не бросает союзника в опасности",
+	"too_reckless": "слишком решителен и неосторожен для обороны",
+	"distrusts_command": "не доверяет приказу командира",
+	"distrusts_ally": "не доверяет союзнику",
+	"unknown_order": "неизвестный приказ"
 }
 const GUILD_FAILURE_LABELS := {
 	"invalid_cycles": "недопустимое число дней",
@@ -175,6 +185,50 @@ func format_battle_event(event: Dictionary) -> String:
 			return "[color=#ff9d9d]%s выведен из строя![/color]" % String(event.get("target", ""))
 		"focus_order":
 			return "[color=#7ed8e8]Приказ: сосредоточить атаки на первой доступной цели![/color]"
+		"order_issued":
+			var issued_name := String(event.get("order_name", "")).strip_edges()
+			if issued_name.is_empty():
+				issued_name = "Свободная тактика"
+			var issued_line := "[color=#7ed8e8]Приказ: %s.[/color]" % issued_name
+			var issued_explanation := String(event.get("explanation", "")).strip_edges()
+			if not issued_explanation.is_empty():
+				issued_line += " %s" % issued_explanation
+			return issued_line
+		"order_refused":
+			if String(event.get("reason", "")) == "unknown_order" and String(event.get("hero_id", "")).strip_edges().is_empty():
+				var unknown_order := String(event.get("order", event.get("order_id", ""))).strip_edges()
+				if unknown_order.is_empty():
+					unknown_order = "приказ"
+				return "[color=#ff9d9d]Неизвестный приказ: %s.[/color]" % unknown_order
+			var refused_hero := String(event.get("hero_name", "Герой")).strip_edges()
+			if refused_hero.is_empty():
+				refused_hero = "Герой"
+			var refused_order := String(event.get("order_name", "")).strip_edges()
+			if refused_order.is_empty():
+				refused_order = String(event.get("order_id", "приказ"))
+			var refused_explanation := String(event.get("explanation", "")).strip_edges()
+			var refused_reason := order_refusal_reason_label(String(event.get("reason", ""))).strip_edges()
+			var refused_line := "[color=#ff9d9d]%s отказывается выполнять приказ «%s»[/color]" % [refused_hero, refused_order]
+			if not refused_explanation.is_empty():
+				refused_line += ": %s" % refused_explanation
+			if not refused_reason.is_empty() and not refused_explanation.to_lower().contains(refused_reason.to_lower()):
+				refused_line += " (%s)" % refused_reason
+			return refused_line
+		"intent_decided":
+			var intent_hero := String(event.get("hero_name", "Герой")).strip_edges()
+			if intent_hero.is_empty():
+				intent_hero = "Герой"
+			var intent_order := String(event.get("order_name", "")).strip_edges()
+			if intent_order.is_empty():
+				intent_order = String(event.get("order_id", "приказ"))
+			var intent_line := "[color=#7ed8e8]%s[/color] принимает приказ «%s»" % [intent_hero, intent_order]
+			var intent_target := String(event.get("target_name", "")).strip_edges()
+			if not intent_target.is_empty():
+				intent_line += " (цель: %s)" % intent_target
+			var intent_explanation := String(event.get("explanation", "")).strip_edges()
+			if not intent_explanation.is_empty():
+				intent_line += ": %s" % intent_explanation
+			return intent_line
 		"ability_used":
 			var ability_actor := String(event.get("actor", "Герой"))
 			var ability_name := String(event.get("ability_name", "Способность"))
@@ -253,6 +307,9 @@ func format_battle_event(event: Dictionary) -> String:
 
 func decision_reason_label(reason: String) -> String:
 	return String(DECISION_REASON_LABELS.get(reason, ""))
+
+func order_refusal_reason_label(reason: String) -> String:
+	return String(ORDER_REFUSAL_REASON_LABELS.get(reason, reason))
 
 # Суффикс спасброска цели у заклинания урона (срез 12): пустая строка, если в
 # событии нет поля `saved`. Формат: ` (спасбросок ЛОВ: 12 + 2 = 14 против 13 —

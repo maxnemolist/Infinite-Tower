@@ -1,12 +1,43 @@
 extends RefCounted
 
 const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
+const BattleOrderService = preload("res://scripts/domain/combat/battle_order_service.gd")
 
 const LOW_ALLY_HP_RATIO := 0.5
 const HEAL_ABILITY_IDS := ["ability_mending_prayer", "ability_lay_on_hands"]
 const DEFAULT_HEAL_THRESHOLD := 0.5
 const DEFAULT_CONSUMABLE_THRESHOLD := 0.4
 const DEFAULT_SPELL_HEAL_THRESHOLD := 0.5
+# Этап N4a: пороги лечения/расходников по боевому приказу (оборонительные и
+# отступательные приказы лечат/пьют раньше). `free_tactics`/`focus_target`
+# сохраняют прежние значения — регрессия старых тестов.
+const ORDER_HEAL_THRESHOLDS := {
+	"focus_target": 0.5,
+	"protect_ally": 0.65,
+	"hold_position": 0.65,
+	"retreat_regroup": 0.75,
+	"free_tactics": 0.5,
+}
+const ORDER_CONSUMABLE_THRESHOLDS := {
+	"focus_target": 0.4,
+	"protect_ally": 0.55,
+	"hold_position": 0.6,
+	"retreat_regroup": 0.7,
+	"free_tactics": 0.4,
+}
+const ORDER_SPELL_HEAL_THRESHOLDS := {
+	"focus_target": 0.5,
+	"protect_ally": 0.65,
+	"hold_position": 0.65,
+	"retreat_regroup": 0.75,
+	"free_tactics": 0.5,
+}
+const DEFENSIVE_ORDER_IDS := ["protect_ally", "hold_position", "retreat_regroup"]
+const ORDER_DEFENSE_TARGET_REASONS := {
+	"protect_ally": "order_protect_ally",
+	"hold_position": "order_hold_position",
+	"retreat_regroup": "order_retreat_regroup",
+}
 # Именные атакующие заклинания базового среза: их приоритет сохраняется, а новые
 # заклинания каталога конкурируют с ними по среднему урону (см. choose_rpg_spell).
 const LEGACY_DAMAGE_SPELL_IDS := ["spell_ember_bolt", "spell_cinder_fan", "spell_guiding_bolt"]
@@ -39,12 +70,14 @@ func choose_rpg_ability(actor: Dictionary, _allies: Array[Dictionary], enemies: 
 	var hp := int(actor.get("hp", 0))
 	var max_hp := maxi(1, int(actor.get("max_hp", 1)))
 	var hp_ratio := float(hp) / float(max_hp)
-	var threshold := clampf(float(context.get("second_wind_threshold", 0.5)), 0.0, 1.0)
+	var order := _order_context(context)
+	var order_id := String(order.get("id", ""))
+	var threshold := _order_threshold(context, "second_wind_threshold", 0.5, order_id, ORDER_HEAL_THRESHOLDS)
 	var second_wind: Variant = abilities.get("ability_second_wind", null)
 	if typeof(second_wind) == TYPE_DICTIONARY and int((second_wind as Dictionary).get("uses_remaining", 0)) > 0:
 		if hp < max_hp and hp_ratio <= threshold:
 			var second_wind_name := String((second_wind as Dictionary).get("name", "Второе дыхание"))
-			return {
+			return _tag_order({
 				"action": "ability",
 				"actor_id": actor_id,
 				"ability_id": "ability_second_wind",
@@ -53,8 +86,8 @@ func choose_rpg_ability(actor: Dictionary, _allies: Array[Dictionary], enemies: 
 				"explanation": "Здоровье %s не выше порога %s." % [_percent_text(hp_ratio), _percent_text(threshold)],
 				"score": 100.0,
 				"hp_ratio": hp_ratio
-			}
-	var heal_threshold := clampf(float(context.get("heal_threshold", DEFAULT_HEAL_THRESHOLD)), 0.0, 1.0)
+			}, order_id, String(order.get("target_id", "")))
+	var heal_threshold := _order_threshold(context, "heal_threshold", DEFAULT_HEAL_THRESHOLD, order_id, ORDER_HEAL_THRESHOLDS)
 	if hp < max_hp and hp_ratio <= heal_threshold:
 		var heal_ids: Array = []
 		for heal_id in HEAL_ABILITY_IDS:
@@ -78,7 +111,7 @@ func choose_rpg_ability(actor: Dictionary, _allies: Array[Dictionary], enemies: 
 			if int(heal_dict.get("uses_remaining", 0)) <= 0:
 				continue
 			var heal_name := String(heal_dict.get("name", heal_id))
-			return {
+			return _tag_order({
 				"action": "ability",
 				"actor_id": actor_id,
 				"ability_id": heal_id,
@@ -87,11 +120,11 @@ func choose_rpg_ability(actor: Dictionary, _allies: Array[Dictionary], enemies: 
 				"explanation": "Здоровье %s не выше порога %s." % [_percent_text(hp_ratio), _percent_text(heal_threshold)],
 				"score": 100.0,
 				"hp_ratio": hp_ratio
-			}
+			}, order_id, String(order.get("target_id", "")))
 	var action_surge: Variant = abilities.get("ability_action_surge", null)
 	if typeof(action_surge) == TYPE_DICTIONARY and int((action_surge as Dictionary).get("uses_remaining", 0)) > 0:
 		var action_surge_name := String((action_surge as Dictionary).get("name", "Рывок действия"))
-		return {
+		return _tag_order({
 			"action": "ability",
 			"actor_id": actor_id,
 			"ability_id": "ability_action_surge",
@@ -99,10 +132,10 @@ func choose_rpg_ability(actor: Dictionary, _allies: Array[Dictionary], enemies: 
 			"reason": "press_advantage",
 			"explanation": "Есть живые противники и запас сил — дополнительная атака.",
 			"score": 80.0
-		}
-	var generic_choice := _choose_generic_ability(actor_id, actor, abilities, enemies, hp_ratio, bool(context.get("conditions_enabled", true)))
+		}, order_id, String(order.get("target_id", "")))
+	var generic_choice := _choose_generic_ability(actor_id, actor, abilities, enemies, hp_ratio, bool(context.get("conditions_enabled", true)), order_id)
 	if not generic_choice.is_empty():
-		return generic_choice
+		return _tag_order(generic_choice, order_id, String(order.get("target_id", "")))
 	return empty_result
 
 ## Обобщённый выбор сигнатурных способностей homebrew-классов (этап 39):
@@ -111,7 +144,7 @@ func choose_rpg_ability(actor: Dictionary, _allies: Array[Dictionary], enemies: 
 ## цены self_damage). Именные ветки базовых классов выше не меняются.
 ## При `conditions_enabled=false` способности с `condition_apply` пропускаются
 ## (герой выбирает атакующую/доп.-атаку, а не «застревает» на несрабатывающей).
-func _choose_generic_ability(actor_id: String, actor: Dictionary, abilities: Dictionary, enemies: Array[Dictionary], hp_ratio: float, conditions_enabled: bool = true) -> Dictionary:
+func _choose_generic_ability(actor_id: String, actor: Dictionary, abilities: Dictionary, enemies: Array[Dictionary], hp_ratio: float, conditions_enabled: bool = true, order_id: String = "") -> Dictionary:
 	var ability_ids: Array = []
 	for key in abilities.keys():
 		ability_ids.append(String(key))
@@ -120,6 +153,10 @@ func _choose_generic_ability(actor_id: String, actor: Dictionary, abilities: Dic
 	var self_buff_id := ""
 	var extra_action_id := ""
 	var attack_id := ""
+	var defensive_order := DEFENSIVE_ORDER_IDS.has(order_id)
+	# При оборонительном/отступательном приказе рискованная способность с
+	# собственной ценой HP не применяется, пока здоровье ниже 50%.
+	var self_damage_hp_ratio_limit := 0.5 if defensive_order else 0.25
 	for ability_id in ability_ids:
 		if ability_id in ["ability_second_wind", "ability_action_surge", "ability_arcane_recovery"] or HEAL_ABILITY_IDS.has(ability_id):
 			continue
@@ -153,9 +190,24 @@ func _choose_generic_ability(actor_id: String, actor: Dictionary, abilities: Dic
 			if _ability_has_effect(abilities, ability_id, "damage_bonus"):
 				var self_cost := _ability_self_damage(abilities, ability_id)
 				var hp := int(actor.get("hp", 0))
-				if self_cost > 0 and (hp <= self_cost or hp_ratio <= 0.25):
+				if self_cost > 0 and (hp <= self_cost or hp_ratio <= self_damage_hp_ratio_limit):
 					continue
 				attack_id = ability_id
+	# При оборонительном приказе (protect_ally/hold_position/retreat_regroup)
+	# защитный бафф важнее контроля врага; при free/focus — прежний порядок.
+	if defensive_order and not self_buff_id.is_empty():
+		var priority_buff_entry: Dictionary = abilities[self_buff_id]
+		var priority_buff_name := String(priority_buff_entry.get("name", self_buff_id))
+		return {
+			"action": "ability",
+			"actor_id": actor_id,
+			"ability_id": self_buff_id,
+			"ability_name": priority_buff_name,
+			"category": "buff",
+			"reason": "ability_buff",
+			"explanation": "Приказ: сначала защита — способность «%s»." % priority_buff_name,
+			"score": 84.0
+		}
 	if not enemy_control_id.is_empty():
 		var control_entry: Dictionary = abilities[enemy_control_id]
 		var control_name := String(control_entry.get("name", enemy_control_id))
@@ -292,7 +344,9 @@ func choose_rpg_consumable(actor: Dictionary, enemies: Array[Dictionary], contex
 	if hp >= max_hp:
 		return empty_result
 	var hp_ratio := float(hp) / float(max_hp)
-	var threshold := clampf(float(context.get("consumable_threshold", DEFAULT_CONSUMABLE_THRESHOLD)), 0.0, 1.0)
+	var order := _order_context(context)
+	var order_id := String(order.get("id", ""))
+	var threshold := _order_threshold(context, "consumable_threshold", DEFAULT_CONSUMABLE_THRESHOLD, order_id, ORDER_CONSUMABLE_THRESHOLDS)
 	if hp_ratio > threshold:
 		return empty_result
 	for item_value in consumables.values():
@@ -305,7 +359,7 @@ func choose_rpg_consumable(actor: Dictionary, enemies: Array[Dictionary], contex
 		var dice := String(item.get("heal_dice", "")).strip_edges()
 		if item_id.is_empty() or dice.is_empty():
 			continue
-		return {
+		return _tag_order({
 			"action": "consumable",
 			"actor_id": actor_id,
 			"item_id": item_id,
@@ -314,7 +368,7 @@ func choose_rpg_consumable(actor: Dictionary, enemies: Array[Dictionary], contex
 			"explanation": "Здоровье %s не выше порога %s." % [_percent_text(hp_ratio), _percent_text(threshold)],
 			"score": 100.0,
 			"hp_ratio": hp_ratio
-		}
+		}, order_id, String(order.get("target_id", "")))
 	return empty_result
 
 func choose_rpg_spell(actor: Dictionary, _allies: Array[Dictionary], enemies: Array[Dictionary], context: Dictionary = {}) -> Dictionary:
@@ -349,13 +403,15 @@ func choose_rpg_spell(actor: Dictionary, _allies: Array[Dictionary], enemies: Ar
 		return empty_result
 	var hp := int(actor.get("hp", 0))
 	var max_hp := maxi(1, int(actor.get("max_hp", 1)))
+	var order := _order_context(context)
+	var order_id := String(order.get("id", ""))
 	if hp < max_hp:
 		var heal_spell := _spell_entry(spells, "spell_mending_light")
 		if not heal_spell.is_empty():
 			var heal_level := int(heal_spell.get("level", 1))
 			if _spell_slot_available(state, heal_level):
 				var hp_ratio := float(hp) / float(max_hp)
-				var threshold := clampf(float(context.get("spell_heal_threshold", DEFAULT_SPELL_HEAL_THRESHOLD)), 0.0, 1.0)
+				var threshold := _order_threshold(context, "spell_heal_threshold", DEFAULT_SPELL_HEAL_THRESHOLD, order_id, ORDER_SPELL_HEAL_THRESHOLDS)
 				if hp_ratio <= threshold:
 					var heal_name := String(heal_spell.get("name", "spell_mending_light"))
 					return {
@@ -498,7 +554,8 @@ func choose_rpg_spell(actor: Dictionary, _allies: Array[Dictionary], enemies: Ar
 
 func _choose_generic_heal_spell(actor_id: String, state: Dictionary, spells: Dictionary, hp: int, max_hp: int, context: Dictionary) -> Dictionary:
 	var hp_ratio := float(hp) / float(max_hp)
-	var threshold := clampf(float(context.get("spell_heal_threshold", DEFAULT_SPELL_HEAL_THRESHOLD)), 0.0, 1.0)
+	var order_id := String(_order_context(context).get("id", ""))
+	var threshold := _order_threshold(context, "spell_heal_threshold", DEFAULT_SPELL_HEAL_THRESHOLD, order_id, ORDER_SPELL_HEAL_THRESHOLDS)
 	if hp_ratio > threshold:
 		return {}
 	for spell_value in spells.values():
@@ -780,9 +837,29 @@ func choose_attack_target(actor: Dictionary, allies: Array[Dictionary], enemies:
 			"scores": {},
 			"actor_id": actor_id
 		}
-	if bool(context.get("focus_order", false)):
+	var order := _order_context(context)
+	var order_id := String(order.get("id", ""))
+	if order_id == "focus_target":
 		var focus_target: Dictionary = living_enemies[0]
-		return _result(actor_id, focus_target, 100.0, "commander_focus_order", "Приказ командира: атаковать первую доступную цель.", {"focus": 100.0})
+		var explicit_target_id := String(order.get("target_id", ""))
+		var matched_explicit := false
+		if not explicit_target_id.is_empty():
+			for enemy in living_enemies:
+				if String(enemy.get("id", "")) == explicit_target_id:
+					focus_target = enemy
+					matched_explicit = true
+					break
+		var focus_explanation := "Приказ командира: атаковать приоритетную цель «%s»." % String(focus_target.get("name", "")) if matched_explicit else "Приказ командира: атаковать первую доступную цель."
+		var focus_result := _result(actor_id, focus_target, 100.0, "commander_focus_order", focus_explanation, {"focus": 100.0, "total": 100.0})
+		focus_result["order_id"] = "focus_target"
+		focus_result["order_target_id"] = String(focus_target.get("id", ""))
+		return focus_result
+	if bool(context.get("focus_order", false)):
+		var legacy_focus_target: Dictionary = living_enemies[0]
+		var legacy_result := _result(actor_id, legacy_focus_target, 100.0, "commander_focus_order", "Приказ командира: атаковать первую доступную цель.", {"focus": 100.0})
+		legacy_result["order_id"] = "focus_target"
+		legacy_result["order_target_id"] = String(legacy_focus_target.get("id", ""))
+		return legacy_result
 	var traits: Dictionary = life["personality"]["traits"]
 	var state: Dictionary = life["state"]
 	var courage := int(traits.get("courage", 50))
@@ -798,6 +875,15 @@ func choose_attack_target(actor: Dictionary, allies: Array[Dictionary], enemies:
 	var ally_needs_help := _has_wounded_ally(actor_id, allies)
 	var protection_factor := float(empathy) / 100.0 * 0.5 + ally_bond_weight * 0.5
 	var hero_attack := int(actor.get("attack", 0))
+	var order_reason := String(ORDER_DEFENSE_TARGET_REASONS.get(order_id, ""))
+	var protected_ally_id := ""
+	var protected_ally_ratio := 1.0
+	var wounded_ally_exists := _has_wounded_ally(actor_id, allies)
+	if order_id == "protect_ally":
+		protected_ally_id = String(order.get("target_id", ""))
+		if protected_ally_id.is_empty() or protected_ally_id == actor_id:
+			protected_ally_id = _resolve_default_protect_target(actor_id, allies)
+		protected_ally_ratio = _ally_hp_ratio(protected_ally_id, actor, allies)
 	var best_enemy: Dictionary = living_enemies[0]
 	var best_components := {}
 	var best_total := -1.0
@@ -819,13 +905,19 @@ func choose_attack_target(actor: Dictionary, allies: Array[Dictionary], enemies:
 		var protection_score := 0.0
 		if ally_needs_help and protection_factor > 0.0:
 			protection_score = clampf(float(enemy_attack) * 3.0, 0.0, 100.0) * protection_factor
-		var total := finish_score + threat_score + weakness_score + protection_score
+		var order_score := _order_target_score(order_id, enemy_attack, hp_ratio, protected_ally_ratio, wounded_ally_exists)
+		var total := finish_score + threat_score + weakness_score + protection_score + order_score
 		var reason := _pick_reason(finish_score, protection_score, threat_score, weakness_score)
+		if order_score > 0.0 and not order_reason.is_empty():
+			var best_other := maxf(maxf(finish_score, protection_score), maxf(threat_score, weakness_score))
+			if order_score >= best_other:
+				reason = order_reason
 		var components := {
 			"finish": finish_score,
 			"threat": threat_score,
 			"weakness": weakness_score,
 			"protection": protection_score,
+			"order": order_score,
 			"total": total
 		}
 		score_table[enemy_id] = components
@@ -834,7 +926,94 @@ func choose_attack_target(actor: Dictionary, allies: Array[Dictionary], enemies:
 			best_enemy = enemy
 			best_components = components
 			best_reason = reason
-	return _result(actor_id, best_enemy, best_total, best_reason, _explanation(best_reason), best_components, score_table)
+	var result := _result(actor_id, best_enemy, best_total, best_reason, _explanation(best_reason), best_components, score_table)
+	if not order_id.is_empty():
+		result["order_id"] = order_id
+		if order_id == "protect_ally" and not protected_ally_id.is_empty():
+			result["order_target_id"] = protected_ally_id
+	return result
+
+# Вклад приказа в оценку цели (добавляется к обычным компонентам; 0 — приказ
+# не влияет на выбор или не является оборонительным).
+func _order_target_score(order_id: String, enemy_attack: int, enemy_hp_ratio: float, protected_ally_ratio: float, wounded_ally_exists: bool) -> float:
+	match order_id:
+		"protect_ally":
+			var vulnerable_bonus := 15.0 if protected_ally_ratio < LOW_ALLY_HP_RATIO else 0.0
+			return clampf(float(enemy_attack) * 4.0, 0.0, 100.0) * 0.85 + vulnerable_bonus
+		"hold_position":
+			return maxf(0.0, 15.0 - float(enemy_attack)) * 3.0 + (1.0 - enemy_hp_ratio) * 15.0
+		"retreat_regroup":
+			var wounded_bonus := 12.0 if wounded_ally_exists else 0.0
+			return clampf(float(enemy_attack) * 4.0, 0.0, 100.0) * 0.7 + wounded_bonus
+	return 0.0
+
+# Самый уязвимый живой союзник (минимальная доля HP; при равенстве — раньше в
+# отряде), исключая самого героя; если других нет — сам герой.
+func _resolve_default_protect_target(actor_id: String, allies: Array[Dictionary]) -> String:
+	var best_id := ""
+	var best_ratio := 2.0
+	var self_ratio := 1.0
+	for ally in allies:
+		if typeof(ally) != TYPE_DICTIONARY:
+			continue
+		if int(ally.get("hp", 0)) <= 0 or not bool(ally.get("alive", true)):
+			continue
+		var ally_id := String(ally.get("id", ""))
+		var max_hp := maxi(1, int(ally.get("max_hp", 1)))
+		var ratio := clampf(float(int(ally.get("hp", 0))) / float(max_hp), 0.0, 1.0)
+		if ally_id == actor_id:
+			self_ratio = ratio
+			continue
+		if ratio < best_ratio:
+			best_ratio = ratio
+			best_id = ally_id
+	return best_id if not best_id.is_empty() else actor_id
+
+func _ally_hp_ratio(ally_id: String, actor: Dictionary, allies: Array[Dictionary]) -> float:
+	for ally in allies:
+		if typeof(ally) == TYPE_DICTIONARY and String(ally.get("id", "")) == ally_id:
+			var max_hp := maxi(1, int(ally.get("max_hp", 1)))
+			return clampf(float(int(ally.get("hp", 0))) / float(max_hp), 0.0, 1.0)
+	if String(actor.get("id", "")) == ally_id:
+		var actor_max_hp := maxi(1, int(actor.get("max_hp", 1)))
+		return clampf(float(int(actor.get("hp", 0))) / float(actor_max_hp), 0.0, 1.0)
+	return 1.0
+
+# Контекст боевого приказа из `context` (этап N4a): `{id, target_id}` или {}
+# для свободной тактики/отсутствия приказа. Старый флаг `focus_order` без
+# структурированного приказа трактуется как `focus_target` без цели.
+func _order_context(context: Dictionary) -> Dictionary:
+	var raw: Variant = context.get("order", null)
+	if typeof(raw) == TYPE_DICTIONARY:
+		var order_dict: Dictionary = raw
+		var raw_id := String(order_dict.get("id", ""))
+		var normalized := BattleOrderService.normalize_order_id(raw_id)
+		if not normalized.is_empty() and normalized != BattleOrderService.ORDER_FREE_TACTICS:
+			return {
+				"id": normalized,
+				"target_id": String(order_dict.get("target_id", "")),
+				"instance": String(order_dict.get("instance", "")),
+			}
+	if bool(context.get("focus_order", false)):
+		return {"id": BattleOrderService.ORDER_FOCUS_TARGET, "target_id": "", "instance": ""}
+	return {}
+
+# Порог лечения/расходника с учётом приказа: явный override в context важнее
+# приказа; иначе — таблица приказа (free/focus сохраняют старые значения).
+func _order_threshold(context: Dictionary, key: String, default_value: float, order_id: String, order_table: Dictionary) -> float:
+	if context.has(key):
+		return clampf(float(context.get(key, default_value)), 0.0, 1.0)
+	var base := float(order_table.get(order_id, default_value)) if not order_id.is_empty() else default_value
+	return clampf(base, 0.0, 1.0)
+
+# Помечает решение `order_id`/`order_target_id`, если приказ активен (для
+# событий боя/аудита).
+func _tag_order(result: Dictionary, order_id: String, order_target_id: String = "") -> Dictionary:
+	if not order_id.is_empty():
+		result["order_id"] = order_id
+		if not order_target_id.is_empty():
+			result["order_target_id"] = order_target_id
+	return result
 
 func _get_life(actor: Dictionary) -> Dictionary:
 	var result := _model.validate(actor.get("life", null), String(actor.get("id", "")))
@@ -905,6 +1084,12 @@ func _explanation(reason: String) -> String:
 			return "Наиболее опасный противник для отряда."
 		"exploit_weakness":
 			return "Ослабленный противник — выгодная цель."
+		"order_protect_ally":
+			return "Приказ «Защищать союзника»: убрать угрозу для прикрываемого союзника."
+		"order_hold_position":
+			return "Приказ «Удерживать позицию»: осторожная цель без лишнего риска."
+		"order_retreat_regroup":
+			return "Приказ «Отступить»: убрать главную угрозу, чтобы отряд выжил."
 	return "Выбрана лучшая доступная цель."
 
 func _result(actor_id: String, enemy: Dictionary, total: float, reason: String, explanation: String, components: Dictionary, score_table: Dictionary = {}) -> Dictionary:

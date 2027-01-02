@@ -114,6 +114,26 @@ var start_button: Button
 var focus_button: Button
 var pause_button: Button
 var speed_button: Button
+# --- Боевые приказы (этап N4a) ------------------------------------------------
+# Панель в колонке «Управление» (широкий и компактный режимы) и дублирующая
+# компактная полоса в боевой вкладке (только compact) — доступна во время боя.
+var battle_orders_panel: VBoxContainer
+var battle_orders_status_label: Label
+var battle_orders_row: HFlowContainer
+var battle_order_panel_buttons: Dictionary = {}
+var compact_battle_orders_bar: PanelContainer
+var compact_battle_orders_status_label: Label
+var compact_battle_orders_row: HFlowContainer
+var compact_battle_order_buttons: Dictionary = {}
+var _battle_orders_visible := false
+const BATTLE_ORDER_BUTTON_DEFS := [
+	{"id": "focus_target", "panel": "Атаковать", "bar": "Цель", "icon": "focus", "tooltip": "Атаковать приоритетную цель. Повторное нажатие циклически меняет цель."},
+	{"id": "protect_ally", "panel": "Защищать", "bar": "Защита", "icon": "party", "tooltip": "Защищать союзника: угрозы для него в приоритете, защита +1. Повторное нажатие меняет союзника."},
+	{"id": "hold_position", "panel": "Удерживать", "bar": "Стой", "icon": "controls", "tooltip": "Удерживать позицию: оборона, лечение и осторожные решения."},
+	{"id": "retreat_regroup", "panel": "Отойти", "bar": "Отход", "icon": "demote", "tooltip": "Отступить и перегруппироваться: выживание, лечение, не бросать союзников."},
+	{"id": "free_tactics", "panel": "Свободно", "bar": "Свободно", "icon": "battle", "tooltip": "Свободная тактика: сбросить приказ, обычное поведение героев."},
+]
+const BATTLE_ORDER_ACTIVE_COLOR := Color(0.72, 1.0, 0.9)
 var guild_day_button: Button
 var gacha_category_row: VBoxContainer
 var gacha_category_buttons: Dictionary = {}
@@ -452,6 +472,7 @@ func _build_columns() -> void:
 	battle_arena.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	battle_arena.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center_list.add_child(battle_arena)
+	_build_compact_battle_orders_bar(center_list)
 	enemy_scroll = ScrollContainer.new()
 	enemy_scroll.custom_minimum_size.y = ENEMY_SCROLL_HEIGHT_WIDE
 	enemy_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -486,6 +507,7 @@ func _build_columns() -> void:
 	controls_panel = controls["panel"]
 	controls_content = controls["content"]
 	columns.add_child(controls_panel)
+	_build_battle_orders_panel(controls_content)
 	controls_scroll = ScrollContainer.new()
 	controls_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	controls_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -542,6 +564,116 @@ func _build_columns() -> void:
 	controls_list.add_child(rest_button)
 	save_button = _make_button("Сохранить", InputAdapter.CMD_SAVE, "save")
 	controls_list.add_child(save_button)
+
+# --- Боевые приказы (этап N4a) ------------------------------------------------
+
+## Панель приказов в колонке «Управление» (видна во время боя/результата).
+func _build_battle_orders_panel(parent: Control) -> void:
+	battle_orders_panel = VBoxContainer.new()
+	battle_orders_panel.add_theme_constant_override("separation", 6)
+	battle_orders_panel.visible = false
+	battle_orders_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(battle_orders_panel)
+	var heading := _make_heading("ПРИКАЗЫ В БОЮ")
+	battle_orders_panel.add_child(heading)
+	battle_orders_status_label = Label.new()
+	battle_orders_status_label.text = "Приказ: Свободная тактика"
+	battle_orders_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	battle_orders_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	battle_orders_status_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
+	battle_orders_status_label.add_theme_color_override("font_color", UiTheme.COLOR_TEXT)
+	battle_orders_panel.add_child(battle_orders_status_label)
+	battle_orders_row = HFlowContainer.new()
+	battle_orders_row.add_theme_constant_override("h_separation", 6)
+	battle_orders_row.add_theme_constant_override("v_separation", 6)
+	battle_orders_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	battle_orders_panel.add_child(battle_orders_row)
+	for raw_def in BATTLE_ORDER_BUTTON_DEFS:
+		var def: Dictionary = raw_def
+		var order_id := String(def.get("id", ""))
+		var button := _make_battle_order_button(
+			String(def.get("panel", order_id)),
+			String(def.get("icon", "")),
+			String(def.get("tooltip", "")),
+			order_id
+		)
+		battle_orders_row.add_child(button)
+		battle_order_panel_buttons[order_id] = button
+
+## Компактная полоса приказов в боевой вкладке (только compact-раскладка,
+## видна во время боя) — не перекрывает арену/журнал, идёт в потоке прокрутки.
+func _build_compact_battle_orders_bar(center_list: Control) -> void:
+	compact_battle_orders_bar = PanelContainer.new()
+	compact_battle_orders_bar.visible = false
+	compact_battle_orders_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center_list.add_child(compact_battle_orders_bar)
+	var inner := VBoxContainer.new()
+	inner.add_theme_constant_override("separation", 4)
+	compact_battle_orders_bar.add_child(inner)
+	compact_battle_orders_status_label = Label.new()
+	compact_battle_orders_status_label.text = "Приказ: Свободная тактика"
+	compact_battle_orders_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	compact_battle_orders_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	compact_battle_orders_status_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
+	compact_battle_orders_status_label.add_theme_color_override("font_color", UiTheme.COLOR_TEXT)
+	inner.add_child(compact_battle_orders_status_label)
+	compact_battle_orders_row = HFlowContainer.new()
+	compact_battle_orders_row.add_theme_constant_override("h_separation", 6)
+	compact_battle_orders_row.add_theme_constant_override("v_separation", 4)
+	compact_battle_orders_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inner.add_child(compact_battle_orders_row)
+	for raw_def in BATTLE_ORDER_BUTTON_DEFS:
+		var def: Dictionary = raw_def
+		var order_id := String(def.get("id", ""))
+		var button := _make_battle_order_button(
+			String(def.get("bar", order_id)),
+			String(def.get("icon", "")),
+			String(def.get("tooltip", "")),
+			order_id
+		)
+		compact_battle_orders_row.add_child(button)
+		compact_battle_order_buttons[order_id] = button
+
+func _make_battle_order_button(caption: String, icon_name: String, tooltip: String, order_id: String) -> Button:
+	var button := Button.new()
+	button.text = caption
+	button.tooltip_text = tooltip
+	button.custom_minimum_size = Vector2(0, UiTheme.MIN_TOUCH_TARGET)
+	button.focus_mode = Control.FOCUS_NONE
+	button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_apply_button_icon(button, icon_name, BUTTON_ICON_MAX_WIDTH)
+	input_adapter.bind_button(button, InputAdapter.CMD_BATTLE_ORDER, {"order": order_id})
+	return button
+
+## Обновляет панель приказов: видимость, статус активного приказа/отказа,
+## доступность и подсветку кнопок. Вызывается контроллером `game.gd`.
+func set_battle_orders_state(state: Dictionary) -> void:
+	_battle_orders_visible = bool(state.get("visible", false))
+	var enabled := bool(state.get("enabled", false))
+	var status_text := String(state.get("status_text", "Приказ: Свободная тактика"))
+	var active_order := String(state.get("order_id", "free_tactics"))
+	if battle_orders_panel != null:
+		battle_orders_panel.visible = _battle_orders_visible
+	if compact_battle_orders_bar != null:
+		compact_battle_orders_bar.visible = _battle_orders_visible and layout_mode == "compact"
+	if battle_orders_status_label != null:
+		battle_orders_status_label.text = status_text
+	if compact_battle_orders_status_label != null:
+		compact_battle_orders_status_label.text = status_text
+	for order_id in battle_order_panel_buttons.keys():
+		var panel_button: Variant = battle_order_panel_buttons[order_id]
+		if panel_button is Button:
+			(panel_button as Button).disabled = not enabled
+			(panel_button as Button).modulate = BATTLE_ORDER_ACTIVE_COLOR if String(order_id) == active_order else HERO_CARD_DEFAULT_COLOR
+	for order_id in compact_battle_order_buttons.keys():
+		var bar_button: Variant = compact_battle_order_buttons[order_id]
+		if bar_button is Button:
+			(bar_button as Button).disabled = not enabled
+			(bar_button as Button).modulate = BATTLE_ORDER_ACTIVE_COLOR if String(order_id) == active_order else HERO_CARD_DEFAULT_COLOR
+
+func _refresh_compact_order_bar_visibility() -> void:
+	if compact_battle_orders_bar != null:
+		compact_battle_orders_bar.visible = _battle_orders_visible and layout_mode == "compact"
 
 # --- Витрина авторского героя: оверлей (этап H1) -----------------------------
 
@@ -1198,6 +1330,7 @@ func _apply_layout_mode(viewport_size: Vector2) -> void:
 		if hub_toggle_button != null:
 			# Touch-цель 48 dp сохраняется и в компактном режиме.
 			hub_toggle_button.custom_minimum_size = Vector2(76, UiTheme.MIN_TOUCH_TARGET)
+		_refresh_compact_order_bar_visibility()
 		if hub_title_label != null:
 			hub_title_label.add_theme_font_size_override("font_size", 18)
 		if hub_lobby != null:
@@ -1239,6 +1372,7 @@ func _apply_layout_mode(viewport_size: Vector2) -> void:
 	party_panel.visible = true
 	center_panel.visible = true
 	controls_panel.visible = true
+	_refresh_compact_order_bar_visibility()
 	for tab_id in compact_tab_buttons.keys():
 		(compact_tab_buttons[tab_id] as Button).set_pressed_no_signal(tab_id == compact_tab)
 

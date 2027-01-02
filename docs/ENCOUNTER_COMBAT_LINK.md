@@ -240,3 +240,10 @@ Legacy-сценарий меню «Начать бой» (`_on_start_battle` →
 - Бой из мира использует существующую основную сцену с ареной/журналом; выделенный полноэкранный battle-экран и анимации существ — этап 5/9.
 - `retreat/aborted` в `EncounterResult` обрабатываются как поражение без потерь (без отдельного исхода отступления).
 - Следующий приоритет по прямому запросу владельца — пространственное лобби/гильдия «Приют Подножия» (вид сверху, этап 7a), затем этап 5 (позиционный бой).
+
+## 12. Боевые приказы в EncounterResult (N4a, этап 58)
+
+- `EncounterResult` аддитивно получил `order_summary` (словарь; по умолчанию `{}`) и заполняемое `orders` (история событий приказов боя из `BattleManager.get_order_history()`); существующие поля/валидация не изменены (`validate_result` по-прежнему проверяет `outcome` и `encounter_ref`).
+- `order_summary`: `active` (`get_active_order_view()` — `id/name/instance/target_id/resolved_target_id/target_name/auto/active/accepted_hero_ids/refused_hero_ids/explanation`), `issued`, `refusals`, `accepted`, `history`, `retreat_signal`, `refused_hero_ids`. Наполняется в `game.gd::_finish_world_battle` при сборке `EncounterResult` для боя из мира; legacy-бой (`_on_battle_finished`) приказ в сохранение не пишет.
+- События боя: `order_issued`, `order_refused`, `intent_decided` (поля `hero_id/order/order_id/order_name/order_instance/target_id/target_name/reason/explanation/score_factors`); действия под приказом несут `order_id`/`order_target_id`; вражеские атаки по прикрываемому союзнику — `guard_bonus`.
+- `BattleOutcomeApplier`/награды/XP/память/флаги/сейв v3 не меняются: приказы не сохраняются и на исход встречи влияют только через бой (цели/способности/защита). Детали — `docs/BATTLE_ORDERS.md`.

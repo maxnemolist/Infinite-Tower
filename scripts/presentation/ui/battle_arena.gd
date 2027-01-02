@@ -293,6 +293,35 @@ func play_event(event: Dictionary) -> Dictionary:
 					break
 			_add_banner("Тактический приказ", "Сосредоточить огонь", COLOR_ACCENT, NOTICE_BANNER_TIME, false)
 			summary = {"type": event_type, "effect": "focus"}
+		"order_issued":
+			var issued_order_id := _safe_text(event.get("order_id", event.get("order", "")), "")
+			var issued_order_name := _safe_text(event.get("order_name", ""), "Приказ")
+			if issued_order_id == "focus_target":
+				var focus_target_id := _safe_text(event.get("target_id", ""), "")
+				var focus_index := -1
+				for i in range(_enemies.size()):
+					if not bool(_enemies[i].get("alive", true)):
+						continue
+					if not focus_target_id.is_empty() and _safe_text(_enemies[i].get("id", ""), "") == focus_target_id:
+						focus_index = i
+						break
+					if focus_index < 0:
+						focus_index = i
+				if focus_index >= 0:
+					_add_effect({"kind": "focus", "dur": FOCUS_TIME, "target_index": focus_index})
+			_add_banner("ПРИКАЗ", issued_order_name, COLOR_ACCENT, NOTICE_BANNER_TIME, false)
+			summary = {"type": event_type, "effect": "order", "order": issued_order_id}
+		"order_refused":
+			var refused_hero := _safe_text(event.get("hero_name", ""), "Герой")
+			var refused_explanation := _safe_text(event.get("explanation", ""), "отказ от приказа")
+			_add_banner("ОТКАЗ", "%s: %s" % [refused_hero, refused_explanation], COLOR_DANGER, NOTICE_BANNER_TIME, false)
+			summary = {
+				"type": event_type,
+				"effect": "refusal",
+				"hero_id": _safe_text(event.get("hero_id", ""), ""),
+				"order": _safe_text(event.get("order_id", event.get("order", "")), ""),
+				"reason": _safe_text(event.get("reason", ""), ""),
+			}
 		"ability_used":
 			summary = _play_ability_used(event)
 		"spell_cast":
@@ -1162,7 +1191,7 @@ func _draw_effects() -> void:
 			"projectile":
 				_draw_projectile_effect(effect, t, dur)
 			"focus":
-				_draw_focus_effect(t, dur)
+				_draw_focus_effect(effect, t, dur)
 			"floater":
 				_draw_floater_effect(effect, t, dur)
 			"banner":
@@ -1261,14 +1290,17 @@ func _draw_projectile_effect(effect: Dictionary, t: float, dur: float) -> void:
 	if area:
 		draw_arc(pos, radius * 1.8, 0.0, TAU, 18, Color(color.r, color.g, color.b, 0.55), 1.8)
 
-func _draw_focus_effect(t: float, dur: float) -> void:
+func _draw_focus_effect(effect: Dictionary, t: float, dur: float) -> void:
 	if dur <= 0.0:
 		return
 	var progress := clampf(t / dur, 0.0, 1.0)
 	var pulse := 0.5 + 0.5 * sin(progress * PI * 4.0)
 	var alpha := (1.0 - progress) * (0.55 + 0.35 * pulse)
+	var only_index := int(effect.get("target_index", -1))
 	for i in range(_enemies.size()):
 		if not bool(_enemies[i].get("alive", false)):
+			continue
+		if only_index >= 0 and i != only_index:
 			continue
 		var feet := _unit_feet("enemies", i)
 		var sprite_size := _unit_sprite_size("enemies", i)

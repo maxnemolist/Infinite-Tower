@@ -520,6 +520,22 @@ func _test_arena_events() -> void:
 	_check(not _find_effect(effects, "banner").is_empty(), "arena: focus banner created")
 	arena.advance(3.0)
 
+	# Этап N4a: события боевых приказов — баннер приказа и баннер отказа.
+	summary = arena.play_event({"type": "order_issued", "order_id": "focus_target", "order_name": "Атаковать приоритетную цель"})
+	_check(String(summary.get("effect", "")) == "order" and String(summary.get("order", "")) == "focus_target", "arena: order_issued summary")
+	effects = arena.get_effects()
+	_check(not _find_effect(effects, "focus").is_empty(), "arena: focus_target order shows focus ring")
+	_check(not _find_effect(effects, "banner").is_empty(), "arena: order_issued banner created")
+	arena.advance(3.0)
+	summary = arena.play_event({"type": "order_issued", "order_id": "hold_position", "order_name": "Удерживать позицию"})
+	_check(String(summary.get("effect", "")) == "order" and _find_effect(arena.get_effects(), "focus").is_empty(), "arena: hold order banner without focus ring")
+	arena.advance(3.0)
+	summary = arena.play_event({"type": "order_refused", "hero_id": "h004", "hero_name": "Марк", "reason": "no_abandon_allies", "explanation": "Не бросает союзника в опасности."})
+	_check(String(summary.get("effect", "")) == "refusal" and String(summary.get("hero_id", "")) == "h004" and String(summary.get("reason", "")) == "no_abandon_allies", "arena: order_refused summary")
+	_check(not _find_effect(arena.get_effects(), "banner").is_empty(), "arena: order_refused banner created")
+	arena.advance(3.0)
+	_check(arena.play_event({"type": "intent_decided", "hero_id": "h001", "order_id": "hold_position"}).is_empty(), "arena: intent_decided is visually ignored")
+
 	# Неизвестные/пустые события игнорируются.
 	var before_events := arena.event_count()
 	_check(arena.play_event({}).is_empty(), "arena: empty event ignored")

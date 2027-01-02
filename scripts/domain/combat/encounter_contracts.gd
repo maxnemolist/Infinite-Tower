@@ -172,6 +172,9 @@ static func make_result(fields: Dictionary) -> Dictionary:
 		"events": events,
 		"consumables_used": consumables_used,
 		"orders": _array_dup(fields.get("orders", [])),
+		# Этап N4a: сводка боевых приказов/отказов (аддитивное поле; пустой
+		# словарь, если приказы не выдавались/старые клиенты).
+		"order_summary": _dict_copy(fields.get("order_summary", {})),
 		"level": maxi(1, int(fields.get("level", request.get("level", 1)))),
 	}
 

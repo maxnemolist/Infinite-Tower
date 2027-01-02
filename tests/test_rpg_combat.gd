@@ -57,6 +57,7 @@ func _run_tests() -> void:
 	_test_attack_rolls_interactions()
 	_test_conditions()
 	_test_saving_throws()
+	_test_orders_healing_thresholds()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -4225,3 +4226,40 @@ func _test_saving_throws() -> void:
 	absent_data["battle"].advance(0.85)
 	var absent_casts := _events_of_type(absent_data["events"], "spell_cast")
 	_check(absent_casts.size() == 2 and not (absent_casts[0] as Dictionary).has("saved") and not (absent_casts[0] as Dictionary).has("save_roll"), "saving throws: missing rule key in custom rules disables saves")
+
+# Этап N4a: лечебные пороги под боевыми приказами (free/focus — прежние).
+func _test_orders_healing_thresholds() -> void:
+	var support := _clone_hero("h004")
+	var max_hp := int(support.get("max_hp", 100))
+	support["hp"] = int(round(float(max_hp) * 0.6))
+	var support_state: Dictionary = _combat.ability_state(support, _catalogs)
+	var enemies_one: Array[Dictionary] = [{"id": "e0", "name": "Манекен", "hp": 1000, "max_hp": 1000, "attack": 0, "defense": 0, "alive": true}]
+	var base_choice: Dictionary = _decision.choose_rpg_ability(support, [support], enemies_one, {"abilities": support_state})
+	_check(String(base_choice.get("action", "")) == "none", "orders rpg: free tactics no heal at 60%")
+	var retreat_choice: Dictionary = _decision.choose_rpg_ability(support, [support], enemies_one, {"abilities": support_state, "order": {"id": "retreat_regroup", "target_id": ""}})
+	_check(String(retreat_choice.get("ability_id", "")) == "ability_mending_prayer", "orders rpg: retreat heals at 60%")
+	_check(String(retreat_choice.get("order_id", "")) == "retreat_regroup", "orders rpg: retreat ability carries order_id")
+	var hold_choice: Dictionary = _decision.choose_rpg_ability(support, [support], enemies_one, {"abilities": support_state, "order": {"id": "hold_position", "target_id": ""}})
+	_check(String(hold_choice.get("ability_id", "")) == "ability_mending_prayer", "orders rpg: hold heals at 60%")
+	var protect_choice: Dictionary = _decision.choose_rpg_ability(support, [support], enemies_one, {"abilities": support_state, "order": {"id": "protect_ally", "target_id": ""}})
+	_check(String(protect_choice.get("ability_id", "")) == "ability_mending_prayer", "orders rpg: protect heals at 60%")
+	var focus_choice: Dictionary = _decision.choose_rpg_ability(support, [support], enemies_one, {"abilities": support_state, "order": {"id": "focus_target", "target_id": "e0"}})
+	_check(String(focus_choice.get("action", "")) == "none", "orders rpg: focus keeps default heal threshold")
+	# Бой: h004 под приказом retreat_regroup лечит на 60% HP (в free — нет).
+	var rules := _combat_rules({"rpg_abilities_enabled": true, "rpg_equipment_enabled": false})
+	var baseline_hero := _clone_hero("h004")
+	baseline_hero["hp"] = int(round(float(int(baseline_hero.get("max_hp", 100))) * 0.6))
+	var baseline_data := _setup_battle([baseline_hero], rules, 27, true)
+	baseline_data["battle"].start()
+	baseline_data["battle"].advance(0.85)
+	_check(_events_of_type(baseline_data["events"], "ability_used").is_empty(), "orders rpg battle: free no heal at 60%")
+	var retreat_rules := _combat_rules({"rpg_abilities_enabled": true, "rpg_equipment_enabled": false})
+	var retreat_hero := _clone_hero("h004")
+	retreat_hero["hp"] = int(round(float(int(retreat_hero.get("max_hp", 100))) * 0.6))
+	var retreat_data := _setup_battle([retreat_hero], retreat_rules, 27, true)
+	retreat_data["battle"].start()
+	retreat_data["battle"].issue_order("retreat_regroup")
+	retreat_data["battle"].advance(0.85)
+	var retreat_events := _events_of_type(retreat_data["events"], "ability_used")
+	_check(retreat_events.size() == 1 and String((retreat_events[0] as Dictionary).get("ability_id", "")) == "ability_mending_prayer", "orders rpg battle: retreat heals at 60%")
+	_check(String((retreat_events[0] as Dictionary).get("order_id", "")) == "retreat_regroup", "orders rpg battle: ability event tagged order_id")

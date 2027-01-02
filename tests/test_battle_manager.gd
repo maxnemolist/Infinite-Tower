@@ -25,6 +25,7 @@ func _run_tests() -> void:
 	_test_custom_rules_applied()
 	_test_hero_events_include_decision()
 	_test_solo_and_group_scaling()
+	_test_battle_orders_events_and_reset()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -397,3 +398,51 @@ func _test_custom_rules_applied() -> void:
 		# Встроенные fallback-константы `BattleManager` для правил без полей (55/11/8/1):
 		# актуальные данные `data/battle_rules.json` передают свои значения (hp_per_floor 13 и др.).
 		_check(int(fallback_enemy.get("hp", 0)) == 66 and int(fallback_enemy.get("attack", 0)) == 9 and int(fallback_enemy.get("defense", 0)) == 3, "custom rules: fallback enemy stats use built-in constants")
+
+# Этап N4a: контракт событий приказов в BattleManager + сброс между боями.
+func _test_battle_orders_events_and_reset() -> void:
+	_reset_capture()
+	var party: Array[Dictionary] = [
+		_make_hero("h001", "Воин", 100, 30, 0),
+		_make_hero("h002", "Стрелок", 100, 30, 0)
+	]
+	var battle = BattleScript.new(5)
+	battle.setup(party, 1)
+	battle.battle_event.connect(_record_event)
+	battle.start()
+	var roster_events_before := _events.size()
+	var issued: Dictionary = battle.issue_order("hold_position")
+	_check(bool(issued.get("ok", false)) and String(issued.get("order_id", "")) == "hold_position", "orders: hold issued")
+	_check(String(battle.active_order.get("id", "")) == "hold_position", "orders: active_order stored")
+	_check(not battle.focus_order, "orders: non-focus order leaves focus_order false")
+	var issued_events: Array = []
+	var intent_events: Array = []
+	for event in _events:
+		if String(event.get("type", "")) == "order_issued":
+			issued_events.append(event)
+		elif String(event.get("type", "")) == "intent_decided":
+			intent_events.append(event)
+	_check(_events.size() > roster_events_before and issued_events.size() == 1, "orders: order_issued emitted")
+	_check(intent_events.size() == 2, "orders: intent_decided per living hero")
+	if intent_events.size() == 2:
+		var intent: Dictionary = intent_events[0]
+		_check(intent.has("hero_id") and intent.has("order") and intent.has("target_id") and intent.has("reason") and intent.has("explanation") and intent.has("score_factors"), "orders: intent contract fields")
+	var unknown: Dictionary = battle.issue_order("unknown_order_id")
+	_check(not bool(unknown.get("ok", true)) and String(unknown.get("reason", "")) == "unknown_order", "orders: unknown order rejected")
+	_check(String(battle.active_order.get("id", "")) == "hold_position", "orders: unknown order keeps active order")
+	var view: Dictionary = battle.get_active_order_view()
+	_check(String(view.get("name", "")) == "Удерживать позицию" and bool(view.get("active", false)), "orders: active order view")
+	# Legacy-адаптер focus_target.
+	battle.issue_focus_order()
+	_check(battle.focus_order and String(battle.active_order.get("id", "")) == "focus_target", "orders: legacy focus adapter")
+	var focus_view: Dictionary = battle.get_active_order_view()
+	_check(bool(focus_view.get("auto", false)) and not String(focus_view.get("target_name", "")).is_empty(), "orders: focus auto resolves first living target")
+	var summary: Dictionary = battle.get_order_summary()
+	_check((summary.get("issued", []) as Array).size() == 2 and (summary.get("accepted", []) as Array).size() >= 4, "orders: summary collects issued/accepted")
+	_check(battle.get_order_history().size() >= 6, "orders: history keeps order events")
+	# Новый бой: приказ не сохраняется.
+	battle.setup(party, 1)
+	_check(String(battle.active_order.get("id", "")) == "free_tactics" and not battle.focus_order, "orders: setup resets active order")
+	_check(battle.get_order_history().is_empty() and battle.get_order_refusals().is_empty(), "orders: setup clears history and refusals")
+	var reset_issued: Dictionary = battle.issue_order("free_tactics")
+	_check(bool(reset_issued.get("ok", false)) and String(battle.active_order.get("id", "")) == "free_tactics", "orders: free_tactics reset works")
