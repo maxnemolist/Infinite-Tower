@@ -34,7 +34,24 @@ static func default_exploration_state() -> Dictionary:
 		"triggers": {},
 		"encounters": {},
 		"reward_claims": {},
-		"world_items": {}
+		"world_items": {},
+		# Этап N3b: маркер активного забега этажа (аддитивные поля v3).
+		# run_floor_id == "" — активного забега нет; run_id — номер забега из
+		# floor_progress.run_counter.
+		"run_floor_id": "",
+		"run_id": 0,
+		"run_baseline": {}
+	}
+
+## Этап N3b: аддитивная v3-секция `floor_progress` — постоянный мета-прогресс
+## забегов по этажам (first_clear/clears/best_stars/runs/уникальные предметы),
+## счётчик забегов и последний отчёт (сводка). Старые сейвы без неё получают
+## дефолт; миграция продвинутого прогресса из флагов — в GameSession.
+static func default_floor_progress_state() -> Dictionary:
+	return {
+		"run_counter": 0,
+		"floors": {},
+		"last_report": {}
 	}
 
 static func default_narrative_state() -> Dictionary:
@@ -132,3 +149,8 @@ func _migrate_2_to_3(root: Dictionary) -> void:
 		root["zov"] = default_zov_state()
 	if not root.has("tutorial_done"):
 		root["tutorial_done"] = true
+	# Этап N3b (схема остаётся v3): аддитивная секция меты забегов этажей.
+	# Существующая exploration не изменяется миграцией: дефолты полей забега
+	# (run_floor_id/run_id/run_baseline) применяет валидация SaveManager.
+	if not root.has("floor_progress"):
+		root["floor_progress"] = default_floor_progress_state()

@@ -68,13 +68,25 @@ const SAVE_ROOT_FIELDS := [
 	"operation_id", "updated_at", "heroes", "reserve", "gacha", "missions", "hub",
 	"residents", "civilian", "floor", "gold", "guild_time", "starter_seed", "solo_start",
 	"content_version", "world_seed", "exploration", "narrative", "npcs", "presentation",
-	"zov", "tutorial_done"
+	"zov", "tutorial_done", "floor_progress"
 ]
 const EXPLORATION_FIELDS := [
 	"location_ref", "room_ref", "position", "facing", "leader_hero_id", "visited_locations",
 	"rooms", "objects", "encounters_done", "flags", "discovered", "triggers",
-	"encounters", "reward_claims", "world_items"
+	"encounters", "reward_claims", "world_items", "run_floor_id", "run_id", "run_baseline"
 ]
+const FLOOR_PROGRESS_FIELDS := ["run_counter", "floors", "last_report"]
+const FLOOR_ENTRY_FIELDS := ["first_clear", "clears", "best_stars", "runs", "unique_items", "last_run", "last_finalized_run_id"]
+const FLOOR_LAST_RUN_FIELDS := ["run_id", "stars", "cleared", "first_clear", "result"]
+const FLOOR_REPORT_FIELDS := [
+	"floor_id", "floor_name", "mode", "run_id", "stars", "best_stars", "first_clear",
+	"cleared", "repeat", "run_seed", "rooms_visited", "chests_opened", "chests_total",
+	"encounters_won", "encounters_lost", "steps", "gold_delta", "seals_delta",
+	"xp_delta", "sparks_delta", "result", "summary_text"
+]
+const MAX_FLOOR_PROGRESS_FLOORS := 64
+const MAX_FLOOR_UNIQUE_ITEMS := 128
+const MAX_FLOOR_COUNTER := 1000000000
 const NARRATIVE_FIELDS := ["flags", "seen", "codex", "arc", "hero_beats"]
 const PRESENTATION_FIELDS := ["visual_costumes", "locale", "settings"]
 
@@ -253,7 +265,8 @@ func _prepare_payload(state: Dictionary) -> Dictionary:
 		"npcs": state.get("npcs", {}),
 		"presentation": state.get("presentation", SaveMigrations.default_presentation_state()),
 		"zov": state.get("zov", SaveMigrations.default_zov_state()),
-		"tutorial_done": state.get("tutorial_done", true)
+		"tutorial_done": state.get("tutorial_done", true),
+		"floor_progress": state.get("floor_progress", SaveMigrations.default_floor_progress_state())
 	}
 	var result := _validate_payload(candidate)
 	if int(result["status"]) != LOAD_OK:
@@ -416,6 +429,10 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 		if typeof(root["tutorial_done"]) != TYPE_BOOL:
 			return _invalid("поле tutorial_done должно быть bool")
 		tutorial_done_value = bool(root["tutorial_done"])
+	# Этап N3b: аддитивная секция floor_progress (мета забегов этажей).
+	var floor_progress_result := _validate_floor_progress(root.get("floor_progress", null))
+	if not bool(floor_progress_result["ok"]):
+		return _invalid(String(floor_progress_result["error"]))
 	var metadata_result := _extract_metadata(root)
 	if not bool(metadata_result["ok"]):
 		return _invalid(String(metadata_result["error"]))
@@ -450,10 +467,183 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 			"npcs": npcs_result["npcs"],
 			"presentation": presentation_result["presentation"],
 			"zov": zov_result["zov"],
-			"tutorial_done": tutorial_done_value
+			"tutorial_done": tutorial_done_value,
+			"floor_progress": floor_progress_result["floor_progress"]
 		},
 		"error": ""
 	}
+
+# Этап N3b: секция `floor_progress` — `{run_counter, floors:{floor_id:{first_clear,
+# clears, best_stars, runs, unique_items, last_run, last_finalized_run_id}},
+# last_report}`. Строгая проверка типов/ключей/лимитов; отсутствующая секция
+# даёт дефолт (старые v2/v3-сейвы).
+func _validate_floor_progress(raw: Variant) -> Dictionary:
+	if raw == null:
+		return {"ok": true, "error": "", "floor_progress": SaveMigrations.default_floor_progress_state()}
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "поле floor_progress должно быть объектом", "floor_progress": {}}
+	var source: Dictionary = raw
+	for key in source.keys():
+		if typeof(key) != TYPE_STRING or not FLOOR_PROGRESS_FIELDS.has(String(key)):
+			return {"ok": false, "error": "неизвестное поле floor_progress: %s" % String(key), "floor_progress": {}}
+	var run_counter := 0
+	if source.has("run_counter"):
+		var raw_counter: Variant = source["run_counter"]
+		if not _is_integral_number(raw_counter) or int(raw_counter) < 0 or int(raw_counter) > MAX_FLOOR_COUNTER:
+			return {"ok": false, "error": "floor_progress.run_counter должен быть целым 0..%d" % MAX_FLOOR_COUNTER, "floor_progress": {}}
+		run_counter = int(raw_counter)
+	var floors_result := _validate_floor_progress_floors(source.get("floors", {}))
+	if not bool(floors_result["ok"]):
+		return {"ok": false, "error": String(floors_result["error"]), "floor_progress": {}}
+	var report_result := _validate_floor_report(source.get("last_report", {}))
+	if not bool(report_result["ok"]):
+		return {"ok": false, "error": String(report_result["error"]), "floor_progress": {}}
+	return {
+		"ok": true,
+		"error": "",
+		"floor_progress": {
+			"run_counter": run_counter,
+			"floors": floors_result["floors"],
+			"last_report": report_result["report"]
+		}
+	}
+
+func _validate_floor_progress_floors(raw: Variant) -> Dictionary:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "floor_progress.floors должен быть объектом", "floors": {}}
+	var source: Dictionary = raw
+	if source.size() > MAX_FLOOR_PROGRESS_FLOORS:
+		return {"ok": false, "error": "floor_progress.floors: слишком много этажей", "floors": {}}
+	var result := {}
+	for raw_key in source.keys():
+		if typeof(raw_key) != TYPE_STRING:
+			return {"ok": false, "error": "floor_progress.floors: ключ должен быть строкой", "floors": {}}
+		var floor_id := String(raw_key).strip_edges()
+		if not _is_save_segment(floor_id):
+			return {"ok": false, "error": "floor_progress.floors: некорректный id этажа %s" % floor_id, "floors": {}}
+		if result.has(floor_id):
+			return {"ok": false, "error": "floor_progress.floors: дублирующийся id этажа %s" % floor_id, "floors": {}}
+		var raw_entry: Variant = source[raw_key]
+		if typeof(raw_entry) != TYPE_DICTIONARY:
+			return {"ok": false, "error": "floor_progress.floors.%s должен быть объектом" % floor_id, "floors": {}}
+		var entry: Dictionary = raw_entry
+		for entry_key in entry.keys():
+			if typeof(entry_key) != TYPE_STRING or not FLOOR_ENTRY_FIELDS.has(String(entry_key)):
+				return {"ok": false, "error": "floor_progress.floors.%s: неизвестное поле %s" % [floor_id, String(entry_key)], "floors": {}}
+		var normalized := {"first_clear": false, "clears": 0, "best_stars": 0, "runs": 0, "unique_items": {}, "last_run": {}, "last_finalized_run_id": 0}
+		if entry.has("first_clear"):
+			if typeof(entry["first_clear"]) != TYPE_BOOL:
+				return {"ok": false, "error": "floor_progress.floors.%s.first_clear должен быть bool" % floor_id, "floors": {}}
+			normalized["first_clear"] = bool(entry["first_clear"])
+		for field in ["clears", "best_stars", "runs", "last_finalized_run_id"]:
+			if not entry.has(field):
+				continue
+			var value: Variant = entry[field]
+			if not _is_integral_number(value) or int(value) < 0 or int(value) > MAX_FLOOR_COUNTER:
+				return {"ok": false, "error": "floor_progress.floors.%s.%s должен быть целым 0..%d" % [floor_id, field, MAX_FLOOR_COUNTER], "floors": {}}
+			normalized[field] = int(value)
+		if int(normalized["best_stars"]) > 3:
+			return {"ok": false, "error": "floor_progress.floors.%s.best_stars должен быть 0..3" % floor_id, "floors": {}}
+		if entry.has("unique_items"):
+			var raw_unique: Variant = entry["unique_items"]
+			if typeof(raw_unique) != TYPE_DICTIONARY:
+				return {"ok": false, "error": "floor_progress.floors.%s.unique_items должен быть объектом" % floor_id, "floors": {}}
+			var unique_source: Dictionary = raw_unique
+			if unique_source.size() > MAX_FLOOR_UNIQUE_ITEMS:
+				return {"ok": false, "error": "floor_progress.floors.%s.unique_items: слишком много записей" % floor_id, "floors": {}}
+			var unique := {}
+			for raw_item_key in unique_source.keys():
+				if typeof(raw_item_key) != TYPE_STRING:
+					return {"ok": false, "error": "floor_progress.floors.%s.unique_items: ключ должен быть строкой" % floor_id, "floors": {}}
+				var item_key := String(raw_item_key).strip_edges()
+				if not _is_save_segment(item_key):
+					return {"ok": false, "error": "floor_progress.floors.%s.unique_items: некорректный id предмета %s" % [floor_id, item_key], "floors": {}}
+				if typeof(unique_source[raw_item_key]) != TYPE_BOOL or not bool(unique_source[raw_item_key]):
+					return {"ok": false, "error": "floor_progress.floors.%s.unique_items.%s должен быть true" % [floor_id, item_key], "floors": {}}
+				unique[item_key] = true
+			normalized["unique_items"] = unique
+		if entry.has("last_run"):
+			var raw_last: Variant = entry["last_run"]
+			if typeof(raw_last) != TYPE_DICTIONARY:
+				return {"ok": false, "error": "floor_progress.floors.%s.last_run должен быть объектом" % floor_id, "floors": {}}
+			var last_source: Dictionary = raw_last
+			for last_key in last_source.keys():
+				if typeof(last_key) != TYPE_STRING or not FLOOR_LAST_RUN_FIELDS.has(String(last_key)):
+					return {"ok": false, "error": "floor_progress.floors.%s.last_run: неизвестное поле %s" % [floor_id, String(last_key)], "floors": {}}
+			var last_run := {"run_id": 0, "stars": 0, "cleared": false, "first_clear": false, "result": ""}
+			if last_source.has("run_id"):
+				if not _is_integral_number(last_source["run_id"]) or int(last_source["run_id"]) < 0 or int(last_source["run_id"]) > MAX_FLOOR_COUNTER:
+					return {"ok": false, "error": "floor_progress.floors.%s.last_run.run_id должен быть целым 0..%d" % [floor_id, MAX_FLOOR_COUNTER], "floors": {}}
+				last_run["run_id"] = int(last_source["run_id"])
+			if last_source.has("stars"):
+				if not _is_integral_number(last_source["stars"]) or int(last_source["stars"]) < 0 or int(last_source["stars"]) > 3:
+					return {"ok": false, "error": "floor_progress.floors.%s.last_run.stars должен быть 0..3" % floor_id, "floors": {}}
+				last_run["stars"] = int(last_source["stars"])
+			for bool_field in ["cleared", "first_clear"]:
+				if not last_source.has(bool_field):
+					continue
+				if typeof(last_source[bool_field]) != TYPE_BOOL:
+					return {"ok": false, "error": "floor_progress.floors.%s.last_run.%s должен быть bool" % [floor_id, bool_field], "floors": {}}
+				last_run[bool_field] = bool(last_source[bool_field])
+			if last_source.has("result"):
+				var result_text: Variant = last_source["result"]
+				if typeof(result_text) != TYPE_STRING or not ["", "completed", "aborted", "failed"].has(String(result_text)):
+					return {"ok": false, "error": "floor_progress.floors.%s.last_run.result: недопустимое значение" % floor_id, "floors": {}}
+				last_run["result"] = String(result_text)
+			normalized["last_run"] = last_run
+		result[floor_id] = normalized
+	return {"ok": true, "error": "", "floors": result}
+
+func _validate_floor_report(raw: Variant) -> Dictionary:
+	if raw == null:
+		return {"ok": true, "error": "", "report": {}}
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "floor_progress.last_report должен быть объектом", "report": {}}
+	var source: Dictionary = raw
+	if source.is_empty():
+		return {"ok": true, "error": "", "report": {}}
+	for key in source.keys():
+		if typeof(key) != TYPE_STRING or not FLOOR_REPORT_FIELDS.has(String(key)):
+			return {"ok": false, "error": "floor_progress.last_report: неизвестное поле %s" % String(key), "report": {}}
+	var result := {}
+	for field in ["floor_id", "floor_name", "mode", "result", "summary_text"]:
+		if not source.has(field):
+			continue
+		if typeof(source[field]) != TYPE_STRING:
+			return {"ok": false, "error": "floor_progress.last_report.%s должен быть строкой" % field, "report": {}}
+		var text := String(source[field]).strip_edges()
+		if field == "floor_id" and not text.is_empty() and not _is_save_segment(text):
+			return {"ok": false, "error": "floor_progress.last_report.floor_id: некорректный id", "report": {}}
+		if field == "mode" and not ["", "live", "auto"].has(text):
+			return {"ok": false, "error": "floor_progress.last_report.mode: недопустимое значение", "report": {}}
+		if field == "result" and not ["", "completed", "failed", "aborted"].has(text):
+			return {"ok": false, "error": "floor_progress.last_report.result: недопустимое значение", "report": {}}
+		var max_len := 2048 if field == "summary_text" else 128
+		if text.length() > max_len:
+			return {"ok": false, "error": "floor_progress.last_report.%s: слишком длинная строка" % field, "report": {}}
+		result[field] = text
+	for field in ["run_id", "run_seed", "rooms_visited", "chests_opened", "chests_total", "encounters_won", "encounters_lost", "steps", "gold_delta", "seals_delta", "xp_delta", "sparks_delta"]:
+		if not source.has(field):
+			continue
+		var value: Variant = source[field]
+		if not _is_integral_number(value) or int(value) < 0 or int(value) > 2147483647:
+			return {"ok": false, "error": "floor_progress.last_report.%s должен быть неотрицательным целым" % field, "report": {}}
+		result[field] = int(value)
+	if source.has("stars"):
+		if not _is_integral_number(source["stars"]) or int(source["stars"]) < 0 or int(source["stars"]) > 3:
+			return {"ok": false, "error": "floor_progress.last_report.stars должен быть 0..3", "report": {}}
+		result["stars"] = int(source["stars"])
+	if source.has("best_stars"):
+		if not _is_integral_number(source["best_stars"]) or int(source["best_stars"]) < 0 or int(source["best_stars"]) > 3:
+			return {"ok": false, "error": "floor_progress.last_report.best_stars должен быть 0..3", "report": {}}
+		result["best_stars"] = int(source["best_stars"])
+	for field in ["first_clear", "cleared", "repeat"]:
+		if not source.has(field):
+			continue
+		if typeof(source[field]) != TYPE_BOOL:
+			return {"ok": false, "error": "floor_progress.last_report.%s должен быть bool" % field, "report": {}}
+		result[field] = bool(source[field])
+	return {"ok": true, "error": "", "report": result}
 
 # Этап N3a: секция `zov` — `{seals: int 0..2^31-1, sparks: {character_id: int
 # 0..MAX_ZOV_SPARK_VALUE}, summon: {total_pulls, pulls_since_sr_plus,
@@ -1355,6 +1545,46 @@ func _validate_exploration(raw: Variant) -> Dictionary:
 	var world_items_result := _validate_world_items(source.get("world_items", {}))
 	if not bool(world_items_result["ok"]):
 		return {"ok": false, "error": String(world_items_result["error"]), "exploration": {}}
+	# Этап N3b: маркер активного забега этажа (аддитивные поля v3).
+	var run_floor_id := ""
+	if source.has("run_floor_id"):
+		if typeof(source["run_floor_id"]) != TYPE_STRING:
+			return {"ok": false, "error": "exploration.run_floor_id должен быть строкой", "exploration": {}}
+		run_floor_id = String(source["run_floor_id"]).strip_edges()
+		if not run_floor_id.is_empty() and not _is_save_segment(run_floor_id):
+			return {"ok": false, "error": "exploration.run_floor_id: некорректный id этажа %s" % run_floor_id, "exploration": {}}
+	var run_id := 0
+	if source.has("run_id"):
+		var raw_run_id: Variant = source["run_id"]
+		if typeof(raw_run_id) == TYPE_BOOL or not _is_integral_number(raw_run_id) or int(raw_run_id) < 0 or int(raw_run_id) > 1000000000:
+			return {"ok": false, "error": "exploration.run_id должен быть целым 0..1000000000", "exploration": {}}
+		run_id = int(raw_run_id)
+	if run_floor_id.is_empty():
+		run_id = 0
+	elif run_id < 1:
+		# Инвариант: активный забег всегда имеет положительный номер (run_counter
+		# начинается с 1). Маркер без номера — повреждённый/залипший сейв.
+		return {"ok": false, "error": "exploration.run_id должен быть >= 1 при активном run_floor_id", "exploration": {}}
+	# Этап N3b: базовая линия забега (дельты отчёта); пустой объект или 4 счётчика.
+	var run_baseline := {}
+	if source.has("run_baseline"):
+		var raw_baseline: Variant = source["run_baseline"]
+		if typeof(raw_baseline) != TYPE_DICTIONARY:
+			return {"ok": false, "error": "exploration.run_baseline должен быть объектом", "exploration": {}}
+		var baseline_source: Dictionary = raw_baseline
+		if not baseline_source.is_empty():
+			for baseline_key in baseline_source.keys():
+				if typeof(baseline_key) != TYPE_STRING or not ["gold", "seals", "xp", "sparks"].has(String(baseline_key)):
+					return {"ok": false, "error": "exploration.run_baseline: неизвестное поле %s" % String(baseline_key), "exploration": {}}
+			for baseline_field in ["gold", "seals", "xp", "sparks"]:
+				if not baseline_source.has(baseline_field):
+					return {"ok": false, "error": "exploration.run_baseline: отсутствует поле %s" % baseline_field, "exploration": {}}
+				var baseline_value: Variant = baseline_source[baseline_field]
+				if typeof(baseline_value) == TYPE_BOOL or not _is_integral_number(baseline_value) or int(baseline_value) < 0 or int(baseline_value) > 2147483647:
+					return {"ok": false, "error": "exploration.run_baseline.%s должен быть неотрицательным целым" % baseline_field, "exploration": {}}
+				run_baseline[baseline_field] = int(baseline_value)
+		if run_floor_id.is_empty():
+			run_baseline = {}
 	return {
 		"ok": true,
 		"error": "",
@@ -1373,7 +1603,10 @@ func _validate_exploration(raw: Variant) -> Dictionary:
 			"triggers": triggers_result["map"],
 			"encounters": encounters_result["encounters"],
 			"reward_claims": reward_claims_result["map"],
-			"world_items": world_items_result["items"]
+			"world_items": world_items_result["items"],
+			"run_floor_id": run_floor_id,
+			"run_id": run_id,
+			"run_baseline": run_baseline
 		}
 	}
 

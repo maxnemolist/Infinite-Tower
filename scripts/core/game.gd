@@ -5,6 +5,9 @@ const EncounterContracts = preload("res://scripts/domain/combat/encounter_contra
 const CivilianFormatter = preload("res://scripts/presentation/civilian_formatter.gd")
 const EventLogFormatter = preload("res://scripts/presentation/event_log_formatter.gd")
 const ExplorationService = preload("res://scripts/domain/exploration/exploration_service.gd")
+const FloorRunRules = preload("res://scripts/domain/exploration/floor_run_rules.gd")
+const FloorRunAutoReport = preload("res://scripts/application/floor_run_auto_report.gd")
+const SeedPolicy = preload("res://scripts/infrastructure/seed_policy.gd")
 const GameSession = preload("res://scripts/application/game_session.gd")
 const GameView = preload("res://scripts/presentation/ui/game_view.gd")
 const HeroCollectionFormatter = preload("res://scripts/presentation/hero_collection_formatter.gd")
@@ -29,6 +32,11 @@ var world_host := WorldHost.new()
 # меню очищает (полное сохранение исследования — этап 3).
 var _world_services: Dictionary = {}
 var _world_floor_id := ""
+# Этап N3b: последний отчёт забега/автоотчёта (для панелей итогов) и флаг
+# открытия карты приключений после возврата в хаб из завершённого забега.
+var _last_run_report: Dictionary = {}
+var _open_adventure_after_travel := false
+var _auto_report_simulator = FloorRunAutoReport.new()
 # Троттлинг сообщения об ошибке автосохранения мира (до следующего успеха).
 var _world_autosave_error_logged := false
 var civilian_formatter := CivilianFormatter.new()
@@ -331,6 +339,7 @@ func _build_ui() -> void:
 		view.world_screen.encounter_requested.connect(_on_world_encounter_requested)
 		view.world_screen.hub_location_requested.connect(_on_world_hub_location_requested)
 		view.world_screen.withdraw_requested.connect(_on_world_withdraw_requested)
+		view.world_run_report_closed.connect(_on_world_run_report_closed)
 	# Этап N2: сигналы UX-каркаса хаба (навигация/экраны/Party Settings/карта).
 	# Сигналы объявлены в GameView; у HubShell они форвардятся через view.
 	view.hub_shell_nav_requested.connect(_on_hub_shell_nav)
@@ -338,6 +347,8 @@ func _build_ui() -> void:
 	view.hub_shell_party_action_requested.connect(_on_hub_shell_party_action)
 	view.hub_shell_hero_selected.connect(_on_hub_shell_hero_selected)
 	view.hub_shell_adventure_launch_requested.connect(_on_hub_shell_adventure_launch)
+	view.hub_shell_adventure_auto_report_requested.connect(_on_hub_shell_adventure_auto_report)
+	view.hub_shell_run_report_closed.connect(_on_hub_shell_run_report_closed)
 	view.hub_shell_guild_action_requested.connect(_on_hub_shell_guild_action)
 	view.hub_shell_summons_legacy_requested.connect(_on_hub_shell_summons_legacy)
 	view.hub_shell_summons_action_requested.connect(_on_hub_shell_summons_action)
@@ -1950,7 +1961,23 @@ func _on_world_travel_requested(floor_ref: String, spawn_id: String) -> void:
 	if current_service != null and not _world_floor_id.is_empty():
 		_world_services[_world_floor_id] = current_service
 	var target_service: Variant = _world_services.get(target_floor_id, null)
-	var opened := _open_world_floor(target_floor_id, spawn_id, target_service, true)
+	var travel_spawn_id := spawn_id
+	# Этап N3b: вход на этаж Башни (Врата/карта) — продолжение активного забега
+	# либо новый забег со сбросом состояния этажа (мета/звёзды сохраняются).
+	var target_model_result: Dictionary = session.load_world_model(target_floor_id)
+	if bool(target_model_result.get("ok", false)) and typeof(target_model_result.get("model", null)) == TYPE_DICTIONARY:
+		var target_model: Dictionary = target_model_result.get("model", {})
+		if FloorRunRules.is_tower_floor(target_floor_id, target_model):
+			# Гейт обучения уже проверен выше (_tutorial_flow_active); карта
+			# приключений дополнительно проверяет get_floor_access в _launch_adventure_floor.
+			var run_result: Dictionary = session.begin_or_resume_floor_run(target_floor_id, target_model)
+			if String(run_result.get("action", "")) == "started":
+				# Сброс забега: старый in-memory сервис этажа не переиспользуется,
+				# вход — точка входа этажа (spawn из сброшенного состояния).
+				_world_services.erase(target_floor_id)
+				target_service = null
+				travel_spawn_id = ""
+	var opened := _open_world_floor(target_floor_id, travel_spawn_id, target_service, true)
 	if opened:
 		_autosave_world()
 		# Этап N3a: после обучения показываем награду и открытые разделы в хабе.
@@ -1958,6 +1985,14 @@ func _on_world_travel_requested(floor_ref: String, spawn_id: String) -> void:
 			view.world_screen.append_notice(_tutorial_notice)
 			_tutorial_notice = ""
 		_refresh_hub_shell()
+		# Этап N3b: возврат в хаб после итогов забега открывает карту приключений
+		# с обновлёнными звёздами/метой.
+		if _open_adventure_after_travel:
+			_open_adventure_after_travel = false
+			if _should_show_hub_shell() and view.hub_shell != null:
+				_adventure_message = ""
+				_refresh_hub_shell_data()
+				view.hub_shell.open_screen("adventure")
 	elif view.world_screen != null and view.world_screen.is_open():
 		view.world_screen.append_notice("Переход не удался: цель недоступна.")
 
@@ -1981,6 +2016,9 @@ func _on_world_save_requested() -> void:
 func _on_world_reward_requested(reward_ref: String, _context: Dictionary) -> void:
 	if view == null or view.world_screen == null:
 		return
+	# Этап N3b: синхронизируем состояние забега до применения награды — расчёт
+	# звёзд при завершении этапа видит актуальные флаги/посещённые комнаты/сундуки.
+	_sync_world_state()
 	var result: Dictionary = session.apply_world_reward(reward_ref)
 	var message := String(result.get("message", ""))
 	if bool(result.get("ok", false)):
@@ -1988,6 +2026,8 @@ func _on_world_reward_requested(reward_ref: String, _context: Dictionary) -> voi
 		view.world_screen.apply_flags(flags)
 		view.world_screen.append_notice(message)
 		_append_log("[color=#ffe27a]%s[/color]" % message)
+		# Этап N3b: завершение этажа — итог забега (звёзды/награды/«В хаб»).
+		_handle_live_floor_run_finalized(result)
 		_autosave_world()
 	elif String(result.get("reason", "")) == "already_claimed":
 		view.world_screen.append_notice("Награда уже получена ранее.")
@@ -2550,9 +2590,9 @@ func _build_adventure_view() -> Dictionary:
 		var difficulty_text := "Сложность: %d" % tier
 		if level_hint.size() >= 2:
 			difficulty_text += " · уровень отряда %d–%d" % [int(level_hint[0]), int(level_hint[1])]
-		var saved_here := normalized == saved_floor
 		if normalized == tutorial_floor:
-			# Этап N3a: узел «Обучение» (туториальный этаж) — доступен всегда.
+			# Этап N3a: узел «Обучение» (туториальный этаж) — доступен всегда,
+			# прогресс туториала не сбрасывается (проходится один раз).
 			var tutorial_pending := bool(tutorial_view.get("pending", false))
 			var reward_seals := int(tutorial_view.get("reward_seals", 0))
 			nodes.append({
@@ -2561,6 +2601,8 @@ func _build_adventure_view() -> Dictionary:
 				"description": description,
 				"difficulty_text": "Обучение · наблюдатель (отряд идёт сам) · награда: %d Печатей Зова" % reward_seals,
 				"stars_text": "☆☆☆ · 0★",
+				"badge_text": ("Обучение не пройдено" if tutorial_pending else "Обучение пройдено"),
+				"first_clear": not tutorial_pending,
 				"status_text": ("Обучение ещё не пройдено — откроет Призыв и этаж 1" if tutorial_pending else "Обучение пройдено — можно повторить"),
 				"can_launch": true,
 				"launch_label": "Начать обучение" if tutorial_pending else "Повторить обучение",
@@ -2570,29 +2612,72 @@ func _build_adventure_view() -> Dictionary:
 		# Этап N3a: до завершения обучения остальные этажи (в т.ч. floor_001) закрыты.
 		var access: Dictionary = session.get_floor_access(normalized)
 		var allowed := bool(access.get("allowed", true))
-		var status_text := ("Сохранение на этаже — можно продолжить" if saved_here else "Первое прохождение") + " · звёзды и забеги — этап N3"
+		# Этап N3b: мета забегов (first_clear/звёзды/активный забег) из floor_progress.
+		var run_info: Dictionary = session.get_floor_run_info(normalized)
+		var first_clear := bool(run_info.get("first_clear", false))
+		var best_stars := int(run_info.get("best_stars", 0))
+		var active_here := bool(run_info.get("active_run", false))
+		var any_active := bool(run_info.get("any_active_run", false))
+		var stars_text := FloorRunRules.stars_text(best_stars)
+		var status_text := "Первое прохождение — уникальная награда за первое завершение"
+		var badge_text := "Первое прохождение"
+		var launch_label := "Отправить отряд"
 		if not allowed:
 			status_text = String(access.get("message", "Этаж пока недоступен."))
+			badge_text = "Закрыт до обучения"
+			launch_label = "Сначала обучение"
+		elif active_here:
+			status_text = "Забег №%d идёт — можно продолжить с сохранённого места" % int(run_info.get("active_run_id", 0))
+			badge_text = "Забег активен"
+			launch_label = "Продолжить на этаже"
+		elif first_clear:
+			status_text = "Пройдено (повторов: %d) · для нового забега состояние этажа сбрасывается" % int(run_info.get("clears", 0))
+			badge_text = "Пройдено"
+			launch_label = "Отправить отряд (повторный забег)"
+		var can_auto_report := first_clear and allowed and not any_active
+		var auto_report_label := "Быстрый отчёт" if (first_clear and allowed) else ""
+		var auto_report_hint := ""
+		if first_clear and allowed:
+			if any_active:
+				auto_report_hint = "Сначала завершите или отзовите активный забег."
+			else:
+				auto_report_hint = "Детерминированный повторный забег без рендера: те же награды повтора, звёзды и последствия."
 		var node := {
 			"floor_id": normalized,
 			"name": floor_name,
 			"description": description,
 			"difficulty_text": difficulty_text,
-			"stars_text": "☆☆☆ · 0★",
+			"stars_text": stars_text,
+			"stars": best_stars,
+			"first_clear": first_clear,
+			"badge_text": badge_text,
+			"clears": int(run_info.get("clears", 0)),
+			"runs": int(run_info.get("runs", 0)),
+			"active_run": active_here,
+			"any_active_run": any_active,
 			"status_text": status_text,
 			"can_launch": allowed,
-			"launch_label": ("Продолжить на этаже" if saved_here else "Отправить отряд") if allowed else "Сначала обучение",
+			"launch_label": launch_label if allowed else "Сначала обучение",
+			"auto_report_label": auto_report_label,
+			"can_auto_report": can_auto_report,
+			"auto_report_hint": auto_report_hint,
 			"locked": not allowed
 		}
 		nodes.append(node)
 	# Будущие этажи — визуальные узлы-заглушки «Скоро» (без ложной функциональности).
+	# unlocked-механика: этаж 2 «открыт по прогрессу» после first_clear этажа 1,
+	# но контента floor_002 нет — узел остаётся «Скоро»/заблокирован.
+	var floor2_progress_unlocked := session.is_floor_progress_unlocked("floor_002")
 	nodes.append({
 		"floor_id": "floor_002",
 		"name": "Этаж 2 — Туманные галереи",
 		"description": "Следующий этаж Башни Завоевателей откроется в будущих обновлениях.",
 		"difficulty_text": "Сложность: —",
 		"stars_text": "☆☆☆ · 0★",
-		"status_text": "Скоро",
+		"badge_text": "",
+		"first_clear": false,
+		"progress_unlocked": floor2_progress_unlocked,
+		"status_text": "Скоро (прогресс открыт: этаж 1 пройден — контент этажа 2 в разработке)" if floor2_progress_unlocked else "Скоро",
 		"can_launch": false,
 		"launch_label": "Скоро",
 		"locked": true
@@ -2791,6 +2876,130 @@ func _on_hub_shell_party_action(action: String, hero_id: String, other_id: Strin
 
 func _on_hub_shell_adventure_launch(floor_id: String) -> void:
 	_launch_adventure_floor(floor_id)
+
+## Этап N3b: итог живого забега (завершение этажа печатью/floor_clear): сводка
+## со звёздами/наградами/последствиями, сохранение последнего отчёта и панель
+## «Итог забега» поверх мира (кнопка «В хаб» ведёт в лагерь и карту).
+func _handle_live_floor_run_finalized(result: Dictionary) -> void:
+	var floor_run: Dictionary = result.get("floor_run", {}) if typeof(result.get("floor_run", null)) == TYPE_DICTIONARY else {}
+	if not bool(floor_run.get("ok", false)):
+		return
+	var report := _build_live_run_report(floor_run)
+	_last_run_report = report
+	if view != null and view.world_screen != null:
+		view.world_screen.show_run_report(report)
+	_append_log("[color=#ffe27a]%s[/color]" % String(report.get("summary_text", "")))
+
+func _build_live_run_report(finalize_result: Dictionary) -> Dictionary:
+	var floor_id := String(finalize_result.get("floor_id", ""))
+	var model_result: Dictionary = session.load_world_model(floor_id)
+	var model: Dictionary = model_result.get("model", {}) if bool(model_result.get("ok", false)) and typeof(model_result.get("model", null)) == TYPE_DICTIONARY else {}
+	var breakdown: Dictionary = finalize_result.get("breakdown", {}) if typeof(finalize_result.get("breakdown", null)) == TYPE_DICTIONARY else {}
+	var deltas: Dictionary = finalize_result.get("deltas", {}) if typeof(finalize_result.get("deltas", null)) == TYPE_DICTIONARY else {}
+	var run_id := int(finalize_result.get("run_id", 0))
+	var visited: Array = finalize_result.get("visited_rooms", []) if typeof(finalize_result.get("visited_rooms", null)) == TYPE_ARRAY else []
+	var encounters_prefix := "floors/%s/encounters/" % floor_id
+	var wins := 0
+	for raw_ref in session.get_world_encounter_clears().keys():
+		if String(raw_ref).begins_with(encounters_prefix):
+			wins += 1
+	var first_clear_run := bool(finalize_result.get("first_clear_run", false))
+	var report := {
+		"floor_id": floor_id,
+		"floor_name": String(model.get("name", floor_id)).strip_edges(),
+		"mode": "live",
+		"run_id": run_id,
+		"stars": int(finalize_result.get("stars", 0)),
+		"best_stars": int(finalize_result.get("best_stars", 0)),
+		"first_clear": first_clear_run,
+		"cleared": true,
+		"repeat": not first_clear_run,
+		"run_seed": SeedPolicy.floor_run_seed_for(session.get_world_seed(), floor_id, maxi(1, run_id)),
+		"rooms_visited": visited.size(),
+		"chests_opened": int(breakdown.get("chests_opened", 0)),
+		"chests_total": int(breakdown.get("chests_total", 0)),
+		"encounters_won": wins,
+		"encounters_lost": 0,
+		"steps": 0,
+		"gold_delta": maxi(0, int(deltas.get("gold", 0))),
+		"seals_delta": maxi(0, int(deltas.get("seals", 0))),
+		"xp_delta": maxi(0, int(deltas.get("xp", 0))),
+		"sparks_delta": maxi(0, int(deltas.get("sparks", 0))),
+		"result": "completed",
+		"summary_text": ""
+	}
+	report["summary_text"] = FloorRunAutoReport.build_summary_text(report, "")
+	session.set_last_floor_report(report)
+	return report
+
+## Этап N3b: кнопка «В хаб» в панели итогов живого забега — возврат в лагерь
+## с открытием карты приключений (обновлённые звёзды/мета).
+func _on_world_run_report_closed() -> void:
+	if view == null or not view.is_world_visible():
+		return
+	_sync_world_state()
+	if _world_floor_id == "camp_foothold":
+		return
+	_open_adventure_after_travel = true
+	_on_world_travel_requested("floors/camp_foothold", "spawn_from_gate")
+
+## Этап N3b: «Быстрый отчёт» для пройденного этажа (кнопка на карте Приключения).
+## Полноценный headless-повторный забег (FloorRunAutoReport): сброс → симуляция →
+## награды повтора/мета/звёзды → отчёт-сводка в оверлее каркаса. Активный забег
+## не ломается (автоотчёт запрещён, пока есть незавершённый забег); локация игрока
+## сохраняется (игрок остаётся в хабе).
+func _on_hub_shell_adventure_auto_report(floor_id: String) -> void:
+	if view == null or view.hub_shell == null or battle_running or _world_battle_engaged():
+		return
+	var normalized := floor_id.strip_edges()
+	if normalized.is_empty():
+		return
+	if view.is_world_visible() and view.world_screen != null and view.world_screen.is_open():
+		_sync_world_state()
+	var location_backup := _capture_location_context()
+	var result: Dictionary = _auto_report_simulator.run(session, normalized)
+	_restore_location_context(location_backup)
+	if not bool(result.get("ok", false)):
+		_adventure_message = String(result.get("message", "Автоотчёт недоступен."))
+		_refresh_hub_shell_data()
+		_append_log("[color=#ffd37a]%s[/color]" % _adventure_message)
+		return
+	var report: Dictionary = result.get("report", {})
+	_last_run_report = report
+	_adventure_message = "Быстрый отчёт: %s" % ("этаж пройден" if bool(report.get("cleared", false)) else "забег не завершён")
+	_save_after_hub_action()
+	_refresh_hub_shell()
+	_refresh_hub_shell_data()
+	if view.hub_shell != null and view.hub_shell.is_shell_visible():
+		if view.hub_shell.current_screen() != "adventure":
+			view.hub_shell.open_screen("adventure")
+		view.hub_shell.show_run_report(report)
+	_append_log("[color=#ffe27a]%s[/color]" % String(report.get("summary_text", "")))
+
+func _on_hub_shell_run_report_closed() -> void:
+	if view != null and view.hub_shell != null:
+		_refresh_hub_shell_data()
+
+func _capture_location_context() -> Dictionary:
+	var state: Dictionary = session.get_exploration_state()
+	var pos := {"x": 0.0, "y": 0.0}
+	if typeof(state.get("position", null)) == TYPE_DICTIONARY:
+		pos = (state.get("position", {}) as Dictionary).duplicate(true)
+	return {
+		"location_ref": String(state.get("location_ref", "")),
+		"room_ref": String(state.get("room_ref", "")),
+		"position": pos,
+		"facing": String(state.get("facing", "down"))
+	}
+
+func _restore_location_context(backup: Dictionary) -> void:
+	if typeof(session.exploration_state) != TYPE_DICTIONARY:
+		return
+	for key in ["location_ref", "room_ref", "position", "facing"]:
+		if not backup.has(key):
+			continue
+		var value: Variant = backup[key]
+		session.exploration_state[key] = (value as Dictionary).duplicate(true) if typeof(value) == TYPE_DICTIONARY else value
 
 ## Запуск автономной экспедиции N1 на этаж из карты приключений («Приключение»).
 func _launch_adventure_floor(floor_id: String) -> void:
@@ -3045,6 +3254,13 @@ func _on_world_withdraw_requested() -> void:
 	if _world_floor_id == "camp_foothold":
 		_close_world()
 		return
+	# Этап N3b: отзыв отряда во время незавершённого забега прерывает забег
+	# (без наград за прохождение; состояние забега сохраняется до следующего
+	# входа, где сбрасывается новым забегом; новый старт не блокируется).
+	if session.has_active_floor_run(_world_floor_id):
+		var aborted: Dictionary = session.abort_floor_run(_world_floor_id, "withdraw")
+		if bool(aborted.get("ok", false)):
+			_append_log("[color=#ffd37a]Отряд отозван — забег прерван без наград за прохождение.[/color]")
 	_on_world_travel_requested("floors/camp_foothold", "spawn_from_gate")
 
 func _on_world_action() -> void:

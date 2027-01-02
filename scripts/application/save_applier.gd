@@ -60,7 +60,8 @@ func build_snapshot(state: Dictionary) -> Dictionary:
 		"npcs": _copy_section(state.get("npcs_state", null), {}),
 		"presentation": _copy_section(state.get("presentation_state", null), SaveMigrations.default_presentation_state()),
 		"zov": _copy_section(state.get("zov_state", null), SaveMigrations.default_zov_state()),
-		"tutorial_done": bool(state.get("tutorial_done", true))
+		"tutorial_done": bool(state.get("tutorial_done", true)),
+		"floor_progress": _copy_section(state.get("floor_progress_state", null), SaveMigrations.default_floor_progress_state())
 	}
 
 func _copy_section(raw: Variant, defaults: Dictionary) -> Dictionary:
@@ -97,6 +98,7 @@ func apply_loaded(saved: Dictionary, repository = null) -> Dictionary:
 		"presentation_state": SaveMigrations.default_presentation_state(),
 		"zov_state": SaveMigrations.default_zov_state(),
 		"tutorial_done": true,
+		"floor_progress_state": SaveMigrations.default_floor_progress_state(),
 		"load_notice": ""
 	}
 	if saved.is_empty():
@@ -155,6 +157,8 @@ func apply_loaded(saved: Dictionary, repository = null) -> Dictionary:
 	result["zov_state"] = _copy_section(saved.get("zov", null), SaveMigrations.default_zov_state())
 	var raw_tutorial_done: Variant = saved.get("tutorial_done", true)
 	result["tutorial_done"] = bool(raw_tutorial_done) if typeof(raw_tutorial_done) == TYPE_BOOL else true
+	# Этап N3b: мета забегов этажей (аддитивная секция v3); старые сейвы — дефолт.
+	result["floor_progress_state"] = _copy_section(saved.get("floor_progress", null), SaveMigrations.default_floor_progress_state())
 	if repository != null and int(repository.get("last_load_status")) == SaveRepository.LOAD_RECOVERED_FROM_BACKUP:
 		result["load_notice"] = build_load_notice(repository)
 	return result

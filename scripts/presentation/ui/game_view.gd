@@ -63,6 +63,9 @@ signal hub_shell_back_requested()
 signal hub_shell_party_action_requested(action: String, hero_id: String, other_id: String)
 signal hub_shell_hero_selected(hero_id: String)
 signal hub_shell_adventure_launch_requested(floor_id: String)
+signal hub_shell_adventure_auto_report_requested(floor_id: String)
+signal hub_shell_run_report_closed()
+signal world_run_report_closed()
 signal hub_shell_guild_action_requested(action: String)
 signal hub_shell_summons_legacy_requested()
 signal hub_shell_summons_action_requested(action: String)
@@ -710,6 +713,7 @@ func _build_world_screen() -> void:
 	world_screen.setup({"input_adapter": input_adapter, "assets": assets})
 	world_screen.visible = false
 	world_screen.close_requested.connect(func() -> void: world_close_requested.emit())
+	world_screen.run_report_closed.connect(func() -> void: world_run_report_closed.emit())
 	if world_toggle_button != null:
 		world_toggle_button.disabled = false
 
@@ -728,6 +732,8 @@ func _build_hub_shell() -> void:
 	)
 	hub_shell.hero_selected.connect(func(hero_id: String) -> void: hub_shell_hero_selected.emit(hero_id))
 	hub_shell.adventure_launch_requested.connect(func(floor_id: String) -> void: hub_shell_adventure_launch_requested.emit(floor_id))
+	hub_shell.adventure_auto_report_requested.connect(func(floor_id: String) -> void: hub_shell_adventure_auto_report_requested.emit(floor_id))
+	hub_shell.run_report_closed.connect(func() -> void: hub_shell_run_report_closed.emit())
 	hub_shell.guild_action_requested.connect(func(action: String) -> void: hub_shell_guild_action_requested.emit(action))
 	hub_shell.summons_legacy_requested.connect(func() -> void: hub_shell_summons_legacy_requested.emit())
 	hub_shell.summons_action_requested.connect(func(action: String) -> void: hub_shell_summons_action_requested.emit(action))

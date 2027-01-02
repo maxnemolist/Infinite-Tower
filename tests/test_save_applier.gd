@@ -158,9 +158,10 @@ func _test_v2_reference_equivalence() -> void:
 	session.save_repository = repo
 	_check(session.save_progress(), "reference: save_progress ok")
 	_check(repo.calls == 1, "reference: save_game called once")
-	_check(repo.captured.size() == 20, "reference: snapshot has 20 root fields (12 v2 + 6 v3 + 2 N3a)")
+	_check(repo.captured.size() == 21, "reference: snapshot has 21 root fields (12 v2 + 6 v3 + 2 N3a + 1 N3b floor_progress)")
 	# Этап N3a: аддитивные поля v3 `zov` (Печати Зова/искры/призыв) и `tutorial_done`.
-	var expected_keys := ["heroes", "reserve", "gacha", "missions", "hub", "residents", "civilian", "floor", "gold", "guild_time", "starter_seed", "solo_start", "content_version", "world_seed", "exploration", "narrative", "npcs", "presentation", "zov", "tutorial_done"]
+	# Этап N3b: аддитивное поле v3 `floor_progress` (мета забегов этажей).
+	var expected_keys := ["heroes", "reserve", "gacha", "missions", "hub", "residents", "civilian", "floor", "gold", "guild_time", "starter_seed", "solo_start", "content_version", "world_seed", "exploration", "narrative", "npcs", "presentation", "zov", "tutorial_done", "floor_progress"]
 	var keys: Array = repo.captured.keys()
 	_check(keys == expected_keys, "reference: snapshot key order preserved")
 	_check(not (repo.captured.get("gacha", {}) as Dictionary).is_empty(), "reference: gacha state present")
@@ -242,9 +243,10 @@ func _test_snapshot_shape_without_content() -> void:
 		"starter_seed": 77,
 		"solo_start": true
 	})
-	var expected_keys := ["heroes", "reserve", "gacha", "missions", "hub", "residents", "civilian", "floor", "gold", "guild_time", "starter_seed", "solo_start", "content_version", "world_seed", "exploration", "narrative", "npcs", "presentation", "zov", "tutorial_done"]
-	_check(snapshot.keys() == expected_keys, "no-content: 20 keys in v2+v3+N3a order")
+	var expected_keys := ["heroes", "reserve", "gacha", "missions", "hub", "residents", "civilian", "floor", "gold", "guild_time", "starter_seed", "solo_start", "content_version", "world_seed", "exploration", "narrative", "npcs", "presentation", "zov", "tutorial_done", "floor_progress"]
+	_check(snapshot.keys() == expected_keys, "no-content: 21 keys in v2+v3+N3a+N3b order")
 	_check(_canonical(snapshot.get("zov", {})) == _canonical(SaveMigrations.default_zov_state()), "no-content: zov defaults")
+	_check(_canonical(snapshot.get("floor_progress", {})) == _canonical(SaveMigrations.default_floor_progress_state()), "no-content: floor_progress defaults (N3b)")
 	_check(bool(snapshot.get("tutorial_done", false)) == true, "no-content: tutorial_done defaults true for old/partial saves")
 	_check(String(snapshot.get("content_version", "")) == SaveMigrations.DEFAULT_CONTENT_VERSION, "no-content: content_version default")
 	_check(int(snapshot.get("world_seed", 0)) == SaveMigrations.default_world_seed_for(77), "no-content: world_seed derived from starter_seed")
