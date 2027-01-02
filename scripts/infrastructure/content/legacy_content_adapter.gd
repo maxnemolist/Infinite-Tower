@@ -17,6 +17,7 @@ const HubLoader = preload("res://scripts/infrastructure/hub_loader.gd")
 const MissionsLoader = preload("res://scripts/infrastructure/missions_loader.gd")
 const ProfessionsLoader = preload("res://scripts/infrastructure/professions_loader.gd")
 const RpgCatalogLoader = preload("res://scripts/infrastructure/rpg/rpg_catalog_loader.gd")
+const ZovEconomyLoader = preload("res://scripts/infrastructure/zov_economy_loader.gd")
 
 const KIND_BATTLE_RULES := "battle_rules"
 const KIND_HUB := "hub"
@@ -28,6 +29,7 @@ const KIND_RPG_CATALOGS := "rpg_catalogs"
 const KIND_HERO_CONTENT := "hero_content"
 const KIND_GUILD_ACTIVITIES := "guild_activities"
 const KIND_HERO_GENERATOR_CONFIG := "hero_generator_config"
+const KIND_ZOV_ECONOMY := "zov_economy"
 
 const ALL_KINDS := [
 	KIND_BATTLE_RULES,
@@ -39,7 +41,8 @@ const ALL_KINDS := [
 	KIND_HUB_EVENTS,
 	KIND_MISSIONS,
 	KIND_PROFESSIONS,
-	KIND_RPG_CATALOGS
+	KIND_RPG_CATALOGS,
+	KIND_ZOV_ECONOMY
 ]
 
 var kind := ""
@@ -108,6 +111,8 @@ func load_data() -> Variant:
 			return _load_guild_activities()
 		KIND_HERO_GENERATOR_CONFIG:
 			return _load_hero_generator_config()
+		KIND_ZOV_ECONOMY:
+			return _load_zov_economy()
 	return data
 
 func _default_loader(kind_value: String) -> Object:
@@ -132,6 +137,8 @@ func _default_loader(kind_value: String) -> Object:
 			return GuildActivitiesLoader.new()
 		KIND_HERO_GENERATOR_CONFIG:
 			return HeroGeneratorConfigLoader.new()
+		KIND_ZOV_ECONOMY:
+			return ZovEconomyLoader.new()
 	return null
 
 func _default_data(kind_value: String) -> Variant:
@@ -312,6 +319,27 @@ func _load_guild_activities() -> Array[Dictionary]:
 	# Fallback кэшируется как рабочая замена (как раньше в сессии); повторной
 	# попытки до reset/замены загрузчика нет.
 	attempted = true
+	return data
+
+func _load_zov_economy() -> Dictionary:
+	if attempted:
+		return data if typeof(data) == TYPE_DICTIONARY else {}
+	var loaded: Variant = loader.load_economy()
+	if typeof(loaded) == TYPE_DICTIONARY and not (loaded as Dictionary).is_empty():
+		data = (loaded as Dictionary).duplicate(true)
+		attempted = true
+		error = ""
+		return data
+	data = {}
+	var loader_error := String(loader.get("last_error")).strip_edges()
+	if loader_error.is_empty():
+		loader_error = "экономика Печатей Зова недоступна"
+	error = loader_error
+	# Предупреждение один раз за сессию (get_unified_summon_view вызывается на
+	# каждом обновлении UI; ошибка при этом не кэшируется — повтор возможен).
+	if not warning_logged:
+		warning_logged = true
+		push_warning("Zov economy unavailable: %s" % error)
 	return data
 
 func _load_hero_generator_config() -> Dictionary:

@@ -27,7 +27,9 @@ const RESIDENT_FIELDS := [
 	"mastery_level",
 	"generation_seed",
 	"appearance",
-	"life"
+	"life",
+	# Этап N3a: необязательный маркер авторского не-бойца (content/citizens/<id>).
+	"authored_citizen"
 ]
 const REQUIRED_RESIDENT_FIELDS := ["id", "name", "profession_id", "rarity", "talent", "mastery", "mastery_level"]
 const TALENT_FIELDS := ["type", "class_id", "craft_id", "label"]
@@ -92,11 +94,24 @@ func validate_resident_record(raw: Variant) -> Dictionary:
 	var resident_name := String(source["name"]).strip_edges()
 	if resident_name.length() > MAX_ID_LENGTH:
 		return _fail_record("житель: name слишком длинное")
+	# Этап N3a: авторский не-боец (authored_citizen) может быть «без профессии»
+	# (profession_id = "") — до обучения профессии в гильдии.
+	var authored_citizen := ""
+	if source.has("authored_citizen"):
+		if typeof(source["authored_citizen"]) != TYPE_STRING:
+			return _fail_record("житель: authored_citizen должен быть строкой")
+		authored_citizen = String(source["authored_citizen"]).strip_edges()
+		if authored_citizen.is_empty() or authored_citizen.length() > MAX_ID_LENGTH or not _is_slug(authored_citizen):
+			return _fail_record("житель: authored_citizen должен быть непустым slug [a-z0-9_]")
 	if typeof(source["profession_id"]) != TYPE_STRING:
 		return _fail_record("житель: profession_id должен быть строкой")
 	var profession_id := String(source["profession_id"]).strip_edges()
-	if profession_id.is_empty() or profession_id.length() > MAX_ID_LENGTH or not _is_slug(profession_id):
-		return _fail_record("житель: profession_id должен быть непустым slug [a-z0-9_]")
+	if profession_id.is_empty():
+		if authored_citizen.is_empty():
+			return _fail_record("житель: profession_id должен быть непустым slug [a-z0-9_]")
+	else:
+		if profession_id.length() > MAX_ID_LENGTH or not _is_slug(profession_id):
+			return _fail_record("житель: profession_id должен быть непустым slug [a-z0-9_]")
 	if typeof(source["rarity"]) != TYPE_STRING or not RARITIES.has(String(source["rarity"]).strip_edges()):
 		return _fail_record("житель: rarity должна быть N или R")
 	var rarity := String(source["rarity"]).strip_edges()
@@ -136,6 +151,8 @@ func validate_resident_record(raw: Variant) -> Dictionary:
 		if not bool(life_result["ok"]):
 			return _fail_record("житель: некорректные данные личности: %s" % String(life_result["error"]))
 		normalized["life"] = life_result["life"]
+	if not authored_citizen.is_empty():
+		normalized["authored_citizen"] = authored_citizen
 	return {"ok": true, "error": "", "resident": normalized}
 
 ## Структурная проверка карты назначений `{citizen_id: location_id}`.
@@ -208,6 +225,11 @@ func enforce_slot_limits(residents: Array, assignments: Dictionary, professions_
 ## профессию.
 func validate_with_content(resident: Dictionary, professions_index: Dictionary) -> Dictionary:
 	var profession_id := String(resident.get("profession_id", "")).strip_edges()
+	if profession_id.is_empty():
+		# Этап N3a: «без профессии» допустим только для авторского не-бойца.
+		if not String(resident.get("authored_citizen", "")).strip_edges().is_empty():
+			return {"ok": true, "error": ""}
+		return {"ok": false, "error": "неизвестная профессия жителя: %s" % profession_id}
 	if not professions_index.has(profession_id):
 		return {"ok": false, "error": "неизвестная профессия жителя: %s" % profession_id}
 	var profession: Dictionary = professions_index[profession_id]

@@ -160,6 +160,10 @@ func _prepare_fixture() -> bool:
 		return false
 	if not _copy_tree(REAL_BASE + "/environments", TEST_BASE + "/environments"):
 		return false
+	# Этап N3a: manifest.json перечисляет вид citizens — копируем и его индекс
+	# (иначе validate_all() фикстуры не найдёт content/citizens/index.json).
+	if not _copy_tree(REAL_BASE + "/citizens", TEST_BASE + "/citizens"):
+		return false
 	if not _copy_tree(REAL_BASE + "/creatures", TEST_BASE + "/creatures"):
 		return false
 	# manifest/index/starter_pool уже скопированы вместе с heroes; копируем manifest.json.

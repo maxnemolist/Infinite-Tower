@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "object_tutorial_dummy",
+  "type": "interactable",
+  "name": "Тренировочная цель",
+  "description": "Старый учебный манекен на каменной подставке: на нём отряд тренирует первый осмотр цели.",
+  "sprite_key": "training_dummy",
+  "persistence_id": "floors/tutorial_floor/objects/object_tutorial_dummy",
+  "interaction": {
+    "prompt": "Осмотреть тренировочную цель",
+    "action": "inspect",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["tutorial_dummy_done"] },
+    "lines": [
+      "Отряд осматривает тренировочную цель: стойка крепкая, обмотка потемнела от времени.",
+      "«Первый шаг сделан. Готово!» — обучение завершено, гильдия ждёт в лагере."
+    ],
+    "repeat_lines": ["Тренировочная цель уже осмотрена."],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "untouched" }
+}

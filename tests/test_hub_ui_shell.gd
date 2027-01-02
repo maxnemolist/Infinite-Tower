@@ -66,10 +66,16 @@ func _spawn_game(viewport_size: Vector2i, force_manual: bool = false) -> Diction
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
 	game.upgrade_legacy_save_on_start = false
+	# Этап N3a: эти тесты проверяют UX-каркас хаба, а не старт с обучения;
+	# туториальный старт проверяется отдельным набором test_tutorial_floor.gd.
+	game.start_tutorial_on_new_game = false
 	game.session.new_game_seed = NEW_GAME_SEED
 	game.force_manual_world = force_manual
 	viewport.add_child(game)
 	await process_frame
+	await process_frame
+	game.session.tutorial_done = true
+	game._refresh_ui()
 	await process_frame
 	return {"viewport": viewport, "game": game}
 

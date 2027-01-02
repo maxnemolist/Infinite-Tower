@@ -3,6 +3,7 @@
   "kind": "floors",
   "entries": [
     { "id": "camp_foothold", "path": "floors/camp_foothold/floor.json" },
-    { "id": "floor_001", "path": "floors/floor_001/floor.json" }
+    { "id": "floor_001", "path": "floors/floor_001/floor.json" },
+    { "id": "tutorial_floor", "path": "floors/tutorial_floor/floor.json" }
   ]
 }

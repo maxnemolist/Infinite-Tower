@@ -5,6 +5,7 @@
   "kind": "floor_clear",
   "entries": [
     { "gold": 25 },
+    { "seals": 50 },
     { "flag": "floor_001_cleared" }
   ],
   "once": true,

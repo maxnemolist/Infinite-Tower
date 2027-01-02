@@ -191,9 +191,14 @@ func _spawn_ui() -> Dictionary:
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_UI
 	game.upgrade_legacy_save_on_start = false
+	# Этап N3a: Party Settings проверяется в хабе (обучение уже пройдено).
+	game.start_tutorial_on_new_game = false
 	game.session.new_game_seed = NEW_GAME_SEED
 	viewport.add_child(game)
 	await process_frame
+	await process_frame
+	game.session.tutorial_done = true
+	game._refresh_ui()
 	await process_frame
 	return {"viewport": viewport, "game": game}
 

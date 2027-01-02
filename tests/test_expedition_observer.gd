@@ -56,6 +56,8 @@ func _spawn_game(viewport_size: Vector2i, save_path: String):
 	var game = scene.instantiate()
 	game.save_manager.save_path = save_path
 	game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game.start_tutorial_on_new_game = false
 	game.upgrade_legacy_save_on_start = false
 	game.session.new_game_seed = NEW_GAME_SEED
 	viewport.add_child(game)

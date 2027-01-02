@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "kind": "citizens",
+  "entries": [
+    { "id": "cit_marfa", "path": "citizens/cit_marfa/citizen.json" },
+    { "id": "cit_gundar", "path": "citizens/cit_gundar/citizen.json" },
+    { "id": "cit_vesnyana", "path": "citizens/cit_vesnyana/citizen.json" },
+    { "id": "cit_luka", "path": "citizens/cit_luka/citizen.json" },
+    { "id": "cit_terna", "path": "citizens/cit_terna/citizen.json" },
+    { "id": "cit_yan", "path": "citizens/cit_yan/citizen.json" }
+  ]
+}

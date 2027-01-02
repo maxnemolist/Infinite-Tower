@@ -91,7 +91,7 @@ func _test_real_content() -> void:
 	var adapter = ctx["adapter"]
 	_check(registry.load_manifest(), "real: manifest loads")
 	# Этап 2B: в индексах добавлены floor_001 и env_tower_floor_001.
-	_check(registry.list_ids("floors") == PackedStringArray(["camp_foothold", "floor_001"]), "real: floors index lists camp_foothold and floor_001")
+	_check(registry.list_ids("floors") == PackedStringArray(["camp_foothold", "floor_001", "tutorial_floor"]), "real: floors index lists camp_foothold, floor_001 and tutorial_floor (N3a)")
 	_check(registry.list_ids("environments") == PackedStringArray(["env_camp_foothold", "env_tower_floor_001"]), "real: environments index lists both environments")
 	var env_result: Dictionary = adapter.load_environment(registry, "env_camp_foothold")
 	_check(bool(env_result.get("ok", false)), "real env: loads clean (%s)" % str(env_result.get("errors", [])))

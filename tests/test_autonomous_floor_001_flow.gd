@@ -1,4 +1,4 @@
-﻿extends SceneTree
+extends SceneTree
 ## Этап N1: E2E автономной экспедиции на floor_001 без ручного управления:
 ## хаб -> Врата -> floor_001 (наблюдатель) -> ИИ сам проходит Входной зал ->
 ## Учебный зал (малый механизм) -> Коридоры -> Механический мост (большой
@@ -64,6 +64,8 @@ func _spawn_game(save_path: String, force_manual: bool = false):
 	var game = scene.instantiate()
 	game.save_manager.save_path = save_path
 	game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game.start_tutorial_on_new_game = false
 	# Этап N2: хаб автономный; legacy-вход через Врата клавишей E — debug-флаг
 	# (для проверки перезагрузки сохранённого этажа — force_manual = false).
 	game.force_manual_world = force_manual

@@ -614,3 +614,12 @@ func stats() -> Dictionary                                    # загружен
 - **Сейчас (до N3):** действующий призыв за золото (100/900, редкости/pity/дубликаты-золото), `floor_001` как однократное прохождение в рамках сессии/v3, текущие схемы контента и сохранения v3 не меняются; `docs/SAVE_SYSTEM_V3.md` содержит только план будущих полей.
 - **N3:** общий призыв/«Печати Зова», авторские не-бойцы/профессии в общем пуле, дубликаты → ресурс развития, обучение «без профессии», забеги/сброс/звёзды/карта, автоотчёт пройденных этажей; сохранения — по плану полей V2.1 (без потери v3-совместимости, с миграцией).
 - Связанные документы: `docs/CONCEPT_V2.md` §0, `docs/DECISIONS.md`, `docs/AUTHORED_HEROES.md` (раздел V2.1), `docs/SAVE_SYSTEM_V3.md` (план полей V2.1), `docs/ROADMAP_V2.md` (N3).
+
+## §6.x Вид `citizens` (этап N3a)
+
+- `content/citizens/index.json` (`kind: "citizens"`) → `content/citizens/<id>/citizen.json` + `portrait.png` 48×48. Загрузчик/валидатор: `scripts/infrastructure/content/citizen_content_loader.gd` + `citizen_content_adapter.gd` (`set_kind_validator("citizens", …)`), регистрируются в `GameSession._init` и `tools/validate_content.gd` (аналогично `creatures`). `content/manifest.json`: `content_version 0.6.0`, kinds + `citizens`, pack `authored_citizens`, credits (`content/citizens`, `tools/build_citizen_assets.gd`).
+- Схема: `id, name, title, rarity (N|R), profession_id ("" или профессия из data/professions.json, редкость совпадает), class_id ("" или класс из professions.talent.class_ids; обязателен при пустой профессии), biography, quote, personality{traits(9), values(7), bio, strengths, weaknesses, preferences}, appearance{hair, eyes, build, feature, height_cm}, portrait`.
+- Портреты — оригинальные процедурные PNG (`tools/build_citizen_assets.gd`, `--check` — 6 файлов).
+- Legacy-вид `zov_economy`: `data/zov_economy.json` (`ZovEconomyLoader`, `LegacyContentAdapter` kind `zov_economy`) — Печати Зова/искры/единый призыв/туториал.
+- Награды этажей: запись `{"seals": N}` (0..1000000) в `entries[]` награды (`FloorContentLoader._load_reward`, `GameSession.apply_world_reward`), пример — `floor_001/rewards/reward_floor_clear.json` (`seals: 50`).
+- Локация `tutorial_floor`: `content/floors/tutorial_floor/` (kind/type `tower_floor`, 1 комната, 2 объекта-цели, выход в camp_foothold, окружение `env_tower_floor_001`, сцена `scenes/world/tutorial_floor.tscn`); `content/floors/index.json` — floors=3.

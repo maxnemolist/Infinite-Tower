@@ -476,3 +476,92 @@
 
 - Автономный хаб `camp_foothold` (observer/жизнь гильдии, маркеры точек, Врата → `floor_001`), UX-каркас `HubShell` (верхняя панель, нижняя навигация «Герой/Приключение/Гильдия/Призыв/Меню», экраны, «Назад»/Esc, «Меню» = legacy-пульт с возвратом в хаб), Party Settings на 4 героя (лимит 4, резерв 21, перенос 5-го героя старых сейвов в резерв без потерь), карта приключений (`floor_001` → автономная экспедиция N1 observer; звёзды — заглушка 0★; `floor_002+` — «Скоро»), «Призыв» — навигационный каркас к прежнему призыву (N3-валюта не вводилась). Детали — `docs/UX_HUB_MENUS.md`, числа тестов — `docs/DEVELOPMENT_LOG.md` (этап 55).
 - **N3 (следующий):** «Печати Зова»/кристаллы, общий призыв (бойцы/рабочие/без профессии), дубликаты → ресурс развития, обучение, туториал/старт с обучающего этажа, забеги этажей, звёзды этажей и карта со звёздами, автоотчёт по пройденным этажам (TD-73/TD-74).
+
+## N3a выполнен (этап 56): Печати Зова, единый призыв, искры, авторские не-бойцы, обучение, туториал
+
+- Печати Зова (`zov_seals`, data/zov_economy.json: курс 100 золота → 10 Печатей, туториал 150, первое прохождение этажа 1 +50), обмен золота (атомарный), сохранение v3 (`zov`, `tutorial_done`, аддитивно, схема остаётся v3), строгая валидация/дефолты старых сейвов.
+- Единый общий призыв (`UnifiedSummonService`, `GameSession.summon_unified`): один баннер `banner_zov_call` за Печати (100/900 ×10), 3 категории (боец 50 / рабочий 30 / без профессии 20), data-driven редкости/pity (20/80), общий детерминированный seed от world_seed/счётчика/дня, шансы в UI, история (20), legacy-призыв за золото сохранён.
+- Дубликаты → искры развития (`character_sparks`, `SparkService`, zov.sparks); уникальность персонажей; вложение искр бойца → XP через RpgProgressionService (5 искр → +60 XP, экран «Герой»); для не-бойцов искры копятся (трата — N5).
+- Авторские не-бойцы: kind `citizens` (content/citizens, 6 персонажей: 3 рабочих — повар/кузнец/травник, 3 без профессии с боевым талантом; оригинальные портреты 48×48 `tools/build_citizen_assets.gd`), `content_version 0.6.0`; рабочие → residents/назначение/выработка/день гильдии/хаб; «без профессии» → `train_resident_profession` (становится рабочим) и `train_resident_class` (становится бойцом с личностью/памятью/портретом; H1-запрет на авторских не-бойцов не распространяется); UI «Гильдия» — жители/обучение.
+- Туториальный этаж `content/floors/tutorial_floor` (1 комната, 2 объекта-цели, без боёв; floors=3) и новый старт: fresh/новый V2 → стартовый герой (magnus) → туториал в observer → `complete_tutorial()` (+150 Печатей, `tutorial_done=true`, снятие сольной блокировки) → хаб; до обучения «Призыв» и этаж 1 закрыты (гейты с сообщениями, «Обучение» на карте доступно всегда); старые сейвы считаются прошедшими обучение (tutorial_done=true по умолчанию).
+- UI: верхняя панель «Печати Зова: N», экран «Призыв» (цены, ×1/×10, обмен, шансы/pity, карточки результата, история, legacy-кнопка), «Гильдия» (жители/обучение/назначение/мастер), «Герой» (искры/вложение), карта (узел «Обучение», гейт этажа 1), wide 1280×720 и compact 800×450.
+- Тесты: новые `test_zov_currency`, `test_unified_summon`, `test_hero_sparks`, `test_authored_citizens`, `test_tutorial_floor`; осознанные правки существующих тестов перечислены в docs/DEVELOPMENT_LOG.md (этап 56).
+- Документация: `docs/SUMMON_TUTORIAL.md`; обновлены ROADMAP_V2, CONCEPT_V2/DECISIONS, CONTENT_ARCHITECTURE, AUTHORED_HEROES, SAVE_SYSTEM_V3, ARCHITECTURE, TECHNICAL_SPEC, TECHNICAL_DEBT, DEVELOPMENT_LOG, README.
+
+### N3b (следующий): забеги/звёзды, первое прохождение и автоотчёт
+
+- Забеги и звёзды (сейчас `☆☆☆ · 0★` — заглушка), первое прохождение/повторные забеги (`seals.floor_repeat_reward = 15` зарезервировано), автоотчёт, награды заданий в Печатях Зова, трата искр не-бойцов (N5), полные авторские паки бойцов (замена временного legacy-пула).
+@@DECISIONS
+## Этап 56 / N3a (2027-01-02) — Печати Зова, единый призыв, искры, не-бойцы, туториал
+
+- **Печати Зова** — отдельная валюта `zov_seals`, не продаётся за реальные деньги; курс обмена золота 100 → 10 Печатей (data/zov_economy.json), обратного обмена нет; награда обучения 150 (ровно один призыв ×1), первое прохождение этажа 1 +50 (запись `seals` в награде этажа).
+- **Единый призыв**: один баннер, 100/900 за ×1/×10, категории 50/30/20, редкости 50/35/12/3, pity 20/80 (SR+/SSR всегда боец — у не-бойцов нет SR/SSR). Бойцы: `magnus` + временный legacy-пул 24 фиксированных шаблонов (data/heroes.json + data/gacha_heroes.json) — не процедурная генерация; не-бойцы: `content/citizens`. Старый призыв за золото сохранён.
+- **Дубликаты**: персонажи уникальны; повторный выпад даёт искры по редкости (5/10/20/40), не создаёт второй экземпляр; для бойцов искры вкладываются в XP (5 → 60 XP); не-бойцы копят (трата — N5). При полном ростере/жителях новый персонаж — безопасный атомарный отказ (`roster_full`/`residents_full`).
+- **Авторские не-бойцы** — новый контентный вид `citizens` (не дублирует загрузчики: отдельные `CitizenContentLoader`/`CitizenContentAdapter`). Житель «без профессии» хранится в `residents` с пустым `profession_id` + обязательным `authored_citizen` (строгая валидация); обучается профессии (`train_resident_profession`, профессия должна совпадать по редкости) или классу (`train_resident_class`, становится бойцом с `content_source: authored_citizen`, личностью/памятью/портретом). H1-запрет `authored_roster_only` для обычных жителей сохранён.
+- **Туториал**: `tutorial_floor` + новый старт (observer, ИИ проходит сам) → `complete_tutorial()`: +150 Печатей, `tutorial_done=true`, `solo_start=false`; до этого Призыв (API/UI) и запуск этажа 1 закрыты; старые сейвы не блокируются (`tutorial_done` по умолчанию true при загрузке/миграции). Схема сейва остаётся v3 (аддитивные `zov`, `tutorial_done`).
+- **Риски/переносы**: N3b — забеги/звёзды/автоотчёт/награды заданий; legacy-пул бойцов до полных паков; трата искр не-бойцов — N5.
+@@CONTENT_ARCHITECTURE
+## §6.x Вид `citizens` (этап N3a)
+
+- `content/citizens/index.json` (`kind: "citizens"`) → `content/citizens/<id>/citizen.json` + `portrait.png` 48×48. Загрузчик/валидатор: `scripts/infrastructure/content/citizen_content_loader.gd` + `citizen_content_adapter.gd` (`set_kind_validator("citizens", …)`), регистрируются в `GameSession._init` и `tools/validate_content.gd` (аналогично `creatures`). `content/manifest.json`: `content_version 0.6.0`, kinds + `citizens`, pack `authored_citizens`, credits (`content/citizens`, `tools/build_citizen_assets.gd`).
+- Схема: `id, name, title, rarity (N|R), profession_id ("" или профессия из data/professions.json, редкость совпадает), class_id ("" или класс из professions.talent.class_ids; обязателен при пустой профессии), biography, quote, personality{traits(9), values(7), bio, strengths, weaknesses, preferences}, appearance{hair, eyes, build, feature, height_cm}, portrait`.
+- Портреты — оригинальные процедурные PNG (`tools/build_citizen_assets.gd`, `--check` — 6 файлов).
+- Legacy-вид `zov_economy`: `data/zov_economy.json` (`ZovEconomyLoader`, `LegacyContentAdapter` kind `zov_economy`) — Печати Зова/искры/единый призыв/туториал.
+- Награды этажей: запись `{"seals": N}` (0..1000000) в `entries[]` награды (`FloorContentLoader._load_reward`, `GameSession.apply_world_reward`), пример — `floor_001/rewards/reward_floor_clear.json` (`seals: 50`).
+- Локация `tutorial_floor`: `content/floors/tutorial_floor/` (kind/type `tower_floor`, 1 комната, 2 объекта-цели, выход в camp_foothold, окружение `env_tower_floor_001`, сцена `scenes/world/tutorial_floor.tscn`); `content/floors/index.json` — floors=3.
+@@AUTHORED_HEROES
+## §13 Этап N3a: авторские не-бойцы и временный пул бойцов
+
+- Авторские не-бойцы — отдельный вид `citizens` (см. `docs/SUMMON_TUTORIAL.md` §4, `docs/CONTENT_ARCHITECTURE.md`): 6 персонажей (3 рабочих профессий, 3 без профессии с боевым талантом), оригинальные портреты `tools/build_citizen_assets.gd`. В основном призыве (`UnifiedSummonService`) не-бойцы выдаются в `residents` как `civ_<citizen_id>` с `authored_citizen`; «без профессии» обучаются профессии или классу (H1-запрет `authored_roster_only` на них не распространяется: это авторские персонажи, а не процедурные герои).
+- Бойцы единого призыва: `magnus` (`content/heroes`) + **временный legacy-пул** из 24 фиксированных именованных шаблонов (`data/heroes.json` h001–h005, `data/gacha_heroes.json` g101–g119; `data/zov_economy.json → summon.fighter_include_legacy_templates = true`). Процедурная генерация в основном пуле призыва не используется; после появления полных авторских паков бойцов (9 паков по концепту) legacy-пул заменяется.
+- Дубликаты в едином призыве: искры развития персонажа (`character_sparks`), подробности — `docs/SUMMON_TUTORIAL.md` §3.
+@@SAVE_SYSTEM_V3
+## 17. Этап N3a: аддитивные поля v3 `zov` и `tutorial_done` (схема остаётся v3)
+
+- Корневые поля: `zov = {seals: int 0..2^31-1, sparks: {character_id: int 0..1000000}, summon: {total_pulls, pulls_since_sr_plus, pulls_since_ssr}}`, `tutorial_done: bool`. Добавлены в `SAVE_ROOT_FIELDS`; строгая проверка (`SaveManager._validate_zov`, `tutorial_done` только bool; неизвестные поля/ключа/ид/значения за пределами — `LOAD_INVALID_STRUCTURE`), лимиты: ≤512 ключей искр, id `[a-z0-9_]{1,64}`.
+- Отсутствие полей (старые v2/v3-сейвы): `zov` — дефолт (`SaveMigrations.default_zov_state()`), `tutorial_done = true` (чтобы не блокировать уже идущую игру обучением). Миграция `2→3` добавляет `zov` и `tutorial_done = true`; v3-миграция остаётся identity. Новые игры пишут `tutorial_done = false` (до завершения обучения).
+- `SaveApplier.build_snapshot`/`apply_loaded` прокидывают `zov`/`tutorial_done`; `GameSession.save_progress`/`load_or_create` — `zov_state`/`tutorial_done`.
+- Жители: необязательное поле `authored_citizen` (slug) в `residents[i]`; пустой `profession_id` допустим только с ним (авторский не-боец «без профессии»). Схема v3 не меняется (аддитивные поля жителя).
+@@ARCHITECTURE
+## §3.x Этап N3a: экономика призыва, не-бойцы, туториал
+
+- Домен: `scripts/domain/summon/unified_summon_service.gd` (единый призыв, RNG explicit seed, odds_view), `scripts/domain/summon/spark_service.gd` (искры), `civilian_service.gd` (`authored_citizen`, пустой `profession_id`).
+- Инфраструктура: legacy-вид `zov_economy` (`data/zov_economy.json`), вид `citizens` (`CitizenContentAdapter` + `CitizenContentLoader`), награды `seals` в `FloorContentLoader`, `SaveManager._validate_zov`, миграции `SaveMigrations` (zov/tutorial_done), `SaveApplier`.
+- Приложение: `GameSession` — `zov_seals`, `character_sparks`, `zov_summon_state`, `tutorial_done`; `exchange_gold_for_seals`, `summon_unified`, `get_unified_summon_view`, `complete_tutorial`, `get_tutorial_view`, `get_floor_access`, `invest_character_sparks`, `train_resident_profession`, расширенный `train_resident_class`; `game.gd` — `start_tutorial_on_new_game`, отложенное завершение обучения по `expedition_status_changed`, гейт запуска этажей, новые обработчики UI.
+- Презентация: `HubShell` (реальные Печати в верхней панели, экран «Призыв», жители/обучение в «Гильдии», искры/вложение в «Герое», узел «Обучение» и гейт на карте), `GameView` (сигналы `hub_shell_summons_action_requested`, `hub_shell_hero_spark_requested`), `event_log_formatter` (подписи новых отказов).
+- Подробности и ограничения — `docs/SUMMON_TUTORIAL.md`.
+@@TECHNICAL_SPEC
+## N3a (этап 56)
+
+- Данные: `data/zov_economy.json` (`seals`, `sparks`, `summon`, `tutorial`); `content/citizens` (6, `citizens` kind); `content/floors/tutorial_floor`.
+- API GameSession: `exchange_gold_for_seals(units=1) -> {ok, reason, ...}`; `summon_unified(multi=false, seed=0)`; `get_unified_summon_view()`; `complete_tutorial()`; `get_tutorial_view()`; `get_floor_access(floor_id)`; `invest_character_sparks(hero_id)`; `train_resident_profession(citizen_id, profession_id)`; `train_resident_class(citizen_id)` (авторские не-бойцы); `get_zov_seals()`, `get_zov_status()`, `get_character_sparks_view()`, `get_spark_invest_cost()`, `get_spark_invest_xp()`.
+- UI-сигналы HubShell: `summons_action_requested(action)` (`pull_single`, `pull_multi`, `exchange_gold`), `hero_spark_requested(hero_id)`; `guild_action_requested` — `guild_train_profession|<cit>|<prof>`, `guild_train_class|<cit>`, `guild_assign|<cit>`, `guild_unassign|<cit>`, `guild_promote|<cit>`.
+- Game flag `start_tutorial_on_new_game` (default true; тесты старого старта — false + `tutorial_done = true`).
+- Полная спецификация — `docs/SUMMON_TUTORIAL.md`.
+@@TECHNICAL_DEBT
+## Этап 56 / N3a
+
+- **TD-73/TD-74 (N3, частично закрыты):** Печати Зова, единый призыв (3 категории, дубликаты → искры), обучение авторских не-бойцов, туториальный этаж и гейты — сделаны в N3a. Остаётся N3b: забеги/звёзды (заглушка `☆☆☆ · 0★`), первое прохождение/повторные награды (`seals.floor_repeat_reward = 15` зарезервировано), автоотчёт, награды заданий в Печатах.
+- **TD-77 (временный пул бойцов):** единый призыв использует `magnus` + 24 фиксированных legacy-шаблона (`data/heroes.json`, `data/gacha_heroes.json`) до полных авторских паков бойцов; процедурной генерации в общем пуле нет.
+- **TD-78 (искры не-бойцов):** копятся/отображаются, трата (развитие профессии/личности) — N5.
+- **TD-79 (переполнение ростера/жителей в едином призыве):** новый персонаж при полном ростере/жителях отклоняется (`roster_full`/`residents_full`) без авто-конвертации в искры/золото; возможная доработка — N3b.
+- **TD-80 (история призыва):** `unified_summon_history` — in-memory (не сохраняется); сохраняются только счётчики `zov.summon`.
+- **TD-81 (legacy-призыв за золото):** `summon_heroes`/`summon_civilians` не переведены на искры (совместимость); старые баннеры сохранены.
+- **TD-75/TD-76:** без изменений (N4/N5).
+@@DEVELOPMENT_LOG
+## Этап 56 / N3a (ITDS-112, 2027-01-02) — Печати Зова, единый призыв, искры, авторские не-бойцы, туториал
+
+- Ветки: игра `feature/v2-summon-tutorial` (PR открыт, base `feature/v2-ux-hub-menus`), ITDS `feature/itds-70-summon-tutorial` (PR открыт, base `feature/itds-69-ux-hub-menus`); в `main` не сливалось.
+- Реализовано: `data/zov_economy.json` + `ZovEconomyLoader` (legacy-вид `zov_economy`); `UnifiedSummonService`/`SparkService` (домен); `content/citizens` (6 авторских не-бойцов, kind `citizens`, `CitizenContentAdapter`/`CitizenContentLoader`, портреты `tools/build_citizen_assets.gd --check` = 6); `content/floors/tutorial_floor` (+ `scenes/world/tutorial_floor.tscn`, floors=3); `content/manifest.json` 0.6.0; Save v3 аддитивно (`zov`, `tutorial_done`, `authored_citizen` жителя; `_validate_zov`; миграция 2→3; дефолты старых сейвов); `GameSession` (экономика/обмен/призыв/искры/обучение/туториал/гейты); `game.gd` (старт обучения, отложенное завершение, UI-обработчики, гейт этажей); `HubShell`/`GameView`/`event_log_formatter`; награда `seals` в наградах этажей (`reward_floor_clear` +50).
+- Осознанные правки существующих тестов: `test_save_applier` (20 корневых полей снапшота: +`zov`, `tutorial_done`; дефолты); `test_floor_content`/`test_floor_001_content` (floors index + `tutorial_floor`); `test_authored_heroes` (фикстура копирует `citizens`); `test_hub_ui_shell` (`start_tutorial_on_new_game=false` + `tutorial_done=true` в хелпере; текст экрана Призыва); `test_world_persistence` (content_version 0.6.0) и прочие стартовые хелперы (см. итог прогона ниже).
+- Новые наборы: `test_zov_currency.gd` (92), `test_unified_summon.gd` (171), `test_hero_sparks.gd` (63), `test_authored_citizens.gd` (178), `test_tutorial_floor.gd` (125).
+- Проверки (фактические результаты — см. запись ITDS state/DEVELOPMENT_LOG и финальный отчёт PR): полный прогон всех `tests/test_*.gd`, `--import`, `validate_content -- --check` (content_version=0.6.0, floors=3, citizens=6, errors=0), `build_citizen_assets -- --check` (6), `build_world_assets -- --check`, `build_placeholder_assets -- --check`, `build_hero_assets -- --check`, headless-сцена 4 разрешений, `git diff --check`, GUI Windows (скриншоты `preview_screenshots/n3_*.png`).
+- Документация: `docs/SUMMON_TUTORIAL.md`; обновлены ROADMAP_V2, DECISIONS, CONCEPT_V2, CONTENT_ARCHITECTURE, AUTHORED_HEROES, SAVE_SYSTEM_V3, ARCHITECTURE, TECHNICAL_SPEC, TECHNICAL_DEBT, DEVELOPMENT_LOG, README.
+@@README
+## Этап 56 / N3a: Печати Зова, единый призыв, туториал
+
+- Новая валюта **Печати Зова** (`data/zov_economy.json`): обучение +150, первое прохождение этажа 1 +50, обмен золота 100 → 10 Печатей. Верхняя панель хаба показывает баланс.
+- **Единый призыв** (экран «Призыв»): 100 Печатей за ×1, 900 за ×10; один пул трёх категорий — боец / рабочий профессии / персонаж без профессии; шансы и pity (20/80) в UI; дубликаты дают **искры развития** (вкладываются бойцам в «Герое»: 5 искр → +60 XP), без второго экземпляра персонажа. Прежний призыв за золото сохранён (кнопка в меню).
+- **Авторские не-бойцы** (`content/citizens`, 6 персонажей): рабочие (повар, кузнец, травник) работают в «Дне гильдии»; «без профессии» в «Гильдии» обучаются профессии или боевому классу (становятся бойцом с сохранением личности/памяти/портрета).
+- **Новая игра**: стартовый герой → туториальный этаж `tutorial_floor` (наблюдатель: ИИ проходит сам, вы учитесь паузе/скорости/приоритетам/отзыву) → 150 Печатей и хаб; до обучения «Призыв» и этаж 1 закрыты. Старые сохранения не блокируются.
+- Проверки: `tools/validate_content.gd -- --check` (floors=3, citizens=6), `tools/build_citizen_assets.gd -- --check` (6), новые тесты `tests/test_{zov_currency,unified_summon,hero_sparks,authored_citizens,tutorial_floor}.gd`. Подробно — `docs/SUMMON_TUTORIAL.md`.

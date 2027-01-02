@@ -1,4 +1,4 @@
-﻿extends SceneTree
+extends SceneTree
 ## TD-14/TD-09: адаптивная раскладка, safe area, визуальная тема и границы
 ## представления (GameView) vs контроллера (game.gd).
 
@@ -264,6 +264,8 @@ func _spawn_game(viewport_size: Vector2i) -> Dictionary:
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
 	game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game.start_tutorial_on_new_game = false
 	game.upgrade_legacy_save_on_start = false
 	viewport.add_child(game)
 	return {"viewport": viewport, "game": game}
@@ -457,6 +459,8 @@ func _test_window_reachability() -> void:
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
 	game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game.start_tutorial_on_new_game = false
 	game.upgrade_legacy_save_on_start = false
 	root.add_child(game)
 	await process_frame

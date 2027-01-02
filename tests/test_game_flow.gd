@@ -1,4 +1,4 @@
-﻿extends SceneTree
+extends SceneTree
 
 const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
@@ -94,6 +94,8 @@ func _test_restock_ui() -> void:
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
 	game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game.start_tutorial_on_new_game = false
 	game.upgrade_legacy_save_on_start = false
 	root.add_child(game)
 	await process_frame
@@ -168,6 +170,8 @@ func _test_purchase_ui() -> void:
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
 	game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game.start_tutorial_on_new_game = false
 	game.upgrade_legacy_save_on_start = false
 	root.add_child(game)
 	await process_frame
@@ -235,6 +239,8 @@ func _test_item_ui() -> void:
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
 	game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game.start_tutorial_on_new_game = false
 	game.upgrade_legacy_save_on_start = false
 	root.add_child(game)
 	await process_frame
@@ -358,6 +364,8 @@ func _test_consumable_persistence_ui() -> void:
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
 	game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game.start_tutorial_on_new_game = false
 	game.upgrade_legacy_save_on_start = false
 	root.add_child(game)
 	await process_frame
@@ -411,6 +419,8 @@ func _test_consumable_persistence_ui() -> void:
 	var reloaded = scene.instantiate()
 	reloaded.save_manager.save_path = SAVE_PATH
 	reloaded.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	reloaded.start_tutorial_on_new_game = false
 	reloaded.upgrade_legacy_save_on_start = false
 	root.add_child(reloaded)
 	_check((reloaded.session.heroes[1]["rpg"]["inventory"] as Array).is_empty(), "consumable UI: spent inventory persists after reload")
@@ -419,6 +429,8 @@ func _test_consumable_persistence_ui() -> void:
 	var null_battle_game = scene.instantiate()
 	null_battle_game.save_manager.save_path = SAVE_PATH
 	null_battle_game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	null_battle_game.start_tutorial_on_new_game = false
 	null_battle_game.upgrade_legacy_save_on_start = false
 	root.add_child(null_battle_game)
 	await process_frame
@@ -442,6 +454,8 @@ func _test_full_flow() -> void:
 	var solo_game = scene.instantiate()
 	solo_game.save_manager.save_path = SAVE_PATH
 	solo_game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	solo_game.start_tutorial_on_new_game = false
 	solo_game.upgrade_legacy_save_on_start = false
 	solo_game.session.new_game_seed = 424242
 	root.add_child(solo_game)
@@ -480,6 +494,8 @@ func _test_full_flow() -> void:
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
 	game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game.start_tutorial_on_new_game = false
 	game.upgrade_legacy_save_on_start = false
 	root.add_child(game)
 	# Этап N2: лимит отряда 4 — старый 5-геройный сейв сохраняет всех: h005 в резерве.
@@ -648,6 +664,8 @@ func _test_full_flow() -> void:
 	var reloaded = scene.instantiate()
 	reloaded.save_manager.save_path = SAVE_PATH
 	reloaded.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	reloaded.start_tutorial_on_new_game = false
 	reloaded.upgrade_legacy_save_on_start = false
 	root.add_child(reloaded)
 	_check(int(reloaded.floor_number) == 2 and int(reloaded.gold) == 175, "flow: reload restores floor and gold")
@@ -722,6 +740,8 @@ func _test_full_flow() -> void:
 	var reloaded_after = scene.instantiate()
 	reloaded_after.save_manager.save_path = SAVE_PATH
 	reloaded_after.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	reloaded_after.start_tutorial_on_new_game = false
 	reloaded_after.upgrade_legacy_save_on_start = false
 	root.add_child(reloaded_after)
 	_check(int(reloaded_after.floor_number) == 3 and reloaded_after.session.guild_time == 1, "flow: reload restores floor and guild day")

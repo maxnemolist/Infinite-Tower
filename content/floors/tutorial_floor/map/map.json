@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "map",
+  "floor_id": "tutorial_floor",
+  "tile_size": 16,
+  "tileset_ref": "environments/env_tower_floor_001",
+  "rooms": [
+    "floors/tutorial_floor/rooms/room_training_yard"
+  ],
+  "entry": {
+    "room_ref": "floors/tutorial_floor/rooms/room_training_yard",
+    "spawn_id": "spawn_entry"
+  },
+  "content_notes": "Карта туториального этажа: один тренировочный двор 24×18 тайлов."
+}

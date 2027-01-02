@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "id": "cit_luka",
+  "name": "Лука",
+  "title": "Бывший дружинник",
+  "rarity": "N",
+  "profession_id": "",
+  "class_id": "class_warrior",
+  "biography": "Лука отслужил несколько лет в городской дружине, но так и не нашёл ремесла по душе. Он пришёл к гильдии без профессии, зато с крепкими руками, старым щитом и привычкой доводить начатое до конца.",
+  "quote": "Пока не знаю, кем быть. Знаю только, что стоять в стороне не стану.",
+  "personality": {
+    "traits": {
+      "courage": 72, "caution": 48, "pride": 50, "patience": 56, "curiosity": 44,
+      "empathy": 54, "discipline": 66, "ambition": 48, "independence": 60
+    },
+    "values": {
+      "loyalty": 74, "justice": 60, "duty": 72, "freedom": 46,
+      "glory": 50, "security": 48, "mutual_aid": 62
+    },
+    "bio": "Прямолинейный бывший стражник, который ищет новую дорогу и готов учиться с азов.",
+    "strengths": ["Держит удар", "Не бросает товарищей"],
+    "weaknesses": ["Спешит в бой", "Не любит ждать"],
+    "preferences": ["Строй", "Крепкий щит", "Ясные задачи"]
+  },
+  "appearance": {
+    "hair": "короткие каштановые", "eyes": "серые", "build": "крепкое", "feature": "шрам на подбородке", "height_cm": 181
+  },
+  "portrait": "portrait.png"
+}
