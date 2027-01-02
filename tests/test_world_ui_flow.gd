@@ -136,6 +136,7 @@ func _test_wide_flow() -> void:
 	await process_frame
 	await process_frame
 	_check(game.view.is_world_visible() and ws.is_open(), "wide: world opened by button")
+	_check(not game.view.battle_orders_panel.visible and not game.view.compact_battle_orders_bar.visible, "wide: battle orders UI hidden in world (normal HUD)")
 	_check(not game.world_toggle_button.is_visible_in_tree(), "wide: main header hidden while world open (ScreenStack)")
 	if not ws.is_open():
 		await _free_game(spawned)

@@ -85,6 +85,8 @@ var _world_battle: Dictionary = {}
 var _world_battle_pending_return := false
 var _world_battle_events: Array = []
 var _last_world_encounter_outcome: Dictionary = {}
+# Этап N4a: последняя заметка о приказе/отказе для строки статуса UI приказов.
+var _last_order_notice := ""
 # Этап N2: UX-каркас хаба (HubShell) — обратная связь экранов «Отряд»/«Приключение»/«Гильдия».
 var _hub_shell_message := ""
 var _hub_shell_message_is_error := false
@@ -369,7 +371,7 @@ func apply_viewport_size(viewport_size: Vector2, safe_area: Rect2i = Rect2i(), s
 func layout_mode() -> String:
 	return view.layout_mode if view != null else "wide"
 
-func _on_command_requested(command: String, _payload: Dictionary = {}) -> void:
+func _on_command_requested(command: String, payload: Dictionary = {}) -> void:
 	# Пока идёт бой из мира или показан его результат, меню-команды (мир/хаб/
 	# призыв/задания и т.п.) заблокированы; доступны только управление боем и
 	# подтверждение возврата в мир (Enter/кнопка «Вернуться в мир»).
@@ -383,6 +385,8 @@ func _on_command_requested(command: String, _payload: Dictionary = {}) -> void:
 				_on_speed()
 			InputAdapter.CMD_FOCUS_TARGET:
 				_on_focus_order()
+			InputAdapter.CMD_BATTLE_ORDER:
+				_on_battle_order_command(payload)
 			InputAdapter.CMD_SAVE:
 				_on_save()
 		return
@@ -395,6 +399,8 @@ func _on_command_requested(command: String, _payload: Dictionary = {}) -> void:
 			_on_speed()
 		InputAdapter.CMD_FOCUS_TARGET:
 			_on_focus_order()
+		InputAdapter.CMD_BATTLE_ORDER:
+			_on_battle_order_command(payload)
 		InputAdapter.CMD_GUILD_DAY:
 			_on_guild_day()
 		InputAdapter.CMD_SUMMON:
@@ -511,6 +517,8 @@ func _refresh_controls() -> void:
 	pause_button.disabled = not battle_running
 	speed_button.disabled = not battle_running
 	focus_button.disabled = not battle_running or (battle != null and battle.focus_order)
+	if battle_running and battle != null:
+		focus_button.text = "Приказ активен" if battle.focus_order else "Тактический приказ"
 	guild_day_button.disabled = battle_running
 	var guild_locked: bool = session.is_guild_locked()
 	var lock_hint: String = session.guild_lock_hint()
@@ -548,6 +556,7 @@ func _refresh_controls() -> void:
 		hub_toggle_button.disabled = battle_running
 	if view != null and view.world_toggle_button != null:
 		view.world_toggle_button.disabled = battle_running or _world_battle_engaged()
+	_refresh_battle_orders_ui()
 
 # Подпись кнопки, закрытой до открытия гильдии: «<действие> (после этажа N)».
 func _locked_caption(base_caption: String, guild_locked: bool) -> String:
@@ -1155,6 +1164,7 @@ func _on_start_battle() -> void:
 	battle.state_changed.connect(_on_battle_state_changed)
 	battle.battle_finished.connect(_on_battle_finished)
 	battle_running = true
+	_last_order_notice = ""
 	focus_button.text = "Тактический приказ"
 	pause_button.text = "Пауза"
 	view.clear_log()
@@ -1192,10 +1202,103 @@ func _on_focus_order() -> void:
 	focus_button.text = "Приказ активен"
 	_refresh_controls()
 
+## Обработка команды приказа из UI/ввода: payload `{"order": "<order_id>"}`.
+func _on_battle_order_command(payload: Dictionary) -> void:
+	if typeof(payload) != TYPE_DICTIONARY:
+		return
+	var order_id := String((payload as Dictionary).get("order", "")).strip_edges()
+	if order_id.is_empty():
+		return
+	_on_battle_order_requested(order_id)
+
+## Нажатие кнопки приказа: целевые приказы (focus_target/protect_ally) при
+## повторном нажатии циклически меняют цель/союзника; остальные переиздаются
+## (повторный приказ после отказа принимается).
+func _on_battle_order_requested(order_id: String) -> Dictionary:
+	if battle == null or not battle_running or battle.finished:
+		return {"ok": false, "reason": "no_battle"}
+	var normalized := order_id.strip_edges()
+	var target_id := ""
+	var wants_target := normalized == "focus_target" or normalized == "protect_ally"
+	if wants_target:
+		var active_view: Dictionary = battle.get_active_order_view()
+		if String(active_view.get("order_id", "")) == normalized:
+			var candidates: Array = []
+			if normalized == "focus_target":
+				for enemy in battle.enemies:
+					if int(enemy.get("hp", 0)) > 0 and bool(enemy.get("alive", true)):
+						candidates.append(String(enemy.get("id", "")))
+			else:
+				for hero in battle.party:
+					if int(hero.get("hp", 0)) > 0 and bool(hero.get("alive", true)):
+						candidates.append(String(hero.get("id", "")))
+			var current_target := String(battle.active_order.get("target_id", ""))
+			if not candidates.is_empty():
+				if current_target.is_empty():
+					target_id = String(candidates[0])
+				else:
+					var index := candidates.find(current_target)
+					if index < 0 or index + 1 >= candidates.size():
+						target_id = ""
+					else:
+						target_id = String(candidates[index + 1])
+	return issue_battle_order(normalized, target_id)
+
+## Публичный API отдачи боевого приказа (используется UI и тестами).
+## Возвращает результат `BattleManager.issue_order`.
+func issue_battle_order(order_id: String, target_id: String = "") -> Dictionary:
+	if battle == null or not battle_running:
+		return {"ok": false, "reason": "no_battle"}
+	var result: Dictionary = battle.issue_order(order_id, {"target_id": target_id})
+	if bool(result.get("ok", false)):
+		_refresh_ui()
+	return result
+
+func _refresh_battle_orders_ui() -> void:
+	if view == null or not view.has_method("set_battle_orders_state"):
+		return
+	var visible := battle != null and (battle_running or _arena_hold_result)
+	var enabled := battle != null and battle_running and not battle.finished
+	var state := {
+		"visible": visible,
+		"enabled": enabled,
+		"order_id": "free_tactics",
+		"status_text": "Приказ: Свободная тактика",
+	}
+	if battle != null and visible:
+		var order_view: Dictionary = battle.get_active_order_view()
+		state["order_id"] = String(order_view.get("order_id", "free_tactics"))
+		var status_text := "Приказ: %s" % String(order_view.get("name", "Свободная тактика"))
+		var target_name := String(order_view.get("target_name", ""))
+		if bool(order_view.get("active", false)) and not target_name.is_empty():
+			status_text += " — %s" % target_name
+			if bool(order_view.get("auto", false)):
+				status_text += " (авто)"
+		if not _last_order_notice.is_empty():
+			status_text += "\n%s" % _last_order_notice
+		if not enabled:
+			status_text += "\nБой завершён — приказы недоступны."
+		state["status_text"] = status_text
+	view.set_battle_orders_state(state)
+
 func _on_battle_event(event: Dictionary) -> void:
 	if _world_battle_active():
 		if _world_battle_events.size() < 256:
 			_world_battle_events.append(event.duplicate(true))
+	var event_type := String(event.get("type", ""))
+	if event_type == "order_issued":
+		_last_order_notice = "Приказ отдан: %s." % String(event.get("order_name", ""))
+		_refresh_battle_orders_ui()
+	elif event_type == "order_refused":
+		if String(event.get("hero_id", "")).strip_edges().is_empty():
+			_last_order_notice = "Неизвестный приказ — приказ не изменён."
+		else:
+			var hero_name := String(event.get("hero_name", "Герой"))
+			var refusal_text := String(event.get("explanation", "")).strip_edges()
+			if refusal_text.is_empty():
+				refusal_text = "отказ от приказа."
+			_last_order_notice = "Отказ: %s — %s" % [hero_name, refusal_text]
+		_refresh_battle_orders_ui()
 	var message := _format_battle_event(event)
 	if not message.is_empty():
 		_append_log(message)
@@ -1211,6 +1314,7 @@ func _on_battle_state_changed() -> void:
 		_refresh_hero_cards(battle.party)
 		if view != null:
 			view.sync_arena_state(_arena_heroes(battle.party), _arena_enemies(battle.enemies))
+		_refresh_battle_orders_ui()
 
 func _on_battle_finished(victory: bool) -> void:
 	if not _world_battle.is_empty():
@@ -2128,6 +2232,7 @@ func start_world_encounter(payload: Dictionary) -> Dictionary:
 	battle.state_changed.connect(_on_battle_state_changed)
 	battle.battle_finished.connect(_on_battle_finished)
 	battle_running = true
+	_last_order_notice = ""
 	focus_button.text = "Тактический приказ"
 	pause_button.text = "Пауза"
 	view.clear_log()
@@ -2225,6 +2330,8 @@ func _finish_world_battle(victory: bool) -> void:
 		"enemies": enemies_result,
 		"events": _world_battle_events.duplicate(true),
 		"consumables_used": consumable_usage,
+		"orders": battle.get_order_history() if battle != null else [],
+		"order_summary": battle.get_order_summary() if battle != null else {},
 	})
 	var outcome: Dictionary = session.apply_encounter_result(result)
 	_last_world_encounter_outcome = outcome
@@ -2298,6 +2405,7 @@ func _return_from_world_battle() -> Dictionary:
 			ws.notify_battle_outcome(battle_result)
 	_world_battle = {}
 	_last_world_encounter_outcome = {}
+	_last_order_notice = ""
 	_refresh_ui()
 	return outcome
 

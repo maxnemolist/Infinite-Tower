@@ -156,6 +156,9 @@ func _test_trigger_victory_and_return() -> void:
 	_check(game.screen_stack.current_id() == "battle", "victory: current screen battle")
 	_check(ws.is_paused() and not ws.visible, "victory: world paused and hidden")
 	_check(game.view.main_screen_node().visible, "victory: battle UI visible")
+	_check(game.view.battle_orders_panel.visible, "victory: battle orders panel visible in world battle")
+	var trigger_order: Dictionary = game.issue_battle_order("focus_target")
+	_check(bool(trigger_order.get("ok", false)) and String(game.battle.active_order.get("id", "")) == "focus_target", "victory: battle order issued in world battle")
 	_check(int(before_event_counts["started"]) == 1, "victory: encounter_started published")
 	# EncounterRequest из контента.
 	var battle_context: Dictionary = game._world_battle
@@ -198,6 +201,9 @@ func _test_trigger_victory_and_return() -> void:
 	_check(bool(outcome.get("ok", false)) and String(outcome.get("outcome", "")) == "victory", "victory: outcome victory applied")
 	_check(int(before_event_counts["finished"]) == 1, "victory: encounter_finished published once")
 	_check(not game.battle_running and not game.is_world_battle_active() and not game._world_battle_pending_return, "victory: battle cleared")
+	_check(not game.view.battle_orders_panel.visible, "victory: battle orders panel hidden after return to world")
+	var trigger_result: Dictionary = outcome.get("result", {}) if typeof(outcome.get("result", null)) == TYPE_DICTIONARY else {}
+	_check((trigger_result.get("order_summary", {}) as Dictionary).get("issued", []).size() >= 1, "victory: EncounterResult carries order_summary")
 	_check(game.screen_stack.ids() == PackedStringArray(["main", "world"]), "victory: stack back to main->world (%s)" % str(game.screen_stack.ids()))
 	_check(ws.is_open() and not ws.is_paused() and ws.visible, "victory: world resumed")
 	_check(ws.service.current_room_id() == room_before_return and ws.service.position().distance_to(position_before_return) < 0.01, "victory: same room/position after return")

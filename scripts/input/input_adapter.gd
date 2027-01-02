@@ -6,6 +6,9 @@ const CMD_START_BATTLE := "start_battle"
 const CMD_TOGGLE_PAUSE := "toggle_pause"
 const CMD_TOGGLE_SPEED := "toggle_speed"
 const CMD_FOCUS_TARGET := "focus_target"
+# Этап N4a: боевые приказы отряду (5 типов). Payload: {"order": "<order_id>"}.
+# Клавиши по умолчанию не заняты — команды идут от кнопок приказов/тестов.
+const CMD_BATTLE_ORDER := "battle_order"
 const CMD_GUILD_DAY := "guild_day"
 const CMD_SAVE := "save"
 const CMD_PRAISE := "praise"

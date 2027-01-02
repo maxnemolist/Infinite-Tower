@@ -3,6 +3,7 @@ extends RefCounted
 const CharacterDecisionService = preload("res://scripts/domain/character/character_decision_service.gd")
 const RpgCombatService = preload("res://scripts/domain/rpg/rpg_combat_service.gd")
 const RpgEquipmentService = preload("res://scripts/domain/rpg/rpg_equipment_service.gd")
+const BattleOrderService = preload("res://scripts/domain/combat/battle_order_service.gd")
 const SeedPolicy = preload("res://scripts/infrastructure/seed_policy.gd")
 
 signal battle_event(event: Dictionary)
@@ -27,6 +28,9 @@ const ENEMY_NAMES := ["Пещерный зверь", "Теневой охотн�
 # база масштабирования числа врагов для неполного отряда после сольного рубежа.
 const FULL_PARTY_SIZE := 4
 const HEAL_ABILITY_IDS := ["ability_second_wind", "ability_mending_prayer", "ability_lay_on_hands"]
+# Этап N4a: предел истории событий приказов (отказы хранятся отдельно и не
+# теряются при усечении истории; `order_summary.history_truncated` сигналит).
+const MAX_ORDER_HISTORY := 512
 
 var party: Array[Dictionary] = []
 var enemies: Array[Dictionary] = []
@@ -46,6 +50,14 @@ var max_rounds_per_advance := MAX_ROUNDS_PER_ADVANCE
 var hero_damage_spread := HERO_DAMAGE_SPREAD
 var enemy_damage_spread := ENEMY_DAMAGE_SPREAD
 var focus_order := false
+# Этап N4a: активный боевой приказ отряду и история приказов/отказов боя.
+# Приказ — модификатор решений, не сохраняется между боями (сбрасывается в
+# `_reset_state`/`setup`); legacy-флаг `focus_order` синхронизируется с
+# активным приказом `focus_target`.
+var active_order: Dictionary = {}
+var order_history: Array = []
+var _order_refusals: Dictionary = {}
+var _order_sequence := 0
 var finished := false
 var rng := RandomNumberGenerator.new()
 var rules: Dictionary = {}
@@ -307,7 +319,9 @@ func start() -> void:
 	paused = false
 	finished = false
 	elapsed = 0.0
-	focus_order = false
+	# Приказ можно отдать до первого тика (и до start): активный приказ
+	# сохраняется, а ручной legacy-флаг `focus_order` без приказа сбрасывается.
+	focus_order = String(active_order.get("id", BattleOrderService.ORDER_FREE_TACTICS)) == BattleOrderService.ORDER_FOCUS_TARGET
 	battle_event.emit({"type": "battle_started", "floor": floor_number})
 
 func advance(delta: float) -> void:
@@ -333,6 +347,18 @@ func _reset_state() -> void:
 	finished = false
 	elapsed = 0.0
 	focus_order = false
+	active_order = _default_order_state()
+	order_history.clear()
+	_order_refusals.clear()
+	_order_sequence = 0
+
+func _default_order_state() -> Dictionary:
+	return {
+		"id": BattleOrderService.ORDER_FREE_TACTICS,
+		"target_id": "",
+		"instance": "",
+		"round": 0,
+	}
 
 func _process_round() -> void:
 	rounds_played += 1
@@ -393,7 +419,7 @@ func _process_round() -> void:
 			break
 		if attack_consumed:
 			continue
-		var decision: Dictionary = decision_service.choose_attack_target(hero, party, enemies, {"focus_order": focus_order})
+		var decision: Dictionary = decision_service.choose_attack_target(hero, party, enemies, _attack_decision_context(hero))
 		var target: Dictionary = _find_living_enemy_by_id(enemies, String(decision.get("target_id", "")))
 		if target.is_empty():
 			target = living_enemies[0]
@@ -402,7 +428,7 @@ func _process_round() -> void:
 		for _index in range(extra_attacks):
 			if not bool(hero.get("alive", true)) or _living(enemies).is_empty():
 				break
-			var follow_decision: Dictionary = decision_service.choose_attack_target(hero, party, enemies, {"focus_order": focus_order})
+			var follow_decision: Dictionary = decision_service.choose_attack_target(hero, party, enemies, _attack_decision_context(hero))
 			var follow_target: Dictionary = _find_living_enemy_by_id(enemies, String(follow_decision.get("target_id", "")))
 			if follow_target.is_empty():
 				follow_target = _living(enemies)[0]
@@ -420,15 +446,18 @@ func _process_round() -> void:
 		var warding_bonus := 0
 		# Защита цели с учётом состояний (например, «Под защитой» +2).
 		var target_defense := _effective_defense(target)
+		# Приказ `protect_ally`: живой союзник-защитник даёт цели +1 защиты
+		# (в рамках существующих механик защиты; не накапливается).
+		var guard_bonus := _protect_ally_guard_bonus(target)
 		if rpg_attack_rolls_enabled:
 			var roll_result := _roll_attack_d20(_condition_attack_advantage(target), _condition_attack_disadvantage(enemy))
 			enemy_attack_roll = int(roll_result["roll"])
 			enemy_attack_rolls = roll_result["rolls"]
 			enemy_attack_mode = String(roll_result["mode"])
 			_consume_attack_advantage(target)
-			if not _attack_roll_hits(int(enemy.attack), target_defense, enemy_attack_roll):
+			if not _attack_roll_hits(int(enemy.attack), target_defense + guard_bonus, enemy_attack_roll):
 				# Промах без завесы — реакция не срабатывает и ячейка не тратится.
-				battle_event.emit(_enemy_attack_event_fields(_with_enemy_identity({
+				battle_event.emit(_enemy_attack_event_fields(_with_guard_fields(_with_enemy_identity({
 					"type": "enemy_attack",
 					"actor": String(enemy.name),
 					"actor_id": String(enemy.get("id", "")),
@@ -437,13 +466,13 @@ func _process_round() -> void:
 					"damage": 0,
 					"target_hp": int(target.hp),
 					"miss": true
-				}, enemy, "actor"), enemy_attack_roll, enemy_attack_rolls, enemy_attack_mode))
+				}, enemy, "actor"), guard_bonus), enemy_attack_roll, enemy_attack_rolls, enemy_attack_mode))
 				continue
 			# Атака попала бы без завесы — реакция срабатывает (если есть завеса и
 			# ячейка), затем попадание проверяется уже с бонусом к защите (порог и урон).
 			warding_bonus = _rpg_warding_veil_bonus(target, enemy, true)
-			if not _attack_roll_hits(int(enemy.attack), target_defense + warding_bonus, enemy_attack_roll):
-				battle_event.emit(_enemy_attack_event_fields(_with_enemy_identity({
+			if not _attack_roll_hits(int(enemy.attack), target_defense + guard_bonus + warding_bonus, enemy_attack_roll):
+				battle_event.emit(_enemy_attack_event_fields(_with_guard_fields(_with_enemy_identity({
 					"type": "enemy_attack",
 					"actor": String(enemy.name),
 					"actor_id": String(enemy.get("id", "")),
@@ -452,25 +481,25 @@ func _process_round() -> void:
 					"damage": 0,
 					"target_hp": int(target.hp),
 					"miss": true
-				}, enemy, "actor"), enemy_attack_roll, enemy_attack_rolls, enemy_attack_mode))
+				}, enemy, "actor"), guard_bonus), enemy_attack_roll, enemy_attack_rolls, enemy_attack_mode))
 				continue
 		else:
 			warding_bonus = _rpg_warding_veil_bonus(target, enemy)
-		var damage := maxi(1, int(enemy.attack) - (target_defense + warding_bonus) + rng.randi_range(-enemy_damage_spread, enemy_damage_spread))
+		var damage := maxi(1, int(enemy.attack) - (target_defense + guard_bonus + warding_bonus) + rng.randi_range(-enemy_damage_spread, enemy_damage_spread))
 		target.hp = maxi(0, int(target.hp) - damage)
 		if int(target.hp) == 0:
 			target.alive = false
-			var defeat_event := _enemy_attack_event_fields(_with_enemy_identity({
+			var defeat_event := _enemy_attack_event_fields(_with_guard_fields(_with_enemy_identity({
 				"type": "hero_defeated",
 				"actor": String(enemy.name),
 				"actor_id": String(enemy.get("id", "")),
 				"target": String(target.name),
 				"target_id": String(target.get("id", "")),
 				"damage": damage
-			}, enemy, "actor"), enemy_attack_roll, enemy_attack_rolls, enemy_attack_mode)
+			}, enemy, "actor"), guard_bonus), enemy_attack_roll, enemy_attack_rolls, enemy_attack_mode)
 			battle_event.emit(defeat_event)
 		else:
-			var enemy_attack_event := _enemy_attack_event_fields(_with_enemy_identity({
+			var enemy_attack_event := _enemy_attack_event_fields(_with_guard_fields(_with_enemy_identity({
 				"type": "enemy_attack",
 				"actor": String(enemy.name),
 				"actor_id": String(enemy.get("id", "")),
@@ -478,7 +507,7 @@ func _process_round() -> void:
 				"target_id": String(target.get("id", "")),
 				"damage": damage,
 				"target_hp": int(target.hp)
-			}, enemy, "actor"), enemy_attack_roll, enemy_attack_rolls, enemy_attack_mode)
+			}, enemy, "actor"), guard_bonus), enemy_attack_roll, enemy_attack_rolls, enemy_attack_mode)
 			battle_event.emit(enemy_attack_event)
 	_tick_conditions()
 
@@ -705,6 +734,7 @@ func _choose_ability_decision(hero: Dictionary) -> Dictionary:
 	return decision_service.choose_rpg_ability(hero, party, enemies, {
 		"abilities": state,
 		"conditions_enabled": rpg_conditions_enabled,
+		"order": _hero_order_context(hero),
 	})
 
 func _choose_consumable_decision(hero: Dictionary) -> Dictionary:
@@ -713,7 +743,7 @@ func _choose_consumable_decision(hero: Dictionary) -> Dictionary:
 	var state: Variant = hero.get("rpg_consumables", {})
 	if typeof(state) != TYPE_DICTIONARY or (state as Dictionary).is_empty():
 		return {}
-	return decision_service.choose_rpg_consumable(hero, enemies, {"consumables": state})
+	return decision_service.choose_rpg_consumable(hero, enemies, {"consumables": state, "order": _hero_order_context(hero)})
 
 func _choose_spell_decision(hero: Dictionary) -> Dictionary:
 	if not rpg_spells_enabled or not hero.has("rpg_spells"):
@@ -721,7 +751,14 @@ func _choose_spell_decision(hero: Dictionary) -> Dictionary:
 	var state: Variant = hero.get("rpg_spells", {})
 	if typeof(state) != TYPE_DICTIONARY or (state as Dictionary).is_empty():
 		return {}
-	return decision_service.choose_rpg_spell(hero, party, enemies, {"spells": state})
+	var order := _hero_order_context(hero)
+	var decision: Dictionary = decision_service.choose_rpg_spell(hero, party, enemies, {"spells": state, "order": order})
+	if not order.is_empty() and String(decision.get("action", "")) != "none":
+		decision["order_id"] = String(order.get("id", ""))
+		var order_target_id := String(order.get("target_id", ""))
+		if not order_target_id.is_empty():
+			decision["order_target_id"] = order_target_id
+	return decision
 
 func _spell_slot_available(state: Dictionary, spell_level: int) -> bool:
 	if spell_level <= 0:
@@ -789,7 +826,7 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 		if buff_conditions.is_empty():
 			return 0
 		var buff_slot_remaining := _consume_spell_slot(state, spell_level)
-		battle_event.emit({
+		battle_event.emit(_add_decision_order_fields({
 			"type": "spell_cast",
 			"spell_id": spell_id,
 			"spell_name": spell_name,
@@ -807,7 +844,7 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 			"slot_remaining": buff_slot_remaining,
 			"decision_reason": reason,
 			"explanation": explanation
-		})
+		}, decision))
 		for condition in buff_conditions:
 			_apply_condition(hero, condition, spell_id)
 		return 2
@@ -828,7 +865,7 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 		var heal_conditions: Array = _spell_condition_list(spell, "self")
 		var heal_slot_remaining := _consume_spell_slot(state, spell_level)
 		hero["hp"] = hp_after
-		battle_event.emit({
+		battle_event.emit(_add_decision_order_fields({
 			"type": "spell_cast",
 			"spell_id": spell_id,
 			"spell_name": spell_name,
@@ -846,7 +883,7 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 			"slot_remaining": heal_slot_remaining,
 			"decision_reason": reason,
 			"explanation": explanation
-		})
+		}, decision))
 		# Self-состояния лечащего заклинания (например, «Щит веры» на «Тёплом
 		# свете») накладываются на заклинателя после успешного лечения.
 		for condition in heal_conditions:
@@ -864,7 +901,7 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 			return 0
 		# Цель контроля — живой враг, у которого ещё нет всех состояний этого
 		# заклинания (иначе контроль тратился бы на уже подконтрольную цель).
-		var control_target: Dictionary = _control_target_for_spell(enemies, spell)
+		var control_target: Dictionary = _control_target_for_spell(enemies, spell, _order_preferred_enemy_id(hero))
 		if control_target.is_empty():
 			return 0
 		if int(control_target.get("hp", 0)) <= 0 or not bool(control_target.get("alive", true)):
@@ -902,7 +939,7 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 			control_event["save_total"] = int(control_save["total"])
 			control_event["save_dc"] = control_save_dc
 			control_event["saved"] = bool(control_save["saved"])
-		battle_event.emit(control_event)
+		battle_event.emit(_add_decision_order_fields(control_event, decision))
 		var control_saved := not control_save.is_empty() and bool(control_save.get("saved", false))
 		if not control_saved:
 			for condition in control_conditions:
@@ -921,7 +958,7 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 	if area:
 		targets = _living(enemies)
 	else:
-		var target_decision: Dictionary = decision_service.choose_attack_target(hero, party, enemies, {"focus_order": focus_order})
+		var target_decision: Dictionary = decision_service.choose_attack_target(hero, party, enemies, _attack_decision_context(hero))
 		var primary_target: Dictionary = _find_living_enemy_by_id(enemies, String(target_decision.get("target_id", "")))
 		if primary_target.is_empty():
 			var living := _living(enemies)
@@ -977,7 +1014,7 @@ func _process_rpg_spell(hero: Dictionary, decision: Dictionary) -> int:
 			spell_event["save_total"] = int(save_result["total"])
 			spell_event["save_dc"] = save_dc
 			spell_event["saved"] = bool(save_result["saved"])
-		battle_event.emit(spell_event)
+		battle_event.emit(_add_decision_order_fields(spell_event, decision))
 		if int(target["hp"]) == 0:
 			battle_event.emit(_enemy_defeated_event(target))
 		else:
@@ -1055,7 +1092,7 @@ func _process_rpg_consumable(hero: Dictionary, decision: Dictionary) -> int:
 	item["quantity_remaining"] = int(item["quantity_remaining"]) - 1
 	hero["hp"] = hp_after
 	_record_consumable_use(String(hero.get("id", "")), item_id)
-	battle_event.emit({
+	battle_event.emit(_add_decision_order_fields({
 		"type": "consumable_used",
 		"item_id": item_id,
 		"item_name": String(item.get("name", item_id)),
@@ -1067,7 +1104,7 @@ func _process_rpg_consumable(hero: Dictionary, decision: Dictionary) -> int:
 		"quantity_remaining": int(item["quantity_remaining"]),
 		"decision_reason": String(decision.get("reason", "")),
 		"explanation": String(decision.get("explanation", ""))
-	})
+	}, decision))
 	return 1
 
 func _record_consumable_use(hero_id: String, item_id: String) -> void:
@@ -1127,7 +1164,7 @@ func _process_rpg_ability(hero: Dictionary, decision: Dictionary) -> int:
 		var grant_value := _first_effect_string(effects, "action_grant", "value")
 		if grant_value == "extra_action":
 			ability["uses_remaining"] = int(ability["uses_remaining"]) - 1
-			battle_event.emit({
+			battle_event.emit(_add_decision_order_fields({
 				"type": "ability_used",
 				"ability_id": ability_id,
 				"ability_name": ability_name,
@@ -1139,11 +1176,11 @@ func _process_rpg_ability(hero: Dictionary, decision: Dictionary) -> int:
 				"uses_remaining": int(ability["uses_remaining"]),
 				"decision_reason": reason,
 				"explanation": explanation
-			})
+			}, decision))
 			var living_enemies := _living(enemies)
 			if living_enemies.is_empty():
 				return 0
-			var extra_decision: Dictionary = decision_service.choose_attack_target(hero, party, enemies, {"focus_order": focus_order})
+			var extra_decision: Dictionary = decision_service.choose_attack_target(hero, party, enemies, _attack_decision_context(hero))
 			var extra_target: Dictionary = _find_living_enemy_by_id(enemies, String(extra_decision.get("target_id", "")))
 			if extra_target.is_empty():
 				extra_target = living_enemies[0]
@@ -1163,7 +1200,7 @@ func _process_rpg_ability(hero: Dictionary, decision: Dictionary) -> int:
 			return 0
 		ability["uses_remaining"] = int(ability["uses_remaining"]) - 1
 		hero["hp"] = hp_after
-		battle_event.emit({
+		battle_event.emit(_add_decision_order_fields({
 			"type": "ability_used",
 			"ability_id": ability_id,
 			"ability_name": ability_name,
@@ -1175,7 +1212,7 @@ func _process_rpg_ability(hero: Dictionary, decision: Dictionary) -> int:
 			"uses_remaining": int(ability["uses_remaining"]),
 			"decision_reason": reason,
 			"explanation": explanation
-		})
+		}, decision))
 		return 2 if activation == "action" else 1
 	# 3) Атакующая способность (`damage_bonus` + опционально `self_damage`).
 	var damage_dice := _first_effect_string(effects, "damage_bonus", "value")
@@ -1186,7 +1223,7 @@ func _process_rpg_ability(hero: Dictionary, decision: Dictionary) -> int:
 		var dice_roll: int = rpg_service.roll_dice(damage_dice, rng)
 		if dice_roll <= 0:
 			return 0
-		var target_decision: Dictionary = decision_service.choose_attack_target(hero, party, enemies, {"focus_order": focus_order})
+		var target_decision: Dictionary = decision_service.choose_attack_target(hero, party, enemies, _attack_decision_context(hero))
 		var target: Dictionary = _find_living_enemy_by_id(enemies, String(target_decision.get("target_id", "")))
 		if target.is_empty():
 			target = living_enemies[0]
@@ -1200,7 +1237,7 @@ func _process_rpg_ability(hero: Dictionary, decision: Dictionary) -> int:
 		var total_damage := base_damage + dice_roll
 		target["hp"] = maxi(0, int(target.get("hp", 0)) - total_damage)
 		ability["uses_remaining"] = int(ability["uses_remaining"]) - 1
-		battle_event.emit(_with_enemy_identity({
+		battle_event.emit(_add_decision_order_fields(_with_enemy_identity({
 			"type": "ability_used",
 			"ability_id": ability_id,
 			"ability_name": ability_name,
@@ -1216,7 +1253,7 @@ func _process_rpg_ability(hero: Dictionary, decision: Dictionary) -> int:
 			"uses_remaining": int(ability["uses_remaining"]),
 			"decision_reason": reason,
 			"explanation": explanation
-		}, target, "target"))
+		}, target, "target"), decision))
 		if int(target.get("hp", 0)) == 0:
 			battle_event.emit(_enemy_defeated_event(target))
 		return result_code
@@ -1250,7 +1287,7 @@ func _process_rpg_ability(hero: Dictionary, decision: Dictionary) -> int:
 			for condition in conditions_list:
 				if typeof(condition) == TYPE_DICTIONARY:
 					_apply_condition(hero, condition, ability_id)
-			battle_event.emit({
+			battle_event.emit(_add_decision_order_fields({
 				"type": "ability_used",
 				"ability_id": ability_id,
 				"ability_name": ability_name,
@@ -1264,17 +1301,17 @@ func _process_rpg_ability(hero: Dictionary, decision: Dictionary) -> int:
 				"uses_remaining": int(ability["uses_remaining"]),
 				"decision_reason": reason,
 				"explanation": explanation
-			})
+			}, decision))
 			return result_code
 		if condition_target == "enemy":
-			var target := _condition_ability_target(enemies, condition_ids)
+			var target := _condition_ability_target(enemies, condition_ids, _order_preferred_enemy_id(hero))
 			if target.is_empty():
 				return 0
 			ability["uses_remaining"] = int(ability["uses_remaining"]) - 1
 			for condition in conditions_list:
 				if typeof(condition) == TYPE_DICTIONARY:
 					_apply_condition(target, condition, ability_id)
-			battle_event.emit(_with_enemy_identity({
+			battle_event.emit(_add_decision_order_fields(_with_enemy_identity({
 				"type": "ability_used",
 				"ability_id": ability_id,
 				"ability_name": ability_name,
@@ -1291,7 +1328,7 @@ func _process_rpg_ability(hero: Dictionary, decision: Dictionary) -> int:
 				"uses_remaining": int(ability["uses_remaining"]),
 				"decision_reason": reason,
 				"explanation": explanation
-			}, target, "target"))
+			}, target, "target"), decision))
 			return result_code
 		return 0
 	return 0
@@ -1337,10 +1374,23 @@ func _first_effect_int(effects: Array, effect_type: String, key: String) -> int:
 				return int(value)
 	return 0
 
-func _condition_ability_target(enemies: Array[Dictionary], condition_ids: Array) -> Dictionary:
+func _condition_ability_target(enemies: Array[Dictionary], condition_ids: Array, preferred_enemy_id: String = "") -> Dictionary:
 	var living := _living(enemies)
 	if living.is_empty():
 		return {}
+	# Приказ focus_target: если приоритетная цель ещё не под нужным состоянием —
+	# способность направляется в неё (если допустимо), иначе обычный выбор.
+	if not preferred_enemy_id.is_empty() and not condition_ids.is_empty():
+		var preferred := _find_living_enemy_by_id(enemies, preferred_enemy_id)
+		if not preferred.is_empty():
+			var preferred_active: Dictionary = _conditions_of(preferred)
+			var preferred_lacks := false
+			for condition_value in condition_ids:
+				if not preferred_active.has(String(condition_value)):
+					preferred_lacks = true
+					break
+			if preferred_lacks:
+				return preferred
 	if condition_ids.is_empty():
 		return living[0]
 	for enemy in living:
@@ -1561,13 +1611,26 @@ func _condition_attack_disadvantage(unit: Dictionary) -> bool:
 
 # Живая цель для заклинания контроля: первый враг, у которого нет всех
 # состояний `condition_ids` заклинания; если таких нет — первая живая цель.
-func _control_target_for_spell(enemies: Array[Dictionary], spell: Dictionary) -> Dictionary:
+func _control_target_for_spell(enemies: Array[Dictionary], spell: Dictionary, preferred_enemy_id: String = "") -> Dictionary:
 	var living := _living(enemies)
 	if living.is_empty():
 		return {}
 	var raw_ids: Variant = spell.get("condition_ids", [])
 	if typeof(raw_ids) != TYPE_ARRAY or (raw_ids as Array).is_empty():
 		return living[0]
+	# Приказ focus_target: контроль направляется в приоритетную цель, если она
+	# ещё не под всеми состояниями заклинания; иначе — обычный выбор.
+	if not preferred_enemy_id.is_empty():
+		var preferred := _find_living_enemy_by_id(enemies, preferred_enemy_id)
+		if not preferred.is_empty():
+			var preferred_active: Dictionary = _conditions_of(preferred)
+			var preferred_lacks := false
+			for condition_value in (raw_ids as Array):
+				if not preferred_active.has(String(condition_value)):
+					preferred_lacks = true
+					break
+			if preferred_lacks:
+				return preferred
 	for enemy in living:
 		var active: Dictionary = _conditions_of(enemy)
 		var has_all := true
@@ -1656,6 +1719,7 @@ func _perform_hero_attack(hero: Dictionary, target: Dictionary, decision: Dictio
 				"decision_reason": String(decision.get("reason", "")),
 				"decision_score": float(decision.get("score", 0.0))
 			}, target, "target")
+			_add_decision_order_fields(miss_event, decision)
 			if not attack_mode.is_empty():
 				miss_event["attack_mode"] = attack_mode
 			battle_event.emit(miss_event)
@@ -1684,6 +1748,7 @@ func _perform_hero_attack(hero: Dictionary, target: Dictionary, decision: Dictio
 		"decision_reason": String(decision.get("reason", "")),
 		"decision_score": float(decision.get("score", 0.0))
 	}, target, "target")
+	_add_decision_order_fields(attack_event, decision)
 	if rpg_attack_rolls_enabled:
 		attack_event["attack_roll"] = attack_roll
 		attack_event["attack_rolls"] = attack_rolls
@@ -1763,9 +1828,417 @@ func _consume_passive_damage_bonus(hero: Dictionary, target: Dictionary) -> int:
 	hero["rpg_passive_round"] = state
 	return bonus
 
+## Legacy-адаптер: старый «Тактический приказ» = приказ `focus_target` без
+## явной цели (первая живая цель) + прежнее событие `focus_order`.
 func issue_focus_order() -> void:
-	focus_order = true
-	battle_event.emit({"type": "focus_order"})
+	var result: Dictionary = issue_order(BattleOrderService.ORDER_FOCUS_TARGET)
+	if bool(result.get("ok", false)):
+		battle_event.emit({"type": "focus_order"})
+
+## Отдаёт приказ отряду (этап N4a). `order_type` — один из 5 типов (см.
+## BattleOrderService). options: `{target_id}` — явная цель/союзник; пусто —
+## разумный дефолт (первая живая цель / самый уязвимый союзник).
+## Эмитит `order_issued`, затем по каждому живому герою (в порядке отряда)
+## `order_refused` (объяснимый отказ) или `intent_decided` (принятие).
+## Возвращает `{ok, order, order_id, order_instance, target_id, target_name,
+## refusals, accepted}`. Неизвестный приказ не меняет активный приказ.
+func issue_order(order_type: String, options: Dictionary = {}) -> Dictionary:
+	var normalized := BattleOrderService.normalize_order_id(order_type)
+	if normalized.is_empty():
+		var unknown_event := {
+			"type": "order_refused",
+			"hero_id": "",
+			"hero_name": "",
+			"order": order_type,
+			"order_id": order_type,
+			"order_name": order_type,
+			"order_instance": "",
+			"target_id": "",
+			"target_name": "",
+			"target": "",
+			"reason": "unknown_order",
+			"explanation": "Неизвестный приказ: %s." % order_type,
+			"score_factors": {},
+			"round": rounds_played,
+		}
+		battle_event.emit(unknown_event)
+		return {"ok": false, "reason": "unknown_order", "order": order_type, "refusals": [], "accepted": []}
+	if finished:
+		return {"ok": false, "reason": "battle_finished", "order": normalized, "refusals": [], "accepted": []}
+	var target_id := ""
+	if typeof(options) == TYPE_DICTIONARY:
+		target_id = String((options as Dictionary).get("target_id", "")).strip_edges()
+	var target_kind := BattleOrderService.target_kind(normalized)
+	if target_kind == "enemy":
+		if target_id.is_empty() or _find_living_enemy_by_id(enemies, target_id).is_empty():
+			target_id = ""
+	elif target_kind == "ally":
+		if target_id.is_empty() or _find_living_hero_by_id(target_id).is_empty():
+			target_id = ""
+	else:
+		target_id = ""
+	_order_sequence += 1
+	var instance := "order_%d" % _order_sequence
+	active_order = {
+		"id": normalized,
+		"target_id": target_id,
+		"instance": instance,
+		"round": rounds_played,
+	}
+	focus_order = normalized == BattleOrderService.ORDER_FOCUS_TARGET
+	var order_name := BattleOrderService.order_name(normalized)
+	var target_name := _order_target_display_name(normalized, target_id)
+	var issued_event := {
+		"type": "order_issued",
+		"order": normalized,
+		"order_id": normalized,
+		"order_name": order_name,
+		"order_instance": instance,
+		"target_id": target_id,
+		"target_name": target_name,
+		"target": target_name,
+		"round": rounds_played,
+		"explanation": BattleOrderService.order_explanation(normalized, target_name),
+	}
+	_record_order_event(issued_event)
+	battle_event.emit(issued_event.duplicate(true))
+	var refusals: Array = []
+	var accepted: Array = []
+	if normalized != BattleOrderService.ORDER_FREE_TACTICS:
+		for hero in party:
+			if not bool(hero.get("alive", true)) or int(hero.get("hp", 0)) <= 0:
+				continue
+			var hero_id := String(hero.get("id", ""))
+			var hero_ctx := {
+				"allies": party,
+				"enemies": enemies,
+				"target_id": _resolve_order_target_for_hero(normalized, target_id, hero),
+				"hero_already_refused": _order_refusals.has(hero_id),
+			}
+			var evaluation := BattleOrderService.evaluate_order(hero, normalized, hero_ctx)
+			var eval_target_id := String(hero_ctx.get("target_id", ""))
+			var eval_target_name := _unit_display_name_by_id(eval_target_id)
+			if bool(evaluation.get("refused", false)):
+				var refusal_record := {
+					"type": "order_refused",
+					"hero_id": hero_id,
+					"hero_name": String(hero.get("name", "")),
+					"order": normalized,
+					"order_id": normalized,
+					"order_name": order_name,
+					"order_instance": instance,
+					"target_id": eval_target_id,
+					"target_name": eval_target_name,
+					"target": eval_target_name,
+					"reason": String(evaluation.get("reason", "")),
+					"explanation": String(evaluation.get("explanation", "")),
+					"score_factors": (evaluation.get("score_factors", {}) as Dictionary).duplicate(true),
+					"round": rounds_played,
+				}
+				_order_refusals[hero_id] = refusal_record.duplicate(true)
+				refusals.append(refusal_record.duplicate(true))
+				_record_order_event(refusal_record)
+				battle_event.emit(refusal_record.duplicate(true))
+			else:
+				var intent_record := {
+					"type": "intent_decided",
+					"hero_id": hero_id,
+					"hero_name": String(hero.get("name", "")),
+					"order": normalized,
+					"order_id": normalized,
+					"order_name": order_name,
+					"order_instance": instance,
+					"target_id": eval_target_id,
+					"target_name": eval_target_name,
+					"target": eval_target_name,
+					"reason": String(evaluation.get("reason", "")),
+					"explanation": String(evaluation.get("explanation", "")),
+					"score_factors": (evaluation.get("score_factors", {}) as Dictionary).duplicate(true),
+					"accepted": true,
+					"round": rounds_played,
+				}
+				accepted.append(intent_record.duplicate(true))
+				_record_order_event(intent_record)
+				battle_event.emit(intent_record.duplicate(true))
+	return {
+		"ok": true,
+		"reason": "",
+		"order": normalized,
+		"order_id": normalized,
+		"order_instance": instance,
+		"target_id": target_id,
+		"target_name": target_name,
+		"refusals": refusals,
+		"accepted": accepted,
+	}
+
+## История приказов/отказов/намерений текущего боя (копия).
+func get_order_history() -> Array:
+	return order_history.duplicate(true)
+
+## Карта первых отказов боя: `hero_id → запись отказа` (копия).
+func get_order_refusals() -> Dictionary:
+	return _order_refusals.duplicate(true)
+
+## Сводка приказов боя для EncounterResult (`order_summary`): активный приказ,
+## выданные/отказы/принятые намерения, история и флаг сигнала отступления.
+func get_order_summary() -> Dictionary:
+	var issued: Array = []
+	var accepted: Array = []
+	for raw_record in order_history:
+		if typeof(raw_record) != TYPE_DICTIONARY:
+			continue
+		var record: Dictionary = raw_record
+		match String(record.get("type", "")):
+			"order_issued":
+				issued.append(record.duplicate(true))
+			"order_refused":
+				pass
+			"intent_decided":
+				accepted.append(record.duplicate(true))
+	# Отказы хранятся отдельной картой (≤1 на героя, не теряются при усечении
+	# истории) и всегда присутствуют в сводке.
+	var refusals: Array = []
+	for raw_refusal in _order_refusals.values():
+		if typeof(raw_refusal) == TYPE_DICTIONARY:
+			refusals.append((raw_refusal as Dictionary).duplicate(true))
+	return {
+		"active": get_active_order_view(),
+		"issued": issued,
+		"refusals": refusals,
+		"accepted": accepted,
+		"history": order_history.duplicate(true),
+		"history_truncated": order_history.size() >= MAX_ORDER_HISTORY,
+		"retreat_signal": is_retreat_signal(),
+		"refused_hero_ids": _order_refusals.keys(),
+	}
+
+## Текущее представление активного приказа для UI/событий/результата.
+func get_active_order_view() -> Dictionary:
+	var order_id := String(active_order.get("id", BattleOrderService.ORDER_FREE_TACTICS))
+	if order_id.is_empty():
+		order_id = BattleOrderService.ORDER_FREE_TACTICS
+	var explicit_target_id := String(active_order.get("target_id", ""))
+	var resolved_target_id := ""
+	var auto := false
+	if order_id == BattleOrderService.ORDER_FOCUS_TARGET:
+		if not explicit_target_id.is_empty() and not _find_living_enemy_by_id(enemies, explicit_target_id).is_empty():
+			resolved_target_id = explicit_target_id
+		else:
+			auto = true
+			var living_enemies := _living(enemies)
+			if not living_enemies.is_empty():
+				resolved_target_id = String((living_enemies[0] as Dictionary).get("id", ""))
+	elif order_id == BattleOrderService.ORDER_PROTECT_ALLY:
+		if not explicit_target_id.is_empty() and not _find_living_hero_by_id(explicit_target_id).is_empty():
+			resolved_target_id = explicit_target_id
+		else:
+			auto = true
+			resolved_target_id = _most_vulnerable_living_hero_id("")
+	var target_name := _unit_display_name_by_id(resolved_target_id)
+	var refused_ids: Array = []
+	var accepted_ids: Array = []
+	if order_id != BattleOrderService.ORDER_FREE_TACTICS:
+		for hero in party:
+			if not bool(hero.get("alive", true)) or int(hero.get("hp", 0)) <= 0:
+				continue
+			var hero_id := String(hero.get("id", ""))
+			if _hero_refused_current_instance(hero_id):
+				refused_ids.append(hero_id)
+			else:
+				accepted_ids.append(hero_id)
+	return {
+		"id": order_id,
+		"order_id": order_id,
+		"name": BattleOrderService.order_name(order_id),
+		"instance": String(active_order.get("instance", "")),
+		# `target_id` — фактически действующая цель (как `target_name`); явная
+		# сохранённая цель приказа — в `explicit_target_id` (может устареть/быть
+		# пустой для авто-режима).
+		"target_id": resolved_target_id,
+		"explicit_target_id": explicit_target_id,
+		"resolved_target_id": resolved_target_id,
+		"target_name": target_name,
+		"auto": auto,
+		"active": order_id != BattleOrderService.ORDER_FREE_TACTICS,
+		"explanation": BattleOrderService.order_explanation(order_id, target_name),
+		"accepted_hero_ids": accepted_ids,
+		"refused_hero_ids": refused_ids,
+	}
+
+## Флаг отступления для результата: активен приказ retreat_regroup, ему следует
+## хотя бы один живой герой, и отряд в тяжёлом положении (кто-то выведен из
+## строя или средняя доля HP живых ≤ 40%). Бой это не завершает.
+func is_retreat_signal() -> bool:
+	if String(active_order.get("id", "")) != BattleOrderService.ORDER_RETREAT_REGROUP:
+		return false
+	var living_heroes := _living(party)
+	if living_heroes.is_empty():
+		return false
+	var any_following := false
+	for hero in living_heroes:
+		if not _hero_refused_current_instance(String(hero.get("id", ""))):
+			any_following = true
+			break
+	if not any_following:
+		return false
+	if living_heroes.size() < party.size():
+		return true
+	var total_ratio := 0.0
+	for hero in living_heroes:
+		var max_hp := maxi(1, int(hero.get("max_hp", 1)))
+		total_ratio += clampf(float(int(hero.get("hp", 0))) / float(max_hp), 0.0, 1.0)
+	return total_ratio / float(living_heroes.size()) <= 0.4
+
+func _record_order_event(event: Dictionary) -> void:
+	if order_history.size() >= MAX_ORDER_HISTORY:
+		return
+	order_history.append(event.duplicate(true))
+
+func _hero_refused_current_instance(hero_id: String) -> bool:
+	if hero_id.is_empty():
+		return false
+	var raw: Variant = _order_refusals.get(hero_id, null)
+	if typeof(raw) != TYPE_DICTIONARY:
+		return false
+	var refusal: Dictionary = raw
+	return String(refusal.get("order_instance", "")) == String(active_order.get("instance", ""))
+
+func _attack_decision_context(hero: Dictionary) -> Dictionary:
+	var follows_focus := focus_order and not _hero_refused_current_instance(String(hero.get("id", "")))
+	return {
+		"focus_order": follows_focus,
+		"order": _hero_order_context(hero),
+	}
+
+func _hero_order_context(hero: Dictionary) -> Dictionary:
+	var order_type := String(active_order.get("id", BattleOrderService.ORDER_FREE_TACTICS))
+	if order_type.is_empty() or order_type == BattleOrderService.ORDER_FREE_TACTICS:
+		if focus_order and not _hero_refused_current_instance(String(hero.get("id", ""))):
+			return {"id": BattleOrderService.ORDER_FOCUS_TARGET, "target_id": "", "instance": ""}
+		return {}
+	if _hero_refused_current_instance(String(hero.get("id", ""))):
+		return {}
+	var target_id := _resolve_order_target_for_hero(order_type, String(active_order.get("target_id", "")), hero)
+	return {
+		"id": order_type,
+		"target_id": target_id,
+		"instance": String(active_order.get("instance", "")),
+	}
+
+func _resolve_order_target_for_hero(order_type: String, explicit_target_id: String, hero: Dictionary) -> String:
+	match order_type:
+		BattleOrderService.ORDER_FOCUS_TARGET:
+			if not explicit_target_id.is_empty() and not _find_living_enemy_by_id(enemies, explicit_target_id).is_empty():
+				return explicit_target_id
+			var living_enemies := _living(enemies)
+			if living_enemies.is_empty():
+				return ""
+			return String((living_enemies[0] as Dictionary).get("id", ""))
+		BattleOrderService.ORDER_PROTECT_ALLY:
+			if not explicit_target_id.is_empty() and not _find_living_hero_by_id(explicit_target_id).is_empty():
+				return explicit_target_id
+			var hero_id := String(hero.get("id", ""))
+			var fallback := _most_vulnerable_living_hero_id(hero_id)
+			if not fallback.is_empty():
+				return fallback
+			return hero_id
+	return ""
+
+func _most_vulnerable_living_hero_id(exclude_hero_id: String) -> String:
+	var best_id := ""
+	var best_ratio := 2.0
+	for hero in party:
+		if not bool(hero.get("alive", true)) or int(hero.get("hp", 0)) <= 0:
+			continue
+		var hero_id := String(hero.get("id", ""))
+		if not exclude_hero_id.is_empty() and hero_id == exclude_hero_id:
+			continue
+		var max_hp := maxi(1, int(hero.get("max_hp", 1)))
+		var ratio := clampf(float(int(hero.get("hp", 0))) / float(max_hp), 0.0, 1.0)
+		if ratio < best_ratio:
+			best_ratio = ratio
+			best_id = hero_id
+	return best_id
+
+func _find_living_hero_by_id(hero_id: String) -> Dictionary:
+	if hero_id.is_empty():
+		return {}
+	for hero in party:
+		if String(hero.get("id", "")) == hero_id and int(hero.get("hp", 0)) > 0 and bool(hero.get("alive", true)):
+			return hero
+	return {}
+
+func _unit_display_name_by_id(unit_id: String) -> String:
+	if unit_id.is_empty():
+		return ""
+	var enemy := _find_living_enemy_by_id(enemies, unit_id)
+	if not enemy.is_empty():
+		return String(enemy.get("name", ""))
+	var hero := _find_living_hero_by_id(unit_id)
+	if not hero.is_empty():
+		return String(hero.get("name", ""))
+	return ""
+
+func _order_target_display_name(order_type: String, target_id: String) -> String:
+	if target_id.is_empty():
+		return ""
+	if order_type == BattleOrderService.ORDER_FOCUS_TARGET:
+		var enemy := _find_living_enemy_by_id(enemies, target_id)
+		return String(enemy.get("name", "")) if not enemy.is_empty() else ""
+	if order_type == BattleOrderService.ORDER_PROTECT_ALLY:
+		var hero := _find_living_hero_by_id(target_id)
+		return String(hero.get("name", "")) if not hero.is_empty() else ""
+	return ""
+
+# Приказ `protect_ally`: живой союзник-защитник (не сама цель), следующий
+# приказу, даёт цели +1 к защите от вражеских атак (не суммируется).
+func _protect_ally_guard_bonus(target: Dictionary) -> int:
+	if String(active_order.get("id", "")) != BattleOrderService.ORDER_PROTECT_ALLY:
+		return 0
+	var target_id := String(target.get("id", ""))
+	if target_id.is_empty():
+		return 0
+	for hero in party:
+		if not bool(hero.get("alive", true)) or int(hero.get("hp", 0)) <= 0:
+			continue
+		var hero_id := String(hero.get("id", ""))
+		if hero_id == target_id:
+			continue
+		if _hero_refused_current_instance(hero_id):
+			continue
+		var resolved := _resolve_order_target_for_hero(BattleOrderService.ORDER_PROTECT_ALLY, String(active_order.get("target_id", "")), hero)
+		if resolved == target_id:
+			return 1
+	return 0
+
+func _order_preferred_enemy_id(hero: Dictionary) -> String:
+	var order := _hero_order_context(hero)
+	if String(order.get("id", "")) != BattleOrderService.ORDER_FOCUS_TARGET:
+		return ""
+	var target_id := String(order.get("target_id", ""))
+	if not target_id.is_empty() and not _find_living_enemy_by_id(enemies, target_id).is_empty():
+		return target_id
+	var living_enemies := _living(enemies)
+	if living_enemies.is_empty():
+		return ""
+	return String((living_enemies[0] as Dictionary).get("id", ""))
+
+# Добавляет к событию действия героя поля приказа (если решение принято под
+# приказом): `order_id` (тип приказа) и `order_target_id` (цель приказа).
+func _add_decision_order_fields(event: Dictionary, decision: Dictionary) -> Dictionary:
+	var order_id := String(decision.get("order_id", ""))
+	if not order_id.is_empty() and order_id != BattleOrderService.ORDER_FREE_TACTICS:
+		event["order_id"] = order_id
+	var order_target_id := String(decision.get("order_target_id", ""))
+	if not order_target_id.is_empty():
+		event["order_target_id"] = order_target_id
+	return event
+
+func _with_guard_fields(event: Dictionary, guard_bonus: int) -> Dictionary:
+	if guard_bonus > 0:
+		event["guard_bonus"] = guard_bonus
+	return event
 
 func _pick_random_unit(units: Array[Dictionary]) -> Dictionary:
 	return units[rng.randi_range(0, units.size() - 1)]
