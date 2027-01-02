@@ -249,6 +249,10 @@ func _test_v3_roundtrip_full() -> void:
 	var expected_exploration: Dictionary = state["exploration"].duplicate(true)
 	expected_exploration["objects"]["floors/floor_001/objects/object_chest_corridors"]["interactions"] = 1
 	expected_exploration["position"] = {"x": 272.0, "y": 150.0}
+	# Этап N3b: аддитивные поля забега в exploration (дефолты для старых v3-сейвов).
+	expected_exploration["run_floor_id"] = ""
+	expected_exploration["run_id"] = 0
+	expected_exploration["run_baseline"] = {}
 	_check(_canonical(loaded.get("exploration", {})) == _canonical(expected_exploration), "v3 roundtrip: exploration normalized roundtrip")
 	var expected_narrative: Dictionary = state["narrative"]
 	_check(_canonical(loaded.get("narrative", {})) == _canonical(expected_narrative), "v3 roundtrip: narrative roundtrip")

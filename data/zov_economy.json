@@ -50,5 +50,11 @@
       "Пауза — Пробел, скорость — F, приоритет — G, отзыв — R.",
       "Осмотрите тренировочную цель и завершите обучение — гильдия откроет Призыв и этаж 1."
     ]
+  },
+  "floor_runs": {
+    "repeat_gold": 25,
+    "unique_item_repeat_gold": 50,
+    "unique_item_categories": ["book", "equipment"],
+    "auto_report_max_ticks": 90000
   }
 }

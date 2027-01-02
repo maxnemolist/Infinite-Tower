@@ -29,6 +29,8 @@ func _run() -> void:
 	_cleanup()
 	await _test_compact_adventure_map()
 	_cleanup()
+	await _test_progress_stars_ui()
+	_cleanup()
 	print("\nAdventure map tests: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -132,9 +134,11 @@ func _test_wide_adventure_map() -> void:
 		if line.contains("N3"):
 			has_n3_note = true
 	_check(has_difficulty, "wide: node shows difficulty (%s)" % str(labels))
-	_check(has_stars, "wide: node shows 0★ star placeholder (%s)" % str(labels))
+	_check(has_stars, "wide: node shows 0★ stars from floor_progress (%s)" % str(labels))
 	_check(has_first_clear, "wide: node marks first clear (%s)" % str(labels))
-	_check(has_n3_note, "wide: node notes stars/runs as N3 stub (%s)" % str(labels))
+	# Этап N3b: заглушка «звёзды и забеги — этап N3» убрана — реальные звёзды/мета.
+	_check(not has_n3_note, "wide: node has no N3 stub note (%s)" % str(labels))
+	_check(not shell.adventure_auto_report_buttons.has("floor_001"), "wide: fresh floor_001 has no auto-report button before first clear")
 	var launch_button: Button = shell.adventure_launch_buttons["floor_001"]
 	_check(not launch_button.disabled and launch_button.text == "Отправить отряд", "wide: floor_001 launch enabled 'Отправить отряд' (%s)" % launch_button.text)
 	_check(launch_button.custom_minimum_size.y >= 48.0 and launch_button.focus_mode == Control.FOCUS_NONE, "wide: launch button touch-friendly ≥48")
@@ -142,6 +146,7 @@ func _test_wide_adventure_map() -> void:
 	_check(shell.adventure_launch_buttons.has("floor_002"), "wide: future floor placeholder node present")
 	var locked_button: Button = shell.adventure_launch_buttons["floor_002"]
 	_check(locked_button.disabled and locked_button.text == "Скоро", "wide: future floor disabled 'Скоро' (%s, disabled=%s)" % [locked_button.text, str(locked_button.disabled)])
+	_check(not shell.adventure_auto_report_buttons.has("floor_002"), "wide: locked floor_002 has no auto-report button")
 	var locked_card: Node = null
 	for child in shell._adventure_nodes_row.get_children():
 		if child.name == "AdventureNode_floor_002":
@@ -176,13 +181,15 @@ func _test_saved_on_floor_continue() -> void:
 	var view = game.view
 	var ws = view.world_screen
 	var shell = view.hub_shell
-	# Сохранение «на этаже» (как после выхода из экспедиции): exploration.location_ref = floor_001.
-	game.session.exploration_state["location_ref"] = "floors/floor_001"
-	game.session.exploration_state["room_ref"] = ""
+	# Этап N3b: активный незавершённый забег на floor_001 (маркер забега + сброс
+	# exploration в позицию входа) → карта предлагает «Продолжить на этаже».
+	var begun: Dictionary = game.session.begin_or_resume_floor_run("floor_001")
+	_check(String(begun.get("action", "")) == "started", "saved: active run started for fixture (%s)" % str(begun.get("action", "")))
 	game._refresh_ui()
 	await _open_adventure(game)
 	var launch_button: Button = shell.adventure_launch_buttons.get("floor_001", null)
 	_check(launch_button != null and launch_button.text == "Продолжить на этаже", "saved: floor_001 offers continue (%s)" % (launch_button.text if launch_button != null else "null"))
+	_check(not shell.adventure_auto_report_buttons.has("floor_001"), "saved: active run hides auto-report (only after first clear)")
 	var card: Node = null
 	for child in shell._adventure_nodes_row.get_children():
 		if child.name == "AdventureNode_floor_001":
@@ -193,9 +200,9 @@ func _test_saved_on_floor_continue() -> void:
 		_collect_labels(card, labels)
 	var has_saved_mark := false
 	for text in labels:
-		if String(text).contains("Сохранение на этаже"):
+		if String(text).contains("Забег №") or String(text).contains("продолжить"):
 			has_saved_mark = true
-	_check(has_saved_mark, "saved: node marks saved-on-floor state (%s)" % str(labels))
+	_check(has_saved_mark, "saved: node marks active run/continue state (%s)" % str(labels))
 	if launch_button != null:
 		launch_button.pressed.emit()
 		await process_frame
@@ -218,4 +225,86 @@ func _test_compact_adventure_map() -> void:
 		var card_size: Vector2 = (child as Control).size
 		_check(card_size.x <= 800.0, "compact: node card fits width (%.1f)" % card_size.x)
 		break
+	await _free_game(spawned)
+
+# --- Этап N3b: реальные звёзды/бейджи/кнопки по floor_progress + быстрый отчёт ---
+
+func _test_progress_stars_ui() -> void:
+	var spawned: Dictionary = await _spawn_game(Vector2i(1280, 720))
+	var game = spawned["game"]
+	var session = game.session
+	var shell = game.view.hub_shell
+	# Пройденный этаж: first_clear, все 4 сундука + тайник → 3★.
+	session.add_world_flags(["floor_001_completed", "secret_passage_open", "opened_chest_corridors", "opened_chest_training", "opened_chest_archive", "opened_chest_secret_vault"])
+	session.exploration_state["rooms"]["floors/floor_001/rooms/room_secret_vault"] = {"visited": true, "cleared": false}
+	var first: Dictionary = session.apply_world_reward("floors/floor_001/rewards/reward_floor_clear")
+	_check(bool(first.get("ok", false)) and int(first.get("stars", 0)) == 3, "progress: first clear computes 3★ (%s)" % str(first.get("stars")))
+	game._refresh_ui()
+	await _open_adventure(game)
+	_check(shell.current_screen() == "adventure", "progress: adventure screen open")
+	var labels: Array = []
+	var card: Node = null
+	for child in shell._adventure_nodes_row.get_children():
+		if child.name == "AdventureNode_floor_001":
+			card = child
+			break
+	if card != null:
+		_collect_labels(card, labels)
+	var has_full_stars := false
+	var has_done_badge := false
+	for text in labels:
+		var line := String(text)
+		if line.contains("★★★") and line.contains("3★"):
+			has_full_stars = true
+		if line == "Пройдено":
+			has_done_badge = true
+	_check(has_full_stars, "progress: node shows real 3★ from floor_progress (%s)" % str(labels))
+	_check(has_done_badge, "progress: node badge 'Пройдено' (%s)" % str(labels))
+	var launch_button: Button = shell.adventure_launch_buttons["floor_001"]
+	_check(launch_button.text == "Отправить отряд (повторный забег)" and not launch_button.disabled, "progress: launch offers repeat run (%s)" % launch_button.text)
+	_check(shell.adventure_auto_report_buttons.has("floor_001"), "progress: auto-report button shown after first clear")
+	var auto_button: Button = shell.adventure_auto_report_buttons["floor_001"]
+	_check(auto_button.text == "Быстрый отчёт" and not auto_button.disabled, "progress: auto-report enabled without active run (%s, disabled=%s)" % [auto_button.text, str(auto_button.disabled)])
+	_check(auto_button.custom_minimum_size.y >= 48.0 and auto_button.focus_mode == Control.FOCUS_NONE, "progress: auto-report button touch-friendly ≥48")
+	# floor_002 остаётся «Скоро», но unlocked-механика отмечает прогресс (этаж 1 пройден).
+	var floor2_labels: Array = []
+	for child in shell._adventure_nodes_row.get_children():
+		if child.name == "AdventureNode_floor_002":
+			_collect_labels(child, floor2_labels)
+	var floor2_progress := false
+	for text in floor2_labels:
+		if String(text).contains("прогресс открыт"):
+			floor2_progress = true
+	_check(floor2_progress, "progress: floor_002 unlocked-mechanic notes floor_001 first_clear (%s)" % str(floor2_labels))
+	_check((shell.adventure_launch_buttons["floor_002"] as Button).disabled, "progress: floor_002 launch stays disabled (no content)")
+	# «Быстрый отчёт» через кнопку карты → оверлей отчёта, награды/мета обновлены.
+	var seals_before: int = session.get_zov_seals()
+	var gold_before: int = session.gold
+	auto_button.pressed.emit()
+	await process_frame
+	await process_frame
+	_check(shell.is_run_report_visible(), "progress: hub report overlay visible after auto-report")
+	_check(shell._report_label.text.contains("Повторное прохождение"), "progress: report summary shown (%s)" % shell._report_label.text)
+	_check(shell._report_title.text.contains("Быстрый отчёт"), "progress: report title shown (%s)" % shell._report_title.text)
+	_check(session.get_zov_seals() == seals_before + 15, "progress: auto-report repeat reward +15 seals (%d -> %d)" % [seals_before, session.get_zov_seals()])
+	_check(session.gold > gold_before, "progress: auto-report applied gold consequences (%d -> %d)" % [gold_before, session.gold])
+	_check(not session.has_active_floor_run("floor_001"), "progress: auto-report leaves no active run")
+	_check(String(session.exploration_state.get("location_ref", "")) == "floors/camp_foothold", "progress: player location context preserved in hub (%s)" % String(session.exploration_state.get("location_ref", "")))
+	_check((shell.adventure_launch_buttons["floor_001"] as Button).text == "Отправить отряд (повторный забег)", "progress: map refreshed after auto-report")
+	# Закрытие отчёта «В хаб» скрывает оверлей, карта остаётся.
+	shell._report_button.pressed.emit()
+	await process_frame
+	_check(not shell.is_run_report_visible() and shell.current_screen() == "adventure", "progress: report closed, adventure map stays")
+	# Повторный отчёт: ширина текста следует за размером каркаса; смена экрана
+	# скрывает оверлей (не висит поверх других экранов).
+	(shell.adventure_auto_report_buttons["floor_001"] as Button).pressed.emit()
+	await process_frame
+	await process_frame
+	_check(shell.is_run_report_visible(), "progress: report overlay visible on second auto-report")
+	_check(absf(shell._report_label.custom_minimum_size.x - maxf(160.0, shell.size.x - 48.0)) < 0.01, "progress: report text width follows shell size (%s vs %s)" % [str(shell._report_label.custom_minimum_size.x), str(shell.size.x)])
+	shell.open_screen("hero")
+	await process_frame
+	_check(not shell.is_run_report_visible() and shell.current_screen() == "hero", "progress: switching screen hides report overlay")
+	shell.open_screen("adventure")
+	await process_frame
 	await _free_game(spawned)

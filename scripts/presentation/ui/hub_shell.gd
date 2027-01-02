@@ -24,6 +24,9 @@ signal back_requested()
 signal party_action_requested(action: String, hero_id: String, other_id: String)
 signal hero_selected(hero_id: String)
 signal adventure_launch_requested(floor_id: String)
+# Этап N3b: «Быстрый отчёт» по пройденному этажу и закрытие панели отчёта.
+signal adventure_auto_report_requested(floor_id: String)
+signal run_report_closed()
 signal guild_action_requested(action: String)
 signal summons_legacy_requested()
 signal summons_action_requested(action: String)
@@ -116,6 +119,14 @@ var reserve_card_buttons: Dictionary = {}
 var _adventure_nodes_row: HFlowContainer
 var _adventure_message_label: Label
 var adventure_launch_buttons: Dictionary = {}
+var adventure_auto_report_buttons: Dictionary = {}
+# Этап N3b: оверлей отчёта забега/автоотчёта поверх каркаса.
+var _report_overlay: PanelContainer
+var _report_title: Label
+# RichTextLabel с внутренней прокруткой (не раздувает оверлей длинным текстом).
+var _report_label: RichTextLabel
+var _report_button: Button
+var _report_visible := false
 
 var _guild_summary_label: Label
 var _guild_message_label: Label
@@ -136,6 +147,7 @@ func _init() -> void:
 	_build_top_bar()
 	_build_bottom_bar()
 	_build_screen_root()
+	_build_report_overlay()
 	_apply_layout_offsets()
 
 func set_assets(library) -> void:
@@ -292,6 +304,85 @@ func _build_screen_root() -> void:
 	_screen_content.add_theme_constant_override("separation", 8)
 	_screen_scroll.add_child(_screen_content)
 
+## Этап N3b: оверлей отчёта забега/автоотчёта (прокручиваемая сводка + «В хаб»).
+## Отдельный слой поверх экранов каркаса; не ломает навигацию/карту.
+func _build_report_overlay() -> void:
+	_report_overlay = PanelContainer.new()
+	_report_overlay.name = "HubShellReportOverlay"
+	_report_overlay.visible = false
+	_report_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(_report_overlay)
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 12)
+	margin.add_theme_constant_override("margin_right", 12)
+	margin.add_theme_constant_override("margin_top", 10)
+	margin.add_theme_constant_override("margin_bottom", 10)
+	_report_overlay.add_child(margin)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	margin.add_child(box)
+	_report_title = Label.new()
+	_report_title.name = "HubShellReportTitle"
+	_report_title.text = "Отчёт забега"
+	_report_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_report_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_report_title.add_theme_font_size_override("font_size", 20)
+	_report_title.add_theme_color_override("font_color", UiTheme.COLOR_ACCENT)
+	box.add_child(_report_title)
+	_report_label = RichTextLabel.new()
+	_report_label.name = "HubShellReportLabel"
+	_report_label.bbcode_enabled = false
+	_report_label.fit_content = false
+	_report_label.scroll_active = true
+	_report_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_report_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_report_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_report_label.add_theme_font_size_override("normal_font_size", UiTheme.FONT_SIZE_BODY)
+	_report_label.add_theme_color_override("default_color", UiTheme.COLOR_TEXT)
+	box.add_child(_report_label)
+	_report_button = Button.new()
+	_report_button.name = "HubShellReportBackButton"
+	_report_button.text = "В хаб"
+	_report_button.focus_mode = Control.FOCUS_NONE
+	_report_button.custom_minimum_size = Vector2(160.0, float(UiTheme.MIN_TOUCH_TARGET))
+	_report_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_report_button.pressed.connect(func() -> void:
+		hide_run_report()
+		run_report_closed.emit())
+	box.add_child(_report_button)
+
+## Показать отчёт забега/автоотчёта (сводка: заголовок + summary_text).
+func show_run_report(report: Dictionary) -> void:
+	if _report_overlay == null:
+		return
+	var floor_name := String(report.get("floor_name", "Этаж")).strip_edges()
+	var mode_auto := String(report.get("mode", "")) == "auto"
+	_report_title.text = ("Быстрый отчёт: %s" if mode_auto else "Итог забега: %s") % floor_name
+	var summary := String(report.get("summary_text", "")).strip_edges()
+	if summary.is_empty():
+		summary = "Забег завершён."
+	_report_label.text = summary
+	_update_report_text_width()
+	_report_overlay.visible = true
+	_report_visible = true
+
+## Ширина текста отчёта следует за текущим размером каркаса (wide/compact/ресайз).
+func _update_report_text_width() -> void:
+	var overlay_width := size.x if size.x > 1.0 else 1280.0
+	var text_width := maxf(160.0, overlay_width - 48.0)
+	if _report_label != null:
+		_report_label.custom_minimum_size = Vector2(text_width, 0.0)
+	if _report_title != null:
+		_report_title.custom_minimum_size = Vector2(text_width, 0.0)
+
+func hide_run_report() -> void:
+	if _report_overlay != null:
+		_report_overlay.visible = false
+	_report_visible = false
+
+func is_run_report_visible() -> bool:
+	return _report_visible and _report_overlay != null and _report_overlay.visible
+
 func _apply_layout_offsets() -> void:
 	var compact := chrome_mode == "compact"
 	var top_h := TOP_BAR_HEIGHT_COMPACT if compact else TOP_BAR_HEIGHT_WIDE
@@ -308,6 +399,17 @@ func _apply_layout_offsets() -> void:
 	_screen_root.offset_right = 0.0
 	_screen_root.offset_top = top_h + 4.0
 	_screen_root.offset_bottom = -(bottom_h + 4.0)
+	if _report_overlay != null:
+		_report_overlay.anchor_left = 0.0
+		_report_overlay.anchor_right = 1.0
+		_report_overlay.anchor_top = 0.0
+		_report_overlay.anchor_bottom = 1.0
+		_report_overlay.offset_left = 12.0
+		_report_overlay.offset_right = -12.0
+		_report_overlay.offset_top = top_h + 8.0
+		_report_overlay.offset_bottom = -(bottom_h + 8.0)
+	if _report_visible:
+		_update_report_text_width()
 	var side := SIDE_MARGIN_COMPACT if compact else SIDE_MARGIN_WIDE
 	var bottom_margin := _bottom_bar.get_child(0) as MarginContainer
 	if bottom_margin != null:
@@ -331,6 +433,7 @@ func set_shell_visible(visible_flag: bool) -> void:
 	_shell_visible = visible_flag
 	visible = visible_flag
 	if not visible_flag:
+		hide_run_report()
 		close_screen()
 	else:
 		_refresh_nav_state()
@@ -366,6 +469,8 @@ func open_screen(screen_id: String) -> void:
 	if not SCREEN_TITLES.has(normalized):
 		close_screen()
 		return
+	# Смена экрана закрывает оверлей отчёта (не висит поверх другого экрана).
+	hide_run_report()
 	_current_screen = normalized
 	_screen_root.visible = true
 	_screen_title.text = String(SCREEN_TITLES.get(normalized, normalized.to_upper()))
@@ -382,6 +487,7 @@ func open_screen(screen_id: String) -> void:
 	_rebuild_current_screen()
 
 func close_screen() -> void:
+	hide_run_report()
 	_current_screen = ""
 	if _screen_root != null:
 		_screen_root.visible = false
@@ -454,6 +560,7 @@ func _reset_dynamic_refs() -> void:
 	reserve_promote_buttons.clear()
 	reserve_card_buttons.clear()
 	adventure_launch_buttons.clear()
+	adventure_auto_report_buttons.clear()
 	guild_buttons.clear()
 	summons_buttons.clear()
 	guild_resident_buttons.clear()
@@ -475,6 +582,7 @@ func _rebuild_current_screen() -> void:
 	reserve_promote_buttons.clear()
 	reserve_card_buttons.clear()
 	adventure_launch_buttons.clear()
+	adventure_auto_report_buttons.clear()
 	guild_buttons.clear()
 	summons_buttons.clear()
 	guild_resident_buttons.clear()
@@ -876,9 +984,10 @@ func _cycle_sort_mode() -> void:
 func _build_adventure_screen() -> void:
 	_clear_content()
 	adventure_launch_buttons.clear()
+	adventure_auto_report_buttons.clear()
 	_adventure_nodes_row = null
 	var intro := Label.new()
-	intro.text = "Отправьте отряд на этаж — экспедиция идёт автономно, вы наблюдаете и отдаёте приказы. Звёзды и забеги — этап N3 (пока 0★ и пометка «первое прохождение»)."
+	intro.text = "Отправьте отряд на этаж — экспедиция идёт автономно, вы наблюдаете и отдаёте приказы. За первое прохождение — уникальная награда; за повторные — награда повтора и звёзды (1★ завершение, 2★ все сундуки, 3★ тайник). Для пройденного этажа доступен «Быстрый отчёт»."
 	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	intro.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
 	_screen_content.add_child(intro)
@@ -930,6 +1039,15 @@ func _build_adventure_screen() -> void:
 		stars_label.text = String(node.get("stars_text", "☆☆☆ · 0★"))
 		stars_label.add_theme_color_override("font_color", UiTheme.COLOR_GOLD)
 		box.add_child(stars_label)
+		var badge_text := String(node.get("badge_text", "")).strip_edges()
+		if not badge_text.is_empty():
+			var badge_label := Label.new()
+			badge_label.name = "AdventureBadge_%s" % floor_id
+			badge_label.text = badge_text
+			badge_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
+			badge_label.add_theme_color_override("font_color", UiTheme.COLOR_ACCENT if bool(node.get("first_clear", false)) else UiTheme.COLOR_MUTED)
+			badge_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			box.add_child(badge_label)
 		var status_label := Label.new()
 		status_label.name = "AdventureStatus_%s" % floor_id
 		status_label.text = String(node.get("status_text", ""))
@@ -945,6 +1063,18 @@ func _build_adventure_screen() -> void:
 		launch_button.pressed.connect(func() -> void: adventure_launch_requested.emit(floor_id))
 		box.add_child(launch_button)
 		adventure_launch_buttons[floor_id] = launch_button
+		var auto_label := String(node.get("auto_report_label", "")).strip_edges()
+		if not auto_label.is_empty():
+			var auto_button := Button.new()
+			auto_button.name = "AdventureAutoReport_%s" % floor_id
+			auto_button.text = auto_label
+			auto_button.focus_mode = Control.FOCUS_NONE
+			auto_button.custom_minimum_size = Vector2(160.0, float(UiTheme.MIN_TOUCH_TARGET))
+			auto_button.disabled = not bool(node.get("can_auto_report", false))
+			auto_button.tooltip_text = String(node.get("auto_report_hint", ""))
+			auto_button.pressed.connect(func() -> void: adventure_auto_report_requested.emit(floor_id))
+			box.add_child(auto_button)
+			adventure_auto_report_buttons[floor_id] = auto_button
 
 # --- Гильдия ----------------------------------------------------------------------
 

@@ -20,6 +20,8 @@ signal encounter_requested(payload: Dictionary)
 signal reward_requested(reward_ref: String, context: Dictionary)
 # Этап 7a: взаимодействие с точкой пространственного хаба (объект с hub_location_id).
 signal hub_location_requested(location_id: String, context: Dictionary)
+# Этап N3b: кнопка «В хаб» в панели итогов забега (после завершения этажа).
+signal run_report_closed
 # Этап N1: отзыв отряда из экспедиции (кнопка наблюдателя/клавиша R).
 signal withdraw_requested
 
@@ -99,6 +101,13 @@ var is_hub_scene := false
 var hub_markers_layer: Control
 var hub_marker_buttons: Dictionary = {}
 var _hub_shell_chrome := false
+# Этап N3b: панель итогов забега (звёзды/награды/«В хаб») поверх мира.
+var run_report_panel: PanelContainer
+var run_report_title: Label
+# RichTextLabel с внутренней прокруткой: min-высота не зависит от длины текста,
+# поэтому панель не раздувается и не перекрывает HUD/кнопки на compact-экранах.
+var run_report_label: RichTextLabel
+var run_report_button: Button
 
 const ACTOR_TALK_RANGE := 36.0
 const ACTOR_TALK_PRIORITY_MARGIN := 8.0
@@ -221,6 +230,100 @@ func _build_ui() -> void:
 	observer_hud.speed_pressed.connect(func() -> void: cycle_observer_speed())
 	observer_hud.priority_pressed.connect(func() -> void: cycle_priority())
 	observer_hud.withdraw_pressed.connect(func() -> void: withdraw_expedition())
+	_build_run_report_panel()
+
+## Этап N3b: панель «Итог забега» — заголовок, прокручиваемая сводка (звёзды,
+## награды, последствия), кнопка «В хаб» (touch-friendly). Не блокирует
+## наблюдение/шаги экспедиции (отдельно от dialogue_panel).
+func _build_run_report_panel() -> void:
+	run_report_panel = PanelContainer.new()
+	run_report_panel.name = "RunReportPanel"
+	run_report_panel.visible = false
+	run_report_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(run_report_panel)
+	var box := VBoxContainer.new()
+	box.name = "RunReportBox"
+	box.add_theme_constant_override("separation", 8)
+	run_report_panel.add_child(box)
+	run_report_title = Label.new()
+	run_report_title.name = "RunReportTitle"
+	run_report_title.text = "Итог забега"
+	run_report_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	run_report_title.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_HEADING)
+	run_report_title.add_theme_color_override("font_color", UiTheme.COLOR_GOLD)
+	run_report_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(run_report_title)
+	run_report_label = RichTextLabel.new()
+	run_report_label.name = "RunReportLabel"
+	run_report_label.bbcode_enabled = false
+	run_report_label.fit_content = false
+	run_report_label.scroll_active = true
+	run_report_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	run_report_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	run_report_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	run_report_label.add_theme_font_size_override("normal_font_size", UiTheme.FONT_SIZE_BODY)
+	run_report_label.add_theme_color_override("default_color", UiTheme.COLOR_TEXT)
+	box.add_child(run_report_label)
+	run_report_button = Button.new()
+	run_report_button.name = "RunReportBackButton"
+	run_report_button.text = "В хаб"
+	run_report_button.focus_mode = Control.FOCUS_NONE
+	run_report_button.custom_minimum_size = Vector2(160.0, UiTheme.MIN_TOUCH_TARGET)
+	run_report_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	run_report_button.pressed.connect(_on_run_report_button_pressed)
+	box.add_child(run_report_button)
+
+func _on_run_report_button_pressed() -> void:
+	hide_run_report()
+	run_report_closed.emit()
+
+## Показать итог забега (сводка отчёта: {floor_name, summary_text, stars...}).
+func show_run_report(report: Dictionary) -> void:
+	if run_report_panel == null:
+		return
+	var floor_name := String(report.get("floor_name", "Этаж")).strip_edges()
+	var mode_auto := String(report.get("mode", "")) == "auto"
+	run_report_title.text = ("%s — быстрый отчёт" if mode_auto else "Итог забега: %s") % floor_name
+	var summary := String(report.get("summary_text", "")).strip_edges()
+	if summary.is_empty():
+		summary = "Забег завершён."
+	run_report_label.text = summary
+	run_report_panel.visible = true
+	_layout_run_report()
+
+func hide_run_report() -> void:
+	if run_report_panel != null:
+		run_report_panel.visible = false
+
+func is_run_report_visible() -> bool:
+	return run_report_panel != null and run_report_panel.visible
+
+func _layout_run_report() -> void:
+	if run_report_panel == null:
+		return
+	var screen_size := size
+	if screen_size.x <= 1.0 or screen_size.y <= 1.0:
+		screen_size = Vector2(float(PixelScale.WORLD_WIDTH), float(PixelScale.WORLD_HEIGHT))
+	# Резерв под верхнюю кнопку «Назад»/заголовок и нижний HUD наблюдателя:
+	# панель итогов не должна перекрывать управление (особенно compact/touch).
+	var top_reserve := 60.0
+	var bottom_reserve := 16.0
+	if not is_hub_scene:
+		# Нижняя полоса управления миром (HUD наблюдателя / кнопки) — резервируем
+		# всегда, независимо от режима/паузы, чтобы панель не перекрывала её.
+		bottom_reserve = 104.0 if screen_size.x >= 600.0 else 156.0
+	var avail_top := top_reserve
+	var avail_height := maxf(110.0, screen_size.y - top_reserve - bottom_reserve - 8.0)
+	var panel_width := clampf(screen_size.x - 32.0, 240.0, 620.0)
+	var panel_height := minf(440.0, avail_height)
+	# Ширина текста задаётся явно (autowrap); высота тела — фиксированная область
+	# прокрутки, не зависящая от длины сводки.
+	if run_report_label != null:
+		run_report_label.custom_minimum_size = Vector2(maxf(120.0, panel_width - 28.0), maxf(48.0, panel_height - 132.0))
+	if run_report_title != null:
+		run_report_title.custom_minimum_size = Vector2(maxf(120.0, panel_width - 28.0), 0.0)
+	run_report_panel.position = Vector2((screen_size.x - panel_width) * 0.5, avail_top + maxf(0.0, (avail_height - panel_height) * 0.5))
+	run_report_panel.size = Vector2(panel_width, panel_height)
 
 func _on_resized() -> void:
 	_layout()
@@ -511,6 +614,8 @@ func close_world() -> void:
 	_observer_room_id = ""
 	if observer_hud != null:
 		observer_hud.visible = false
+	if run_report_panel != null:
+		run_report_panel.visible = false
 	if not closing_id.is_empty():
 		_publish("world_closed", {"world_id": closing_id})
 		world_closed.emit(closing_id)
@@ -1221,6 +1326,7 @@ func _layout() -> void:
 		observer_hud.layout(screen_size)
 	_layout_hub_markers()
 	_layout_dialogue()
+	_layout_run_report()
 
 # --- Этап N2: кликабельные маркеры точек хаба -----------------------------------
 

@@ -8,7 +8,9 @@ extends RefCounted
 
 const DEFAULT_PATH := "res://data/zov_economy.json"
 const SUPPORTED_SCHEMA_VERSION := 1
-const ROOT_FIELDS := ["schema_version", "seals", "sparks", "summon", "tutorial"]
+const ROOT_FIELDS := ["schema_version", "seals", "sparks", "summon", "tutorial", "floor_runs"]
+const FLOOR_RUNS_FIELDS := ["repeat_gold", "unique_item_repeat_gold", "unique_item_categories", "auto_report_max_ticks"]
+const FLOOR_RUNS_ALLOWED_ITEM_CATEGORIES := ["loot", "crystal", "book", "equipment"]
 const SEALS_FIELDS := [
 	"exchange_gold_cost", "exchange_seals_gain", "tutorial_reward",
 	"floor_first_clear_reward", "floor_repeat_reward"
@@ -65,13 +67,64 @@ func load_economy(path: String = DEFAULT_PATH) -> Dictionary:
 	var tutorial := _parse_tutorial(root.get("tutorial", null))
 	if tutorial.is_empty():
 		return {}
+	# Этап N3b: аддитивная секция floor_runs (повторные забеги/уникальные предметы).
+	# Отсутствующая секция (старые данные/тестовые копии) получает дефолты.
+	var floor_runs := default_floor_runs()
+	if root.has("floor_runs") and root.get("floor_runs") != null:
+		floor_runs = _parse_floor_runs(root.get("floor_runs"))
+		if floor_runs.is_empty():
+			return {}
 	return {
 		"schema_version": SUPPORTED_SCHEMA_VERSION,
 		"seals": seals,
 		"sparks": sparks,
 		"summon": summon,
-		"tutorial": tutorial
+		"tutorial": tutorial,
+		"floor_runs": floor_runs
 	}
+
+## Дефолты секции floor_runs (совпадают с data/zov_economy.json).
+static func default_floor_runs() -> Dictionary:
+	return {
+		"repeat_gold": 25,
+		"unique_item_repeat_gold": 50,
+		"unique_item_categories": ["book", "equipment"],
+		"auto_report_max_ticks": 90000
+	}
+
+func _parse_floor_runs(raw: Variant) -> Dictionary:
+	if typeof(raw) != TYPE_DICTIONARY:
+		last_error = "zov_economy.floor_runs должен быть объектом"
+		return {}
+	var source: Dictionary = raw
+	for key in source.keys():
+		if not FLOOR_RUNS_FIELDS.has(String(key)):
+			last_error = "zov_economy.floor_runs: неизвестное поле %s" % String(key)
+			return {}
+	var result := {}
+	for field in ["repeat_gold", "unique_item_repeat_gold", "auto_report_max_ticks"]:
+		var value: Variant = source.get(field, null)
+		if not _is_int(value) or int(value) < 0:
+			last_error = "zov_economy.floor_runs.%s должен быть неотрицательным целым" % field
+			return {}
+		result[field] = int(value)
+	if int(result["auto_report_max_ticks"]) < 100:
+		last_error = "zov_economy.floor_runs.auto_report_max_ticks должен быть >= 100"
+		return {}
+	var raw_categories: Variant = source.get("unique_item_categories", null)
+	if typeof(raw_categories) != TYPE_ARRAY:
+		last_error = "zov_economy.floor_runs.unique_item_categories должен быть массивом"
+		return {}
+	var categories: Array[String] = []
+	for raw_category in (raw_categories as Array):
+		var category := _text(raw_category)
+		if not FLOOR_RUNS_ALLOWED_ITEM_CATEGORIES.has(category):
+			last_error = "zov_economy.floor_runs.unique_item_categories: недопустимая категория '%s'" % str(raw_category)
+			return {}
+		if not categories.has(category):
+			categories.append(category)
+	result["unique_item_categories"] = categories
+	return result
 
 func _parse_seals(raw: Variant) -> Dictionary:
 	if typeof(raw) != TYPE_DICTIONARY:

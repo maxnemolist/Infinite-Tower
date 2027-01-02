@@ -33,6 +33,7 @@ const SaveManager = preload("res://scripts/core/save_manager.gd")
 const SaveMigrations = preload("res://scripts/infrastructure/save_migrations.gd")
 const SaveRepository = preload("res://scripts/infrastructure/save_repository.gd")
 const SeedPolicy = preload("res://scripts/infrastructure/seed_policy.gd")
+const FloorRunRules = preload("res://scripts/domain/exploration/floor_run_rules.gd")
 # Commander influence actions map to CharacterLifeService events.
 const COMMANDER_ACTION_EVENTS := {
 	"praise": "commander_praise",
@@ -167,6 +168,8 @@ var world_seed := SeedPolicy.DEFAULT_WORLD_SEED
 # content_version на диск пишется текущей версией контента (current_content_version);
 # поле хранит версию, загруженную из сейва (диагностика).
 var content_version := ""
+# Этап N3b: постоянный мета-прогресс забегов этажей (Save v3, аддитивно).
+var floor_progress_state: Dictionary = SaveMigrations.default_floor_progress_state()
 var exploration_state: Dictionary = SaveMigrations.default_exploration_state()
 var narrative_state: Dictionary = SaveMigrations.default_narrative_state()
 var npcs_state: Dictionary = {}
@@ -417,6 +420,7 @@ func load_or_create(upgrade_legacy_pre_v2: bool = false) -> void:
 	last_unified_summon_result = {}
 	tutorial_done = false
 	# Схема v3 (этап 3): секции состояния мира/нарратива/презентации.
+	floor_progress_state = SaveMigrations.default_floor_progress_state()
 	exploration_state = SaveMigrations.default_exploration_state()
 	narrative_state = SaveMigrations.default_narrative_state()
 	npcs_state = {}
@@ -526,6 +530,8 @@ func load_or_create(upgrade_legacy_pre_v2: bool = false) -> void:
 	narrative_state = _section_with_defaults(loaded.get("narrative_state", null), SaveMigrations.default_narrative_state())
 	npcs_state = _section_with_defaults(loaded.get("npcs_state", null), {})
 	presentation_state = _section_with_defaults(loaded.get("presentation_state", null), SaveMigrations.default_presentation_state())
+	floor_progress_state = _section_with_defaults(loaded.get("floor_progress_state", null), SaveMigrations.default_floor_progress_state())
+	_migrate_legacy_floor_progress()
 	_load_world_ledgers_from_exploration()
 
 func save_progress() -> bool:
@@ -566,7 +572,8 @@ func save_progress() -> bool:
 			"sparks": character_sparks.duplicate(true),
 			"summon": unified_summon_service.banner_pity(zov_summon_state)
 		},
-		"tutorial_done": tutorial_done
+		"tutorial_done": tutorial_done,
+		"floor_progress_state": floor_progress_state
 	}))
 	if saved_ok:
 		event_bus.publish("save_completed", {"ok": true, "error": ""})
@@ -4555,8 +4562,477 @@ func _first_model_error(model_result: Dictionary) -> String:
 			return String((first as Dictionary).get("message", "Ошибка контента"))
 	return "Модель этажа недоступна"
 
-## Применяет награду этажа (gold/flag/item) один раз за сессию (in-memory журнал).
-## Возвращает {ok, reason, reward_ref, floor_id, reward_id, gold, items, flags, message}.
+# --- Этап N3b: забеги этажей, звёзды, первое/повторное прохождение ----------------
+
+## Конфигурация забегов/повторов из data/zov_economy.json → floor_runs (с
+## дефолтами при отсутствии секции: старые/тестовые конфиги).
+func _heroes_total_xp() -> int:
+	var total := 0
+	for raw_hero in heroes:
+		if typeof(raw_hero) == TYPE_DICTIONARY:
+			total += maxi(0, int((raw_hero as Dictionary).get("xp", 0)))
+	return total
+
+func _floor_runs_config() -> Dictionary:
+	var economy := _get_zov_economy()
+	var raw: Variant = economy.get("floor_runs", null) if typeof(economy) == TYPE_DICTIONARY else null
+	if typeof(raw) == TYPE_DICTIONARY:
+		var source: Dictionary = raw
+		var categories: Array = ["book", "equipment"]
+		var raw_categories: Variant = source.get("unique_item_categories", null)
+		if typeof(raw_categories) == TYPE_ARRAY:
+			categories = []
+			for raw_category in (raw_categories as Array):
+				var category := String(raw_category).strip_edges()
+				if not category.is_empty() and not categories.has(category):
+					categories.append(category)
+		return {
+			"repeat_gold": maxi(0, int(source.get("repeat_gold", 25))),
+			"unique_item_repeat_gold": maxi(0, int(source.get("unique_item_repeat_gold", 50))),
+			"unique_item_categories": categories,
+			"auto_report_max_ticks": maxi(100, int(source.get("auto_report_max_ticks", 90000)))
+		}
+	return {"repeat_gold": 25, "unique_item_repeat_gold": 50, "unique_item_categories": ["book", "equipment"], "auto_report_max_ticks": 90000}
+
+## Печати Зова за повторное прохождение этажа (zov_economy.seals.floor_repeat_reward).
+func _repeat_seals_reward() -> int:
+	var seals_config := _zov_seals_config()
+	return maxi(0, int(seals_config.get("floor_repeat_reward", 0)))
+
+func _ensure_floor_progress_state() -> void:
+	if typeof(floor_progress_state) != TYPE_DICTIONARY or (floor_progress_state as Dictionary).is_empty():
+		floor_progress_state = SaveMigrations.default_floor_progress_state()
+	var defaults := SaveMigrations.default_floor_progress_state()
+	for key in defaults.keys():
+		if not floor_progress_state.has(key):
+			floor_progress_state[key] = defaults[key]
+	if typeof(floor_progress_state.get("floors", null)) != TYPE_DICTIONARY:
+		floor_progress_state["floors"] = {}
+	if typeof(floor_progress_state.get("last_report", null)) != TYPE_DICTIONARY:
+		floor_progress_state["last_report"] = {}
+
+## Запись меты этажа внутри floor_progress_state (живая ссылка при create=true).
+func _floor_meta_map(floor_id: String, create: bool = true) -> Dictionary:
+	_ensure_floor_progress_state()
+	var floors: Dictionary = floor_progress_state["floors"]
+	var key := floor_id.strip_edges()
+	if key.is_empty():
+		return {}
+	if not floors.has(key):
+		if not create:
+			return {}
+		floors[key] = FloorRunRules.empty_floor_entry()
+		return floors[key]
+	if not create:
+		# Чтение не мутирует состояние сессии (без normalize-записи в floors).
+		return FloorRunRules.normalize_floor_entry(floors[key])
+	floors[key] = FloorRunRules.normalize_floor_entry(floors[key])
+	return floors[key]
+
+func _floor_best_stars(floor_id: String) -> int:
+	var entry := get_floor_progress_entry(floor_id)
+	return int(entry.get("best_stars", 0))
+
+## Миграция прогресса старых сейвов (v2/v3 без floor_progress): если этаж уже
+## завершён по флагам (clear-флаги/floor_cleared/guardian_defeated) —
+## first_clear=true, clears>=1, best_stars>=1 (пересчёт по флагам/комнатам).
+func _migrate_legacy_floor_progress() -> void:
+	_ensure_floor_progress_state()
+	var floors: Dictionary = floor_progress_state["floors"]
+	var normalized_floors := {}
+	for raw_key in floors.keys():
+		var floor_key := String(raw_key).strip_edges()
+		if floor_key.is_empty():
+			continue
+		normalized_floors[floor_key] = FloorRunRules.normalize_floor_entry(floors[raw_key])
+	for raw_floor_id in get_world_floor_ids():
+		var floor_id := String(raw_floor_id).strip_edges()
+		if floor_id.is_empty() or floor_id == "camp_foothold" or is_tutorial_floor(floor_id):
+			continue
+		var model_result: Dictionary = load_world_model(floor_id)
+		if not bool(model_result.get("ok", false)):
+			continue
+		var model: Dictionary = model_result.get("model", {}) if typeof(model_result.get("model", null)) == TYPE_DICTIONARY else {}
+		if not FloorRunRules.is_tower_floor(floor_id, model):
+			continue
+		# Важно: legacy-восстановление применяется ТОЛЬКО к отсутствующей записи
+		# этажа (старый сейв без floor_progress для этого этажа). Уже существующая
+		# запись (современный сейв, где забег начат/идёт) не мутируется по
+		# generic-флагам: победа над Хранителем до активации печати не должна
+		# превращаться в first_clear (иначе теряется уникальная награда первого
+		# прохождения и ломается repeat-логика).
+		if normalized_floors.has(floor_id):
+			normalized_floors[floor_id] = FloorRunRules.normalize_floor_entry(normalized_floors[floor_id])
+			continue
+		var legacy_cleared := _legacy_floor_cleared(floor_id, model)
+		if not legacy_cleared:
+			continue
+		var fresh := FloorRunRules.empty_floor_entry()
+		fresh["first_clear"] = true
+		fresh["clears"] = 1
+		var flags_map: Dictionary = exploration_state.get("flags", {}) if typeof(exploration_state.get("flags", null)) == TYPE_DICTIONARY else {}
+		var flags_for_stars: Dictionary = flags_map.duplicate(true)
+		# Legacy-завершение могло быть зафиксировано generic-флагами
+		# (floor_cleared/guardian_defeated) без clear-флага этажа — для расчёта
+		# звёзд подставляем синтетический clear-флаг (в сейв не пишется).
+		var has_clear_flag := false
+		for raw_clear_flag in FloorRunRules.clear_flags(floor_id, model):
+			if bool(flags_for_stars.get(String(raw_clear_flag), false)):
+				has_clear_flag = true
+				break
+		if not has_clear_flag:
+			flags_for_stars["%s_completed" % floor_id] = true
+		var visited := FloorRunRules.visited_rooms_from_exploration(floor_id, exploration_state)
+		var breakdown := FloorRunRules.stars_breakdown(floor_id, model, flags_for_stars, visited)
+		var legacy_stars := maxi(1, int(breakdown.get("stars", 0)))
+		fresh["best_stars"] = legacy_stars
+		fresh["last_run"] = {"run_id": 0, "stars": legacy_stars, "cleared": true, "first_clear": true, "result": "completed"}
+		normalized_floors[floor_id] = fresh
+	floor_progress_state["floors"] = normalized_floors
+
+func _legacy_floor_cleared(floor_id: String, model: Dictionary) -> bool:
+	var flags_map: Variant = exploration_state.get("flags", {})
+	if typeof(flags_map) != TYPE_DICTIONARY:
+		return false
+	var flags: Dictionary = flags_map
+	for raw_flag in FloorRunRules.clear_flags(floor_id, model):
+		if bool(flags.get(String(raw_flag), false)):
+			return true
+	for generic in ["floor_cleared", "guardian_defeated"]:
+		if bool(flags.get(generic, false)):
+			return true
+	return false
+
+## Копия меты всех этажей (floor_progress).
+func get_floor_progress() -> Dictionary:
+	_ensure_floor_progress_state()
+	return floor_progress_state.duplicate(true)
+
+func get_floor_progress_entry(floor_id: String) -> Dictionary:
+	var meta := _floor_meta_map(floor_id, false)
+	return FloorRunRules.normalize_floor_entry(meta) if not meta.is_empty() else FloorRunRules.empty_floor_entry()
+
+## Активный забег ({} если нет): {floor_id, run_id}.
+func get_active_floor_run() -> Dictionary:
+	if typeof(exploration_state) != TYPE_DICTIONARY:
+		return {}
+	var floor_id := String(exploration_state.get("run_floor_id", "")).strip_edges()
+	if floor_id.is_empty():
+		return {}
+	return {"floor_id": floor_id, "run_id": maxi(0, int(exploration_state.get("run_id", 0)))}
+
+func has_active_floor_run(floor_id: String) -> bool:
+	var active := get_active_floor_run()
+	return not active.is_empty() and String(active.get("floor_id", "")) == floor_id.strip_edges()
+
+## Сводка этажа для карты/UI/автоотчёта.
+func get_floor_run_info(floor_id: String) -> Dictionary:
+	var normalized := floor_id.strip_edges()
+	var entry := get_floor_progress_entry(normalized)
+	var active := get_active_floor_run()
+	var active_here := not active.is_empty() and String(active.get("floor_id", "")) == normalized
+	var any_active := not active.is_empty()
+	var first_clear := bool(entry.get("first_clear", false))
+	return {
+		"floor_id": normalized,
+		"first_clear": first_clear,
+		"clears": int(entry.get("clears", 0)),
+		"best_stars": int(entry.get("best_stars", 0)),
+		"runs": int(entry.get("runs", 0)),
+		"stars_text": FloorRunRules.stars_text(int(entry.get("best_stars", 0))),
+		"active_run": active_here,
+		"any_active_run": any_active,
+		"active_floor_id": String(active.get("floor_id", "")),
+		"active_run_id": int(active.get("run_id", 0)),
+		"can_auto_report": first_clear and not any_active,
+		"can_start_new_run": not active_here and not any_active,
+		"last_run": (entry.get("last_run", {}) as Dictionary).duplicate(true) if typeof(entry.get("last_run", null)) == TYPE_DICTIONARY else {}
+	}
+
+## unlocked-механика: этаж N (floor_00N) открыт по прогрессу, если предыдущий
+## этаж Башни пройден (first_clear). Для floor_001 — доступ по обучению
+## (get_floor_access). Контент этажа при этом может отсутствовать («Скоро»).
+func is_floor_progress_unlocked(floor_id: String) -> bool:
+	var normalized := floor_id.strip_edges()
+	if not normalized.begins_with("floor_"):
+		return true
+	var digits := normalized.substr(6)
+	if digits.is_empty():
+		return true
+	for index in range(digits.length()):
+		var code := digits.unicode_at(index)
+		if code < 48 or code > 57:
+			return true
+	var ordinal := int(digits)
+	if ordinal <= 1:
+		return true
+	var previous_id := "floor_%03d" % (ordinal - 1)
+	return bool(get_floor_progress_entry(previous_id).get("first_clear", false))
+
+## Начать новый забег этажа или продолжить активный. Возвращает
+## {ok, action: "started"|"resumed"|"none", floor_id, floor_ref, run_id, first_clear}.
+func begin_or_resume_floor_run(floor_id: String, model: Dictionary = {}) -> Dictionary:
+	var normalized := floor_id.strip_edges()
+	if normalized.is_empty():
+		return {"ok": false, "reason": "bad_floor_id", "action": "none", "floor_id": "", "run_id": 0}
+	if model.is_empty():
+		var loaded: Dictionary = load_world_model(normalized)
+		if bool(loaded.get("ok", false)) and typeof(loaded.get("model", null)) == TYPE_DICTIONARY:
+			model = loaded.get("model", {})
+	if not FloorRunRules.is_tower_floor(normalized, model):
+		return {"ok": true, "reason": "", "action": "none", "floor_id": normalized, "floor_ref": "floors/%s" % normalized, "run_id": 0, "first_clear": bool(get_floor_progress_entry(normalized).get("first_clear", false))}
+	if has_active_floor_run(normalized):
+		return {"ok": true, "reason": "", "action": "resumed", "floor_id": normalized, "floor_ref": "floors/%s" % normalized, "run_id": int(exploration_state.get("run_id", 0)), "first_clear": bool(get_floor_progress_entry(normalized).get("first_clear", false))}
+	# Одновременно активен только один забег: забег на другом этаже прерывается.
+	var active := get_active_floor_run()
+	if not active.is_empty():
+		abort_floor_run(String(active.get("floor_id", "")), "superseded")
+	return _start_new_floor_run(normalized, model)
+
+func _start_new_floor_run(floor_id: String, model: Dictionary) -> Dictionary:
+	_ensure_floor_progress_state()
+	var meta := _floor_meta_map(floor_id, true)
+	var next_counter := maxi(1, int(floor_progress_state.get("run_counter", 0)) + 1)
+	floor_progress_state["run_counter"] = next_counter
+	meta["runs"] = maxi(0, int(meta.get("runs", 0))) + 1
+	(floor_progress_state["floors"] as Dictionary)[floor_id] = meta
+	_reset_floor_run_state(floor_id, model)
+	exploration_state["run_floor_id"] = floor_id
+	# Базовая линия забега для итогового отчёта (дельты золота/Печатей/опыта/искр).
+	exploration_state["run_baseline"] = {
+		"gold": gold,
+		"seals": zov_seals,
+		"xp": _heroes_total_xp(),
+		"sparks": _sparks_total()
+	}
+	var entry := _apply_floor_entry_point(floor_id, model)
+	exploration_state["run_id"] = next_counter
+	event_bus.publish("floor_run_started", {
+		"floor_id": floor_id,
+		"run_id": next_counter,
+		"runs": int(meta["runs"]),
+		"first_clear_before": bool(meta.get("first_clear", false)),
+		"entry": entry.duplicate(true)
+	})
+	return {"ok": true, "reason": "", "action": "started", "floor_id": floor_id, "floor_ref": "floors/%s" % floor_id, "run_id": next_counter, "first_clear": bool(meta.get("first_clear", false)), "entry": entry}
+
+## Сброс состояния забега этажа: комнаты/объекты/встречи/триггеры/флаги этажа/
+## награды за забег/world-items-за-забег очищаются; мета (floor_progress, zov,
+## жители/герои, награды первого прохождения, туториал, сюжетные флаги) — нет.
+func _reset_floor_run_state(floor_id: String, model: Dictionary) -> void:
+	if typeof(exploration_state) != TYPE_DICTIONARY or (exploration_state as Dictionary).is_empty():
+		exploration_state = SaveMigrations.default_exploration_state()
+	var defaults := SaveMigrations.default_exploration_state()
+	for key in defaults.keys():
+		if not exploration_state.has(key):
+			exploration_state[key] = defaults[key]
+	var floor_ref := "floors/%s" % floor_id
+	var floor_flags := FloorRunRules.floor_run_flags(floor_id, model)
+	var kept_flags := {}
+	if typeof(exploration_state.get("flags", null)) == TYPE_DICTIONARY:
+		for raw_flag in (exploration_state["flags"] as Dictionary).keys():
+			var flag_text := String(raw_flag).strip_edges()
+			if flag_text.is_empty():
+				continue
+			if not floor_flags.has(flag_text) and bool((exploration_state["flags"] as Dictionary)[raw_flag]):
+				kept_flags[flag_text] = true
+	exploration_state["flags"] = kept_flags
+	var section_names := {"rooms": "rooms", "objects": "objects", "encounters": "encounters", "triggers": "triggers", "discovered": "rooms", "reward_claims": "rewards"}
+	for section_key in section_names.keys():
+		var section_name := String(section_names[section_key])
+		var prefix := "%s/%s/" % [floor_ref, section_name]
+		var section_value: Variant = exploration_state.get(section_key, {})
+		var kept_section := {}
+		if typeof(section_value) == TYPE_DICTIONARY:
+			for raw_key in (section_value as Dictionary).keys():
+				var key_text := String(raw_key).strip_edges()
+				if not key_text.begins_with(prefix):
+					kept_section[key_text] = (section_value as Dictionary)[raw_key]
+		exploration_state[section_key] = kept_section
+	# Журнал очищенных встреч (encounters_done) — только записи других этажей.
+	var encounters_prefix := "%s/encounters/" % floor_ref
+	var kept_done: Array = []
+	var raw_done: Variant = exploration_state.get("encounters_done", [])
+	if typeof(raw_done) == TYPE_ARRAY:
+		for raw_entry in (raw_done as Array):
+			var ref := String(raw_entry).strip_edges()
+			if not ref.is_empty() and not ref.begins_with(encounters_prefix) and not kept_done.has(ref):
+				kept_done.append(ref)
+	kept_done.sort()
+	exploration_state["encounters_done"] = kept_done
+	# NPC этажа (met/talk_count) — состояние забега: сбрасывается для этажа,
+	# чтобы диалоги/условия NPC не «протекали» между забегами будущих этажей.
+	var npcs_prefix := "%s/npcs/" % floor_ref
+	for raw_npc_key in npcs_state.keys():
+		if String(raw_npc_key).begins_with(npcs_prefix):
+			npcs_state.erase(raw_npc_key)
+	# In-memory журналы: награды/встречи этажа сбрасываются (повторный забег
+	# снова открывает сундуки/встречи; уникальные награды защищены метой).
+	var rewards_prefix := "%s/rewards/" % floor_ref
+	for raw_key in _world_reward_claims.keys():
+		if String(raw_key).begins_with(rewards_prefix):
+			_world_reward_claims.erase(raw_key)
+	for raw_key in _world_encounter_clears.keys():
+		if String(raw_key).begins_with(encounters_prefix):
+			_world_encounter_clears.erase(raw_key)
+	_encounter_results_applied.clear()
+	# world_items — постоянная коллекция (мета), не сбрасывается.
+	_refresh_exploration_ledger_state()
+	exploration_state["location_ref"] = floor_ref
+	exploration_state["room_ref"] = ""
+	exploration_state["position"] = {"x": 0.0, "y": 0.0}
+	exploration_state["facing"] = "down"
+
+## Точка входа забега (entry_point этажа): комната/спавн/позиция.
+func _apply_floor_entry_point(floor_id: String, model: Dictionary) -> Dictionary:
+	var floor_ref := "floors/%s" % floor_id
+	var room_id := ""
+	var spawn_id := ""
+	var raw_entry: Variant = model.get("entry", null)
+	if typeof(raw_entry) == TYPE_DICTIONARY:
+		room_id = String((raw_entry as Dictionary).get("room_id", "")).strip_edges()
+		spawn_id = String((raw_entry as Dictionary).get("spawn_id", "")).strip_edges()
+	var rooms: Dictionary = model.get("rooms", {}) if typeof(model.get("rooms", null)) == TYPE_DICTIONARY else {}
+	if room_id.is_empty() or not rooms.has(room_id):
+		var order: Variant = model.get("room_order", [])
+		room_id = ""
+		if typeof(order) == TYPE_ARRAY and not (order as Array).is_empty():
+			room_id = String((order as Array)[0])
+	if room_id.is_empty() or not rooms.has(room_id):
+		return {"room_id": "", "spawn_id": "", "room_ref": "", "position": {"x": 0.0, "y": 0.0}}
+	var room: Dictionary = rooms[room_id]
+	var spawns: Dictionary = room.get("spawns", {}) if typeof(room.get("spawns", null)) == TYPE_DICTIONARY else {}
+	var used_spawn := spawn_id
+	if used_spawn.is_empty() or not spawns.has(used_spawn):
+		var spawn_keys: Array = spawns.keys()
+		spawn_keys.sort()
+		used_spawn = String(spawn_keys[0]) if not spawn_keys.is_empty() else ""
+	var pos := Vector2.ZERO
+	if not used_spawn.is_empty():
+		var raw_pos: Variant = spawns[used_spawn]
+		if typeof(raw_pos) == TYPE_VECTOR2:
+			pos = raw_pos
+	exploration_state["location_ref"] = floor_ref
+	exploration_state["room_ref"] = "%s/rooms/%s" % [floor_ref, room_id]
+	exploration_state["position"] = {"x": pos.x, "y": pos.y}
+	exploration_state["facing"] = "down"
+	var visited_locations: Array = exploration_state.get("visited_locations", []) if typeof(exploration_state.get("visited_locations", null)) == TYPE_ARRAY else []
+	if not visited_locations.has(floor_ref):
+		visited_locations.append(floor_ref)
+	exploration_state["visited_locations"] = visited_locations
+	return {"room_id": room_id, "spawn_id": used_spawn, "room_ref": "%s/rooms/%s" % [floor_ref, room_id], "position": {"x": pos.x, "y": pos.y}}
+
+## Прерывание активного забега (отзыв отряда/поражение/замена другим забегом):
+## без наград за прохождение. Состояние забега сохраняется до следующего входа
+## (там будет сброшено новым забегом); активный маркер снимается — новый старт
+## не блокируется.
+func abort_floor_run(floor_id: String, reason: String = "aborted") -> Dictionary:
+	var normalized := floor_id.strip_edges()
+	var active := get_active_floor_run()
+	if active.is_empty() or String(active.get("floor_id", "")) != normalized:
+		return {"ok": false, "reason": "no_active_run", "floor_id": normalized}
+	var run_id := int(active.get("run_id", 0))
+	exploration_state["run_floor_id"] = ""
+	exploration_state["run_id"] = 0
+	exploration_state["run_baseline"] = {}
+	var meta := _floor_meta_map(normalized, false)
+	if not meta.is_empty():
+		meta["last_run"] = {"run_id": run_id, "stars": 0, "cleared": false, "first_clear": false, "result": "aborted"}
+		(floor_progress_state["floors"] as Dictionary)[normalized] = meta
+	event_bus.publish("floor_run_aborted", {"floor_id": normalized, "run_id": run_id, "reason": reason})
+	return {"ok": true, "reason": "", "floor_id": normalized, "run_id": run_id, "abort_reason": reason}
+
+## Расчёт звёзд забега по флагам/посещённым комнатам (по умолчанию — из
+## текущего exploration_state с добавлением переданных флагов).
+func compute_floor_stars(floor_id: String, flags: Dictionary = {}, visited_rooms: Array = []) -> Dictionary:
+	var normalized := floor_id.strip_edges()
+	var model_result: Dictionary = load_world_model(normalized)
+	var model: Dictionary = model_result.get("model", {}) if bool(model_result.get("ok", false)) and typeof(model_result.get("model", null)) == TYPE_DICTIONARY else {}
+	var merged := {}
+	if typeof(exploration_state) == TYPE_DICTIONARY and typeof(exploration_state.get("flags", null)) == TYPE_DICTIONARY:
+		for raw_key in (exploration_state["flags"] as Dictionary).keys():
+			if bool((exploration_state["flags"] as Dictionary)[raw_key]):
+				merged[String(raw_key)] = true
+	for raw_key in flags.keys():
+		if typeof(flags[raw_key]) == TYPE_BOOL and bool(flags[raw_key]):
+			merged[String(raw_key)] = true
+	var visits: Array = visited_rooms
+	if visits.is_empty():
+		visits = FloorRunRules.visited_rooms_from_exploration(normalized, exploration_state if typeof(exploration_state) == TYPE_DICTIONARY else {})
+	return FloorRunRules.stars_breakdown(normalized, model, merged, visits)
+
+## Финализация забега при завершении этажа (идемпотентно по run_id): звёзды,
+## best_stars=max, clears+=1, first_clear=false→true, last_run, снятие активного
+## маркера. Повторный вызов для того же run_id — {ok:false, reason:"already_finalized"}.
+func _finalize_floor_run(floor_id: String, model: Dictionary, extra_flags: Dictionary = {}) -> Dictionary:
+	var normalized := floor_id.strip_edges()
+	_ensure_floor_progress_state()
+	var active := get_active_floor_run()
+	var active_matches := not active.is_empty() and String(active.get("floor_id", "")) == normalized
+	var run_id := int(active.get("run_id", 0)) if active_matches else 0
+	var meta := _floor_meta_map(normalized, true)
+	if run_id > 0 and int(meta.get("last_finalized_run_id", 0)) == run_id:
+		return {"ok": false, "reason": "already_finalized", "floor_id": normalized, "run_id": run_id}
+	var merged_flags := {}
+	if typeof(exploration_state.get("flags", null)) == TYPE_DICTIONARY:
+		for raw_key in (exploration_state["flags"] as Dictionary).keys():
+			if bool((exploration_state["flags"] as Dictionary)[raw_key]):
+				merged_flags[String(raw_key)] = true
+	for raw_key in extra_flags.keys():
+		if typeof(extra_flags[raw_key]) == TYPE_BOOL and bool(extra_flags[raw_key]):
+			merged_flags[String(raw_key)] = true
+	var visited := FloorRunRules.visited_rooms_from_exploration(normalized, exploration_state)
+	var breakdown := FloorRunRules.stars_breakdown(normalized, model, merged_flags, visited)
+	var stars := int(breakdown.get("stars", 0))
+	var was_first_clear := not bool(meta.get("first_clear", false))
+	# Дельты забега относительно базовой линии (до сброса baseline).
+	var deltas := {"gold": 0, "seals": 0, "xp": 0, "sparks": 0}
+	if typeof(exploration_state.get("run_baseline", null)) == TYPE_DICTIONARY:
+		var baseline: Dictionary = exploration_state.get("run_baseline", {})
+		if not baseline.is_empty():
+			deltas = {
+				"gold": maxi(0, gold - int(baseline.get("gold", gold))),
+				"seals": maxi(0, zov_seals - int(baseline.get("seals", zov_seals))),
+				"xp": maxi(0, _heroes_total_xp() - int(baseline.get("xp", _heroes_total_xp()))),
+				"sparks": maxi(0, _sparks_total() - int(baseline.get("sparks", _sparks_total())))
+			}
+	meta["first_clear"] = true
+	meta["clears"] = maxi(0, int(meta.get("clears", 0))) + 1
+	meta["best_stars"] = maxi(int(meta.get("best_stars", 0)), stars)
+	meta["last_finalized_run_id"] = maxi(int(meta.get("last_finalized_run_id", 0)), run_id)
+	meta["last_run"] = {"run_id": run_id, "stars": stars, "cleared": true, "first_clear": was_first_clear, "result": "completed"}
+	(floor_progress_state["floors"] as Dictionary)[normalized] = meta
+	if run_id > 0 or active_matches:
+		exploration_state["run_floor_id"] = ""
+		exploration_state["run_id"] = 0
+	exploration_state["run_baseline"] = {}
+	return {
+		"ok": true,
+		"reason": "",
+		"floor_id": normalized,
+		"run_id": run_id,
+		"stars": stars,
+		"best_stars": int(meta["best_stars"]),
+		"clears": int(meta["clears"]),
+		"first_clear": bool(meta["first_clear"]),
+		"first_clear_run": was_first_clear,
+		"deltas": deltas,
+		"breakdown": breakdown,
+		"visited_rooms": visited
+	}
+
+## Сохранение последнего отчёта забега/автоотчёта (сводка для UI и сейва).
+func set_last_floor_report(report: Dictionary) -> void:
+	_ensure_floor_progress_state()
+	floor_progress_state["last_report"] = report.duplicate(true)
+
+func get_last_floor_report() -> Dictionary:
+	_ensure_floor_progress_state()
+	return (floor_progress_state.get("last_report", {}) as Dictionary).duplicate(true) if typeof(floor_progress_state.get("last_report", null)) == TYPE_DICTIONARY else {}
+
+## Применяет награду этажа (gold/flag/item) один раз за забег (in-memory журнал).
+## Возвращает {ok, reason, reward_ref, floor_id, reward_id, gold, seals, items,
+## converted_items, flags, repeat, stars, best_stars, first_clear_run, floor_run, message}.
 func apply_world_reward(reward_ref: String) -> Dictionary:
 	var parsed := _parse_floor_sub_ref(reward_ref, "rewards")
 	if parsed.is_empty():
@@ -4572,6 +5048,14 @@ func apply_world_reward(reward_ref: String) -> Dictionary:
 	var reward: Dictionary = rewards.get(String(parsed["id"]), {})
 	if reward.is_empty():
 		return {"ok": false, "reason": "unknown_reward", "reward_ref": normalized, "message": "Награда не найдена в этаже."}
+	var floor_id := String(parsed["floor_id"])
+	var reward_id := String(parsed["id"])
+	var reward_kind := String(reward.get("reward_kind", "")).strip_edges()
+	var tower_floor := FloorRunRules.is_tower_floor(floor_id, model)
+	var meta: Dictionary = _floor_meta_map(floor_id, true) if tower_floor else {}
+	var first_clear_before := bool(meta.get("first_clear", false)) if tower_floor else false
+	var is_floor_clear_reward := tower_floor and reward_kind == "floor_clear"
+	var repeat_mode := is_floor_clear_reward and first_clear_before
 	var entries: Array = reward.get("entries", [])
 	var gold_gain := 0
 	var seals_gain := 0
@@ -4612,13 +5096,50 @@ func apply_world_reward(reward_ref: String) -> Dictionary:
 				"quantity": quantity,
 				"category": String(item.get("category", "loot")),
 			})
+	# Этап N3b: повторное прохождение этажа. Уникальная награда завершения
+	# (gold/seals/item reward_floor_clear) не дублируется: вместо неё — repeat-награда
+	# из data/zov_economy.json (Печати floor_repeat_reward + золото floor_runs.repeat_gold)
+	# и флаги этапа (флаг очистки этажа для текущего забега).
+	var runs_config := _floor_runs_config()
+	if repeat_mode:
+		gold_gain = maxi(0, int(runs_config.get("repeat_gold", 0)))
+		seals_gain = _repeat_seals_reward()
+	# Этап N3b: уникальные предметы (категории из floor_runs.unique_item_categories,
+	# напр. book/equipment) выдаются один раз на этаж (мета unique_items); на
+	# повторе (этаж уже пройден) или при повторной попытке — конвертируются в золото.
+	var unique_categories: Array = runs_config.get("unique_item_categories", [])
+	var unique_gold := maxi(0, int(runs_config.get("unique_item_repeat_gold", 50)))
+	var unique_map: Dictionary = {}
+	if tower_floor and typeof(meta.get("unique_items", null)) == TYPE_DICTIONARY:
+		unique_map = (meta.get("unique_items", {}) as Dictionary).duplicate(true)
+	var final_items: Array = []
+	var converted_items: Array = []
+	if not items_gain.is_empty():
+		for raw_item_gain in items_gain:
+			var item_entry: Dictionary = raw_item_gain
+			var item_category := String(item_entry.get("category", "loot"))
+			var item_key := String(item_entry["id"])
+			if tower_floor and unique_categories.has(item_category):
+				if unique_map.has(item_key) or first_clear_before:
+					var bonus := unique_gold * int(item_entry.get("quantity", 1))
+					gold_gain += bonus
+					converted_items.append({
+						"id": item_key,
+						"name": String(item_entry["name"]),
+						"quantity": int(item_entry.get("quantity", 1)),
+						"gold": bonus,
+						"reason": "unique_repeat"
+					})
+					continue
+				unique_map[item_key] = true
+			final_items.append(item_entry)
 	if gold_gain > 0 and gold > 2147483647 - gold_gain:
 		return {"ok": false, "reason": "gold_limit", "reward_ref": normalized, "message": "Достигнут предел золота."}
 	if seals_gain > 0 and zov_seals > 2147483647 - seals_gain:
 		return {"ok": false, "reason": "seals_limit", "reward_ref": normalized, "message": "Достигнут предел Печатей Зова."}
 	gold += gold_gain
 	zov_seals += seals_gain
-	for raw_item_gain in items_gain:
+	for raw_item_gain in final_items:
 		var item_entry: Dictionary = raw_item_gain
 		var item_key := String(item_entry["id"])
 		var current: Dictionary = {}
@@ -4630,6 +5151,9 @@ func apply_world_reward(reward_ref: String) -> Dictionary:
 		current["quantity"] = int(current.get("quantity", 0)) + int(item_entry["quantity"])
 		world_items[item_key] = current
 	_world_reward_claims[normalized] = true
+	if tower_floor:
+		meta["unique_items"] = unique_map
+		(floor_progress_state["floors"] as Dictionary)[floor_id] = meta
 	# Схема v3: флаги награды и журнал наград/предметов синхронизируются с exploration.
 	if typeof(exploration_state) != TYPE_DICTIONARY or (exploration_state as Dictionary).is_empty():
 		exploration_state = SaveMigrations.default_exploration_state()
@@ -4640,16 +5164,32 @@ func apply_world_reward(reward_ref: String) -> Dictionary:
 			reward_flags_section[flag_text] = true
 	exploration_state["flags"] = reward_flags_section
 	_refresh_exploration_ledger_state()
+	# Этап N3b: завершение этажа (floor_clear) фиксирует забег и звёзды в мете.
+	var floor_run_result: Dictionary = {}
+	if is_floor_clear_reward:
+		var extra_flags := {}
+		for raw_flag in flags_gain:
+			extra_flags[String(raw_flag)] = true
+		floor_run_result = _finalize_floor_run(floor_id, model, extra_flags)
+		if bool(floor_run_result.get("ok", false)):
+			event_bus.publish("floor_run_finalized", floor_run_result.duplicate(true))
 	var parts := PackedStringArray()
+	if repeat_mode:
+		parts.append("повторное прохождение")
 	if gold_gain > 0:
 		parts.append("%d золота" % gold_gain)
 	if seals_gain > 0:
 		parts.append("%d Печатей Зова" % seals_gain)
-	for raw_item_gain in items_gain:
+	for raw_item_gain in final_items:
 		var item_entry: Dictionary = raw_item_gain
 		parts.append("%s ×%d" % [String(item_entry["name"]), int(item_entry["quantity"])])
+	for raw_converted in converted_items:
+		var converted: Dictionary = raw_converted
+		parts.append("%s (уникальный предмет → %d золота)" % [String(converted["name"]), int(converted["gold"])])
 	for raw_flag in flags_gain:
 		parts.append("флаг «%s»" % String(raw_flag))
+	if bool(floor_run_result.get("ok", false)):
+		parts.append("звёзды: %s" % FloorRunRules.stars_text(int(floor_run_result.get("stars", 0))))
 	var message := "Награда получена"
 	if not parts.is_empty():
 		message += ": " + ", ".join(parts) + "."
@@ -4657,26 +5197,38 @@ func apply_world_reward(reward_ref: String) -> Dictionary:
 		message += "."
 	event_bus.publish("world_reward_granted", {
 		"reward_ref": normalized,
-		"floor_id": String(parsed["floor_id"]),
-		"reward_id": String(parsed["id"]),
+		"floor_id": floor_id,
+		"reward_id": reward_id,
 		"gold": gold_gain,
 		"seals": seals_gain,
-		"items": items_gain.duplicate(true),
+		"items": final_items.duplicate(true),
+		"converted_items": converted_items.duplicate(true),
 		"flags": flags_gain.duplicate(),
+		"repeat": repeat_mode,
+		"stars": int(floor_run_result.get("stars", 0)),
+		"floor_run": floor_run_result.duplicate(true),
 		"message": message,
 	})
-	return {
+	var result := {
 		"ok": true,
 		"reason": "",
 		"reward_ref": normalized,
-		"floor_id": String(parsed["floor_id"]),
-		"reward_id": String(parsed["id"]),
+		"floor_id": floor_id,
+		"reward_id": reward_id,
+		"reward_kind": reward_kind,
 		"gold": gold_gain,
 		"seals": seals_gain,
-		"items": items_gain,
+		"items": final_items,
+		"converted_items": converted_items,
 		"flags": flags_gain,
+		"repeat": repeat_mode,
+		"stars": int(floor_run_result.get("stars", 0)),
+		"best_stars": int(floor_run_result.get("best_stars", _floor_best_stars(floor_id))) if tower_floor else 0,
+		"first_clear_run": bool(floor_run_result.get("first_clear_run", false)),
+		"floor_run": floor_run_result,
 		"message": message,
 	}
+	return result
 
 ## Завершает встречу (этап 2B — тестовый API/заглушка без реального боя):
 ## применяет on_victory.flags, награду (однократно) и floor_cleared.

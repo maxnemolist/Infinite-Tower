@@ -627,6 +627,24 @@ func _test_wide_ui_flow() -> void:
 	_check(ws.service.has_flag("floor_001_completed"), "wide: floor_001_completed flag set")
 	_check(game.gold == gold_before_seal + 25, "wide: floor clear reward +25")
 	_check(ws.dialogue_text().contains("покорител"), "wide: seal completion text (%s)" % ws.dialogue_text())
+	# Этап N3b: завершение этажа фиксирует забег/звёзды и показывает «Итог забега».
+	_check(ws.is_run_report_visible(), "n3b: live run report panel shown after seal")
+	_check(String(game._last_run_report.get("mode", "")) == "live" and bool(game._last_run_report.get("first_clear", false)), "n3b: live report is first clear (%s)" % str(game._last_run_report.get("first_clear")))
+	_check(int(game._last_run_report.get("stars", 0)) == 2, "n3b: live report stars 2 (cleared + secret vault; 2/4 chests) (%s)" % str(game._last_run_report.get("stars")))
+	_check(String(game._last_run_report.get("summary_text", "")).contains("Первое прохождение") and String(game._last_run_report.get("summary_text", "")).contains("звёзды: ★★☆ · 2★"), "n3b: live summary mentions first clear and stars (%s)" % String(game._last_run_report.get("summary_text", "")))
+	var meta_after_clear: Dictionary = game.session.get_floor_progress_entry("floor_001")
+	_check(bool(meta_after_clear.get("first_clear", false)) and int(meta_after_clear.get("clears", 0)) == 1 and int(meta_after_clear.get("best_stars", 0)) == 2, "n3b: floor_progress first_clear/clears=1/best_stars=2 (%s)" % str(meta_after_clear))
+	_check(game.session.get_active_floor_run().is_empty(), "n3b: active run finalized on seal")
+	_check(ws.run_report_title.text.contains("Итог забега") and ws.run_report_button.text == "В хаб", "n3b: report panel title/button (%s / %s)" % [ws.run_report_title.text, ws.run_report_button.text])
+	_check(ws.run_report_button.custom_minimum_size.y >= 48.0 and ws.run_report_button.focus_mode == Control.FOCUS_NONE, "n3b: report 'В хаб' touch-friendly ≥48")
+	_check(ws.run_report_label.text.contains("★★") and ws.run_report_label.text.contains("2★"), "n3b: report panel shows stars (%s)" % ws.run_report_label.text)
+	_check(ws.run_report_label is RichTextLabel and ws.run_report_label.scroll_active and ws.run_report_panel.size.x <= 1280.0 and ws.run_report_panel.size.y <= 720.0, "n3b: report panel scrollable and fits screen (%s)" % str(ws.run_report_panel.size))
+	var panel_rect: Rect2 = ws.run_report_panel.get_global_rect()
+	_check(panel_rect.position.x >= 0.0 and panel_rect.position.y >= 0.0 and panel_rect.end.x <= 1280.0 and panel_rect.end.y <= 720.0, "n3b: report panel inside wide screen (%s)" % str(panel_rect))
+	_check(not panel_rect.intersects(ws.back_button.get_global_rect()), "n3b: report panel does not overlap back button (%s vs %s)" % [str(panel_rect), str(ws.back_button.get_global_rect())])
+	for raw_hud_button in [ws.observer_hud.pause_button, ws.observer_hud.speed_button, ws.observer_hud.priority_button, ws.observer_hud.withdraw_button]:
+		var hud_button: Button = raw_hud_button
+		_check(not panel_rect.intersects(hud_button.get_global_rect()), "n3b: report panel does not overlap HUD '%s' (%s vs %s)" % [hud_button.text, str(panel_rect), str(hud_button.get_global_rect())])
 	# Возврат в лагерь из Входного зала: состояние лагеря сохраняется в рамках визита.
 	await _teleport_room(game, "room_entrance_hall", Vector2(240, 330), "down")
 	var camp_transition: Dictionary = {}
@@ -642,25 +660,35 @@ func _test_wide_ui_flow() -> void:
 	_check(ws.room_label.text == "Тропа к Вратам", "wide: camp room preserved in visit (%s)" % ws.room_label.text)
 	_check(ws.service.has_flag("examined_gate"), "wide: camp exploration state preserved across floors")
 	_check(game.screen_stack.ids() == PackedStringArray(["main", "world"]), "wide: stack unchanged after travel back")
-	# Повторный вход во floor_001 в том же визите: состояние этажа и награды сохраняются.
+	_check(not ws.is_run_report_visible(), "n3b: report panel closed after travel to camp")
+	# Этап N3b (осознанное изменение прежнего «состояние сохраняется в визите»):
+	# повторный вход во floor_001 через Врата после завершённого забега начинает
+	# НОВЫЙ повторный забег — состояние этажа сбрасывается, мета/звёзды/герои
+	# сохраняются, награды сундуков идут по правилам повтора.
 	_check(ws.service.restore_position("room_gate_path", Vector2(352, 122), "up"), "wide: near gate again")
 	ws.world_scene.apply_room(ws.service.current_room_model(), ws.service.position())
 	await process_frame
 	game._unhandled_input(_key(KEY_E, true))
 	await process_frame
 	await process_frame
-	_check(ws.current_world_id() == "floor_001", "wide: re-enter floor_001 in same visit")
-	_check(ws.service.has_flag("opened_chest_corridors") and ws.service.has_flag("floor_001_completed"), "wide: floor_001 flags preserved in visit")
+	_check(ws.current_world_id() == "floor_001", "wide: re-enter floor_001 in same visit (new run)")
+	_check(game.session.has_active_floor_run("floor_001") and int(game.session.get_active_floor_run().get("run_id", 0)) == 2, "n3b: re-entry starts repeat run 2 (%s)" % str(game.session.get_active_floor_run()))
+	_check(ws.service.current_room_id() == "room_entrance_hall" and ws.service.position() == Vector2(240, 312), "n3b: new run starts at entrance spawn (%s)" % ws.service.current_room_id())
+	_check(not ws.service.has_flag("opened_chest_corridors") and not ws.service.has_flag("floor_001_completed") and not ws.service.has_flag("secret_passage_open"), "n3b: floor run flags reset on new run")
+	var meta_after_reentry: Dictionary = game.session.get_floor_progress_entry("floor_001")
+	_check(bool(meta_after_reentry.get("first_clear", false)) and int(meta_after_reentry.get("best_stars", 0)) == 2 and int(meta_after_reentry.get("runs", 0)) == 2, "n3b: meta/stars preserved across runs (%s)" % str(meta_after_reentry))
 	var gold_before_repeat: int = game.gold
 	await _teleport_room(game, "room_ruined_corridors", Vector2(112, 140), "up")
 	await process_frame
 	game._unhandled_input(_key(KEY_E, true))
 	await process_frame
 	await process_frame
-	_check(game.gold == gold_before_repeat, "wide: repeat visit chest does not duplicate gold")
-	_check(game.session.world_reward_claimed("floors/floor_001/rewards/reward_corridors_chest"), "wide: session ledger keeps reward claim")
+	_check(game.gold == gold_before_repeat + 35, "n3b: repeat run chest grants gold again (+35, %d -> %d)" % [gold_before_repeat, game.gold])
+	_check(ws.service.has_flag("opened_chest_corridors"), "n3b: repeat run chest flag set")
+	_check(game.session.world_reward_claimed("floors/floor_001/rewards/reward_corridors_chest"), "n3b: session ledger claims chest in repeat run")
 	# Закрытие в меню и повторное открытие (этап 3): открывается сохранённая
-	# локация/комната/позиция (floor_001, коридоры у сундука), флаги/награды живы.
+	# локация/комната/позиция (floor_001, коридоры у сундука), состояние активного
+	# повторного забега и его журнал наград живы.
 	ws.back_button.pressed.emit()
 	await process_frame
 	await process_frame
@@ -673,8 +701,9 @@ func _test_wide_ui_flow() -> void:
 	_check(ws.service.current_room_id() == "room_ruined_corridors", "wide: restored saved room (%s)" % ws.service.current_room_id())
 	_check(ws.room_label.text == "Разрушенные коридоры", "wide: restored room HUD (%s)" % ws.room_label.text)
 	_check(ws.service.position().distance_to(Vector2(112, 140)) < 0.01, "wide: restored saved position (%s)" % str(ws.service.position()))
-	_check(ws.service.has_flag("floor_001_completed") and ws.service.has_flag("opened_chest_corridors"), "wide: restored floor_001 flags across reopen")
-	_check(game.session.world_reward_claimed("floors/floor_001/rewards/reward_corridors_chest"), "wide: session reward ledger persists across visits")
+	_check(ws.service.has_flag("opened_chest_corridors") and not ws.service.has_flag("floor_001_completed"), "n3b: restored repeat-run flags across reopen")
+	_check(game.session.world_reward_claimed("floors/floor_001/rewards/reward_corridors_chest"), "n3b: repeat-run reward ledger persists across reopen")
+	_check(game.session.has_active_floor_run("floor_001"), "n3b: active repeat run restored after reopen")
 	game._unhandled_input(_key(KEY_ESCAPE, true))
 	await process_frame
 	await process_frame
@@ -719,6 +748,22 @@ func _test_compact_touch_flow() -> void:
 	_check(ws.dialogue_panel.visible and ws.dialogue_text().contains("35 золота"), "compact: reward notice visible (%s)" % ws.dialogue_text())
 	_check(ws.dialogue_panel.position.x >= 0.0 and ws.dialogue_panel.position.x + ws.dialogue_panel.size.x <= 800.0, "compact: dialogue panel inside screen horizontally")
 	_check(ws.dialogue_panel.position.y >= 0.0 and ws.dialogue_panel.position.y + ws.dialogue_panel.size.y <= 450.0, "compact: dialogue panel inside screen vertically")
+	# Этап N3b: панель итогов забега на compact 800×450 не перекрывает HUD/«Назад».
+	ws.close_dialogue()
+	await process_frame
+	ws.show_run_report({"floor_name": "Башня Завоевателей. Этаж 1 — Забытые руины", "summary_text": "Результат: этаж пройден · звёзды: ★★☆ · 2★\n" + "Комнаты: 6 · Сундуки: 3/4 · Встречи: побед 3, поражений 0\n".repeat(4)})
+	await process_frame
+	await process_frame
+	_check(ws.is_run_report_visible(), "compact n3b: report panel visible")
+	var compact_panel: Rect2 = ws.run_report_panel.get_global_rect()
+	_check(compact_panel.position.x >= 0.0 and compact_panel.position.y >= 0.0 and compact_panel.end.x <= 800.0 and compact_panel.end.y <= 450.0, "compact n3b: report panel inside 800x450 (%s)" % str(compact_panel))
+	_check(not compact_panel.intersects(ws.back_button.get_global_rect()), "compact n3b: report panel does not overlap back button (%s vs %s)" % [str(compact_panel), str(ws.back_button.get_global_rect())])
+	for raw_hud_button in [ws.observer_hud.pause_button, ws.observer_hud.speed_button, ws.observer_hud.priority_button, ws.observer_hud.withdraw_button]:
+		var hud_button: Button = raw_hud_button
+		_check(not compact_panel.intersects(hud_button.get_global_rect()), "compact n3b: report panel does not overlap HUD '%s' (%s vs %s)" % [hud_button.text, str(compact_panel), str(hud_button.get_global_rect())])
+	ws.hide_run_report()
+	await process_frame
+	_check(not ws.is_run_report_visible(), "compact n3b: report panel hidden")
 	ws.back_button.pressed.emit()
 	await process_frame
 	await process_frame

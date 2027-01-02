@@ -36,6 +36,13 @@ static func world_seed_from_starter(starter_seed: int) -> int:
 		return DEFAULT_WORLD_SEED
 	return mix_int(starter_seed, "world")
 
+## Этап N3b: детерминированный seed забега этажа (world_seed + этаж + номер
+## забега). Идентифицирует автоотчёт/забег; seed встреч по-прежнему выводится
+## encounter_seed_for(world_seed, encounter_ref, salt, attempt) — одинаковые
+## world_seed/состояние/попытка дают одинаковый бой и отчёт.
+static func floor_run_seed_for(world_seed_value: int, floor_id: String, run_id: int) -> int:
+	return derive_seed(world_seed_value, "floor_run|%s" % floor_id.strip_edges(), maxi(1, run_id))
+
 ## Детерминированный seed боя: world_seed + этаж + день гильдии (стабильные ключи).
 static func battle_seed_for(world_seed: int, floor_number: int, guild_time: int = 0) -> int:
 	return derive_seed(world_seed, "battle|floor=%d|day=%d" % [maxi(1, floor_number), maxi(0, guild_time)])
