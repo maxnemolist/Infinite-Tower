@@ -74,14 +74,10 @@ var hub_selected_location := ""
 # Категория призыва, выбранная переключателем «Герои»/«Обыватели» (этап 38):
 # кнопки призыва и клавиши R/M работают с выбранной категорией.
 var gacha_category := "hero"
-# Арена удерживает финальный кадр боя (поверженные враги, последний удар,
-# баннер результата), пока игрок не начнёт следующее действие/бой.
-# (только legacy-бой из главного меню; мировые встречи борются на карте мира без арены).
-var _arena_hold_result := false
 # Этап 4: бой из мира. `_world_battle` хранит активный запрос/контекст
 # (request, комната/позиция до боя, источник триггера, finished) пока бой идёт.
-# Бой из мира считается синхронно через BattleManager на карте мира (без
-# боковой арены BattleArena), результат показывается панелью поверх WorldScreen.
+# Бой из мира считается через BattleManager на карте мира (без боковой арены
+# BattleArena), результат показывается панелью поверх WorldScreen.
 var _world_battle: Dictionary = {}
 var _world_battle_pending_return := false
 var _world_battle_events: Array = []
@@ -380,7 +376,8 @@ func _on_command_requested(command: String, payload: Dictionary = {}) -> void:
 	if _world_battle_engaged():
 		match command:
 			InputAdapter.CMD_START_BATTLE:
-				_on_start_battle()
+				if _world_battle_pending_return:
+					_return_from_world_battle()
 			InputAdapter.CMD_TOGGLE_PAUSE:
 				_on_pause()
 			InputAdapter.CMD_TOGGLE_SPEED:
@@ -444,7 +441,7 @@ func _on_command_requested(command: String, payload: Dictionary = {}) -> void:
 		InputAdapter.CMD_WORLD_BACK:
 			_close_world()
 		InputAdapter.CMD_SAVE:
-			_release_arena_result_hold()
+			
 			_on_save()
 		InputAdapter.CMD_SHELL_HERO, InputAdapter.CMD_SHELL_ADVENTURE, InputAdapter.CMD_SHELL_GUILD, InputAdapter.CMD_SHELL_SUMMONS:
 			var shell_map := {
@@ -473,12 +470,9 @@ func _refresh_ui() -> void:
 	if battle != null and battle_running:
 		_refresh_hero_cards(battle.party)
 		_update_enemies(battle.enemies)
-		_refresh_arena_roster(battle.party, battle.enemies)
 	else:
 		_refresh_hero_cards(heroes)
 		_update_enemies([])
-		if not _arena_hold_result:
-			_refresh_arena_roster(heroes, [])
 	_refresh_hero_detail()
 	_refresh_collection()
 	_refresh_missions()
@@ -575,7 +569,7 @@ func _select_hero(hero_id: String) -> void:
 	var normalized_id := hero_id.strip_edges()
 	if normalized_id.is_empty():
 		return
-	_release_arena_result_hold()
+	
 	selected_hero_id = normalized_id
 	_refresh_hero_detail()
 	_apply_hero_selection_highlight()
@@ -668,74 +662,6 @@ func _update_enemies(enemies: Array) -> void:
 		return
 	view.render_enemies(enemies)
 
-# --- Графическая боевая арена: подготовка данных для представления ---------
-
-func _refresh_arena_roster(source_heroes: Array, source_enemies: Array) -> void:
-	if view == null:
-		return
-	view.sync_arena_roster(_arena_heroes(source_heroes), _arena_enemies(source_enemies), floor_number)
-
-# Снимает удержание финального кадра боя и возвращает предпросмотр отряда.
-func _release_arena_result_hold() -> void:
-	if not _arena_hold_result:
-		return
-	_arena_hold_result = false
-	if view != null and not battle_running:
-		_refresh_arena_roster(heroes, [])
-
-func _arena_heroes(source: Array) -> Array:
-	var result: Array = []
-	for item in source:
-		if typeof(item) != TYPE_DICTIONARY:
-			continue
-		var hero: Dictionary = item
-		var max_hp := int(hero.get("max_hp", hero.get("hp", 1)))
-		if max_hp < 1:
-			max_hp = 1
-		var hp := clampi(int(hero.get("hp", max_hp)), 0, max_hp)
-		var alive := hp > 0
-		if typeof(hero.get("alive")) == TYPE_BOOL:
-			alive = bool(hero.get("alive")) and hp > 0
-		var hero_id := String(hero.get("id", ""))
-		result.append({
-			"id": hero_id,
-			"name": String(hero.get("name", "Герой")),
-			"class": String(hero.get("class", "")),
-			"rarity": String(hero.get("rarity", "")),
-			# Этап 52: для authored-героя (magnus) — его sprite-кадр из
-			# content/heroes (idle 48×48); для legacy — "" (прежний fallback).
-			"sprite_path": session.get_authored_hero_sprite_path(hero_id, "idle", 0),
-			"hp": hp,
-			"max_hp": max_hp,
-			"alive": alive,
-		})
-	return result
-
-func _arena_enemies(source: Array) -> Array:
-	var result: Array = []
-	for item in source:
-		if typeof(item) != TYPE_DICTIONARY:
-			continue
-		var enemy: Dictionary = item
-		var max_hp := int(enemy.get("max_hp", enemy.get("hp", 1)))
-		if max_hp < 1:
-			max_hp = 1
-		var hp := clampi(int(enemy.get("hp", max_hp)), 0, max_hp)
-		result.append({
-			"id": String(enemy.get("id", "")),
-			"name": String(enemy.get("name", "Противник")),
-			"creature_id": String(enemy.get("creature_id", "")),
-			"variant": String(enemy.get("variant", "")),
-			"level": int(enemy.get("level", 0)),
-			"is_elite": bool(enemy.get("is_elite", false)),
-			"is_boss": bool(enemy.get("is_boss", false)),
-			"sprite_path": String(enemy.get("sprite_path", "")),
-			"hp": hp,
-			"max_hp": max_hp,
-			"alive": hp > 0,
-		})
-	return result
-
 # --- Хаб-лобби: открытие/закрытие, выбор точки, действия --------------------
 # Этап 7a: «Приют Подножия» — пространственный хаб (вид сверху в мире).
 # Основная кнопка «Хаб»/H и «В лагерь» открывают пространственный хаб (мир,
@@ -787,7 +713,7 @@ func _open_hub() -> void:
 func _open_hub_panel(location_id: String) -> void:
 	if view == null or battle_running or _world_battle_engaged():
 		return
-	_release_arena_result_hold()
+	
 	var world_open: bool = view.is_world_visible() and view.world_screen != null and view.world_screen.is_open()
 	if world_open:
 		view.world_screen.set_world_paused(true)
@@ -1136,49 +1062,6 @@ func _hub_action_disabled(command: String) -> bool:
 			return battle_running or guild_locked
 	return false
 
-func _on_start_battle() -> void:
-	if _world_battle_pending_return:
-		_return_from_world_battle()
-		return
-	if battle_running:
-		return
-	if _world_battle_engaged():
-		return
-	# Этап 7a: «Войти в Башню» из панели точки поверх пространственного хаба —
-	# закрыть панель и перейти к Вратам (этаж 1); из меню — прежний legacy-бой.
-	if view != null and view.is_world_visible():
-		if view.is_hub_visible():
-			_close_hub()
-		if _world_floor_id == "camp_foothold":
-			_on_world_travel_requested("floors/floor_001", "")
-		return
-	if view != null and view.is_hub_visible():
-		view.set_hub_visible(false)
-		view.clear_hub_log()
-		view.clear_hub_bubbles()
-	_arena_hold_result = false
-	var battle_seed_value := battle_seed
-	if battle_seed_value == 0:
-		battle_seed_value = session.derive_battle_seed()
-	battle = Battle.new(battle_seed_value)
-	battle.setup(heroes, floor_number, battle_rules, session.get_rpg_catalogs())
-	battle.battle_event.connect(_on_battle_event)
-	battle.state_changed.connect(_on_battle_state_changed)
-	battle.battle_finished.connect(_on_battle_finished)
-	battle_running = true
-	_last_order_notice = ""
-	focus_button.text = "Тактический приказ"
-	pause_button.text = "Пауза"
-	view.clear_log()
-	if view != null:
-		view.set_arena_paused(false)
-		view.set_arena_time_scale(battle_speed)
-	# Состав арены выставляется до старта: событие `battle_started` играет
-	# баннер уже на боевом составе, а `_refresh_ui` его не сбрасывает.
-	_refresh_arena_roster(battle.party, battle.enemies)
-	battle.start()
-	_refresh_ui()
-
 func _process(delta: float) -> void:
 	if battle_running and battle != null and not battle.paused:
 		battle.advance(delta * battle_speed)
@@ -1188,14 +1071,10 @@ func _on_pause() -> void:
 		return
 	battle.paused = not battle.paused
 	pause_button.text = "Продолжить" if battle.paused else "Пауза"
-	if view != null:
-		view.set_arena_paused(battle.paused)
 
 func _on_speed() -> void:
 	battle_speed = 2.0 if is_equal_approx(battle_speed, 1.0) else 1.0
 	speed_button.text = "Скорость: x%d" % int(battle_speed)
-	if view != null:
-		view.set_arena_time_scale(battle_speed)
 
 func _on_focus_order() -> void:
 	if battle == null or not battle_running:
@@ -1256,10 +1135,37 @@ func issue_battle_order(order_id: String, target_id: String = "") -> Dictionary:
 		_refresh_ui()
 	return result
 
+func _on_start_battle() -> void:
+	# Боковая арена удалён: бой запускается bezpośrednio (без battle_arena),
+	# результат отображается в логе и через панель мира после завершения.
+	if battle_running:
+		return
+	if _world_battle_engaged():
+		return
+	if view != null and view.is_hub_visible():
+		view.set_hub_visible(false)
+		view.clear_hub_log()
+		view.clear_hub_bubbles()
+	var battle_seed_value := battle_seed
+	if battle_seed_value == 0:
+		battle_seed_value = session.derive_battle_seed()
+	battle = Battle.new(battle_seed_value)
+	battle.setup(heroes, floor_number, battle_rules, session.get_rpg_catalogs())
+	battle.battle_event.connect(_on_battle_event)
+	battle.state_changed.connect(_on_battle_state_changed)
+	battle.battle_finished.connect(_on_battle_finished)
+	battle_running = true
+	_last_order_notice = ""
+	focus_button.text = "Тактический приказ"
+	pause_button.text = "Пауза"
+	view.clear_log()
+	battle.start()
+	_refresh_ui()
+
 func _refresh_battle_orders_ui() -> void:
 	if view == null or not view.has_method("set_battle_orders_state"):
 		return
-	var visible := battle != null and (battle_running or _arena_hold_result)
+	var visible := battle != null and (battle_running or battle.finished)
 	var enabled := battle != null and battle_running and not battle.finished
 	var state := {
 		"visible": visible,
@@ -1304,8 +1210,6 @@ func _on_battle_event(event: Dictionary) -> void:
 	var message := _format_battle_event(event)
 	if not message.is_empty():
 		_append_log(message)
-	if view != null:
-		view.play_arena_event(event)
 
 func _format_battle_event(event: Dictionary) -> String:
 	return event_log_formatter.format_battle_event(event)
@@ -1314,8 +1218,6 @@ func _on_battle_state_changed() -> void:
 	if battle != null:
 		_update_enemies(battle.enemies)
 		_refresh_hero_cards(battle.party)
-		if view != null:
-			view.sync_arena_state(_arena_heroes(battle.party), _arena_enemies(battle.enemies))
 		_refresh_battle_orders_ui()
 
 func _on_battle_finished(victory: bool) -> void:
@@ -1327,11 +1229,6 @@ func _on_battle_finished(victory: bool) -> void:
 		return
 	battle_running = false
 	var cleared_floor := maxi(1, floor_number)
-	# Финальный кадр боя (последний удар, поверженные враги, эффекты) остаётся
-	# на арене под баннером результата до следующего действия игрока.
-	_arena_hold_result = true
-	if view != null:
-		view.set_arena_paused(false)
 	var consumable_usage: Dictionary = {}
 	if battle != null:
 		consumable_usage = battle.get_rpg_consumable_usage()
@@ -1424,13 +1321,11 @@ func _on_battle_finished(victory: bool) -> void:
 		# Панель хаба не должна висеть поверх боя.
 		view.set_hub_visible(false)
 	_refresh_ui()
-	if view != null:
-		view.show_arena_result(victory, cleared_floor)
 
 func _on_guild_day() -> Dictionary:
 	if battle_running:
 		return {"ok": false, "reason": "battle_running"}
-	_release_arena_result_hold()
+	
 	var report: Dictionary = session.simulate_guild_cycle(1)
 	if not bool(report.get("ok", false)):
 		_append_log("[color=#ff9d9d]Не удалось прожить день в гильдии: %s[/color]" % _guild_failure_label(String(report.get("reason", ""))))
@@ -1539,7 +1434,7 @@ func _summon_button_caption(multi: bool) -> String:
 func _on_summon(multi: bool) -> void:
 	if battle_running:
 		return
-	_release_arena_result_hold()
+	
 	if gacha_category == "civilian":
 		_on_summon_civilians(multi)
 		return
@@ -1585,7 +1480,7 @@ func _on_summon_civilians(multi: bool) -> void:
 func _on_hub_citizen_action(citizen_id: String, action: String) -> void:
 	if battle_running:
 		return
-	_release_arena_result_hold()
+	
 	var normalized_action := action.strip_edges()
 	if normalized_action == "train_class":
 		var result: Dictionary = session.train_resident_class(citizen_id)
@@ -1631,7 +1526,7 @@ func _on_hub_citizen_action(citizen_id: String, action: String) -> void:
 func _on_hub_citizen_assign_quick() -> void:
 	if battle_running:
 		return
-	_release_arena_result_hold()
+	
 	var result: Dictionary = session.assign_first_unassigned_at(hub_selected_location)
 	if not bool(result.get("ok", false)):
 		_append_log("[color=#ff9d9d]Не удалось назначить жителя: %s[/color]" % civilian_formatter.failure_label(String(result.get("reason", ""))))
@@ -1644,7 +1539,7 @@ func _on_hub_citizen_assign_quick() -> void:
 func _on_hub_citizen_unassign_quick() -> void:
 	if battle_running:
 		return
-	_release_arena_result_hold()
+	
 	var result: Dictionary = session.unassign_last_at(hub_selected_location)
 	if not bool(result.get("ok", false)):
 		_append_log("[color=#ff9d9d]Не удалось снять жителя: %s[/color]" % civilian_formatter.failure_label(String(result.get("reason", ""))))
@@ -1686,7 +1581,7 @@ func _log_mission_events(raw_report: Variant) -> void:
 func _on_claim_missions() -> void:
 	if battle_running:
 		return
-	_release_arena_result_hold()
+	
 	var result: Dictionary = session.claim_completed_missions()
 	if not bool(result.get("ok", false)):
 		_append_log("[color=#ff9d9d]Не удалось получить награды: %s[/color]" % mission_formatter.failure_label(String(result.get("reason", ""))))
@@ -1700,7 +1595,7 @@ func _on_claim_missions() -> void:
 func _on_buy_item() -> void:
 	if battle_running or not _selected_hero_in_party():
 		return
-	_release_arena_result_hold()
+	
 	var selected := _selected_hero()
 	if selected.is_empty():
 		return
@@ -1715,7 +1610,7 @@ func _on_buy_item() -> void:
 func _on_sell_item() -> void:
 	if battle_running or not _selected_hero_in_party():
 		return
-	_release_arena_result_hold()
+	
 	var selected := _selected_hero()
 	if selected.is_empty():
 		return
@@ -1730,7 +1625,7 @@ func _on_sell_item() -> void:
 func _on_transfer_item() -> void:
 	if battle_running or not _selected_hero_in_party():
 		return
-	_release_arena_result_hold()
+	
 	var selected := _selected_hero()
 	if selected.is_empty():
 		return
@@ -1779,7 +1674,7 @@ func _next_transfer_target_id(from_id: String) -> String:
 func _on_promote_reserve() -> void:
 	if battle_running:
 		return
-	_release_arena_result_hold()
+	
 	var selected := _selected_hero()
 	if selected.is_empty():
 		return
@@ -1803,7 +1698,7 @@ func _on_promote_reserve() -> void:
 func _on_demote_party() -> void:
 	if battle_running:
 		return
-	_release_arena_result_hold()
+	
 	var selected := _selected_hero()
 	if selected.is_empty():
 		return
@@ -1825,7 +1720,7 @@ func _on_demote_party() -> void:
 func _on_commander_action(action: String) -> void:
 	if battle_running or not _selected_hero_in_party():
 		return
-	_release_arena_result_hold()
+	
 	var selected := _selected_hero()
 	if selected.is_empty():
 		return
@@ -1867,6 +1762,9 @@ func _on_save() -> void:
 	else:
 		_append_log("[color=#ff9d9d]Не удалось сохранить прогресс: %s[/color]" % session.save_repository.last_save_error)
 	_refresh_ui()
+	# Снять ссылку на завершённый бой, чтобы панель приказов скрылась после сохранения результата.
+	if battle != null and not battle_running:
+		battle = null
 
 # --- Мир и исследование: вход/выход из мира (этап 2A) -----------------------------
 
@@ -1906,7 +1804,7 @@ func _autosave_world() -> bool:
 func _open_world(force_camp: bool = false) -> void:
 	if view == null or battle_running or view.is_world_visible() or _world_battle_engaged():
 		return
-	_release_arena_result_hold()
+	
 	if view.is_hub_visible():
 		_close_hub()
 	if view.is_showcase_visible():
@@ -2227,7 +2125,7 @@ func start_world_encounter(payload: Dictionary) -> Dictionary:
 		"finished": false,
 	}
 	_world_battle_events.clear()
-	_arena_hold_result = false
+	
 	# Бой из мира считается асинхронно на карте мира (без переключения на
 	# BattleArena). Мир ставится на паузу, бой начинается, _process продвигает
 	# его каждый кадр до `_on_battle_finished` → `_finish_world_battle`.
@@ -2280,9 +2178,7 @@ func _floor_number_for_id(floor_id: String) -> int:
 func _finish_world_battle(victory: bool) -> void:
 	if not _world_battle.is_empty():
 		_world_battle["finished"] = true
-	_arena_hold_result = true
-	if view != null:
-		view.set_arena_paused(false)
+	
 	var consumable_usage: Dictionary = {}
 	if battle != null:
 		consumable_usage = battle.get_rpg_consumable_usage()
@@ -2408,8 +2304,9 @@ func _return_from_world_battle() -> Dictionary:
 	if not _world_battle_pending_return:
 		return {}
 	_world_battle_pending_return = false
-	_arena_hold_result = false
+	
 	battle_running = false
+	battle = null
 	var outcome: Dictionary = _last_world_encounter_outcome
 	var ws = view.world_screen if view != null else null
 	if screen_stack.current_id() == "battle":
@@ -2960,7 +2857,7 @@ func _on_hub_shell_hero_selected(hero_id: String) -> void:
 func _on_hub_shell_party_action(action: String, hero_id: String, other_id: String) -> void:
 	if view == null or battle_running or _world_battle_engaged():
 		return
-	_release_arena_result_hold()
+	
 	var normalized_action := action.strip_edges()
 	var normalized_hero := hero_id.strip_edges()
 	var normalized_other := other_id.strip_edges()

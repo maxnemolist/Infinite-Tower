@@ -12,7 +12,6 @@ const InputAdapter = preload("res://scripts/input/input_adapter.gd")
 const UiTheme = preload("res://scripts/presentation/ui/ui_theme.gd")
 const UiLayout = preload("res://scripts/presentation/ui/ui_layout.gd")
 const AssetLibrary = preload("res://scripts/presentation/ui/asset_library.gd")
-const BattleArena = preload("res://scripts/presentation/ui/battle_arena.gd")
 const HeroShowcase = preload("res://scripts/presentation/ui/hero_showcase.gd")
 const HubLobby = preload("res://scripts/presentation/ui/hub_lobby.gd")
 const HubShell = preload("res://scripts/presentation/ui/hub_shell.gd")
@@ -32,9 +31,6 @@ const STATUS_ICON_SIZE := 20
 const BUTTON_ICON_MAX_WIDTH := 20
 const TAB_ICON_MAX_WIDTH := 18
 const TAB_ICONS := {"party": "party", "battle": "battle", "controls": "controls"}
-# Графическая боевая арена (этап 33): высота сцены в широком/компактном режиме.
-const BATTLE_ARENA_HEIGHT_WIDE := 160
-const BATTLE_ARENA_HEIGHT_COMPACT := 132
 const MISSION_SCROLL_HEIGHT_WIDE := 64
 # Список врагов ограничен по высоте (3 строки) и прокручивается внутри:
 # при 4–6 врагах (этаж 3+) центральная панель по-прежнему помещается без
@@ -104,7 +100,6 @@ var hero_detail_label: Label
 var collection_summary_label: Label
 var collection_container: VBoxContainer
 var center_scroll: ScrollContainer
-var battle_arena: BattleArena
 var enemy_scroll: ScrollContainer
 var enemy_container: VBoxContainer
 var mission_scroll: ScrollContainer
@@ -464,15 +459,6 @@ func _build_columns() -> void:
 	center_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	center_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	center_scroll.add_child(center_list)
-	# Графическая боевая арена: фон ночного двора Башни, спрайты отряда и
-	# врагов, полосы HP, анимации ударов/заклинаний и баннеры (оригинальная
-	# процедурная графика; данные и события передаёт контроллер).
-	battle_arena = BattleArena.new()
-	battle_arena.set_assets(assets)
-	battle_arena.custom_minimum_size.y = BATTLE_ARENA_HEIGHT_WIDE
-	battle_arena.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	battle_arena.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	center_list.add_child(battle_arena)
 	_build_compact_battle_orders_bar(center_list)
 	enemy_scroll = ScrollContainer.new()
 	enemy_scroll.custom_minimum_size.y = ENEMY_SCROLL_HEIGHT_WIDE
@@ -1325,8 +1311,6 @@ func _apply_layout_mode(viewport_size: Vector2) -> void:
 		# помещалась без выхода за нижний отступ.
 		mission_scroll.custom_minimum_size.y = 60
 		log_box.custom_minimum_size.y = 84
-		if battle_arena != null:
-			battle_arena.custom_minimum_size.y = BATTLE_ARENA_HEIGHT_COMPACT
 		if enemy_scroll != null:
 			enemy_scroll.custom_minimum_size.y = ENEMY_SCROLL_HEIGHT_COMPACT
 		if hub_toggle_button != null:
@@ -1352,8 +1336,6 @@ func _apply_layout_mode(viewport_size: Vector2) -> void:
 	subtitle_label.visible = true
 	mission_scroll.custom_minimum_size.y = MISSION_SCROLL_HEIGHT_WIDE
 	log_box.custom_minimum_size.y = 96
-	if battle_arena != null:
-		battle_arena.custom_minimum_size.y = BATTLE_ARENA_HEIGHT_WIDE
 	if enemy_scroll != null:
 		enemy_scroll.custom_minimum_size.y = ENEMY_SCROLL_HEIGHT_WIDE
 	if hub_toggle_button != null:
@@ -1599,40 +1581,6 @@ func _hero_card_text(hero: Dictionary) -> String:
 		int(hero.get("defense", 0)),
 		alive_text,
 	]
-
-# --- Графическая боевая арена (делегирование в BattleArena) -----------------
-
-## Устанавливает состав арены (отряд/враги) и этаж; при смене состава
-## эффекты сбрасываются, при том же составе обновляются HP/живость.
-func sync_arena_roster(heroes: Array, enemies: Array, floor_number: int = 1) -> void:
-	if battle_arena != null:
-		battle_arena.set_roster(heroes, enemies, floor_number)
-
-## Мягкая синхронизация состояния (HP/живость) без сброса анимаций.
-func sync_arena_state(heroes: Array, enemies: Array) -> void:
-	if battle_arena != null:
-		battle_arena.sync_state(heroes, enemies)
-
-## Проигрывает событие боя на арене; возвращает сводку визуального действия.
-func play_arena_event(event: Dictionary) -> Dictionary:
-	if battle_arena == null:
-		return {}
-	return battle_arena.play_event(event)
-
-## Баннер результата боя (победа/поражение); `completed_floor` — пройденный
-## этаж для подзаголовка (после победы этаж в сессии уже следующий).
-func show_arena_result(victory: bool, completed_floor: int = 0, subtitle_override: String = "") -> void:
-	if battle_arena != null:
-		battle_arena.show_result(victory, completed_floor, subtitle_override)
-
-## Пауза/скорость визуальных эффектов арены (синхронизация с боем).
-func set_arena_paused(paused: bool) -> void:
-	if battle_arena != null:
-		battle_arena.set_paused(paused)
-
-func set_arena_time_scale(scale: float) -> void:
-	if battle_arena != null:
-		battle_arena.set_time_scale(scale)
 
 func render_enemies(enemies: Array) -> void:
 	if enemy_container == null:
