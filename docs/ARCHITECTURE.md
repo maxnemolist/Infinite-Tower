@@ -1,4 +1,4 @@
-﻿# Архитектура — INFINITE TOWER
+# Архитектура — INFINITE TOWER
 
 **Обновлено (этап 0, 2027-01-01):** актуализировано под **FINAL V2 DEVELOPMENT DIRECTIVE** (решение владельца, §10 «Архитектурные слои») и `docs/CONCEPT_V2.md`.
 **Состав документа:**
@@ -521,3 +521,11 @@ InfiniteTower/
 - **Карта:** `floor_001` (название/сложность/0★-заглушка/«Первое прохождение»/«Продолжить на этаже» при сохранении) → запуск observer-экспедиции; `floor_002+` — заглушки «Скоро». Звёзды/забеги/автоотчёт — N3.
 - **Бой:** `BattleManager.FULL_PARTY_SIZE = 4` — база масштабирования врагов для неполного отряда после сольного рубежа.
 - **Тесты:** новые `test_hub_ui_shell.gd`, `test_party_settings.gd`, `test_adventure_map.gd`, `test_hero_screen.gd`; осознанно обновлены существующие наборы (лимит 5→4, автономный хаб/`force_manual_world`) — список и числа в `docs/DEVELOPMENT_LOG.md` (этап 55); GUI-скриншоты `preview_screenshots/n2_*.png`. Детали — `docs/UX_HUB_MENUS.md`.
+
+## §3.x Этап N3a: экономика призыва, не-бойцы, туториал
+
+- Домен: `scripts/domain/summon/unified_summon_service.gd` (единый призыв, RNG explicit seed, odds_view), `scripts/domain/summon/spark_service.gd` (искры), `civilian_service.gd` (`authored_citizen`, пустой `profession_id`).
+- Инфраструктура: legacy-вид `zov_economy` (`data/zov_economy.json`), вид `citizens` (`CitizenContentAdapter` + `CitizenContentLoader`), награды `seals` в `FloorContentLoader`, `SaveManager._validate_zov`, миграции `SaveMigrations` (zov/tutorial_done), `SaveApplier`.
+- Приложение: `GameSession` — `zov_seals`, `character_sparks`, `zov_summon_state`, `tutorial_done`; `exchange_gold_for_seals`, `summon_unified`, `get_unified_summon_view`, `complete_tutorial`, `get_tutorial_view`, `get_floor_access`, `invest_character_sparks`, `train_resident_profession`, расширенный `train_resident_class`; `game.gd` — `start_tutorial_on_new_game`, отложенное завершение обучения по `expedition_status_changed`, гейт запуска этажей, новые обработчики UI.
+- Презентация: `HubShell` (реальные Печати в верхней панели, экран «Призыв», жители/обучение в «Гильдии», искры/вложение в «Герое», узел «Обучение» и гейт на карте), `GameView` (сигналы `hub_shell_summons_action_requested`, `hub_shell_hero_spark_requested`), `event_log_formatter` (подписи новых отказов).
+- Подробности и ограничения — `docs/SUMMON_TUTORIAL.md`.

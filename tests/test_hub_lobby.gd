@@ -1,4 +1,4 @@
-﻿extends SceneTree
+extends SceneTree
 
 ## Хаб-лобби (этап 36): загрузчик контента `data/hub_locations.json`,
 ## доменный сервис (детерминированное расселение героев, посещения),
@@ -743,6 +743,8 @@ func _spawn_game(viewport_size: Vector2i, use_legacy_save: bool = true) -> Dicti
 	var game = scene.instantiate()
 	game.save_manager.save_path = TEST_PATH
 	game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game.start_tutorial_on_new_game = false
 	game.upgrade_legacy_save_on_start = false
 	viewport.add_child(game)
 	return {"viewport": viewport, "game": game}

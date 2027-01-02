@@ -561,3 +561,9 @@ Godot_v4.8-stable_win64.exe --headless --path . --script res://tools/validate_co
 - **Карта:** `floor_001` (название/сложность/0★-заглушка/«Первое прохождение»/«Продолжить на этаже» при сохранении) → запуск observer-экспедиции; `floor_002+` — заглушки «Скоро». Звёзды/забеги/автоотчёт — N3.
 - **Бой:** `BattleManager.FULL_PARTY_SIZE = 4` — база масштабирования врагов для неполного отряда после сольного рубежа.
 - **Тесты:** новые `test_hub_ui_shell.gd`, `test_party_settings.gd`, `test_adventure_map.gd`, `test_hero_screen.gd`; осознанно обновлены существующие наборы (лимит 5→4, автономный хаб/`force_manual_world`) — список и числа в `docs/DEVELOPMENT_LOG.md` (этап 55); GUI-скриншоты `preview_screenshots/n2_*.png`. Детали — `docs/UX_HUB_MENUS.md`.
+
+## §13 Этап N3a: авторские не-бойцы и временный пул бойцов
+
+- Авторские не-бойцы — отдельный вид `citizens` (см. `docs/SUMMON_TUTORIAL.md` §4, `docs/CONTENT_ARCHITECTURE.md`): 6 персонажей (3 рабочих профессий, 3 без профессии с боевым талантом), оригинальные портреты `tools/build_citizen_assets.gd`. В основном призыве (`UnifiedSummonService`) не-бойцы выдаются в `residents` как `civ_<citizen_id>` с `authored_citizen`; «без профессии» обучаются профессии или классу (H1-запрет `authored_roster_only` на них не распространяется: это авторские персонажи, а не процедурные герои).
+- Бойцы единого призыва: `magnus` (`content/heroes`) + **временный legacy-пул** из 24 фиксированных именованных шаблонов (`data/heroes.json` h001–h005, `data/gacha_heroes.json` g101–g119; `data/zov_economy.json → summon.fighter_include_legacy_templates = true`). Процедурная генерация в основном пуле призыва не используется; после появления полных авторских паков бойцов (9 паков по концепту) legacy-пул заменяется.
+- Дубликаты в едином призыве: искры развития персонажа (`character_sparks`), подробности — `docs/SUMMON_TUTORIAL.md` §3.

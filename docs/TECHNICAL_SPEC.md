@@ -218,3 +218,11 @@
 - **Карта:** `floor_001` (название/сложность/0★-заглушка/«Первое прохождение»/«Продолжить на этаже» при сохранении) → запуск observer-экспедиции; `floor_002+` — заглушки «Скоро». Звёзды/забеги/автоотчёт — N3.
 - **Бой:** `BattleManager.FULL_PARTY_SIZE = 4` — база масштабирования врагов для неполного отряда после сольного рубежа.
 - **Тесты:** новые `test_hub_ui_shell.gd`, `test_party_settings.gd`, `test_adventure_map.gd`, `test_hero_screen.gd`; осознанно обновлены существующие наборы (лимит 5→4, автономный хаб/`force_manual_world`) — список и числа в `docs/DEVELOPMENT_LOG.md` (этап 55); GUI-скриншоты `preview_screenshots/n2_*.png`. Детали — `docs/UX_HUB_MENUS.md`.
+
+## N3a (этап 56)
+
+- Данные: `data/zov_economy.json` (`seals`, `sparks`, `summon`, `tutorial`); `content/citizens` (6, `citizens` kind); `content/floors/tutorial_floor`.
+- API GameSession: `exchange_gold_for_seals(units=1) -> {ok, reason, ...}`; `summon_unified(multi=false, seed=0)`; `get_unified_summon_view()`; `complete_tutorial()`; `get_tutorial_view()`; `get_floor_access(floor_id)`; `invest_character_sparks(hero_id)`; `train_resident_profession(citizen_id, profession_id)`; `train_resident_class(citizen_id)` (авторские не-бойцы); `get_zov_seals()`, `get_zov_status()`, `get_character_sparks_view()`, `get_spark_invest_cost()`, `get_spark_invest_xp()`.
+- UI-сигналы HubShell: `summons_action_requested(action)` (`pull_single`, `pull_multi`, `exchange_gold`), `hero_spark_requested(hero_id)`; `guild_action_requested` — `guild_train_profession|<cit>|<prof>`, `guild_train_class|<cit>`, `guild_assign|<cit>`, `guild_unassign|<cit>`, `guild_promote|<cit>`.
+- Game flag `start_tutorial_on_new_game` (default true; тесты старого старта — false + `tutorial_done = true`).
+- Полная спецификация — `docs/SUMMON_TUTORIAL.md`.

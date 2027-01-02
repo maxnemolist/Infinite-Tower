@@ -1,4 +1,4 @@
-﻿extends SceneTree
+extends SceneTree
 
 ## Одиночный старт новой игры INFINITE TOWER: один авторский герой из
 ## настраиваемого стартового пула (этап H1 — Магнус; HeroGenerator остаётся
@@ -696,6 +696,8 @@ func _new_game_scene(save_path: String, seed_value: int, viewport: SubViewport =
 	var game = scene.instantiate()
 	game.save_manager.save_path = save_path
 	game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game.start_tutorial_on_new_game = false
 	game.upgrade_legacy_save_on_start = false
 	game.session.new_game_seed = seed_value
 	if viewport != null:

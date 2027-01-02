@@ -254,8 +254,8 @@ class FlakyRulesLoader:
 
 func _test_legacy_adapters_lazy_and_errors() -> void:
 	var registry = ContentRegistryScript.new()
-	_check(registry.has_legacy("hub") and registry.has_legacy("battle_rules") and registry.has_legacy("rpg_catalogs"), "legacy: ten adapters registered")
-	_check(registry.legacy_kinds().size() == 10, "legacy: exactly 10 kinds")
+	_check(registry.has_legacy("hub") and registry.has_legacy("battle_rules") and registry.has_legacy("rpg_catalogs") and registry.has_legacy("zov_economy"), "legacy: eleven adapters registered (N3a adds zov_economy)")
+	_check(registry.legacy_kinds().size() == 11, "legacy: exactly 11 kinds")
 	var fake = FakeHubLoader.new()
 	fake.last_error = "fake hub failure"
 	registry.set_legacy_loader("hub", fake)

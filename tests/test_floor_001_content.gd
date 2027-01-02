@@ -106,7 +106,7 @@ func _test_real_content() -> void:
 	var ctx = _real_ctx()
 	var registry = ctx["registry"]
 	_check(registry.load_manifest(), "real: manifest loads")
-	_check(registry.list_ids("floors") == PackedStringArray(["camp_foothold", "floor_001"]), "real: floors index")
+	_check(registry.list_ids("floors") == PackedStringArray(["camp_foothold", "floor_001", "tutorial_floor"]), "real: floors index (N3a adds tutorial_floor)")
 	var result: Dictionary = _load_floor_model(ctx)
 	_check(bool(result.get("ok", false)), "real: floor_001 loads clean (%s)" % _codes(result.get("errors", [])))
 	var model: Dictionary = result.get("model", {})

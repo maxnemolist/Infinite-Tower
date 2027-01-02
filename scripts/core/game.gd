@@ -53,6 +53,10 @@ var force_manual_world := false
 # Этап 52: политика старта для доавторских сохранений (архив + новая игра V2
 # с Магнусом). Инъекция для тестов с legacy-фикстурами через main.tscn.
 var upgrade_legacy_save_on_start := true
+# Этап N3a: новая игра (tutorial_done = false) начинается с туториального этажа
+# в observer-режиме; после завершения обучения открываются Призыв и этаж 1.
+# Инъекция для тестов прежнего старта: выставить false до add_child сцены.
+var start_tutorial_on_new_game := true
 # Seed боя: 0 — выводится детерминированно из session.world_seed + этаж + день
 # гильдии (SeedPolicy; без randomize()); ненулевой — явный override (тесты/реплеи).
 var battle_seed := 0
@@ -78,6 +82,10 @@ var _hub_shell_message := ""
 var _hub_shell_message_is_error := false
 var _adventure_message := ""
 var _guild_message := ""
+var _summons_message := ""
+var _summons_message_is_error := false
+var _tutorial_completion_pending := false
+var _tutorial_notice := ""
 var _catalog_names_cache: Dictionary = {}
 
 var save_manager: SaveManager:
@@ -205,6 +213,9 @@ func _ready() -> void:
 	# world_object_interacted публикуется и для них) синхронизируют состояние
 	# исследования/объектов/NPC в сессию (на диск — по значимым действиям/сохранению).
 	session.event_bus.subscribe("world_object_interacted", func(_payload: Dictionary) -> void: _sync_world_state())
+	# Этап N3a: завершение туториального этажа (наблюдатель) — отложенно, вне тика
+	# экспедиции; начисляет Печати Зова и возвращает в хаб.
+	session.event_bus.subscribe("expedition_status_changed", func(payload: Dictionary) -> void: _on_expedition_status_changed(payload))
 	# Правила боя — из сессии (единый источник с гейтингом и наградами;
 	# при недоступном файле используется согласованный fallback).
 	battle_rules = session.get_battle_rules()
@@ -226,6 +237,20 @@ func _ready() -> void:
 func _open_startup_lobby() -> void:
 	if view == null or battle_running or view.is_world_visible():
 		return
+	# Этап N3a: новая игра (tutorial_done = false) начинается с туториального
+	# этажа в observer-режиме; старые сейвы (tutorial_done = true) — как раньше.
+	if _tutorial_flow_active():
+		if _open_tutorial_floor():
+			if view.world_screen != null:
+				var hints: Array = session.get_tutorial_view().get("hints", [])
+				var hint_text := "Обучение: отряд идёт сам. Пауза — Пробел, скорость — F, приоритет — G, отзыв — R. Осмотрите тренировочную цель во дворе."
+				if not hints.is_empty():
+					hint_text = " ".join(PackedStringArray(hints))
+				view.world_screen.append_notice(hint_text)
+				if not session.legacy_upgrade_notice.is_empty():
+					view.world_screen.append_notice(session.legacy_upgrade_notice)
+			return
+		_append_log("[color=#ffd37a]Обучение недоступно — открыт обычный старт.[/color]")
 	_open_world()
 	if view.is_world_visible():
 		if not session.legacy_upgrade_notice.is_empty() and view.world_screen != null:
@@ -234,6 +259,21 @@ func _open_startup_lobby() -> void:
 	if not session.legacy_upgrade_notice.is_empty():
 		_append_log("[color=#ffd37a]%s[/color]" % session.legacy_upgrade_notice)
 	_append_log("[color=#ff9d9d]Не удалось открыть лобби — показано основное меню.[/color]")
+
+## Этап N3a: активен ли обязательный стартовый поток обучения (новая игра со
+## стартом в туториале). Для старых сейвов/игр без туториала — false.
+func _tutorial_flow_active() -> bool:
+	return start_tutorial_on_new_game and session != null and session.is_tutorial_pending()
+
+## Открывает туториальный этаж (observer) — старт новой игры или возврат из
+## отклонённого перехода в хаб/другой этаж.
+func _open_tutorial_floor() -> bool:
+	if view == null or session == null:
+		return false
+	var tutorial_floor := session.get_tutorial_floor_id()
+	if _world_floor_id == tutorial_floor and view.world_screen != null and view.world_screen.is_open() and view.world_screen.current_world_id() == tutorial_floor:
+		return true
+	return _open_world_floor(tutorial_floor, "", null, false)
 
 func _notification(what: int) -> void:
 	if what != NOTIFICATION_WM_CLOSE_REQUEST and what != NOTIFICATION_APPLICATION_PAUSED and what != NOTIFICATION_WM_GO_BACK_REQUEST:
@@ -300,6 +340,8 @@ func _build_ui() -> void:
 	view.hub_shell_adventure_launch_requested.connect(_on_hub_shell_adventure_launch)
 	view.hub_shell_guild_action_requested.connect(_on_hub_shell_guild_action)
 	view.hub_shell_summons_legacy_requested.connect(_on_hub_shell_summons_legacy)
+	view.hub_shell_summons_action_requested.connect(_on_hub_shell_summons_action)
+	view.hub_shell_hero_spark_requested.connect(_on_hub_shell_hero_spark)
 	view.set_gacha_category(gacha_category)
 	# Подписи кнопок призыва/наград зависят от загруженного контента.
 	view.summon_button.text = _summon_button_caption(false)
@@ -703,6 +745,13 @@ func _open_spatial_hub() -> void:
 		return
 	if view.is_world_visible():
 		return
+	# Этап N3a: до завершения обучения «Хаб» возвращает на тренировочный двор,
+	# а не в лагерь с Вратами (иначе можно было бы обойти гейт обучения).
+	if _tutorial_flow_active():
+		if _open_tutorial_floor():
+			if view.world_screen != null:
+				view.world_screen.append_notice("Обучение ещё не завершено: сначала осмотрите тренировочную цель во дворе.")
+			return
 	_open_world(true)
 
 ## Legacy-панель хаба (диорама `HubLobby`, fallback): открывается из меню по
@@ -1876,6 +1925,26 @@ func _on_world_travel_requested(floor_ref: String, spawn_id: String) -> void:
 	var target_floor_id := String(parts[1]).strip_edges()
 	if target_floor_id.is_empty():
 		return
+	# Этап N3a: выход из туториального этажа в лагерь. Пока обучение не завершено,
+	# переход завершает обучение только при достигнутой цели (осмотрена
+	# тренировочная цель); иначе — понятный отказ остаться на этаже.
+	if _world_floor_id == session.get_tutorial_floor_id() and target_floor_id == "camp_foothold" and session.is_tutorial_pending():
+		if not _tutorial_goal_reached() and not _tutorial_completion_pending:
+			if view.world_screen != null:
+				view.world_screen.append_notice("Обучение ещё не завершено: осмотрите тренировочную цель во дворе.")
+				# Отклонённый отзыв не замораживает наблюдателя: экспедиция снова active.
+				view.world_screen.resume_expedition_after_refused_withdraw()
+			return
+		if session.is_tutorial_pending():
+			_sync_world_state()
+			_apply_tutorial_completion()
+	# Этап N3a: во время обязательного обучения переход куда-либо, кроме
+	# туториального этажа и лагеря (через него — только после завершения),
+	# отклоняется. Прямые тестовые сценарии без стартового обучения не задеты.
+	if _tutorial_flow_active() and target_floor_id != "camp_foothold" and target_floor_id != session.get_tutorial_floor_id():
+		if view.world_screen != null:
+			view.world_screen.append_notice("Сначала завершите обучение — этаж 1 откроется после него.")
+		return
 	_sync_world_state()
 	var current_service = view.world_screen.current_service()
 	if current_service != null and not _world_floor_id.is_empty():
@@ -1884,6 +1953,11 @@ func _on_world_travel_requested(floor_ref: String, spawn_id: String) -> void:
 	var opened := _open_world_floor(target_floor_id, spawn_id, target_service, true)
 	if opened:
 		_autosave_world()
+		# Этап N3a: после обучения показываем награду и открытые разделы в хабе.
+		if not _tutorial_notice.is_empty() and view.world_screen != null:
+			view.world_screen.append_notice(_tutorial_notice)
+			_tutorial_notice = ""
+		_refresh_hub_shell()
 	elif view.world_screen != null and view.world_screen.is_open():
 		view.world_screen.append_notice("Переход не удался: цель недоступна.")
 
@@ -2273,6 +2347,8 @@ func _refresh_hub_shell() -> void:
 		shell.set_shell_visible(true)
 	shell.set_status({
 		"gold": gold,
+		"seals": session.get_zov_seals(),
+		"tutorial_done": session.tutorial_done,
 		"floor": floor_number,
 		"day": session.guild_time,
 		"solo": session.is_solo_phase(),
@@ -2288,10 +2364,10 @@ func _refresh_hub_shell_data() -> void:
 	shell.set_hero_view(_build_hero_shell_view())
 	shell.set_adventure_view(_build_adventure_view())
 	shell.set_guild_view(_build_guild_shell_view())
-	shell.set_summons_view({
-		"guild_locked": session.is_guild_locked(),
-		"lock_hint": session.guild_lock_hint()
-	})
+	var summons_view: Dictionary = session.get_unified_summon_view()
+	summons_view["message"] = _summons_message if not _summons_message.is_empty() else String(summons_view.get("message", ""))
+	summons_view["message_is_error"] = _summons_message_is_error
+	shell.set_summons_view(summons_view)
 
 func _hero_record_by_id(hero_id: String) -> Dictionary:
 	var normalized := hero_id.strip_edges()
@@ -2340,6 +2416,12 @@ func _enrich_collection_entry(entry: Dictionary) -> Dictionary:
 	enriched["roles"] = hero.get("roles", [])
 	enriched["class_caption"] = _catalog_entry_name("classes", hero_class)
 	enriched["portrait"] = view.hero_portrait_texture(hero_id, hero_class, rarity) if view != null else null
+	# Этап N3a: обученный авторский не-боец сохраняет свой портрет (content/citizens).
+	var citizen_portrait := String(hero.get("citizen_portrait", "")).strip_edges()
+	if not citizen_portrait.is_empty() and view != null and view.assets != null:
+		var citizen_texture = view.assets.texture_from_path(citizen_portrait)
+		if citizen_texture != null:
+			enriched["portrait"] = citizen_texture
 	return enriched
 
 func _roles_caption(raw_roles: Variant) -> String:
@@ -2434,11 +2516,24 @@ func _build_hero_shell_view() -> Dictionary:
 		]
 		selected["detail_text"] = _hero_detail_text(hero)
 		selected["authored_view"] = view.authored_view_for(selected_hero_id) if view != null else {}
+		# Этап N3a: искры развития выбранного героя и вложение для бойца ростера.
+		# Ключ искр обученного авторского не-бойца — id шаблона `cit_*`.
+		var spark_cost := session.get_spark_invest_cost()
+		var spark_xp := session.get_spark_invest_xp()
+		var hero_sparks := session.get_character_spark_count(session.get_character_spark_key(selected_hero_id))
+		selected["is_roster_hero"] = true
+		selected["sparks"] = hero_sparks
+		selected["sparks_cost"] = spark_cost
+		selected["sparks_xp"] = spark_xp
+		selected["can_invest_sparks"] = spark_cost > 0 and hero_sparks >= spark_cost
+		selected["sparks_hint"] = "искры копятся для развития персонажа"
 	return {"entries": entries, "selected": selected, "message": _hub_shell_message}
 
 func _build_adventure_view() -> Dictionary:
 	var nodes: Array = []
 	var saved_floor := session.get_world_resume_floor_id()
+	var tutorial_floor := session.get_tutorial_floor_id()
+	var tutorial_view: Dictionary = session.get_tutorial_view()
 	for floor_id in session.get_world_floor_ids():
 		var normalized := String(floor_id).strip_edges()
 		if normalized.is_empty() or normalized == "camp_foothold":
@@ -2456,16 +2551,38 @@ func _build_adventure_view() -> Dictionary:
 		if level_hint.size() >= 2:
 			difficulty_text += " · уровень отряда %d–%d" % [int(level_hint[0]), int(level_hint[1])]
 		var saved_here := normalized == saved_floor
+		if normalized == tutorial_floor:
+			# Этап N3a: узел «Обучение» (туториальный этаж) — доступен всегда.
+			var tutorial_pending := bool(tutorial_view.get("pending", false))
+			var reward_seals := int(tutorial_view.get("reward_seals", 0))
+			nodes.append({
+				"floor_id": normalized,
+				"name": "Обучение · %s" % floor_name,
+				"description": description,
+				"difficulty_text": "Обучение · наблюдатель (отряд идёт сам) · награда: %d Печатей Зова" % reward_seals,
+				"stars_text": "☆☆☆ · 0★",
+				"status_text": ("Обучение ещё не пройдено — откроет Призыв и этаж 1" if tutorial_pending else "Обучение пройдено — можно повторить"),
+				"can_launch": true,
+				"launch_label": "Начать обучение" if tutorial_pending else "Повторить обучение",
+				"locked": false
+			})
+			continue
+		# Этап N3a: до завершения обучения остальные этажи (в т.ч. floor_001) закрыты.
+		var access: Dictionary = session.get_floor_access(normalized)
+		var allowed := bool(access.get("allowed", true))
+		var status_text := ("Сохранение на этаже — можно продолжить" if saved_here else "Первое прохождение") + " · звёзды и забеги — этап N3"
+		if not allowed:
+			status_text = String(access.get("message", "Этаж пока недоступен."))
 		var node := {
 			"floor_id": normalized,
 			"name": floor_name,
 			"description": description,
 			"difficulty_text": difficulty_text,
 			"stars_text": "☆☆☆ · 0★",
-			"status_text": ("Сохранение на этаже — можно продолжить" if saved_here else "Первое прохождение") + " · звёзды и забеги — этап N3",
-			"can_launch": true,
-			"launch_label": "Продолжить на этаже" if saved_here else "Отправить отряд",
-			"locked": false
+			"status_text": status_text,
+			"can_launch": allowed,
+			"launch_label": ("Продолжить на этаже" if saved_here else "Отправить отряд") if allowed else "Сначала обучение",
+			"locked": not allowed
 		}
 		nodes.append(node)
 	# Будущие этажи — визуальные узлы-заглушки «Скоро» (без ложной функциональности).
@@ -2518,12 +2635,72 @@ func _build_guild_shell_view() -> Dictionary:
 					"name": hub_formatter.location_name(location_entry),
 					"locked": bool(location_entry.get("locked", false))
 				})
+	# Этап N3a: жители гильдии (включая авторских не-бойцов) и обучение.
+	var resident_cards: Array = []
+	for raw_resident_view in session.get_residents_view():
+		if typeof(raw_resident_view) != TYPE_DICTIONARY:
+			continue
+		var resident_view: Dictionary = raw_resident_view
+		var resident: Dictionary = resident_view.get("resident", {}) if typeof(resident_view.get("resident", null)) == TYPE_DICTIONARY else {}
+		var resident_id := String(resident.get("id", "")).strip_edges()
+		if resident_id.is_empty():
+			continue
+		var is_unprofessed := bool(resident_view.get("is_unprofessed", false))
+		var profession_name := String(resident.get("profession_name", "")).strip_edges()
+		if profession_name.is_empty():
+			profession_name = "Без профессии"
+		var mastery_label := "мастер" if String(resident.get("mastery_level", "apprentice")) == "master" else "подмастерье"
+		var card_lines: Array[String] = []
+		card_lines.append("%s · %s · %s · %s" % [
+			String(resident.get("name", resident_id)), profession_name,
+			String(resident.get("rarity", "")), mastery_label
+		])
+		var status_parts: Array[String] = []
+		var talent_label := String(resident.get("talent_label", "")).strip_edges()
+		if not talent_label.is_empty():
+			status_parts.append(talent_label)
+		if bool(resident.get("assigned", false)):
+			status_parts.append("на точке: %s" % String(resident.get("assigned_location", "")))
+		if bool(resident_view.get("can_train_class", false)):
+			status_parts.append("доступно обучение классу: %s (%d золота)" % [String(resident_view.get("train_class_name", "")), int(resident_view.get("train_cost", 0))])
+		if bool(resident_view.get("can_promote_master", false)):
+			status_parts.append("можно повысить до мастера (%d золота)" % int(resident_view.get("promote_cost", 0)))
+		var resident_sparks := int(resident_view.get("sparks", 0))
+		if resident_sparks > 0:
+			status_parts.append("искры: %d" % resident_sparks)
+		if not status_parts.is_empty():
+			card_lines.append(" · ".join(status_parts))
+		if is_unprofessed and (resident_view.get("profession_options", []) as Array).is_empty():
+			card_lines.append("Нет доступных профессий для обучения этой редкости.")
+		var portrait_path := String(resident_view.get("portrait_path", "")).strip_edges()
+		var portrait_texture = null
+		if not portrait_path.is_empty() and view != null and view.assets != null:
+			portrait_texture = view.assets.texture_from_path(portrait_path)
+		resident_cards.append({
+			"id": resident_id,
+			"text": "\n".join(card_lines),
+			"portrait": portrait_texture,
+			"profession_options": resident_view.get("profession_options", []),
+			"can_train_class": bool(resident_view.get("can_train_class", false)),
+			"train_class_name": String(resident_view.get("train_class_name", "")),
+			"can_assign": bool(resident_view.get("can_assign", false)),
+			"can_unassign": bool(resident_view.get("can_unassign", false)),
+			"can_promote_master": bool(resident_view.get("can_promote_master", false)),
+			"sparks": resident_sparks
+		})
+	var residents_summary: Dictionary = session.get_residents_summary()
 	return {
 		"summary_text": summary_text,
 		"locations": locations,
+		"residents": resident_cards,
+		"residents_heading": "ЖИТЕЛИ ГИЛЬДИИ (%d/%d) · рабочих мест занято: %d" % [
+			int(residents_summary.get("count", 0)), int(residents_summary.get("limit", 0)),
+			int(residents_summary.get("assigned", 0))
+		],
 		"guild_locked": session.is_guild_locked(),
 		"lock_hint": session.guild_lock_hint(),
-		"message": _guild_message
+		"message": _guild_message,
+		"message_is_error": _guild_message.contains("отклонен") or _guild_message.contains("не прож") or _guild_message.contains("не выполнен")
 	}
 
 func _on_hub_shell_nav(screen_id: String) -> void:
@@ -2546,6 +2723,8 @@ func _on_hub_shell_nav(screen_id: String) -> void:
 	_hub_shell_message_is_error = false
 	_adventure_message = ""
 	_guild_message = ""
+	_summons_message = ""
+	_summons_message_is_error = false
 	_refresh_hub_shell_data()
 	view.hub_shell.open_screen(normalized)
 
@@ -2618,6 +2797,14 @@ func _launch_adventure_floor(floor_id: String) -> void:
 	var normalized := floor_id.strip_edges()
 	if view == null or normalized.is_empty() or battle_running or _world_battle_engaged():
 		return
+	# Этап N3a: гейт обучения — до завершения туториала доступен только он сам.
+	var access: Dictionary = session.get_floor_access(normalized)
+	if not bool(access.get("allowed", true)):
+		_adventure_message = String(access.get("message", "Этаж пока недоступен."))
+		_refresh_hub_shell_data()
+		_append_log("[color=#ffd37a]%s[/color]" % _adventure_message)
+		return
+	_adventure_message = ""
 	if view.hub_shell != null:
 		view.hub_shell.close_screen()
 	if normalized == "camp_foothold":
@@ -2654,8 +2841,63 @@ func _on_hub_shell_guild_action(action: String) -> void:
 				_refresh_hub_shell_data()
 				view.hub_shell.open_screen("party")
 		_:
-			# open_location|<id>: точка хаба из меню «Гильдия» (все 10 точек доступны
-			# из меню, без ручного перемещения по комнатам).
+			# Этап N3a: обучение жителей (профессия/класс), назначение и мастер.
+			if normalized_action.begins_with("guild_train_profession|"):
+				var parts := normalized_action.split("|", true)
+				if parts.size() >= 3:
+					var trained: Dictionary = session.train_resident_profession(String(parts[1]), String(parts[2]))
+					if bool(trained.get("ok", false)):
+						_guild_message = "%s обучен(а) профессии «%s»." % [String(trained.get("citizen_name", "")), String(trained.get("profession_name", ""))]
+						_log_mission_events(trained.get("missions", null))
+						_save_after_hub_action()
+					else:
+						_guild_message = "Обучение профессии отклонено: %s" % _guild_failure_label(String(trained.get("reason", "")))
+					_refresh_ui()
+				return
+			if normalized_action.begins_with("guild_train_class|"):
+				var class_citizen := normalized_action.substr("guild_train_class|".length()).strip_edges()
+				var class_trained: Dictionary = session.train_resident_class(class_citizen)
+				if bool(class_trained.get("ok", false)):
+					_guild_message = "%s обучен(а) классу «%s» и встал(а) в %s." % [
+						String(class_trained.get("hero_name", "")), String(class_trained.get("class_name", "")),
+						("отряд" if String(class_trained.get("storage", "")) == "party" else "резерв")
+					]
+					_log_mission_events(class_trained.get("missions", null))
+					_save_after_hub_action()
+				else:
+					_guild_message = "Обучение классу отклонено: %s" % _guild_failure_label(String(class_trained.get("reason", "")))
+				_refresh_ui()
+				return
+			if normalized_action.begins_with("guild_assign|"):
+				var assign_citizen := normalized_action.substr("guild_assign|".length()).strip_edges()
+				var assigned: Dictionary = session.assign_resident(assign_citizen)
+				if bool(assigned.get("ok", false)):
+					_guild_message = "%s назначен(а) на рабочую точку." % String(assigned.get("citizen_name", ""))
+					_save_after_hub_action()
+				else:
+					_guild_message = "Назначение отклонено: %s" % _guild_failure_label(String(assigned.get("reason", "")))
+				_refresh_ui()
+				return
+			if normalized_action.begins_with("guild_unassign|"):
+				var unassign_citizen := normalized_action.substr("guild_unassign|".length()).strip_edges()
+				var unassigned: Dictionary = session.unassign_resident(unassign_citizen)
+				if bool(unassigned.get("ok", false)):
+					_guild_message = "%s снят(а) с рабочей точки." % String(unassigned.get("citizen_name", ""))
+					_save_after_hub_action()
+				else:
+					_guild_message = "Снятие отклонено: %s" % _guild_failure_label(String(unassigned.get("reason", "")))
+				_refresh_ui()
+				return
+			if normalized_action.begins_with("guild_promote|"):
+				var promote_citizen := normalized_action.substr("guild_promote|".length()).strip_edges()
+				var promoted: Dictionary = session.promote_resident_master(promote_citizen)
+				if bool(promoted.get("ok", false)):
+					_guild_message = "%s повышен(а) до мастера профессии." % String(promoted.get("citizen_name", ""))
+					_save_after_hub_action()
+				else:
+					_guild_message = "Повышение отклонено: %s" % _guild_failure_label(String(promoted.get("reason", "")))
+				_refresh_ui()
+				return
 			if normalized_action.begins_with("open_location|"):
 				var target_location := normalized_action.substr("open_location|".length()).strip_edges()
 				if not target_location.is_empty():
@@ -2669,6 +2911,130 @@ func _on_hub_shell_summons_legacy() -> void:
 		view.hub_shell.close_screen()
 	# Прежний призыв живёт на legacy-меню (панель управления); открываем его.
 	_close_world()
+
+## Этап N3a: единый общий призыв за Печати Зова и обмен золота на Печати.
+func _on_hub_shell_summons_action(action: String) -> void:
+	if view == null or view.hub_shell == null or battle_running or _world_battle_engaged():
+		return
+	var normalized_action := action.strip_edges()
+	match normalized_action:
+		"exchange_gold":
+			var exchanged: Dictionary = session.exchange_gold_for_seals(1)
+			if bool(exchanged.get("ok", false)):
+				_summons_message = "Обмен: %d золота → +%d Печатей Зова (теперь %d)." % [
+					int(exchanged.get("gold_cost", 0)), int(exchanged.get("seals_gain", 0)), int(exchanged.get("seals_after", 0))
+				]
+				_summons_message_is_error = false
+				_append_log("[color=#ffe27a]%s[/color]" % _summons_message)
+				_save_after_hub_action()
+			else:
+				_summons_message = "Обмен отклонён: %s" % _guild_failure_label(String(exchanged.get("reason", "")))
+				_summons_message_is_error = true
+				_append_log("[color=#ff9d9d]%s[/color]" % _summons_message)
+			_refresh_ui()
+		"pull_single", "pull_multi":
+			var multi := normalized_action == "pull_multi"
+			var pulled: Dictionary = session.summon_unified(multi, 0)
+			if bool(pulled.get("ok", false)):
+				_summons_message = _format_unified_summon_message(pulled)
+				_summons_message_is_error = false
+				_append_log("[color=#ffe27a]%s[/color]" % _summons_message)
+				_log_mission_events(pulled.get("missions", null))
+				_save_after_hub_action()
+			else:
+				_summons_message = "Призыв отклонён: %s" % _unified_summon_failure_label(String(pulled.get("reason", "")))
+				_summons_message_is_error = true
+				_append_log("[color=#ff9d9d]%s[/color]" % _summons_message)
+			_refresh_ui()
+
+## Этап N3a: вложение искр развития бойца (экран «Герой»).
+func _on_hub_shell_hero_spark(hero_id: String) -> void:
+	if view == null or view.hub_shell == null or battle_running or _world_battle_engaged():
+		return
+	var invested: Dictionary = session.invest_character_sparks(hero_id)
+	if bool(invested.get("ok", false)):
+		_hub_shell_message = "%s: вложено %d искр → +%d XP (уровень %d → %d, искр осталось %d)." % [
+			String(invested.get("hero_name", hero_id)), int(invested.get("sparks_cost", 0)), int(invested.get("xp_gained", 0)),
+			int(invested.get("level_before", 0)), int(invested.get("level_after", 0)), int(invested.get("sparks_after", 0))
+		]
+		_hub_shell_message_is_error = false
+		_append_log("[color=#ffe27a]%s[/color]" % _hub_shell_message)
+		_save_after_hub_action()
+	else:
+		_hub_shell_message = "Вложение искр отклонено: %s" % _unified_summon_failure_label(String(invested.get("reason", "")))
+		_hub_shell_message_is_error = true
+	_refresh_ui()
+
+func _unified_summon_failure_label(reason: String) -> String:
+	# Причины единого призыва/искр имеют человекочитаемые подписи в
+	# event_log_formatter.GUILD_FAILURE_LABELS (как и отказы обучения жителей).
+	return _guild_failure_label(reason)
+
+func _format_unified_summon_message(pulled: Dictionary) -> String:
+	var parts: Array[String] = []
+	for raw_entry in (pulled.get("results", []) as Array):
+		if typeof(raw_entry) != TYPE_DICTIONARY:
+			continue
+		var entry: Dictionary = raw_entry
+		var name_text := "%s [%s]" % [String(entry.get("name", "")), String(entry.get("rarity", ""))]
+		if bool(entry.get("duplicate", false)):
+			parts.append("%s: дубликат → искры +%d" % [name_text, int(entry.get("sparks", 0))])
+		else:
+			parts.append("%s: новый" % name_text)
+	var message := "Призыв: %s. Печати Зова: %d → %d." % [
+		"; ".join(parts) if not parts.is_empty() else "—",
+		int(pulled.get("seals_before", 0)), int(pulled.get("seals_after", 0))
+	]
+	if int(pulled.get("sparks_total", 0)) > 0:
+		message += " Искр получено: %d." % int(pulled.get("sparks_total", 0))
+	return message
+
+func _save_after_hub_action() -> void:
+	_sync_world_state()
+	session.save_progress()
+
+# --- Этап N3a: туториальный этаж и завершение обучения ---------------------------
+
+func _tutorial_goal_reached() -> bool:
+	if typeof(session.exploration_state) != TYPE_DICTIONARY:
+		return false
+	var flags: Variant = (session.exploration_state as Dictionary).get("flags", null)
+	if typeof(flags) != TYPE_DICTIONARY:
+		return false
+	return bool((flags as Dictionary).get("tutorial_dummy_done", false))
+
+func _apply_tutorial_completion() -> bool:
+	var completed: Dictionary = session.complete_tutorial()
+	if not bool(completed.get("ok", false)):
+		return false
+	_tutorial_completion_pending = false
+	_tutorial_notice = "Обучение завершено! Награда: %d Печатей Зова. Открыты «Призыв» и этаж 1." % int(completed.get("reward_seals", 0))
+	return true
+
+func _on_expedition_status_changed(payload: Dictionary) -> void:
+	if session == null or _world_floor_id != session.get_tutorial_floor_id():
+		return
+	if String(payload.get("status", "")) != "completed":
+		return
+	if not session.is_tutorial_pending() or _tutorial_completion_pending:
+		return
+	_tutorial_completion_pending = true
+	# Отложенно: завершение приходит из тика экспедиции наблюдателя.
+	call_deferred("_complete_tutorial_flow")
+
+func _complete_tutorial_flow() -> void:
+	if view == null or not _tutorial_completion_pending:
+		return
+	if _world_floor_id != session.get_tutorial_floor_id() or not view.is_world_visible():
+		_tutorial_completion_pending = false
+		return
+	_sync_world_state()
+	if session.is_tutorial_pending():
+		if not _apply_tutorial_completion():
+			_tutorial_completion_pending = false
+			return
+	# Возврат в хаб: лагерь открывается в observer-режиме с UX-каркасом.
+	_on_world_travel_requested("floors/camp_foothold", "spawn_entry")
 
 ## Этап N1: отзыв отряда из экспедиции (кнопка/клавиша наблюдателя). Возврат в
 ## хаб через существующий переход с автосохранением; прогресс не теряется.

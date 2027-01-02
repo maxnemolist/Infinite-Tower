@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "id": "tutorial_floor",
+  "kind": "tower_floor",
+  "type": "tower_floor",
+  "name": "Учебный ярус — Первые шаги",
+  "description": "Короткий тренировочный ярус у подножия Башни: памятка новичка, тренировочная цель и выход в лагерь. Обучение идёт автономно: отряд исследует двор сам, а вы учитесь паузе, скорости, приоритетам и отзыву.",
+  "difficulty": {
+    "tier": 0,
+    "party_size_min": 1,
+    "party_size_max": 4,
+    "level_hint": [1, 1]
+  },
+  "links": {
+    "parent_ref": "floors/camp_foothold",
+    "previous_ref": "floors/camp_foothold",
+    "next_ref": null,
+    "exits": [
+      {
+        "id": "exit_to_camp",
+        "room_ref": "floors/tutorial_floor/rooms/room_training_yard",
+        "to_floor_ref": "floors/camp_foothold",
+        "to_exit_id": "exit_to_tower",
+        "note": "Выход из тренировочного двора обратно в лагерь «Приют Подножия»."
+      }
+    ]
+  },
+  "config": {
+    "environment_ref": "environments/env_tower_floor_001",
+    "theme": "tutorial_floor",
+    "tile_size": 16,
+    "scene": "res://scenes/world/tutorial_floor.tscn",
+    "music_ref": null,
+    "ambient_ref": null,
+    "battle_rules_ref": null
+  },
+  "rooms": [
+    "floors/tutorial_floor/rooms/room_training_yard"
+  ],
+  "objects": [
+    "floors/tutorial_floor/objects/object_tutorial_guide",
+    "floors/tutorial_floor/objects/object_tutorial_dummy"
+  ],
+  "npcs": [],
+  "encounters": [],
+  "rewards": [],
+  "entry_point": {
+    "room_ref": "floors/tutorial_floor/rooms/room_training_yard",
+    "spawn_id": "spawn_entry"
+  },
+  "content_notes": "Этап N3a: туториальный этаж (1 комната, 2 объекта-цели, без боёв). Завершение обучения обрабатывает приложение: complete_tutorial() начисляет Печати Зова (data/zov_economy.json seals.tutorial_reward) и открывает Призыв и этаж 1. Окружение переиспользуется из env_tower_floor_001."
+}

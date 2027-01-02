@@ -15,6 +15,9 @@ const HeroGenerator = preload("res://scripts/domain/heroes/hero_generator.gd")
 const GachaService = preload("res://scripts/domain/gacha/gacha_service.gd")
 const CivilianService = preload("res://scripts/domain/civilians/civilian_service.gd")
 const CitizenGenerator = preload("res://scripts/domain/civilians/citizen_generator.gd")
+const UnifiedSummonService = preload("res://scripts/domain/summon/unified_summon_service.gd")
+const SparkService = preload("res://scripts/domain/summon/spark_service.gd")
+const CitizenContentAdapter = preload("res://scripts/infrastructure/content/citizen_content_adapter.gd")
 const GuildSimulationService = preload("res://scripts/domain/guild/guild_simulation_service.gd")
 # Единственное статическое обращение к загрузчику — чистая функция форматирования
 # текста событий (`render_text`), без файлового I/O; сами данные событий
@@ -80,6 +83,8 @@ var rpg_progression_service := RpgProgressionService.new()
 var rpg_skill_check_service := RpgSkillCheckService.new()
 var guild_simulation_service := GuildSimulationService.new()
 var gacha_service := GachaService.new()
+var unified_summon_service := UnifiedSummonService.new()
+var spark_service := SparkService.new()
 var mission_service := MissionService.new()
 var hub_service := HubService.new()
 var civilian_service := CivilianService.new()
@@ -92,6 +97,7 @@ var content_registry = null
 var authored_hero_adapter = null
 var floor_content_adapter = null
 var creature_content_adapter = null
+var citizen_content_adapter = null
 var save_applier = null
 # История событий «Дня гильдии» у жителей (этап 41): кольцевой буфер
 # последних записей в рамках сессии (не сохраняется, сейвы не меняются).
@@ -107,6 +113,13 @@ var residents: Array[Dictionary] = []
 var civilian_state: Dictionary = {"assignments": {}}
 var floor_number := 1
 var gold := 100
+# Этап N3a: Печати Зова, искры персонажей, состояние единого призыва, туториал.
+var zov_seals := 0
+var character_sparks: Dictionary = {}
+var zov_summon_state: Dictionary = {"total_pulls": 0, "pulls_since_sr_plus": 0, "pulls_since_ssr": 0}
+var unified_summon_history: Array = []
+var last_unified_summon_result: Dictionary = {}
+var tutorial_done := false
 var load_notice := ""
 # Этап 52: итог политики апгрейда pre-V2 сохранения на старте.
 var legacy_upgrade_archive_path := ""
@@ -356,6 +369,9 @@ func _init(save_path: String = "", repository: SaveRepository = null) -> void:
 	# Валидатор существ (kind "creatures") — этап 2B.
 	creature_content_adapter = CreatureContentAdapter.new()
 	creature_content_adapter.register(content_registry)
+	# Валидатор авторских не-бойцов (kind "citizens") — этап N3a.
+	citizen_content_adapter = CitizenContentAdapter.new()
+	citizen_content_adapter.register(content_registry)
 	save_applier = SaveApplier.new(content_registry)
 	if repository != null:
 		save_repository = repository
@@ -393,6 +409,13 @@ func load_or_create(upgrade_legacy_pre_v2: bool = false) -> void:
 	hub_events_history.clear()
 	residents.clear()
 	civilian_state = civilian_service.default_state()
+	# N3a: Печати Зова, искры, единый призыв и туториал сбрасываются к дефолтам.
+	zov_seals = 0
+	character_sparks = {}
+	zov_summon_state = unified_summon_service.default_state()
+	unified_summon_history.clear()
+	last_unified_summon_result = {}
+	tutorial_done = false
 	# Схема v3 (этап 3): секции состояния мира/нарратива/презентации.
 	exploration_state = SaveMigrations.default_exploration_state()
 	narrative_state = SaveMigrations.default_narrative_state()
@@ -409,7 +432,7 @@ func load_or_create(upgrade_legacy_pre_v2: bool = false) -> void:
 	_encounter_results_applied.clear()
 	# Сброс ленивого кэша контента, который прежний load_or_create сбрасывал
 	# (rpg_catalogs и guild_activities не сбрасывались — семантика сохранена).
-	for kind in ["gacha", "missions", "hub", "hub_events", "professions", "hero_generator_config", "battle_rules", "hero_content"]:
+	for kind in ["gacha", "missions", "hub", "hub_events", "professions", "hero_generator_config", "battle_rules", "hero_content", "zov_economy"]:
 		content_registry.reset_legacy(kind)
 	var saved: Dictionary = save_repository.load_game()
 	var loaded: Dictionary = save_applier.apply_loaded(saved, save_repository)
@@ -480,6 +503,14 @@ func load_or_create(upgrade_legacy_pre_v2: bool = false) -> void:
 		civilian_state = loaded_civilian
 	floor_number = int(loaded.get("floor_number", 1))
 	gold = int(loaded.get("gold", 100))
+	var loaded_zov: Variant = loaded.get("zov_state", null)
+	if typeof(loaded_zov) == TYPE_DICTIONARY:
+		var zov_source: Dictionary = loaded_zov
+		var loaded_seals: Variant = zov_source.get("seals", 0)
+		zov_seals = clampi(int(loaded_seals), 0, 2147483647) if SaveMigrations.is_integral_int32(loaded_seals) else 0
+		character_sparks = spark_service.normalize_state(zov_source.get("sparks", {}))
+		zov_summon_state = unified_summon_service.normalize_state(zov_source.get("summon", {}))
+	tutorial_done = bool(loaded.get("tutorial_done", true))
 	guild_time = int(loaded.get("guild_time", 0))
 	starter_seed = int(loaded.get("starter_seed", 0))
 	solo_start = bool(loaded.get("solo_start", false))
@@ -529,7 +560,13 @@ func save_progress() -> bool:
 		"exploration_state": exploration_state,
 		"narrative_state": narrative_state,
 		"npcs_state": npcs_state,
-		"presentation_state": presentation_state
+		"presentation_state": presentation_state,
+		"zov_state": {
+			"seals": zov_seals,
+			"sparks": character_sparks.duplicate(true),
+			"summon": unified_summon_service.banner_pity(zov_summon_state)
+		},
+		"tutorial_done": tutorial_done
 	}))
 	if saved_ok:
 		event_bus.publish("save_completed", {"ok": true, "error": ""})
@@ -1037,11 +1074,18 @@ func _enrich_resident(resident: Dictionary, professions_index: Dictionary, assig
 		talent_target = String(talent_map.get("class_id", "")).strip_edges()
 	elif talent_type == "craft":
 		talent_target = String(talent_map.get("craft_id", "")).strip_edges()
+	var authored_citizen := String(resident.get("authored_citizen", "")).strip_edges()
+	var portrait_path := ""
+	if not authored_citizen.is_empty():
+		portrait_path = citizen_content_adapter.portrait_res_path(authored_citizen)
 	return {
 		"id": String(resident.get("id", "")).strip_edges(),
 		"name": String(resident.get("name", "")).strip_edges(),
 		"profession_id": profession_id,
 		"profession_name": profession_name,
+		"is_unprofessed": profession_id.is_empty(),
+		"authored_citizen": authored_citizen,
+		"portrait_path": portrait_path,
 		"rarity": String(resident.get("rarity", "")).strip_edges(),
 		"mastery": int(resident.get("mastery", 0)),
 		"mastery_level": String(resident.get("mastery_level", "apprentice")).strip_edges(),
@@ -1105,7 +1149,7 @@ func get_resident_view(citizen_id: String) -> Dictionary:
 	if is_guild_locked():
 		assign_reason = "guild_locked"
 	elif profession.is_empty():
-		assign_reason = "professions_unavailable"
+		assign_reason = "no_profession" if not String(resident.get("authored_citizen", "")).is_empty() else "professions_unavailable"
 	else:
 		var check: Dictionary = civilian_service.check_assignment(resident, assignments, profession, locations_index)
 		assign_reason = String(check.get("reason", ""))
@@ -1113,8 +1157,34 @@ func get_resident_view(citizen_id: String) -> Dictionary:
 	var train_reason := _train_class_block_reason(resident, index, professions_index)
 	# Этап H1: в игре с авторским ростером обучение жителя в процедурного героя
 	# недоступно (решение владельца — без случайных героев в основном ростере).
-	if _has_authored_roster_hero() and not is_guild_locked() and train_reason.is_empty():
+	# Этап N3a: авторский не-боец (authored_citizen) — не процедурный герой:
+	# его боевой класс собирается по авторскому таланту, поэтому H1 его не блокирует.
+	var authored_citizen := String(resident.get("authored_citizen", "")).strip_edges()
+	if _has_authored_roster_hero() and not is_guild_locked() and train_reason.is_empty() and authored_citizen.is_empty():
 		train_reason = "authored_roster_only"
+	# Этап N3a: обучение профессии для персонажа «без профессии».
+	var profession_options: Array = []
+	var train_profession_reason := ""
+	if is_guild_locked():
+		train_profession_reason = "guild_locked"
+	elif not profession_id.is_empty():
+		train_profession_reason = "already_has_profession"
+	elif professions_index.is_empty():
+		train_profession_reason = "professions_unavailable"
+	else:
+		for profession_entry in (_get_professions_content().get("professions", []) as Array):
+			if typeof(profession_entry) != TYPE_DICTIONARY:
+				continue
+			var option: Dictionary = profession_entry
+			if String(option.get("rarity", "")).strip_edges() != String(resident.get("rarity", "")).strip_edges():
+				continue
+			profession_options.append({
+				"id": String(option.get("id", "")).strip_edges(),
+				"name": String(option.get("name", "")).strip_edges(),
+				"description": String(option.get("description", "")).strip_edges()
+			})
+		if profession_options.is_empty():
+			train_profession_reason = "no_available_professions"
 	var train_cost := get_combat_train_cost()
 	var raw_talent: Variant = resident.get("talent", {})
 	var talent_map: Dictionary = raw_talent if typeof(raw_talent) == TYPE_DICTIONARY else {}
@@ -1146,7 +1216,14 @@ func get_resident_view(citizen_id: String) -> Dictionary:
 		"promote_cost": promote_cost,
 		"mastery_max": int(progression.get("mastery_max", 0)),
 		"master_threshold": int(progression.get("master_threshold", 0)),
-		"quotes": quotes
+		"quotes": quotes,
+		"authored_citizen": authored_citizen,
+		"is_unprofessed": profession_id.is_empty(),
+		"portrait_path": citizen_content_adapter.portrait_res_path(authored_citizen) if not authored_citizen.is_empty() else "",
+		"can_train_profession": train_profession_reason.is_empty() and not profession_options.is_empty(),
+		"train_profession_reason": train_profession_reason,
+		"profession_options": profession_options,
+		"sparks": int(character_sparks.get(authored_citizen, 0)) if not authored_citizen.is_empty() else 0
 	}
 
 ## Список представлений всех жителей (порядок жителей).
@@ -1731,12 +1808,16 @@ func train_resident_class(citizen_id: String) -> Dictionary:
 	if is_guild_locked():
 		result["reason"] = "guild_locked"
 		return result
+	var resident_index := _resident_index_of(normalized_id)
+	var resident_authored := ""
+	if resident_index >= 0:
+		resident_authored = String((residents[resident_index] as Dictionary).get("authored_citizen", "")).strip_edges()
 	# Этап H1: в играх с авторским ростером процедурно сгенерированные герои не
 	# допускаются в основной ростер до отдельного решения владельца.
-	if _has_authored_roster_hero():
+	# Этап N3a: авторский не-боец (authored_citizen) — не процедурный герой.
+	if _has_authored_roster_hero() and resident_authored.is_empty():
 		result["reason"] = "authored_roster_only"
 		return result
-	var resident_index := _resident_index_of(normalized_id)
 	if resident_index < 0:
 		result["reason"] = "resident_not_found"
 		return result
@@ -1801,6 +1882,13 @@ func train_resident_class(citizen_id: String) -> Dictionary:
 	hero["rarity"] = rarity
 	if typeof(resident.get("appearance", null)) == TYPE_DICTIONARY:
 		hero["appearance"] = (resident["appearance"] as Dictionary).duplicate(true)
+	# Этап N3a: обученный авторский не-боец сохраняет личность/портрет и получает
+	# маркер authored_citizen (не процедурный герой; H1-запрет не применяется).
+	var authored_citizen := String(resident.get("authored_citizen", "")).strip_edges()
+	if not authored_citizen.is_empty():
+		hero["content_source"] = "authored_citizen"
+		hero["authored_citizen"] = authored_citizen
+		hero["citizen_portrait"] = citizen_content_adapter.portrait_res_path(authored_citizen)
 	var life_result: Dictionary = _life_model.validate(resident.get("life", null), normalized_id)
 	var life: Dictionary = {}
 	if bool(life_result["ok"]):
@@ -1848,6 +1936,7 @@ func train_resident_class(citizen_id: String) -> Dictionary:
 	result["gold_before"] = gold_before
 	result["gold_after"] = gold
 	result["storage"] = storage
+	result["authored_citizen"] = authored_citizen
 	if storage == "party":
 		result["missions"] = _apply_mission_event({"type": "roster_update", "party_size": heroes.size(), "reserve_size": reserve.size()})
 	else:
@@ -4485,6 +4574,7 @@ func apply_world_reward(reward_ref: String) -> Dictionary:
 		return {"ok": false, "reason": "unknown_reward", "reward_ref": normalized, "message": "Награда не найдена в этаже."}
 	var entries: Array = reward.get("entries", [])
 	var gold_gain := 0
+	var seals_gain := 0
 	var items_gain: Array = []
 	var flags_gain: Array = []
 	for raw_entry in entries:
@@ -4496,6 +4586,13 @@ func apply_world_reward(reward_ref: String) -> Dictionary:
 			if amount < 0:
 				return {"ok": false, "reason": "bad_reward_entry", "reward_ref": normalized, "message": "Некорректная награда золота."}
 			gold_gain += amount
+		elif entry.has("seals"):
+			# Этап N3a: Печати Зова в наградах этажей (например, первое
+			# прохождение этажа 1 — reward_floor_clear).
+			var seals_amount := int(entry.get("seals", 0))
+			if seals_amount < 0:
+				return {"ok": false, "reason": "bad_reward_entry", "reward_ref": normalized, "message": "Некорректная награда Печатей Зова."}
+			seals_gain += seals_amount
 		elif entry.has("flag"):
 			var flag := String(entry.get("flag", "")).strip_edges()
 			if not flag.is_empty() and not flags_gain.has(flag):
@@ -4517,7 +4614,10 @@ func apply_world_reward(reward_ref: String) -> Dictionary:
 			})
 	if gold_gain > 0 and gold > 2147483647 - gold_gain:
 		return {"ok": false, "reason": "gold_limit", "reward_ref": normalized, "message": "Достигнут предел золота."}
+	if seals_gain > 0 and zov_seals > 2147483647 - seals_gain:
+		return {"ok": false, "reason": "seals_limit", "reward_ref": normalized, "message": "Достигнут предел Печатей Зова."}
 	gold += gold_gain
+	zov_seals += seals_gain
 	for raw_item_gain in items_gain:
 		var item_entry: Dictionary = raw_item_gain
 		var item_key := String(item_entry["id"])
@@ -4543,6 +4643,8 @@ func apply_world_reward(reward_ref: String) -> Dictionary:
 	var parts := PackedStringArray()
 	if gold_gain > 0:
 		parts.append("%d золота" % gold_gain)
+	if seals_gain > 0:
+		parts.append("%d Печатей Зова" % seals_gain)
 	for raw_item_gain in items_gain:
 		var item_entry: Dictionary = raw_item_gain
 		parts.append("%s ×%d" % [String(item_entry["name"]), int(item_entry["quantity"])])
@@ -4558,6 +4660,7 @@ func apply_world_reward(reward_ref: String) -> Dictionary:
 		"floor_id": String(parsed["floor_id"]),
 		"reward_id": String(parsed["id"]),
 		"gold": gold_gain,
+		"seals": seals_gain,
 		"items": items_gain.duplicate(true),
 		"flags": flags_gain.duplicate(),
 		"message": message,
@@ -4569,6 +4672,7 @@ func apply_world_reward(reward_ref: String) -> Dictionary:
 		"floor_id": String(parsed["floor_id"]),
 		"reward_id": String(parsed["id"]),
 		"gold": gold_gain,
+		"seals": seals_gain,
 		"items": items_gain,
 		"flags": flags_gain,
 		"message": message,
@@ -4949,3 +5053,902 @@ func apply_encounter_consumables(consumable_usage: Dictionary) -> Dictionary:
 	for spent_entry in spent:
 		total += int((spent_entry as Dictionary).get("quantity", 0))
 	return {"consumables_spent": spent, "consumables_spent_total": total}
+
+# --- Этап N3a: Печати Зова, единый призыв, искры, авторские не-бойцы, туториал ---
+
+func _get_zov_economy() -> Dictionary:
+	var loaded: Variant = content_registry.legacy_data("zov_economy")
+	return loaded if typeof(loaded) == TYPE_DICTIONARY else {}
+
+func get_zov_economy_error() -> String:
+	_get_zov_economy()
+	return content_registry.legacy_error("zov_economy")
+
+func _zov_seals_config() -> Dictionary:
+	var economy := _get_zov_economy()
+	if economy.is_empty():
+		return {}
+	var raw: Variant = economy.get("seals", null)
+	return raw if typeof(raw) == TYPE_DICTIONARY else {}
+
+func _zov_sparks_config() -> Dictionary:
+	var economy := _get_zov_economy()
+	if economy.is_empty():
+		return {}
+	var raw: Variant = economy.get("sparks", null)
+	return raw if typeof(raw) == TYPE_DICTIONARY else {}
+
+func _zov_summon_config() -> Dictionary:
+	var economy := _get_zov_economy()
+	if economy.is_empty():
+		return {}
+	var raw: Variant = economy.get("summon", null)
+	return raw if typeof(raw) == TYPE_DICTIONARY else {}
+
+func _zov_tutorial_config() -> Dictionary:
+	var economy := _get_zov_economy()
+	if economy.is_empty():
+		return {}
+	var raw: Variant = economy.get("tutorial", null)
+	return raw if typeof(raw) == TYPE_DICTIONARY else {}
+
+## Стоимость/выгода вложения искр бойца (data/zov_economy.json → sparks).
+func get_spark_invest_cost() -> int:
+	var config := _zov_sparks_config()
+	if config.is_empty():
+		return 0
+	return maxi(0, int(config.get("invest_cost", 0)))
+
+func get_spark_invest_xp() -> int:
+	var config := _zov_sparks_config()
+	if config.is_empty():
+		return 0
+	return maxi(0, int(config.get("invest_xp", 0)))
+
+func get_zov_seals() -> int:
+	return zov_seals
+
+## Сводка валют для верхней панели/тестов.
+func get_zov_status() -> Dictionary:
+	return {
+		"seals": zov_seals,
+		"gold": gold,
+		"tutorial_done": tutorial_done,
+		"sparks_total": _sparks_total(),
+		"sparks": character_sparks.duplicate(true),
+		"summon": unified_summon_service.banner_pity(zov_summon_state)
+	}
+
+func _sparks_total() -> int:
+	var total := 0
+	for key in character_sparks.keys():
+		total += int(character_sparks[key])
+	return total
+
+## Обмен золота на Печати Зова по фиксированному курсу из data/zov_economy.json
+## (`exchange_gold_cost` золота → `exchange_seals_gain` Печатей за 1 единицу
+## обмена; `units` — число единиц). Операция атомарна: при нехватке золота,
+## неверном количестве или переполнении состояние не меняется. Обратный обмен
+## не предусмотрен. Возвращает `{ok, reason, units, gold_cost, seals_gain,
+## gold_before, gold_after, seals_before, seals_after}`.
+func exchange_gold_for_seals(units: int = 1) -> Dictionary:
+	var result := {
+		"ok": false,
+		"reason": "",
+		"units": units,
+		"gold_cost": 0,
+		"seals_gain": 0,
+		"gold_before": gold,
+		"gold_after": gold,
+		"seals_before": zov_seals,
+		"seals_after": zov_seals
+	}
+	var config := _zov_seals_config()
+	if config.is_empty():
+		result["reason"] = "economy_unavailable"
+		return result
+	var gold_cost_unit := int(config.get("exchange_gold_cost", 0))
+	var seals_gain_unit := int(config.get("exchange_seals_gain", 0))
+	if gold_cost_unit < 1 or seals_gain_unit < 1:
+		result["reason"] = "economy_unavailable"
+		return result
+	if units < 1 or units > 1000:
+		result["reason"] = "invalid_units"
+		return result
+	if gold_cost_unit > 2147483647 / units or seals_gain_unit > 2147483647 / units:
+		result["reason"] = "invalid_units"
+		return result
+	var gold_cost := gold_cost_unit * units
+	var seals_gain := seals_gain_unit * units
+	result["gold_cost"] = gold_cost
+	result["seals_gain"] = seals_gain
+	if gold < gold_cost:
+		result["reason"] = "not_enough_gold"
+		return result
+	if zov_seals > 2147483647 - seals_gain:
+		result["reason"] = "seals_limit"
+		return result
+	gold -= gold_cost
+	zov_seals += seals_gain
+	result["ok"] = true
+	result["gold_after"] = gold
+	result["seals_after"] = zov_seals
+	return result
+
+# --- Туториал и гейты старта -------------------------------------------------------
+
+func is_tutorial_pending() -> bool:
+	return not tutorial_done
+
+func _tutorial_floor_id() -> String:
+	return get_tutorial_floor_id()
+
+func get_tutorial_floor_id() -> String:
+	var config := _zov_tutorial_config()
+	var floor_id := String(config.get("floor_id", "")).strip_edges()
+	return floor_id if not floor_id.is_empty() else "tutorial_floor"
+
+func is_tutorial_floor(floor_id: String) -> bool:
+	return floor_id.strip_edges() == _tutorial_floor_id()
+
+## Доступ к этажу: туториальный этаж и лагерь доступны всегда; остальные этажи
+## (в том числе floor_001) — только после завершения обучения. Гейт применяется
+## UI/запуском приключения; прямой внутренний переход по миру не блокируется.
+func get_floor_access(floor_id: String) -> Dictionary:
+	var normalized := floor_id.strip_edges()
+	if normalized.is_empty() or normalized == "camp_foothold" or is_tutorial_floor(normalized):
+		return {"allowed": true, "reason": "", "message": ""}
+	if not tutorial_done:
+		return {"allowed": false, "reason": "tutorial_required", "message": "Сначала пройдите обучение — оно откроет Призыв и этаж 1."}
+	return {"allowed": true, "reason": "", "message": ""}
+
+## Представление туториала для UI/тестов: статус, этаж, награда, подсказки, гейты.
+func get_tutorial_view() -> Dictionary:
+	var config := _zov_tutorial_config()
+	var seals_config := _zov_seals_config()
+	var hints: Array = []
+	var raw_hints: Variant = config.get("hints", [])
+	if typeof(raw_hints) == TYPE_ARRAY:
+		for raw_hint in (raw_hints as Array):
+			if typeof(raw_hint) == TYPE_STRING and not String(raw_hint).strip_edges().is_empty():
+				hints.append(String(raw_hint).strip_edges())
+	return {
+		"done": tutorial_done,
+		"pending": not tutorial_done,
+		"floor_id": _tutorial_floor_id(),
+		"title": String(config.get("title", "Обучение")),
+		"reward_seals": int(seals_config.get("tutorial_reward", 0)),
+		"hints": hints,
+		"gates": {"summons_locked": not tutorial_done, "floor_locked": not tutorial_done},
+		"message": ("Обучение пройдено." if tutorial_done else "Пройдите обучение: отряд сам исследует тренировочный двор.")
+	}
+
+## Завершение обучения (идемпотентно): один раз начисляет `tutorial_reward`
+## Печатей Зова, ставит `tutorial_done = true` и снимает сольную блокировку
+## старта (гильдия/Призыв открываются). При отказе состояние не меняется.
+func complete_tutorial() -> Dictionary:
+	var result := {
+		"ok": false,
+		"reason": "",
+		"tutorial_done": tutorial_done,
+		"seals_before": zov_seals,
+		"seals_after": zov_seals,
+		"reward_seals": 0
+	}
+	if tutorial_done:
+		result["reason"] = "already_done"
+		return result
+	var seals_config := _zov_seals_config()
+	if seals_config.is_empty():
+		result["reason"] = "economy_unavailable"
+		return result
+	var reward := maxi(0, int(seals_config.get("tutorial_reward", 0)))
+	if reward > 0 and zov_seals > 2147483647 - reward:
+		result["reason"] = "seals_limit"
+		return result
+	zov_seals += reward
+	tutorial_done = true
+	# Обучение открывает гильдейский хаб: сольная фаза старта завершается.
+	solo_start = false
+	result["ok"] = true
+	result["tutorial_done"] = true
+	result["seals_after"] = zov_seals
+	result["reward_seals"] = reward
+	return result
+
+# --- Единый общий призыв -----------------------------------------------------------
+
+## Пул единого призыва по трём категориям: бойцы (`fighter`), рабочие профессий
+## (`worker`), персонажи без профессии (`unprofessed`). Бойцы — авторские герои
+## из конфига (`fighter_authored_heroes`, напр. magnus) + временный legacy-пул
+## фиксированных шаблонов data/gacha_heroes.json (`fighter_include_legacy_templates`);
+## не-бойцы — content/citizens (kind `citizens`).
+func _build_unified_summon_pool() -> Dictionary:
+	var pool := {"fighter": [], "worker": [], "unprofessed": []}
+	var seen := {}
+	var summon_config := _zov_summon_config()
+	var authored_ids: Variant = summon_config.get("fighter_authored_heroes", [])
+	if typeof(authored_ids) == TYPE_ARRAY:
+		for raw_id in (authored_ids as Array):
+			var hero_id := String(raw_id).strip_edges()
+			if hero_id.is_empty() or seen.has(hero_id) or not content_registry.has("heroes", hero_id):
+				continue
+			var runtime := _load_authored_hero_runtime(hero_id)
+			if runtime.is_empty():
+				continue
+			var authored_rarity := String(runtime.get("rarity", "SSR")).strip_edges()
+			if authored_rarity.is_empty():
+				authored_rarity = "SSR"
+			seen[hero_id] = true
+			(pool["fighter"] as Array).append({
+				"id": hero_id,
+				"name": String(runtime.get("name", hero_id)).strip_edges(),
+				"class": String(runtime.get("class", "")).strip_edges(),
+				"rarity": authored_rarity,
+				"source": "authored",
+				"category": "fighter"
+			})
+	if bool(summon_config.get("fighter_include_legacy_templates", false)):
+		var content := _get_gacha_content()
+		var raw_templates: Variant = content.get("heroes", null)
+		if typeof(raw_templates) == TYPE_DICTIONARY:
+			for key in (raw_templates as Dictionary).keys():
+				var template_value: Variant = (raw_templates as Dictionary)[key]
+				if typeof(template_value) != TYPE_DICTIONARY:
+					continue
+				var template: Dictionary = template_value
+				var template_id := String(template.get("id", key)).strip_edges()
+				if template_id.is_empty() or seen.has(template_id):
+					continue
+				var template_rarity := String(template.get("rarity", "")).strip_edges()
+				if not UnifiedSummonService.RARITIES.has(template_rarity):
+					continue
+				seen[template_id] = true
+				(pool["fighter"] as Array).append({
+					"id": template_id,
+					"name": String(template.get("name", template_id)).strip_edges(),
+					"class": String(template.get("class", "")).strip_edges(),
+					"rarity": template_rarity,
+					"source": "legacy_template",
+					"category": "fighter"
+				})
+	for raw_citizen_id in content_registry.list_ids("citizens"):
+		var citizen_id := String(raw_citizen_id).strip_edges()
+		if citizen_id.is_empty() or seen.has(citizen_id):
+			continue
+		var loaded: Dictionary = citizen_content_adapter.load_citizen(content_registry, citizen_id, {"check_files": use_strict_content_file_checks})
+		if not bool(loaded.get("ok", false)):
+			continue
+		var model: Dictionary = loaded.get("model", {})
+		var category := String(model.get("category", "")).strip_edges()
+		if category != "worker" and category != "unprofessed":
+			continue
+		seen[citizen_id] = true
+		(pool[category] as Array).append({
+			"id": citizen_id,
+			"name": String(model.get("name", citizen_id)).strip_edges(),
+			"title": String(model.get("title", "")).strip_edges(),
+			"rarity": String(model.get("rarity", "N")).strip_edges(),
+			"profession_id": String(model.get("profession_id", "")).strip_edges(),
+			"class_id": String(model.get("class_id", "")).strip_edges(),
+			"source": "authored_citizen",
+			"category": category
+		})
+	return pool
+
+func _build_authored_citizen_talent(model: Dictionary) -> Dictionary:
+	var profession_id := String(model.get("profession_id", "")).strip_edges()
+	if not profession_id.is_empty():
+		var professions_index := _professions_index()
+		var raw_profession: Variant = professions_index.get(profession_id, null)
+		var profession: Dictionary = raw_profession if typeof(raw_profession) == TYPE_DICTIONARY else {}
+		var profession_name := String(profession.get("name", profession_id)).strip_edges()
+		return {"type": "craft", "craft_id": profession_id, "label": "Ремесло: %s" % profession_name}
+	var class_id := String(model.get("class_id", "")).strip_edges()
+	return {"type": "class", "class_id": class_id, "label": "Боевой талант: %s" % _class_display_name(class_id)}
+
+func _class_display_name(class_id: String) -> String:
+	var normalized := class_id.strip_edges()
+	if normalized.is_empty():
+		return ""
+	var class_map := _class_names_map()
+	return String(class_map.get(normalized, normalized)).strip_edges()
+
+func _authored_citizen_life(model: Dictionary, resident_id: String) -> Dictionary:
+	var life: Dictionary = _life_model.default_life()
+	var raw_personality: Variant = model.get("personality", null)
+	if typeof(raw_personality) == TYPE_DICTIONARY:
+		var personality: Dictionary = raw_personality
+		var life_personality: Dictionary = life.get("personality", {}) if typeof(life.get("personality", null)) == TYPE_DICTIONARY else {}
+		for key in ["traits", "values"]:
+			if typeof(personality.get(key, null)) != TYPE_DICTIONARY:
+				continue
+			var target_map: Dictionary = {}
+			if typeof(life_personality.get(key, null)) == TYPE_DICTIONARY:
+				target_map = (life_personality[key] as Dictionary).duplicate(true)
+			var source_map: Dictionary = personality[key]
+			for map_key in source_map.keys():
+				target_map[String(map_key)] = int(source_map[map_key])
+			life_personality[key] = target_map
+		for key in ["bio", "strengths", "weaknesses", "preferences"]:
+			if personality.has(key):
+				var value: Variant = personality[key]
+				life_personality[key] = (value as Array).duplicate(true) if typeof(value) == TYPE_ARRAY else String(value)
+		life["personality"] = life_personality
+	var validated: Dictionary = _life_model.validate(life, resident_id)
+	if not bool(validated.get("ok", false)):
+		return {}
+	return validated["life"]
+
+## Собирает запись жителя (`civ_<citizen_id>`) из авторского гражданина.
+func _build_authored_citizen_resident(citizen_id: String) -> Dictionary:
+	var loaded: Dictionary = citizen_content_adapter.load_citizen(content_registry, citizen_id, {"check_files": use_strict_content_file_checks})
+	if not bool(loaded.get("ok", false)):
+		return {"ok": false, "reason": "citizen_content_invalid", "resident": {}}
+	var model: Dictionary = loaded.get("model", {})
+	var resident_id := "civ_" + citizen_id
+	if resident_id.length() > 64 or _resident_id_taken(resident_id, residents):
+		return {"ok": false, "reason": "generation_failed", "resident": {}}
+	var life := _authored_citizen_life(model, resident_id)
+	if life.is_empty():
+		return {"ok": false, "reason": "generation_failed", "resident": {}}
+	var seed_value := 1
+	for index in range(citizen_id.length()):
+		seed_value = (seed_value * 31 + citizen_id.unicode_at(index)) & 0x7fffffff
+	if seed_value == 0:
+		seed_value = 1
+	var raw_appearance: Variant = model.get("appearance", null)
+	var resident := {
+		"id": resident_id,
+		"name": String(model.get("name", citizen_id)).strip_edges(),
+		"profession_id": String(model.get("profession_id", "")).strip_edges(),
+		"rarity": String(model.get("rarity", "N")).strip_edges(),
+		"talent": _build_authored_citizen_talent(model),
+		"mastery": 0,
+		"mastery_level": "apprentice",
+		"generation_seed": seed_value,
+		"appearance": (raw_appearance as Dictionary).duplicate(true) if typeof(raw_appearance) == TYPE_DICTIONARY else {},
+		"life": life,
+		"authored_citizen": citizen_id
+	}
+	var record_check: Dictionary = civilian_service.validate_resident_record(resident)
+	if not bool(record_check.get("ok", false)):
+		return {"ok": false, "reason": "generation_failed", "resident": {}}
+	return {"ok": true, "reason": "", "resident": record_check["resident"]}
+
+## Единый общий призыв за Печати Зова (`multi=false` — одиночный `single_cost`,
+## `multi=true` — `multi_count` за `multi_cost`). Случайный результат одной из
+## трёх категорий (боец / рабочий профессии / без профессии). Все выпадающие —
+## уникальные персонажи: повторный выпад НЕ создаёт второй экземпляр, а даёт
+## искры развития персонажа (`sparks_by_rarity`); для нового бойца нужен слот
+## отряда/резерва (`roster_full`), для нового жителя — место жителей
+## (`residents_full`). При любом отказе (`tutorial_required`, `guild_locked`,
+## `not_enough_seals`, `pool_unavailable`, `roster_full`, `residents_full`,
+## `spark_limit`, …) состояние не меняется: списание Печатей, выдача персонажей
+## и искр выполняются только после успешной проверки всего пакета.
+func summon_unified(multi: bool = false, seed: int = 0) -> Dictionary:
+	var summon_config := _zov_summon_config()
+	var seals_before := zov_seals
+	var result := {
+		"ok": false,
+		"reason": "",
+		"banner_id": String(summon_config.get("id", "")).strip_edges(),
+		"banner_name": String(summon_config.get("name", "")).strip_edges(),
+		"multi": multi,
+		"count": 0,
+		"total_cost": 0,
+		"seals_before": seals_before,
+		"seals_after": seals_before,
+		"seed": 0,
+		"results": [],
+		"new_characters": [],
+		"new_character_count": 0,
+		"duplicate_count": 0,
+		"sparks_total": 0,
+		"sparks": character_sparks.duplicate(true),
+		"pity": unified_summon_service.banner_pity(zov_summon_state),
+		"missions": {}
+	}
+	if is_tutorial_pending():
+		result["reason"] = "tutorial_required"
+		return result
+	if is_guild_locked():
+		result["reason"] = "guild_locked"
+		return result
+	if summon_config.is_empty():
+		result["reason"] = "economy_unavailable"
+		return result
+	if not bool(unified_summon_service.validate_config(summon_config).get("ok", false)):
+		result["reason"] = "invalid_banner"
+		return result
+	var pull_count := 1
+	var total_cost := int(summon_config.get("single_cost", 0))
+	if multi:
+		pull_count = int(summon_config.get("multi_count", 0))
+		total_cost = int(summon_config.get("multi_cost", 0))
+	result["count"] = pull_count
+	result["total_cost"] = total_cost
+	if zov_seals < total_cost:
+		result["reason"] = "not_enough_seals"
+		return result
+	var pool := _build_unified_summon_pool()
+	var pool_total := (pool["fighter"] as Array).size() + (pool["worker"] as Array).size() + (pool["unprofessed"] as Array).size()
+	if pool_total <= 0:
+		result["reason"] = "pool_unavailable"
+		return result
+	var used_seed := seed
+	if used_seed == 0:
+		var total_pulls := int(unified_summon_service.normalize_state(zov_summon_state)["total_pulls"])
+		used_seed = unified_summon_service.derive_seed(world_seed, total_pulls, guild_time, String(summon_config.get("id", "zov_call")))
+	var roll: Dictionary = unified_summon_service.roll_batch(summon_config, pool, zov_summon_state, pull_count, used_seed)
+	if not bool(roll.get("ok", false)):
+		result["reason"] = "roll_failed"
+		return result
+	result["seed"] = used_seed
+	var pool_index := {}
+	for category_key in ["fighter", "worker", "unprofessed"]:
+		for raw_entry in (pool[category_key] as Array):
+			if typeof(raw_entry) != TYPE_DICTIONARY:
+				continue
+			var entry: Dictionary = raw_entry
+			pool_index[String(entry.get("id", ""))] = entry
+	var raw_templates: Variant = _get_gacha_content().get("heroes", null)
+	var legacy_templates: Dictionary = raw_templates if typeof(raw_templates) == TYPE_DICTIONARY else {}
+	var raw_sparks_cfg: Variant = summon_config.get("sparks_by_rarity", null)
+	var sparks_cfg: Dictionary = raw_sparks_cfg if typeof(raw_sparks_cfg) == TYPE_DICTIONARY else {}
+	var professions_index := _professions_index()
+	var max_residents := _resident_limit()
+	# Рабочие копии — изменения применяются только после успешной проверки пакета.
+	var working_heroes: Array = []
+	for raw_hero in heroes:
+		if typeof(raw_hero) == TYPE_DICTIONARY:
+			working_heroes.append((raw_hero as Dictionary).duplicate(true))
+	var working_reserve: Array = []
+	for raw_hero in reserve:
+		if typeof(raw_hero) == TYPE_DICTIONARY:
+			working_reserve.append((raw_hero as Dictionary).duplicate(true))
+	var working_residents: Array = []
+	for raw_resident in residents:
+		if typeof(raw_resident) == TYPE_DICTIONARY:
+			working_residents.append((raw_resident as Dictionary).duplicate(true))
+	var working_sparks: Dictionary = spark_service.normalize_state(character_sparks)
+	# Уникальность: уже полученные персонажи (герои, жители, обученные бойцы).
+	var owned_templates := {}
+	for raw_hero in working_heroes + working_reserve:
+		var hero_entry: Dictionary = raw_hero
+		var hero_key := String(hero_entry.get("id", "")).strip_edges()
+		if not hero_key.is_empty():
+			owned_templates[hero_key] = true
+		var hero_authored := String(hero_entry.get("authored_citizen", "")).strip_edges()
+		if not hero_authored.is_empty():
+			owned_templates[hero_authored] = true
+	for raw_resident in working_residents:
+		var resident_entry: Dictionary = raw_resident
+		var resident_authored := String(resident_entry.get("authored_citizen", "")).strip_edges()
+		if not resident_authored.is_empty():
+			owned_templates[resident_authored] = true
+	var party_slots := maxi(0, SaveManager.MAX_PARTY_SIZE - working_heroes.size())
+	var reserve_slots := maxi(0, SaveManager.MAX_RESERVE_SIZE - working_reserve.size())
+	var processed: Array = []
+	var new_characters: Array = []
+	var duplicate_count := 0
+	var sparks_total := 0
+	var raw_results: Variant = roll.get("results", [])
+	if typeof(raw_results) != TYPE_ARRAY:
+		result["reason"] = "roll_failed"
+		return result
+	for index in range((raw_results as Array).size()):
+		var raw_roll_entry: Variant = (raw_results as Array)[index]
+		if typeof(raw_roll_entry) != TYPE_DICTIONARY:
+			continue
+		var roll_entry: Dictionary = raw_roll_entry
+		var character_id := String(roll_entry.get("character_id", "")).strip_edges()
+		var category := String(roll_entry.get("category", "")).strip_edges()
+		var rarity := String(roll_entry.get("rarity", "")).strip_edges()
+		if not pool_index.has(character_id):
+			result["reason"] = "pool_entry_missing"
+			return result
+		var pool_entry: Dictionary = pool_index[character_id]
+		var display_name := String(pool_entry.get("name", character_id)).strip_edges()
+		var pool_profession_id := String(pool_entry.get("profession_id", "")).strip_edges()
+		var pool_profession_name := ""
+		if not pool_profession_id.is_empty() and professions_index.has(pool_profession_id):
+			pool_profession_name = String((professions_index[pool_profession_id] as Dictionary).get("name", "")).strip_edges()
+		var entry_result := {
+			"slot": int(roll_entry.get("slot", index)),
+			"category": category,
+			"character_id": character_id,
+			"name": display_name,
+			"title": String(pool_entry.get("title", "")).strip_edges(),
+			"class": String(pool_entry.get("class", "")).strip_edges(),
+			"profession_id": pool_profession_id,
+			"profession_name": pool_profession_name,
+			"rarity": rarity,
+			"pity": String(roll_entry.get("pity", "")),
+			"is_new": false,
+			"duplicate": false,
+			"sparks": 0,
+			"sparks_total": 0,
+			"storage": "",
+			"resident_id": ""
+		}
+		if owned_templates.has(character_id):
+			var gain := maxi(0, int(sparks_cfg.get(rarity, 0)))
+			if gain > 0:
+				var added: Dictionary = spark_service.add(working_sparks, character_id, gain)
+				if not bool(added.get("ok", false)):
+					result["reason"] = "spark_limit"
+					return result
+				working_sparks = added["sparks"]
+			duplicate_count += 1
+			sparks_total += gain
+			entry_result["duplicate"] = true
+			entry_result["sparks"] = gain
+			entry_result["sparks_total"] = int(working_sparks.get(character_id, 0))
+			processed.append(entry_result)
+			continue
+		if category == "fighter":
+			var hero_template: Dictionary = {}
+			if String(pool_entry.get("source", "")) == "authored":
+				hero_template = _load_authored_hero_runtime(character_id)
+			elif legacy_templates.has(character_id) and typeof(legacy_templates[character_id]) == TYPE_DICTIONARY:
+				hero_template = (legacy_templates[character_id] as Dictionary).duplicate(true)
+			if hero_template.is_empty():
+				result["reason"] = "hero_template_missing"
+				return result
+			var storage := ""
+			if party_slots > 0:
+				party_slots -= 1
+				storage = "party"
+				working_heroes.append(hero_template)
+			elif reserve_slots > 0:
+				reserve_slots -= 1
+				storage = "reserve"
+				working_reserve.append(hero_template)
+			else:
+				result["reason"] = "roster_full"
+				return result
+			owned_templates[character_id] = true
+			entry_result["is_new"] = true
+			entry_result["storage"] = storage
+			processed.append(entry_result)
+			new_characters.append({
+				"character_id": character_id,
+				"name": display_name,
+				"category": category,
+				"rarity": rarity,
+				"storage": storage,
+				"resident_id": ""
+			})
+			continue
+		# worker / unprofessed: авторский гражданин → житель гильдии.
+		if working_residents.size() >= max_residents:
+			result["reason"] = "residents_full"
+			return result
+		var resident_result := _build_authored_citizen_resident(character_id)
+		if not bool(resident_result.get("ok", false)):
+			result["reason"] = String(resident_result.get("reason", "generation_failed"))
+			return result
+		var resident: Dictionary = resident_result["resident"]
+		working_residents.append(resident)
+		owned_templates[character_id] = true
+		entry_result["is_new"] = true
+		entry_result["storage"] = "residents"
+		entry_result["resident_id"] = String(resident.get("id", ""))
+		entry_result["profession_id"] = String(resident.get("profession_id", "")).strip_edges()
+		entry_result["profession_name"] = ""
+		if not String(entry_result["profession_id"]).is_empty() and professions_index.has(String(entry_result["profession_id"])):
+			entry_result["profession_name"] = String((professions_index[String(entry_result["profession_id"])] as Dictionary).get("name", "")).strip_edges()
+		processed.append(entry_result)
+		new_characters.append({
+			"character_id": character_id,
+			"name": display_name,
+			"category": category,
+			"rarity": rarity,
+			"storage": "residents",
+			"resident_id": String(resident.get("id", ""))
+		})
+	# Коммит: списание Печатей, ростёр/жители, искры, состояние pity.
+	zov_seals = seals_before - total_cost
+	heroes.clear()
+	for raw_hero in working_heroes:
+		heroes.append(raw_hero)
+	reserve.clear()
+	for raw_hero in working_reserve:
+		reserve.append(raw_hero)
+	residents.clear()
+	for raw_resident in working_residents:
+		residents.append(raw_resident)
+	character_sparks = working_sparks
+	var next_state: Variant = roll.get("state", {})
+	zov_summon_state = unified_summon_service.normalize_state(next_state)
+	result["ok"] = true
+	result["reason"] = ""
+	result["seals_after"] = zov_seals
+	result["results"] = processed
+	result["new_characters"] = new_characters
+	result["new_character_count"] = new_characters.size()
+	result["duplicate_count"] = duplicate_count
+	result["sparks_total"] = sparks_total
+	result["sparks"] = character_sparks.duplicate(true)
+	result["pity"] = unified_summon_service.banner_pity(zov_summon_state)
+	result["missions"] = _apply_mission_event({"type": "summon_result", "count": pull_count})
+	# Новые бойцы в отряде обновляют цель `party_size` (как в legacy summon_heroes).
+	var party_roster_changed := false
+	for raw_new in new_characters:
+		if typeof(raw_new) == TYPE_DICTIONARY and String((raw_new as Dictionary).get("storage", "")) == "party":
+			party_roster_changed = true
+			break
+	if party_roster_changed:
+		result["roster_missions"] = _apply_mission_event({"type": "roster_update", "party_size": heroes.size(), "reserve_size": reserve.size()})
+	_push_unified_history(processed, used_seed, multi)
+	last_unified_summon_result = result.duplicate(true)
+	return result
+
+func _push_unified_history(processed: Array, used_seed: int, multi: bool) -> void:
+	var limit := maxi(0, int(_zov_summon_config().get("history_limit", 20)))
+	for raw_entry in processed:
+		if typeof(raw_entry) != TYPE_DICTIONARY:
+			continue
+		var entry: Dictionary = raw_entry
+		unified_summon_history.push_front({
+			"character_id": String(entry.get("character_id", "")),
+			"name": String(entry.get("name", "")),
+			"category": String(entry.get("category", "")),
+			"rarity": String(entry.get("rarity", "")),
+			"is_new": bool(entry.get("is_new", false)),
+			"duplicate": bool(entry.get("duplicate", false)),
+			"sparks": int(entry.get("sparks", 0)),
+			"pity": String(entry.get("pity", "")),
+			"seed": used_seed,
+			"multi": multi
+		})
+	while unified_summon_history.size() > limit:
+		unified_summon_history.pop_back()
+
+## Представление единого призыва для UI/тестов: валюта/цены/шансы/пул/история/
+## гейты/обмен золота/последний результат.
+func get_unified_summon_view() -> Dictionary:
+	var summon_config := _zov_summon_config()
+	var seals_config := _zov_seals_config()
+	var pool := _build_unified_summon_pool()
+	var single_cost := int(summon_config.get("single_cost", 0))
+	var multi_cost := int(summon_config.get("multi_cost", 0))
+	var multi_count := int(summon_config.get("multi_count", 0))
+	var tutorial_pending := is_tutorial_pending()
+	var guild_locked := is_guild_locked()
+	var config_valid := not summon_config.is_empty() and bool(unified_summon_service.validate_config(summon_config).get("ok", false))
+	var pool_total := (pool["fighter"] as Array).size() + (pool["worker"] as Array).size() + (pool["unprofessed"] as Array).size()
+	var can_pull := config_valid and pool_total > 0 and not tutorial_pending and not guild_locked
+	var odds: Dictionary
+	if summon_config.is_empty():
+		odds = {"categories": [], "by_category": {}, "overall": [], "pity": {"sr_plus_pulls": 0, "ssr_pulls": 0}}
+	else:
+		odds = unified_summon_service.odds_view(summon_config, pool)
+	var exchange_gold_cost := int(seals_config.get("exchange_gold_cost", 0))
+	var exchange_seals_gain := int(seals_config.get("exchange_seals_gain", 0))
+	var message := "Печати Зова открывают общий призыв: боец, рабочий или персонаж без профессии."
+	if tutorial_pending:
+		message = "Призыв откроется после обучения."
+	elif guild_locked:
+		message = guild_lock_hint()
+	return {
+		"banner_id": String(summon_config.get("id", "")).strip_edges(),
+		"banner_name": String(summon_config.get("name", "")).strip_edges(),
+		"seals": zov_seals,
+		"gold": gold,
+		"single_cost": single_cost,
+		"multi_count": multi_count,
+		"multi_cost": multi_cost,
+		"can_pull": can_pull,
+		"can_pull_single": can_pull and single_cost > 0 and zov_seals >= single_cost,
+		"can_pull_multi": can_pull and multi_cost > 0 and multi_count > 0 and zov_seals >= multi_cost,
+		"tutorial_required": tutorial_pending,
+		"tutorial_message": "Призыв откроется после обучения." if tutorial_pending else "",
+		"guild_locked": guild_locked,
+		"lock_hint": guild_lock_hint(),
+		"exchange_gold_cost": exchange_gold_cost,
+		"exchange_seals_gain": exchange_seals_gain,
+		"can_exchange": exchange_gold_cost > 0 and exchange_seals_gain > 0 and gold >= exchange_gold_cost and zov_seals <= 2147483647 - exchange_seals_gain,
+		"odds": odds,
+		"pool_counts": {
+			"fighter": (pool["fighter"] as Array).size(),
+			"worker": (pool["worker"] as Array).size(),
+			"unprofessed": (pool["unprofessed"] as Array).size()
+		},
+		"pity": unified_summon_service.banner_pity(zov_summon_state),
+		"history": unified_summon_history.duplicate(true),
+		"last_result": last_unified_summon_result.duplicate(true),
+		"sparks": character_sparks.duplicate(true),
+		"message": message,
+		"economy_error": get_zov_economy_error() if summon_config.is_empty() else ""
+	}
+
+# --- Искры развития -----------------------------------------------------------------
+
+func get_character_spark_count(character_id: String) -> int:
+	return spark_service.get_count(character_sparks, character_id)
+
+## Ключ искр для персонажа: для обученного авторского не-бойца (hero с
+## authored_citizen) искры живут на id шаблона `cit_*` (как у жителя/дубликатов),
+## для остальных героев — на id героя. Так искры не «теряются» после обучения
+## классу и продолжают начисляться дубликатами.
+func get_character_spark_key(character_id: String) -> String:
+	var normalized := character_id.strip_edges()
+	if normalized.is_empty():
+		return ""
+	for hero in heroes + reserve:
+		if String(hero.get("id", "")).strip_edges() == normalized:
+			var authored := String(hero.get("authored_citizen", "")).strip_edges()
+			return authored if not authored.is_empty() else normalized
+	return normalized
+
+## Список накопленных искр с именами персонажей (для UI/тестов).
+func get_character_sparks_view() -> Dictionary:
+	var names := {}
+	for hero in heroes + reserve:
+		var hero_id := String(hero.get("id", "")).strip_edges()
+		names[hero_id] = String(hero.get("name", ""))
+		var hero_authored := String(hero.get("authored_citizen", "")).strip_edges()
+		if not hero_authored.is_empty():
+			names[hero_authored] = String(hero.get("name", ""))
+	for resident in residents:
+		var authored := String(resident.get("authored_citizen", "")).strip_edges()
+		if not authored.is_empty():
+			names[authored] = String(resident.get("name", ""))
+	var items: Array = []
+	for raw_key in character_sparks.keys():
+		var character_id := String(raw_key)
+		items.append({
+			"character_id": character_id,
+			"name": String(names.get(character_id, character_id)),
+			"sparks": int(character_sparks[raw_key])
+		})
+	items.sort_custom(func(a, b): return String(a["character_id"]) < String(b["character_id"]))
+	return {"sparks": character_sparks.duplicate(true), "items": items, "total": _sparks_total()}
+
+## Вложение искр бойца: списывает `sparks.invest_cost` искр персонажа и даёт
+## `sparks.invest_xp` опыта через RpgProgressionService (hero в отряде/резерве).
+## При отказе (`economy_unavailable`, `hero_not_found`, `not_enough_sparks`,
+## `catalogs_unavailable`, `progression_failed`) состояние не меняется.
+## Для не-бойцов искры только копятся/отображаются (трата — этап N5).
+func invest_character_sparks(hero_id: String) -> Dictionary:
+	var normalized_id := hero_id.strip_edges()
+	var result := {
+		"ok": false,
+		"reason": "",
+		"hero_id": normalized_id,
+		"hero_name": "",
+		"sparks_before": 0,
+		"sparks_after": 0,
+		"sparks_cost": 0,
+		"xp_gained": 0,
+		"xp_before": 0,
+		"xp_after": 0,
+		"level_before": 0,
+		"level_after": 0,
+		"levels_gained": 0
+	}
+	var sparks_config := _zov_sparks_config()
+	if sparks_config.is_empty():
+		result["reason"] = "economy_unavailable"
+		return result
+	var cost := maxi(1, int(sparks_config.get("invest_cost", 5)))
+	var xp_gain := maxi(1, int(sparks_config.get("invest_xp", 60)))
+	result["sparks_cost"] = cost
+	result["xp_gained"] = xp_gain
+	var hero_index := -1
+	var in_party := true
+	for index in range(heroes.size()):
+		if String(heroes[index].get("id", "")).strip_edges() == normalized_id:
+			hero_index = index
+			in_party = true
+			break
+	if hero_index < 0:
+		for index in range(reserve.size()):
+			if String(reserve[index].get("id", "")).strip_edges() == normalized_id:
+				hero_index = index
+				in_party = false
+				break
+	if hero_index < 0:
+		result["reason"] = "hero_not_found"
+		return result
+	var hero: Dictionary = heroes[hero_index] if in_party else reserve[hero_index]
+	result["hero_name"] = String(hero.get("name", normalized_id))
+	# Ключ искр: у обученного авторского не-бойца — id шаблона `cit_*`.
+	var spark_key := String(hero.get("authored_citizen", "")).strip_edges()
+	if spark_key.is_empty():
+		spark_key = normalized_id
+	result["spark_key"] = spark_key
+	var current_sparks := spark_service.get_count(character_sparks, spark_key)
+	result["sparks_before"] = current_sparks
+	result["sparks_after"] = current_sparks
+	if current_sparks < cost:
+		result["reason"] = "not_enough_sparks"
+		return result
+	var catalogs := _get_rpg_catalogs()
+	if catalogs.is_empty():
+		result["reason"] = "catalogs_unavailable"
+		return result
+	var hero_copy: Dictionary = hero.duplicate(true)
+	var xp_event: Dictionary = rpg_progression_service.apply_xp(hero_copy, xp_gain, catalogs)
+	if not bool(xp_event.get("ok", false)):
+		result["reason"] = "progression_failed"
+		return result
+	var spent: Dictionary = spark_service.spend(character_sparks, spark_key, cost)
+	if not bool(spent.get("ok", false)):
+		result["reason"] = "not_enough_sparks"
+		return result
+	character_sparks = spent["sparks"]
+	if in_party:
+		heroes[hero_index] = hero_copy
+	else:
+		reserve[hero_index] = hero_copy
+	result["ok"] = true
+	result["sparks_after"] = int(character_sparks.get(spark_key, 0))
+	result["xp_before"] = int(xp_event.get("xp_before", 0))
+	result["xp_after"] = int(xp_event.get("xp_after", 0))
+	result["level_before"] = int(xp_event.get("level_before", 0))
+	result["level_after"] = int(xp_event.get("level_after", 0))
+	result["levels_gained"] = int(xp_event.get("levels_gained", 0))
+	return result
+
+# --- Обучение авторских не-бойцов профессии ----------------------------------------
+
+## Обучает персонажа «без профессии» (authored_citizen) выбранной профессии из
+## доступных его редкости: становится рабочим (житель с профессией и ремесленным
+## талантом). Личность/имя/портрет сохраняются. При отказе (`guild_locked`,
+## `resident_not_found`, `already_has_profession`, `profession_not_found`,
+## `rarity_mismatch`, `invalid_resident`) состояние не меняется.
+func train_resident_profession(citizen_id: String, profession_id: String) -> Dictionary:
+	var normalized_id := citizen_id.strip_edges()
+	var normalized_profession := profession_id.strip_edges()
+	var result := {
+		"ok": false,
+		"reason": "",
+		"citizen_id": normalized_id,
+		"citizen_name": "",
+		"profession_id": normalized_profession,
+		"profession_name": "",
+		"resident": {},
+		"missions": {}
+	}
+	if is_guild_locked():
+		result["reason"] = "guild_locked"
+		return result
+	var index := _resident_index_of(normalized_id)
+	if index < 0:
+		result["reason"] = "resident_not_found"
+		return result
+	var resident: Dictionary = residents[index]
+	result["citizen_name"] = String(resident.get("name", ""))
+	if not String(resident.get("profession_id", "")).strip_edges().is_empty():
+		result["reason"] = "already_has_profession"
+		return result
+	var professions_index := _professions_index()
+	if professions_index.is_empty():
+		result["reason"] = "professions_unavailable"
+		return result
+	if normalized_profession.is_empty() or not professions_index.has(normalized_profession):
+		result["reason"] = "profession_not_found"
+		return result
+	var profession: Dictionary = professions_index[normalized_profession]
+	if String(profession.get("rarity", "")).strip_edges() != String(resident.get("rarity", "")).strip_edges():
+		result["reason"] = "rarity_mismatch"
+		return result
+	var profession_name := String(profession.get("name", normalized_profession)).strip_edges()
+	var updated: Dictionary = resident.duplicate(true)
+	updated["profession_id"] = normalized_profession
+	updated["talent"] = {"type": "craft", "craft_id": normalized_profession, "label": "Ремесло: %s" % profession_name}
+	updated["mastery"] = 0
+	updated["mastery_level"] = "apprentice"
+	var validated: Dictionary = civilian_service.validate_resident_record(updated)
+	if not bool(validated.get("ok", false)):
+		result["reason"] = "invalid_resident"
+		return result
+	residents[index] = validated["resident"]
+	result["ok"] = true
+	result["profession_name"] = profession_name
+	result["resident"] = _enrich_resident(residents[index], professions_index, false)
+	result["missions"] = _mission_noop_result("resident_trained")
+	return result

@@ -172,11 +172,18 @@ func _spawn(viewport_size: Vector2i, save_path: String, use_startup: bool = true
 	# Этап N2: ручное управление хабом сохранено debug-флагом force_manual_world
 	# (старые legacy-проверки джойстика/действия); обычная игра — автономный хаб.
 	game.force_manual_world = force_manual
+	# Этап N3a: этот набор проверяет стартовое лобби/апгрейд, а не туториальный
+	# старт (он проверяется в test_tutorial_floor.gd): начинаем сразу с хаба.
+	game.start_tutorial_on_new_game = false
 	if seed_value != 0:
 		game.session.new_game_seed = seed_value
 	viewport.add_child(game)
 	await process_frame
 	await process_frame
+	if game.session != null and not game.session.tutorial_done:
+		game.session.tutorial_done = true
+		game._refresh_ui()
+		await process_frame
 	return {"viewport": viewport, "game": game}
 
 func _spawn_existing(viewport_size: Vector2i, save_path: String, use_startup: bool = true, use_upgrade: bool = true, force_manual: bool = false) -> Dictionary:
@@ -192,9 +199,14 @@ func _spawn_existing(viewport_size: Vector2i, save_path: String, use_startup: bo
 	game.upgrade_legacy_save_on_start = use_upgrade
 	# Этап N1: ручной режим для проверки точной позиции (в observer ИИ идёт сам).
 	game.force_manual_world = force_manual
+	game.start_tutorial_on_new_game = false
 	viewport.add_child(game)
 	await process_frame
 	await process_frame
+	if game.session != null and not game.session.tutorial_done:
+		game.session.tutorial_done = true
+		game._refresh_ui()
+		await process_frame
 	return {"viewport": viewport, "game": game}
 
 func _free(spawned: Dictionary) -> void:

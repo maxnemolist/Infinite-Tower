@@ -58,7 +58,9 @@ func build_snapshot(state: Dictionary) -> Dictionary:
 		"exploration": _copy_section(state.get("exploration_state", null), SaveMigrations.default_exploration_state()),
 		"narrative": _copy_section(state.get("narrative_state", null), SaveMigrations.default_narrative_state()),
 		"npcs": _copy_section(state.get("npcs_state", null), {}),
-		"presentation": _copy_section(state.get("presentation_state", null), SaveMigrations.default_presentation_state())
+		"presentation": _copy_section(state.get("presentation_state", null), SaveMigrations.default_presentation_state()),
+		"zov": _copy_section(state.get("zov_state", null), SaveMigrations.default_zov_state()),
+		"tutorial_done": bool(state.get("tutorial_done", true))
 	}
 
 func _copy_section(raw: Variant, defaults: Dictionary) -> Dictionary:
@@ -93,6 +95,8 @@ func apply_loaded(saved: Dictionary, repository = null) -> Dictionary:
 		"narrative_state": SaveMigrations.default_narrative_state(),
 		"npcs_state": {},
 		"presentation_state": SaveMigrations.default_presentation_state(),
+		"zov_state": SaveMigrations.default_zov_state(),
+		"tutorial_done": true,
 		"load_notice": ""
 	}
 	if saved.is_empty():
@@ -146,6 +150,11 @@ func apply_loaded(saved: Dictionary, repository = null) -> Dictionary:
 	result["narrative_state"] = _copy_section(saved.get("narrative", null), SaveMigrations.default_narrative_state())
 	result["npcs_state"] = _copy_section(saved.get("npcs", null), {})
 	result["presentation_state"] = _copy_section(saved.get("presentation", null), SaveMigrations.default_presentation_state())
+	# Этап N3a: zov-секция и флаг туториала; старые сейвы без них — дефолты
+	# (tutorial_done = true, чтобы не блокировать уже идущую игру обучением).
+	result["zov_state"] = _copy_section(saved.get("zov", null), SaveMigrations.default_zov_state())
+	var raw_tutorial_done: Variant = saved.get("tutorial_done", true)
+	result["tutorial_done"] = bool(raw_tutorial_done) if typeof(raw_tutorial_done) == TYPE_BOOL else true
 	if repository != null and int(repository.get("last_load_status")) == SaveRepository.LOAD_RECOVERED_FROM_BACKUP:
 		result["load_notice"] = build_load_notice(repository)
 	return result

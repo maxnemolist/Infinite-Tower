@@ -1,4 +1,4 @@
-﻿extends SceneTree
+extends SceneTree
 ## TD-45 (срез 2): UI коллекции героев и управления составом отряда —
 ## карточки коллекции, выбор героя резерва, кнопки «Взять в отряд»/«В резерв»,
 ## клавиши E/Q, журнал, автосохранение и блокировка в бою.
@@ -95,6 +95,8 @@ func _test_ui() -> void:
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
 	game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game.start_tutorial_on_new_game = false
 	game.upgrade_legacy_save_on_start = false
 	root.add_child(game)
 	await process_frame
@@ -266,6 +268,8 @@ func _test_ui() -> void:
 	var reloaded = scene.instantiate()
 	reloaded.save_manager.save_path = SAVE_PATH
 	reloaded.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	reloaded.start_tutorial_on_new_game = false
 	reloaded.upgrade_legacy_save_on_start = false
 	root.add_child(reloaded)
 	await process_frame
@@ -312,6 +316,8 @@ func _test_solo_ui() -> void:
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
 	game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game.start_tutorial_on_new_game = false
 	game.upgrade_legacy_save_on_start = false
 	game.session.new_game_seed = 424242
 	root.add_child(game)

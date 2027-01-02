@@ -275,6 +275,21 @@ func mark_withdrawn(reason: String = "commander_recall") -> void:
 	_path = []
 	_emit("expedition_status_changed", {"hero_id": hero_id, "status": _status, "reason": _status_reason})
 
+## Возврат экспедиции в активный режим после отклонённого приложением отзыва
+## (например, гейт обучения не выпустил с этажа): статус снова active, путь и
+## решение пересчитываются со следующего тика.
+func resume_after_refused_withdraw() -> bool:
+	if _status != STATUS_WITHDRAWN:
+		return false
+	_status = STATUS_ACTIVE
+	_status_reason = "resumed"
+	_decision = {}
+	_decision_dirty = true
+	_path = []
+	_clear_unreachable()
+	_emit("expedition_status_changed", {"hero_id": hero_id, "status": _status, "reason": _status_reason})
+	return true
+
 ## Внешнее изменение мира (возврат из боя, награда/флаг, пауза): пересчитать цель.
 func notify_world_changed(reason: String = "") -> void:
 	_clear_unreachable()

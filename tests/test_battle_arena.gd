@@ -1,4 +1,4 @@
-﻿extends SceneTree
+extends SceneTree
 ## Графическая боевая арена (этап 33): оригинальные процедурные спрайты и фон,
 ## AssetLibrary, раскладка слотов, детерминированная анимация событий боя,
 ## интеграция в UI (idle/бой/финал) и границы слоёв.
@@ -795,6 +795,8 @@ func _spawn_game(viewport_size: Vector2i) -> Dictionary:
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
 	game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game.start_tutorial_on_new_game = false
 	game.upgrade_legacy_save_on_start = false
 	viewport.add_child(game)
 	return {"viewport": viewport, "game": game}

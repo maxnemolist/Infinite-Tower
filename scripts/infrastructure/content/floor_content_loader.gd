@@ -1626,16 +1626,16 @@ func _load_reward(base_dir: String, floor_id: String, ref: String, models: Dicti
 			var entry_dict: Dictionary = entry
 			var keys: Array = entry_dict.keys()
 			if keys.size() != 1:
-				errors.append(_err("bad_value", "floors", floor_id, file, field, "Элемент награды должен содержать ровно один ключ (gold, flag или item)", ""))
+				errors.append(_err("bad_value", "floors", floor_id, file, field, "Элемент награды должен содержать ровно один ключ (gold, seals, flag или item)", ""))
 				continue
 			var key := String(keys[0])
-			if key == "gold":
-				if not _is_number_value(entry_dict.get("gold")):
-					errors.append(_err("bad_type", "floors", floor_id, file, "%s.gold" % field, "gold должен быть числом", ""))
+			if key == "gold" or key == "seals":
+				if not _is_number_value(entry_dict.get(key)):
+					errors.append(_err("bad_type", "floors", floor_id, file, "%s.%s" % [field, key], "%s должен быть числом" % key, ""))
 				else:
-					var gold_value := _num(entry_dict.get("gold"), -1.0)
+					var gold_value := _num(entry_dict.get(key), -1.0)
 					if gold_value < 0.0 or gold_value > 1000000.0 or float(int(gold_value)) != gold_value:
-						errors.append(_err("bad_value", "floors", floor_id, file, "%s.gold" % field, "gold должен быть целым в диапазоне 0..1000000", ""))
+						errors.append(_err("bad_value", "floors", floor_id, file, "%s.%s" % [field, key], "%s должен быть целым в диапазоне 0..1000000" % key, ""))
 			elif key == "flag":
 				if typeof(entry_dict.get("flag")) != TYPE_STRING or not _is_slug(String(entry_dict.get("flag", ""))):
 					errors.append(_err("bad_value", "floors", floor_id, file, "%s.flag" % field, "flag должен быть непустым slug [a-z0-9_]", ""))
@@ -1662,7 +1662,7 @@ func _load_reward(base_dir: String, floor_id: String, ref: String, models: Dicti
 						if typeof(item_dict.get("category")) != TYPE_STRING or not ALLOWED_REWARD_ITEM_CATEGORIES.has(String(item_dict.get("category"))):
 							errors.append(_err("bad_value", "floors", floor_id, file, "%s.item.category" % field, "category должен быть одним из %s" % str(ALLOWED_REWARD_ITEM_CATEGORIES), ""))
 			else:
-				errors.append(_err("unsupported_field", "floors", floor_id, file, "%s.%s" % [field, key], "Неподдерживаемый тип награды '%s' (доступны gold, flag, item)" % key, ""))
+				errors.append(_err("unsupported_field", "floors", floor_id, file, "%s.%s" % [field, key], "Неподдерживаемый тип награды '%s' (доступны gold, seals, flag, item)" % key, ""))
 	var model := {
 		"kind": "reward",
 		"id": reward_id,

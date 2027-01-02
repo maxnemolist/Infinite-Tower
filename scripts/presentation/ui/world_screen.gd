@@ -648,6 +648,18 @@ func withdraw_expedition() -> bool:
 	withdraw_requested.emit()
 	return true
 
+## Возврат экспедиции в активный режим, если приложение отклонило отзыв
+## (гейт обучения: отзываться до осмотра цели нельзя). Используется game.gd
+## после отказа; наблюдатель продолжает прохождение с текущей позиции.
+func resume_expedition_after_refused_withdraw() -> bool:
+	if not is_open() or director == null:
+		return false
+	if not director.resume_after_refused_withdraw():
+		return false
+	_drain_director_events()
+	_sync_observer_hud()
+	return true
+
 ## Диалог/панель останавливают экспедицию; после закрытия — продолжение.
 func dialogue_active() -> bool:
 	return dialogue_panel != null and dialogue_panel.visible

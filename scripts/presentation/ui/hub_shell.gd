@@ -26,6 +26,8 @@ signal hero_selected(hero_id: String)
 signal adventure_launch_requested(floor_id: String)
 signal guild_action_requested(action: String)
 signal summons_legacy_requested()
+signal summons_action_requested(action: String)
+signal hero_spark_requested(hero_id: String)
 
 const NAV_ITEMS := [
 	{"id": "hero", "label": "Герой"},
@@ -45,8 +47,9 @@ const SCREEN_SUBTITLES := {
 	"hero": "Коллекция героев и карточка выбранного",
 	"party": "Party Settings: 4 активных слота (лидер + 3 спутника) и резерв",
 	"adventure": "Карта этажей Башни Завоевателей",
-	"guild": "Обзор гильдии и переход к панели хаба",
-	"summons": "Призыв: навигация (общий пул и Печати Зова — этап N3)"
+	"guild": "Обзор гильдии, жители, обучение и переход к панели хаба",
+	"summons": "Единый Призыв за Печати Зова: бойцы, рабочие, персонажи без профессии",
+	"residents": "Жители гильдии и обучение"
 }
 const SORT_MODES := ["rarity", "level", "name"]
 const SORT_LABELS := {"rarity": "по редкости", "level": "по уровню", "name": "по имени"}
@@ -120,6 +123,11 @@ var guild_buttons: Dictionary = {}
 
 var _summons_label: Label
 var _summons_legacy_button: Button
+var _summons_message_label: Label
+var summons_buttons: Dictionary = {}
+var hero_spark_button: Button = null
+var hero_sparks_label: Label = null
+var guild_resident_buttons: Dictionary = {}
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -334,6 +342,13 @@ func set_status(data: Dictionary) -> void:
 	_status = data.duplicate(true)
 	var gold := int(_status.get("gold", 0))
 	_gold_label.text = "Золото: %d" % gold
+	# Этап N3a: реальный баланс Печатей Зова в верхней панели хаба.
+	if _status.has("seals"):
+		_echoes_label.text = "Печати Зова: %d" % maxi(0, int(_status.get("seals", 0)))
+		_echoes_label.add_theme_color_override("font_color", UiTheme.COLOR_GOLD)
+	else:
+		_echoes_label.text = "Печати Зова: 0"
+		_echoes_label.add_theme_color_override("font_color", UiTheme.COLOR_GOLD)
 	var floor_value := int(_status.get("floor", 1))
 	var day := int(_status.get("day", 0))
 	if bool(_status.get("solo", false)):
@@ -440,6 +455,10 @@ func _reset_dynamic_refs() -> void:
 	reserve_card_buttons.clear()
 	adventure_launch_buttons.clear()
 	guild_buttons.clear()
+	summons_buttons.clear()
+	guild_resident_buttons.clear()
+	hero_spark_button = null
+	hero_sparks_label = null
 
 func _clear_content() -> void:
 	for child in _screen_content.get_children():
@@ -457,12 +476,17 @@ func _rebuild_current_screen() -> void:
 	reserve_card_buttons.clear()
 	adventure_launch_buttons.clear()
 	guild_buttons.clear()
+	summons_buttons.clear()
+	guild_resident_buttons.clear()
 	_hero_collection_row = null
 	_hero_selected_box = null
 	_party_slots_row = null
 	_party_reserve_row = null
 	_adventure_nodes_row = null
 	_summons_legacy_button = null
+	_summons_message_label = null
+	hero_spark_button = null
+	hero_sparks_label = null
 	match _current_screen:
 		"hero":
 			_build_hero_screen()
@@ -568,6 +592,42 @@ func _build_hero_screen() -> void:
 	detail_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	detail_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_screen_content.add_child(detail_text)
+	# Этап N3a: искры развития выбранного героя; для бойца ростера — вложение.
+	var sparks_row := HFlowContainer.new()
+	sparks_row.name = "HeroSparksRow"
+	sparks_row.add_theme_constant_override("h_separation", 8)
+	sparks_row.add_theme_constant_override("v_separation", 6)
+	_screen_content.add_child(sparks_row)
+	hero_sparks_label = Label.new()
+	hero_sparks_label.name = "HeroSparksLabel"
+	var sparks_text := "Искры развития: %d" % int(selected.get("sparks", 0))
+	if bool(selected.get("is_roster_hero", false)):
+		sparks_text += " · вложение: %d искр → +%d XP" % [int(selected.get("sparks_cost", 0)), int(selected.get("sparks_xp", 0))]
+	var sparks_hint := String(selected.get("sparks_hint", "")).strip_edges()
+	if not sparks_hint.is_empty():
+		sparks_text += " · %s" % sparks_hint
+	hero_sparks_label.text = sparks_text
+	hero_sparks_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hero_sparks_label.add_theme_color_override("font_color", UiTheme.COLOR_GOLD)
+	sparks_row.add_child(hero_sparks_label)
+	if bool(selected.get("is_roster_hero", false)):
+		hero_spark_button = Button.new()
+		hero_spark_button.name = "HeroInvestSparks"
+		hero_spark_button.text = "Вложить искры (%d → +%d XP)" % [int(selected.get("sparks_cost", 0)), int(selected.get("sparks_xp", 0))]
+		hero_spark_button.focus_mode = Control.FOCUS_NONE
+		hero_spark_button.custom_minimum_size = Vector2(220.0, float(UiTheme.MIN_TOUCH_TARGET))
+		hero_spark_button.disabled = not bool(selected.get("can_invest_sparks", false))
+		var invest_hero_id := String(selected.get("hero_id", "")).strip_edges()
+		hero_spark_button.pressed.connect(func() -> void: hero_spark_requested.emit(invest_hero_id))
+		sparks_row.add_child(hero_spark_button)
+	var hero_message := String(_hero_view.get("message", "")).strip_edges()
+	if not hero_message.is_empty():
+		var hero_message_label := Label.new()
+		hero_message_label.name = "HeroMessageLabel"
+		hero_message_label.text = hero_message
+		hero_message_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		hero_message_label.add_theme_color_override("font_color", UiTheme.COLOR_ACCENT)
+		_screen_content.add_child(hero_message_label)
 	# Витрина HeroShowcase (авторский комплект: full_art/карточка/иконка/спрайты
 	# и анимации по манифесту). Для не-authored героев показывает пустое состояние.
 	if _hero_showcase == null:
@@ -891,6 +951,9 @@ func _build_adventure_screen() -> void:
 func _build_guild_screen() -> void:
 	_clear_content()
 	guild_buttons.clear()
+	# Ссылки на кнопки жителей пересоздаются вместе с экраном (иначе после
+	# обучения/назначения остаются ключи уже удалённых кнопок).
+	guild_resident_buttons.clear()
 	_guild_summary_label = Label.new()
 	_guild_summary_label.name = "GuildSummaryLabel"
 	_guild_summary_label.text = String(_guild_view.get("summary_text", ""))
@@ -901,7 +964,7 @@ func _build_guild_screen() -> void:
 	var message_text := String(_guild_view.get("message", "")).strip_edges()
 	_guild_message_label.text = message_text
 	_guild_message_label.visible = not message_text.is_empty()
-	_guild_message_label.add_theme_color_override("font_color", UiTheme.COLOR_ACCENT)
+	_guild_message_label.add_theme_color_override("font_color", UiTheme.COLOR_DANGER if bool(_guild_view.get("message_is_error", false)) else UiTheme.COLOR_ACCENT)
 	_guild_message_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_screen_content.add_child(_guild_message_label)
 	var row := HFlowContainer.new()
@@ -951,6 +1014,107 @@ func _build_guild_screen() -> void:
 	hint.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
 	hint.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
 	_screen_content.add_child(hint)
+	# Этап N3a: жители гильдии (включая авторских не-бойцов), обучение профессии/классу.
+	var residents_heading := Label.new()
+	residents_heading.name = "GuildResidentsHeading"
+	residents_heading.text = String(_guild_view.get("residents_heading", "ЖИТЕЛИ ГИЛЬДИИ"))
+	residents_heading.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
+	residents_heading.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
+	residents_heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_screen_content.add_child(residents_heading)
+	var residents_list: Array = _guild_view.get("residents", []) as Array
+	if residents_list.is_empty():
+		var empty_residents := Label.new()
+		empty_residents.text = "Жителей пока нет: призовите рабочих или персонажей без профессии в «Призыве»."
+		empty_residents.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty_residents.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
+		_screen_content.add_child(empty_residents)
+	for raw_resident in residents_list:
+		if typeof(raw_resident) != TYPE_DICTIONARY:
+			continue
+		var resident_entry: Dictionary = raw_resident
+		var resident_id := String(resident_entry.get("id", "")).strip_edges()
+		if resident_id.is_empty():
+			continue
+		var card := PanelContainer.new()
+		card.name = "GuildResident_%s" % resident_id
+		_screen_content.add_child(card)
+		var card_box := VBoxContainer.new()
+		card_box.add_theme_constant_override("separation", 4)
+		card.add_child(card_box)
+		var top_row := HBoxContainer.new()
+		top_row.add_theme_constant_override("separation", 8)
+		card_box.add_child(top_row)
+		if resident_entry.get("portrait", null) is Texture2D:
+			var portrait := TextureRect.new()
+			portrait.custom_minimum_size = Vector2(40.0, 40.0)
+			portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			portrait.texture = resident_entry.get("portrait", null)
+			top_row.add_child(portrait)
+		var text_label := Label.new()
+		text_label.name = "GuildResidentText_%s" % resident_id
+		text_label.text = String(resident_entry.get("text", ""))
+		text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		text_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		top_row.add_child(text_label)
+		var actions_row := HFlowContainer.new()
+		actions_row.name = "GuildResidentActions_%s" % resident_id
+		actions_row.add_theme_constant_override("h_separation", 6)
+		actions_row.add_theme_constant_override("v_separation", 6)
+		card_box.add_child(actions_row)
+		for raw_option in (resident_entry.get("profession_options", []) as Array):
+			if typeof(raw_option) != TYPE_DICTIONARY:
+				continue
+			var option: Dictionary = raw_option
+			var option_id := String(option.get("id", "")).strip_edges()
+			if option_id.is_empty():
+				continue
+			var train_button := Button.new()
+			train_button.name = "GuildTrainProfession_%s_%s" % [resident_id, option_id]
+			train_button.text = "Обучить: %s" % String(option.get("name", option_id))
+			train_button.focus_mode = Control.FOCUS_NONE
+			train_button.custom_minimum_size = Vector2(140.0, float(UiTheme.MIN_TOUCH_TARGET))
+			train_button.pressed.connect(func() -> void: guild_action_requested.emit("guild_train_profession|%s|%s" % [resident_id, option_id]))
+			actions_row.add_child(train_button)
+			guild_resident_buttons["train_profession|%s|%s" % [resident_id, option_id]] = train_button
+		if bool(resident_entry.get("can_train_class", false)):
+			var class_button := Button.new()
+			class_button.name = "GuildTrainClass_%s" % resident_id
+			class_button.text = "Обучить классу: %s" % String(resident_entry.get("train_class_name", ""))
+			class_button.focus_mode = Control.FOCUS_NONE
+			class_button.custom_minimum_size = Vector2(180.0, float(UiTheme.MIN_TOUCH_TARGET))
+			class_button.pressed.connect(func() -> void: guild_action_requested.emit("guild_train_class|%s" % resident_id))
+			actions_row.add_child(class_button)
+			guild_resident_buttons["train_class|%s" % resident_id] = class_button
+		if bool(resident_entry.get("can_assign", false)):
+			var assign_button := Button.new()
+			assign_button.name = "GuildAssign_%s" % resident_id
+			assign_button.text = "Назначить на точку"
+			assign_button.focus_mode = Control.FOCUS_NONE
+			assign_button.custom_minimum_size = Vector2(150.0, float(UiTheme.MIN_TOUCH_TARGET))
+			assign_button.pressed.connect(func() -> void: guild_action_requested.emit("guild_assign|%s" % resident_id))
+			actions_row.add_child(assign_button)
+			guild_resident_buttons["assign|%s" % resident_id] = assign_button
+		if bool(resident_entry.get("can_unassign", false)):
+			var unassign_button := Button.new()
+			unassign_button.name = "GuildUnassign_%s" % resident_id
+			unassign_button.text = "Снять с точки"
+			unassign_button.focus_mode = Control.FOCUS_NONE
+			unassign_button.custom_minimum_size = Vector2(140.0, float(UiTheme.MIN_TOUCH_TARGET))
+			unassign_button.pressed.connect(func() -> void: guild_action_requested.emit("guild_unassign|%s" % resident_id))
+			actions_row.add_child(unassign_button)
+			guild_resident_buttons["unassign|%s" % resident_id] = unassign_button
+		if bool(resident_entry.get("can_promote_master", false)):
+			var promote_button := Button.new()
+			promote_button.name = "GuildPromote_%s" % resident_id
+			promote_button.text = "Повысить до мастера"
+			promote_button.focus_mode = Control.FOCUS_NONE
+			promote_button.custom_minimum_size = Vector2(170.0, float(UiTheme.MIN_TOUCH_TARGET))
+			promote_button.pressed.connect(func() -> void: guild_action_requested.emit("guild_promote|%s" % resident_id))
+			actions_row.add_child(promote_button)
+			guild_resident_buttons["promote|%s" % resident_id] = promote_button
 
 func _make_screen_action_button(caption: String, action: String, disabled: bool) -> Button:
 	var button := Button.new()
@@ -962,30 +1126,209 @@ func _make_screen_action_button(caption: String, action: String, disabled: bool)
 	button.pressed.connect(func() -> void: guild_action_requested.emit(action))
 	return button
 
-# --- Призыв (навигация к legacy-призыву; N3 — общий пул/Печати Зова) -------------
+# --- Призыв (этап N3a: единый общий призыв за Печати Зова) -----------------------
+
+const CATEGORY_LABELS := {"fighter": "Бойцы", "worker": "Рабочие профессий", "unprofessed": "Без профессии"}
 
 func _build_summons_screen() -> void:
 	_clear_content()
+	summons_buttons.clear()
+	_summons_message_label = null
 	_summons_label = Label.new()
 	_summons_label.name = "SummonsLabel"
 	var lines: Array[String] = []
-	lines.append("Призыв (этап N3): общий пул бойцов/рабочих, «Печати Зова» и дубликаты → ресурс развития появятся позже.")
-	lines.append("Сейчас доступен прежний призыв за золото: герои и клич обывателей на legacy-панели.")
-	if bool(_summons_view.get("guild_locked", false)):
+	var seals := int(_summons_view.get("seals", 0))
+	lines.append("Печати Зова: %d · Золото: %d" % [seals, int(_summons_view.get("gold", 0))])
+	var banner_name := String(_summons_view.get("banner_name", "")).strip_edges()
+	if not banner_name.is_empty():
+		lines.append("Единый призыв «%s» (этап N3a): один общий пул — боец, рабочий профессии или персонаж без профессии." % banner_name)
+	else:
+		lines.append("Единый призыв (этап N3a): один общий пул — боец, рабочий профессии или персонаж без профессии.")
+	if bool(_summons_view.get("tutorial_required", false)):
+		lines.append(String(_summons_view.get("tutorial_message", "Призыв откроется после обучения.")))
+	elif bool(_summons_view.get("guild_locked", false)):
 		lines.append("Гильдия откроется позже: %s" % String(_summons_view.get("lock_hint", "")))
 	_summons_label.text = "\n".join(lines)
 	_summons_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_screen_content.add_child(_summons_label)
+	# Кнопки призыва ×1 / ×10 и обмена золота на Печати.
+	var actions_row := HFlowContainer.new()
+	actions_row.name = "SummonsActionsRow"
+	actions_row.add_theme_constant_override("h_separation", 8)
+	actions_row.add_theme_constant_override("v_separation", 8)
+	_screen_content.add_child(actions_row)
+	var single_button := _make_summons_button("SummonsPullSingle", "Призвать ×1 — %d Печатей" % int(_summons_view.get("single_cost", 0)), "pull_single")
+	single_button.disabled = not bool(_summons_view.get("can_pull_single", false))
+	actions_row.add_child(single_button)
+	var multi_button := _make_summons_button("SummonsPullMulti", "Призвать ×%d — %d Печатей" % [int(_summons_view.get("multi_count", 10)), int(_summons_view.get("multi_cost", 0))], "pull_multi")
+	multi_button.disabled = not bool(_summons_view.get("can_pull_multi", false))
+	actions_row.add_child(multi_button)
+	var exchange_button := _make_summons_button("SummonsExchangeButton", "Обменять %d золота → %d Печатей" % [int(_summons_view.get("exchange_gold_cost", 0)), int(_summons_view.get("exchange_seals_gain", 0))], "exchange_gold")
+	exchange_button.disabled = not bool(_summons_view.get("can_exchange", false))
+	actions_row.add_child(exchange_button)
+	_summons_message_label = Label.new()
+	_summons_message_label.name = "SummonsMessageLabel"
+	var message_text := String(_summons_view.get("message", "")).strip_edges()
+	_summons_message_label.text = message_text
+	_summons_message_label.visible = not message_text.is_empty()
+	_summons_message_label.add_theme_color_override("font_color", UiTheme.COLOR_DANGER if bool(_summons_view.get("message_is_error", false)) else UiTheme.COLOR_ACCENT)
+	_summons_message_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_screen_content.add_child(_summons_message_label)
+	# Шансы и pity (data-driven из data/zov_economy.json).
+	var odds: Dictionary = _summons_view.get("odds", {}) if typeof(_summons_view.get("odds", null)) == TYPE_DICTIONARY else {}
+	var odds_box := VBoxContainer.new()
+	odds_box.name = "SummonsOddsBox"
+	odds_box.add_theme_constant_override("separation", 2)
+	_screen_content.add_child(odds_box)
+	var odds_heading := Label.new()
+	odds_heading.text = "ШАНСЫ ОБЩЕГО ПРИЗЫВА"
+	odds_heading.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
+	odds_heading.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
+	odds_box.add_child(odds_heading)
+	var category_parts: Array[String] = []
+	for raw_category in (odds.get("categories", []) as Array):
+		if typeof(raw_category) != TYPE_DICTIONARY:
+			continue
+		var category_entry: Dictionary = raw_category
+		var category_id := String(category_entry.get("id", ""))
+		category_parts.append("%s — %.1f%%" % [String(CATEGORY_LABELS.get(category_id, category_id)), float(category_entry.get("chance_percent", 0.0))])
+	var category_label := Label.new()
+	category_label.name = "SummonsCategoryOdds"
+	category_label.text = "Категории: %s" % (" · ".join(category_parts) if not category_parts.is_empty() else "—")
+	category_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	odds_box.add_child(category_label)
+	var rarity_parts: Array[String] = []
+	for raw_rarity in (odds.get("overall", []) as Array):
+		if typeof(raw_rarity) != TYPE_DICTIONARY:
+			continue
+		var rarity_entry: Dictionary = raw_rarity
+		if float(rarity_entry.get("chance_percent", 0.0)) <= 0.0:
+			continue
+		rarity_parts.append("%s — %.1f%%" % [String(rarity_entry.get("rarity", "")), float(rarity_entry.get("chance_percent", 0.0))])
+	var rarity_label := Label.new()
+	rarity_label.name = "SummonsRarityOdds"
+	rarity_label.text = "Редкости: %s" % (" · ".join(rarity_parts) if not rarity_parts.is_empty() else "—")
+	rarity_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	odds_box.add_child(rarity_label)
+	var pity: Dictionary = _summons_view.get("pity", {}) if typeof(_summons_view.get("pity", null)) == TYPE_DICTIONARY else {}
+	var odds_config_pity: Dictionary = odds.get("pity", {}) if typeof(odds.get("pity", null)) == TYPE_DICTIONARY else {}
+	var pity_label := Label.new()
+	pity_label.name = "SummonsPityLabel"
+	pity_label.text = "Pity: SR+ не реже чем раз в %d призывов (сейчас %d), SSR — раз в %d (сейчас %d). Всего призывов: %d." % [
+		int(odds_config_pity.get("sr_plus_pulls", 0)), int(pity.get("pulls_since_sr_plus", 0)),
+		int(odds_config_pity.get("ssr_pulls", 0)), int(pity.get("pulls_since_ssr", 0)),
+		int(pity.get("total_pulls", 0))
+	]
+	pity_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	odds_box.add_child(pity_label)
+	var pool_counts: Dictionary = _summons_view.get("pool_counts", {}) if typeof(_summons_view.get("pool_counts", null)) == TYPE_DICTIONARY else {}
+	var pool_label := Label.new()
+	pool_label.name = "SummonsPoolLabel"
+	pool_label.text = "В пуле: бойцов %d · рабочих %d · без профессии %d. Повторный выпад даёт искры развития персонажа." % [
+		int(pool_counts.get("fighter", 0)), int(pool_counts.get("worker", 0)), int(pool_counts.get("unprofessed", 0))
+	]
+	pool_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	pool_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
+	pool_label.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
+	odds_box.add_child(pool_label)
+	# Результат последнего призыва карточками.
+	var last_result: Dictionary = _summons_view.get("last_result", {}) if typeof(_summons_view.get("last_result", null)) == TYPE_DICTIONARY else {}
+	if bool(last_result.get("ok", false)):
+		var result_heading := Label.new()
+		result_heading.text = "ПОСЛЕДНИЙ ПРИЗЫВ"
+		result_heading.name = "SummonsResultHeading"
+		result_heading.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
+		result_heading.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
+		_screen_content.add_child(result_heading)
+		var result_row := HFlowContainer.new()
+		result_row.name = "SummonsResultRow"
+		result_row.add_theme_constant_override("h_separation", 8)
+		result_row.add_theme_constant_override("v_separation", 8)
+		_screen_content.add_child(result_row)
+		var processed: Array = last_result.get("results", []) as Array
+		for index in range(processed.size()):
+			if typeof(processed[index]) != TYPE_DICTIONARY:
+				continue
+			var card := PanelContainer.new()
+			card.name = "SummonsResultCard_%d" % index
+			card.custom_minimum_size = Vector2(150.0, 0.0)
+			result_row.add_child(card)
+			var card_label := Label.new()
+			card_label.name = "SummonsResultText_%d" % index
+			card_label.text = _summons_result_card_text(processed[index] as Dictionary)
+			card_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			card_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			card.add_child(card_label)
+	var history: Array = _summons_view.get("history", []) as Array
+	if not history.is_empty():
+		var history_heading := Label.new()
+		history_heading.name = "SummonsHistoryHeading"
+		history_heading.text = "ИСТОРИЯ (последние %d)" % mini(8, history.size())
+		history_heading.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
+		history_heading.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
+		_screen_content.add_child(history_heading)
+		var history_lines: Array[String] = []
+		for index in range(mini(8, history.size())):
+			if typeof(history[index]) != TYPE_DICTIONARY:
+				continue
+			history_lines.append(_summons_history_line(history[index] as Dictionary))
+		var history_label := Label.new()
+		history_label.name = "SummonsHistoryLabel"
+		history_label.text = "\n".join(history_lines)
+		history_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		history_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
+		_screen_content.add_child(history_label)
+	# Прежний (legacy) призыв за золото остаётся доступен без изменений.
 	_summons_legacy_button = Button.new()
 	_summons_legacy_button.name = "SummonsLegacyButton"
-	_summons_legacy_button.text = "Открыть прежний призыв (меню)"
+	_summons_legacy_button.text = "Открыть прежний призыв за золото (меню)"
 	_summons_legacy_button.focus_mode = Control.FOCUS_NONE
-	_summons_legacy_button.custom_minimum_size = Vector2(220.0, float(UiTheme.MIN_TOUCH_TARGET))
+	_summons_legacy_button.custom_minimum_size = Vector2(260.0, float(UiTheme.MIN_TOUCH_TARGET))
 	_summons_legacy_button.pressed.connect(func() -> void: summons_legacy_requested.emit())
 	_screen_content.add_child(_summons_legacy_button)
 	var note := Label.new()
-	note.text = "Пометка: каркас N2. Валюта «Печати Зова», объединённый пул и обучение — этап N3; текущий экран не меняет правила призыва."
+	note.text = "Пометка: единый призыв (N3a) тратит только Печати Зова; обмен золота на Печати — по фиксированному курсу из data/zov_economy.json, обратный обмен не предусмотрен. Забеги, звёзды и автоотчёт — этап N3b."
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
 	note.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
 	_screen_content.add_child(note)
+
+func _make_summons_button(node_name: String, caption: String, action: String) -> Button:
+	var button := Button.new()
+	button.name = node_name
+	button.text = caption
+	button.focus_mode = Control.FOCUS_NONE
+	button.custom_minimum_size = Vector2(220.0, float(UiTheme.MIN_TOUCH_TARGET))
+	button.pressed.connect(func() -> void: summons_action_requested.emit(action))
+	summons_buttons[action] = button
+	return button
+
+func _summons_result_card_text(entry: Dictionary) -> String:
+	var rarity := String(entry.get("rarity", ""))
+	var category := String(entry.get("category", ""))
+	var category_text := String(CATEGORY_LABELS.get(category, category))
+	var title := String(entry.get("title", "")).strip_edges()
+	var head := "%s · %s\n%s" % [rarity, String(entry.get("name", "")), category_text]
+	if not title.is_empty():
+		head += " — %s" % title
+	if bool(entry.get("duplicate", false)):
+		return "%s\nДУБЛИКАТ → искры +%d (всего %d)" % [head, int(entry.get("sparks", 0)), int(entry.get("sparks_total", 0))]
+	return "%s\nНОВЫЙ · %s" % [head, _summons_storage_label(String(entry.get("storage", "")))]
+
+func _summons_storage_label(storage: String) -> String:
+	match storage:
+		"party":
+			return "в отряд"
+		"reserve":
+			return "в резерв"
+		"residents":
+			return "в жители гильдии"
+	return "получен"
+
+func _summons_history_line(entry: Dictionary) -> String:
+	var rarity := String(entry.get("rarity", ""))
+	var name_text := String(entry.get("name", ""))
+	var category_text := String(CATEGORY_LABELS.get(String(entry.get("category", "")), String(entry.get("category", ""))))
+	if bool(entry.get("duplicate", false)):
+		return "%s %s (%s) — дубликат → искры +%d" % [rarity, name_text, category_text, int(entry.get("sparks", 0))]
+	return "%s %s (%s) — новый" % [rarity, name_text, category_text]

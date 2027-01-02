@@ -56,9 +56,15 @@ func _spawn_game(viewport_size: Vector2i) -> Dictionary:
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
 	game.upgrade_legacy_save_on_start = false
+	# Этап N3a: карта приключений проверяется в состоянии «обучение пройдено»
+	# (старт с туториала проверяет test_tutorial_floor.gd).
+	game.start_tutorial_on_new_game = false
 	game.session.new_game_seed = NEW_GAME_SEED
 	viewport.add_child(game)
 	await process_frame
+	await process_frame
+	game.session.tutorial_done = true
+	game._refresh_ui()
 	await process_frame
 	return {"viewport": viewport, "game": game}
 

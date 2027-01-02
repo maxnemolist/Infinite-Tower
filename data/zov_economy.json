@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "seals": {
+    "exchange_gold_cost": 100,
+    "exchange_seals_gain": 10,
+    "tutorial_reward": 150,
+    "floor_first_clear_reward": 50,
+    "floor_repeat_reward": 15
+  },
+  "sparks": {
+    "invest_cost": 5,
+    "invest_xp": 60
+  },
+  "summon": {
+    "id": "banner_zov_call",
+    "name": "Зов Башни",
+    "single_cost": 100,
+    "multi_count": 10,
+    "multi_cost": 900,
+    "pity": {
+      "sr_plus_pulls": 20,
+      "ssr_pulls": 80
+    },
+    "category_weights": {
+      "fighter": 50,
+      "worker": 30,
+      "unprofessed": 20
+    },
+    "rarity_rates": {
+      "N": 50,
+      "R": 35,
+      "SR": 12,
+      "SSR": 3
+    },
+    "sparks_by_rarity": {
+      "N": 5,
+      "R": 10,
+      "SR": 20,
+      "SSR": 40
+    },
+    "fighter_authored_heroes": ["magnus"],
+    "fighter_include_legacy_templates": true,
+    "history_limit": 20
+  },
+  "tutorial": {
+    "floor_id": "tutorial_floor",
+    "title": "Обучение",
+    "hints": [
+      "Отряд идёт сам: смотрите, как ИИ исследует тренировочный двор.",
+      "Пауза — Пробел, скорость — F, приоритет — G, отзыв — R.",
+      "Осмотрите тренировочную цель и завершите обучение — гильдия откроет Призыв и этаж 1."
+    ]
+  }
+}

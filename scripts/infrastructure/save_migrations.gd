@@ -43,6 +43,15 @@ static func default_narrative_state() -> Dictionary:
 static func default_presentation_state() -> Dictionary:
 	return {"visual_costumes": {}, "locale": "ru", "settings": {}}
 
+## Этап N3a: аддитивная v3-секция `zov` (Печати Зова, искры персонажей, состояние
+## единого призыва). Старые v2/v3-сохранения без неё получают дефолты.
+static func default_zov_state() -> Dictionary:
+	return {
+		"seals": 0,
+		"sparks": {},
+		"summon": {"total_pulls": 0, "pulls_since_sr_plus": 0, "pulls_since_ssr": 0}
+	}
+
 ## world_seed для миграции 2→3: детерминированно выводится из starter_seed
 ## (в v2 world_seed хранился неявно через SeedPolicy.world_seed_from_starter).
 static func default_world_seed_for(starter_seed: Variant) -> int:
@@ -117,3 +126,9 @@ func _migrate_2_to_3(root: Dictionary) -> void:
 		root["npcs"] = {}
 	if not root.has("presentation"):
 		root["presentation"] = default_presentation_state()
+	# Этап N3a (схема остаётся v3): Печати Зова/искры/единый призыв и флаг
+	# туториала. Старые сохранения с прогрессом считаются прошедшими обучение.
+	if not root.has("zov"):
+		root["zov"] = default_zov_state()
+	if not root.has("tutorial_done"):
+		root["tutorial_done"] = true

@@ -1,4 +1,4 @@
-﻿extends SceneTree
+extends SceneTree
 
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 const SaveManagerScript = preload("res://scripts/core/save_manager.gd")
@@ -67,6 +67,8 @@ func _test_ui() -> void:
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
 	game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game.start_tutorial_on_new_game = false
 	game.upgrade_legacy_save_on_start = false
 	root.add_child(game)
 	await process_frame
@@ -125,6 +127,8 @@ func _test_ui() -> void:
 	var broken = scene.instantiate()
 	broken.save_manager.save_path = SAVE_PATH
 	broken.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	broken.start_tutorial_on_new_game = false
 	broken.upgrade_legacy_save_on_start = false
 	root.add_child(broken)
 	await process_frame

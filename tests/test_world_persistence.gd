@@ -99,6 +99,8 @@ func _spawn_game(viewport_size: Vector2i, save_path: String):
 	var game = scene.instantiate()
 	game.save_manager.save_path = save_path
 	game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game.start_tutorial_on_new_game = false
 	game.force_manual_world = true
 	game.upgrade_legacy_save_on_start = false
 	game.session.new_game_seed = NEW_GAME_SEED
@@ -249,7 +251,7 @@ func _test_e2e_floor_roundtrip_restart() -> void:
 	_check(bool(flags_saved.get("gear_alpha_on", false)) and bool(flags_saved.get("bridge_extended", false)) and bool(flags_saved.get("opened_chest_training", false)) and bool(flags_saved.get("cleared_training_hall", false)) and bool(flags_saved.get("used_save_crystal", false)), "e2e: expected flags set before save")
 	var saved_file := _read_json(PERSIST_SAVE)
 	_check(int(saved_file.get("schema_version", 0)) == 3, "e2e: crystal save schema 3")
-	_check(String(saved_file.get("content_version", "")) == game.session.current_content_version() and String(saved_file.get("content_version", "")) == "0.5.0", "e2e: content_version saved (%s)" % String(saved_file.get("content_version", "")))
+	_check(String(saved_file.get("content_version", "")) == game.session.current_content_version() and String(saved_file.get("content_version", "")) == "0.6.0", "e2e: content_version saved (%s)" % String(saved_file.get("content_version", "")))
 	_check(int(saved_file.get("world_seed", 0)) == game.session.world_seed and int(saved_file.get("world_seed", 0)) > 0, "e2e: world_seed saved")
 	var saved_exploration: Dictionary = saved_file.get("exploration", {})
 	_check(String(saved_exploration.get("location_ref", "")) == "floors/floor_001", "e2e: saved location_ref floor_001")

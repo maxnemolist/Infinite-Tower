@@ -158,8 +158,9 @@ func _test_v2_reference_equivalence() -> void:
 	session.save_repository = repo
 	_check(session.save_progress(), "reference: save_progress ok")
 	_check(repo.calls == 1, "reference: save_game called once")
-	_check(repo.captured.size() == 18, "reference: snapshot has 18 root fields (12 v2 + 6 v3)")
-	var expected_keys := ["heroes", "reserve", "gacha", "missions", "hub", "residents", "civilian", "floor", "gold", "guild_time", "starter_seed", "solo_start", "content_version", "world_seed", "exploration", "narrative", "npcs", "presentation"]
+	_check(repo.captured.size() == 20, "reference: snapshot has 20 root fields (12 v2 + 6 v3 + 2 N3a)")
+	# Этап N3a: аддитивные поля v3 `zov` (Печати Зова/искры/призыв) и `tutorial_done`.
+	var expected_keys := ["heroes", "reserve", "gacha", "missions", "hub", "residents", "civilian", "floor", "gold", "guild_time", "starter_seed", "solo_start", "content_version", "world_seed", "exploration", "narrative", "npcs", "presentation", "zov", "tutorial_done"]
 	var keys: Array = repo.captured.keys()
 	_check(keys == expected_keys, "reference: snapshot key order preserved")
 	_check(not (repo.captured.get("gacha", {}) as Dictionary).is_empty(), "reference: gacha state present")
@@ -197,6 +198,8 @@ func _test_v2_reference_equivalence() -> void:
 	_check(_canonical(repo.captured.get("narrative", {})) == _canonical(SaveMigrations.default_narrative_state()), "reference: v3 narrative defaults")
 	_check((repo.captured.get("npcs", {}) as Dictionary).is_empty(), "reference: v3 npcs empty")
 	_check(_canonical(repo.captured.get("presentation", {})) == _canonical(SaveMigrations.default_presentation_state()), "reference: v3 presentation defaults")
+	_check(_canonical(repo.captured.get("zov", {})) == _canonical(SaveMigrations.default_zov_state()), "reference: N3a zov defaults")
+	_check(bool(repo.captured.get("tutorial_done", false)) == true, "reference: N3a legacy save without tutorial_done loads as passed")
 	# build_snapshot напрямую даёт тот же результат (без репозитория).
 	var applier = SaveApplier.new(session.content_registry)
 	var direct := applier.build_snapshot({
@@ -217,7 +220,9 @@ func _test_v2_reference_equivalence() -> void:
 		"exploration_state": session.exploration_state,
 		"narrative_state": session.narrative_state,
 		"npcs_state": session.npcs_state,
-		"presentation_state": session.presentation_state
+		"presentation_state": session.presentation_state,
+		"zov_state": {"seals": session.zov_seals, "sparks": session.character_sparks, "summon": session.zov_summon_state},
+		"tutorial_done": session.tutorial_done
 	})
 	_check(_canonical(direct) == _canonical(repo.captured), "reference: build_snapshot matches save_progress payload")
 
@@ -237,8 +242,10 @@ func _test_snapshot_shape_without_content() -> void:
 		"starter_seed": 77,
 		"solo_start": true
 	})
-	var expected_keys := ["heroes", "reserve", "gacha", "missions", "hub", "residents", "civilian", "floor", "gold", "guild_time", "starter_seed", "solo_start", "content_version", "world_seed", "exploration", "narrative", "npcs", "presentation"]
-	_check(snapshot.keys() == expected_keys, "no-content: 18 keys in v2+v3 order")
+	var expected_keys := ["heroes", "reserve", "gacha", "missions", "hub", "residents", "civilian", "floor", "gold", "guild_time", "starter_seed", "solo_start", "content_version", "world_seed", "exploration", "narrative", "npcs", "presentation", "zov", "tutorial_done"]
+	_check(snapshot.keys() == expected_keys, "no-content: 20 keys in v2+v3+N3a order")
+	_check(_canonical(snapshot.get("zov", {})) == _canonical(SaveMigrations.default_zov_state()), "no-content: zov defaults")
+	_check(bool(snapshot.get("tutorial_done", false)) == true, "no-content: tutorial_done defaults true for old/partial saves")
 	_check(String(snapshot.get("content_version", "")) == SaveMigrations.DEFAULT_CONTENT_VERSION, "no-content: content_version default")
 	_check(int(snapshot.get("world_seed", 0)) == SaveMigrations.default_world_seed_for(77), "no-content: world_seed derived from starter_seed")
 	_check(_canonical(snapshot.get("exploration", {})) == _canonical(SaveMigrations.default_exploration_state()), "no-content: exploration defaults")

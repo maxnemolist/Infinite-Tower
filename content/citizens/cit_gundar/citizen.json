@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "id": "cit_gundar",
+  "name": "Гундар",
+  "title": "Кузнец-самоучка",
+  "rarity": "R",
+  "profession_id": "prof_blacksmith",
+  "class_id": "",
+  "biography": "Гундар учился горну по сломанным клинкам, что оставляли после себя отряды, и сам собрал первую наковальню из тележного обода. В гильдии он надеется наконец выковать что-то, что переживёт своего мастера.",
+  "quote": "Металл запоминает каждый удар — потому и не прощает небрежных.",
+  "personality": {
+    "traits": {
+      "courage": 68, "caution": 50, "pride": 58, "patience": 60, "curiosity": 54,
+      "empathy": 50, "discipline": 78, "ambition": 56, "independence": 62
+    },
+    "values": {
+      "loyalty": 60, "justice": 56, "duty": 66, "freedom": 52,
+      "glory": 46, "security": 54, "mutual_aid": 60
+    },
+    "bio": "Упрямый кузнец, который верит, что характер куётся вместе с клинком.",
+    "strengths": ["Точный удар", "Не боится огня"],
+    "weaknesses": ["Упрямство", "Не доверяет спешке"],
+    "preferences": ["Горячий горн", "Ровный ритм работы", "Честный заказ"]
+  },
+  "appearance": {
+    "hair": "тёмные кудри", "eyes": "серые", "build": "кряжистое", "feature": "ожог на ладони", "height_cm": 178
+  },
+  "portrait": "portrait.png"
+}

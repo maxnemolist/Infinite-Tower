@@ -291,3 +291,10 @@
 - Схема v3 не менялась (`schema_version = 3`), новые поля не добавлялись. `SaveManager.MAX_PARTY_SIZE = 4` (лидер + 3 спутника), `MAX_RESERVE_SIZE = 21` (старый максимум 5 + 20 = 25 героев помещается как 4 + 21 без потери героя).
 - При загрузке/валидации (`SaveManager._validate_payload`): в `heroes` допускается до 5 героев старого формата; герои сверх 4 переносятся в конец `reserve` (порядок отряда и данные героя не меняются), затем резерв валидируется как обычно (≤ 21). 6 и более героев в `heroes` — невалидный сейв (`LOAD_INVALID_STRUCTURE`). `GameSession.load_or_create()` дополнительно вызывает `_normalize_party_limit()` для сессий, собранных в обход загрузки.
 - Пересохранение после миграции пишет уже 4 героя в `heroes` и перенесённого героя в `reserve`; повторная загрузка стабильна. Миграция `SaveMigrations` 2→3 не менялась. Детали и тесты — `docs/UX_HUB_MENUS.md` §3, `tests/test_party_settings.gd`, `test_save_manager.gd`, `test_save_v3_migration.gd`, `test_save_applier.gd`.
+
+## 17. Этап N3a: аддитивные поля v3 `zov` и `tutorial_done` (схема остаётся v3)
+
+- Корневые поля: `zov = {seals: int 0..2^31-1, sparks: {character_id: int 0..1000000}, summon: {total_pulls, pulls_since_sr_plus, pulls_since_ssr}}`, `tutorial_done: bool`. Добавлены в `SAVE_ROOT_FIELDS`; строгая проверка (`SaveManager._validate_zov`, `tutorial_done` только bool; неизвестные поля/ключа/ид/значения за пределами — `LOAD_INVALID_STRUCTURE`), лимиты: ≤512 ключей искр, id `[a-z0-9_]{1,64}`.
+- Отсутствие полей (старые v2/v3-сейвы): `zov` — дефолт (`SaveMigrations.default_zov_state()`), `tutorial_done = true` (чтобы не блокировать уже идущую игру обучением). Миграция `2→3` добавляет `zov` и `tutorial_done = true`; v3-миграция остаётся identity. Новые игры пишут `tutorial_done = false` (до завершения обучения).
+- `SaveApplier.build_snapshot`/`apply_loaded` прокидывают `zov`/`tutorial_done`; `GameSession.save_progress`/`load_or_create` — `zov_state`/`tutorial_done`.
+- Жители: необязательное поле `authored_citizen` (slug) в `residents[i]`; пустой `profession_id` допустим только с ним (авторский не-боец «без профессии»). Схема v3 не меняется (аддитивные поля жителя).

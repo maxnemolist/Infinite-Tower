@@ -1,4 +1,4 @@
-﻿extends SceneTree
+extends SceneTree
 
 ## Этап 38: обыватели и ремесленники, разделение призыва по категориям,
 ## живое лобби (жители у рабочих точек), производство за «День в гильдии»,
@@ -1699,6 +1699,8 @@ func _spawn_game(save_path: String, viewport_size: Vector2i = Vector2i.ZERO):
 		var game = scene.instantiate()
 		game.save_manager.save_path = save_path
 		game.start_in_lobby = false
+		# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+		game.start_tutorial_on_new_game = false
 		game.upgrade_legacy_save_on_start = false
 		root.add_child(game)
 		return {"game": game, "viewport": null}
@@ -1709,6 +1711,8 @@ func _spawn_game(save_path: String, viewport_size: Vector2i = Vector2i.ZERO):
 	var game_in_viewport = scene.instantiate()
 	game_in_viewport.save_manager.save_path = save_path
 	game_in_viewport.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game_in_viewport.start_tutorial_on_new_game = false
 	game_in_viewport.upgrade_legacy_save_on_start = false
 	viewport.add_child(game_in_viewport)
 	return {"game": game_in_viewport, "viewport": viewport}

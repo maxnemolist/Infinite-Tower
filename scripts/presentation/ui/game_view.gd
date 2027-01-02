@@ -65,6 +65,8 @@ signal hub_shell_hero_selected(hero_id: String)
 signal hub_shell_adventure_launch_requested(floor_id: String)
 signal hub_shell_guild_action_requested(action: String)
 signal hub_shell_summons_legacy_requested()
+signal hub_shell_summons_action_requested(action: String)
+signal hub_shell_hero_spark_requested(hero_id: String)
 
 var host: Control
 var input_adapter
@@ -728,6 +730,8 @@ func _build_hub_shell() -> void:
 	hub_shell.adventure_launch_requested.connect(func(floor_id: String) -> void: hub_shell_adventure_launch_requested.emit(floor_id))
 	hub_shell.guild_action_requested.connect(func(action: String) -> void: hub_shell_guild_action_requested.emit(action))
 	hub_shell.summons_legacy_requested.connect(func() -> void: hub_shell_summons_legacy_requested.emit())
+	hub_shell.summons_action_requested.connect(func(action: String) -> void: hub_shell_summons_action_requested.emit(action))
+	hub_shell.hero_spark_requested.connect(func(hero_id: String) -> void: hub_shell_hero_spark_requested.emit(hero_id))
 
 ## Портрет героя для карточек/экранов каркаса (авторский portrait или fallback).
 func hero_portrait_texture(hero_id: String, hero_class: String = "", rarity: String = "") -> Texture2D:

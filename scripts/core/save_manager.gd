@@ -56,12 +56,19 @@ const MAX_NARRATIVE_HERO_BEAT_ITEMS := 64
 const MAX_PRESENTATION_COSTUMES := 128
 const MAX_PRESENTATION_SETTINGS := 64
 const MAX_PRESENTATION_SETTING_STRING := 128
+# Этап N3a: аддитивная секция `zov` (Печати Зова, искры, единый призыв).
+const MAX_ZOV_SPARK_KEYS := 512
+const MAX_ZOV_SPARK_VALUE := 1000000
+const MAX_ZOV_COUNTER := 2147483647
+const ZOV_FIELDS := ["seals", "sparks", "summon"]
+const ZOV_SUMMON_FIELDS := ["total_pulls", "pulls_since_sr_plus", "pulls_since_ssr"]
 const FACINGS := ["down", "up", "left", "right"]
 const SAVE_ROOT_FIELDS := [
 	"version", "schema_version", "profile_id", "revision", "base_revision", "client_id",
 	"operation_id", "updated_at", "heroes", "reserve", "gacha", "missions", "hub",
 	"residents", "civilian", "floor", "gold", "guild_time", "starter_seed", "solo_start",
-	"content_version", "world_seed", "exploration", "narrative", "npcs", "presentation"
+	"content_version", "world_seed", "exploration", "narrative", "npcs", "presentation",
+	"zov", "tutorial_done"
 ]
 const EXPLORATION_FIELDS := [
 	"location_ref", "room_ref", "position", "facing", "leader_hero_id", "visited_locations",
@@ -244,7 +251,9 @@ func _prepare_payload(state: Dictionary) -> Dictionary:
 		"exploration": state.get("exploration", SaveMigrations.default_exploration_state()),
 		"narrative": state.get("narrative", SaveMigrations.default_narrative_state()),
 		"npcs": state.get("npcs", {}),
-		"presentation": state.get("presentation", SaveMigrations.default_presentation_state())
+		"presentation": state.get("presentation", SaveMigrations.default_presentation_state()),
+		"zov": state.get("zov", SaveMigrations.default_zov_state()),
+		"tutorial_done": state.get("tutorial_done", true)
 	}
 	var result := _validate_payload(candidate)
 	if int(result["status"]) != LOAD_OK:
@@ -396,6 +405,17 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 	var presentation_result := _validate_presentation(root.get("presentation", null))
 	if not bool(presentation_result["ok"]):
 		return _invalid(String(presentation_result["error"]))
+	# Этап N3a: аддитивные поля v3 `zov` и `tutorial_done`. Старые v3-сохранения
+	# без них получают дефолты (zov — нули; tutorial_done = true, чтобы не
+	# блокировать уже идущую игру обучением).
+	var zov_result := _validate_zov(root.get("zov", null))
+	if not bool(zov_result["ok"]):
+		return _invalid(String(zov_result["error"]))
+	var tutorial_done_value := true
+	if root.has("tutorial_done"):
+		if typeof(root["tutorial_done"]) != TYPE_BOOL:
+			return _invalid("поле tutorial_done должно быть bool")
+		tutorial_done_value = bool(root["tutorial_done"])
 	var metadata_result := _extract_metadata(root)
 	if not bool(metadata_result["ok"]):
 		return _invalid(String(metadata_result["error"]))
@@ -428,10 +448,70 @@ func _validate_payload(parsed: Variant) -> Dictionary:
 			"exploration": exploration_result["exploration"],
 			"narrative": narrative_result["narrative"],
 			"npcs": npcs_result["npcs"],
-			"presentation": presentation_result["presentation"]
+			"presentation": presentation_result["presentation"],
+			"zov": zov_result["zov"],
+			"tutorial_done": tutorial_done_value
 		},
 		"error": ""
 	}
+
+# Этап N3a: секция `zov` — `{seals: int 0..2^31-1, sparks: {character_id: int
+# 0..MAX_ZOV_SPARK_VALUE}, summon: {total_pulls, pulls_since_sr_plus,
+# pulls_since_ssr}}`. Строгая проверка типов/ключей/лимитов; отсутствующая
+# секция даёт дефолты (старые v2/v3-сейвы).
+func _validate_zov(raw: Variant) -> Dictionary:
+	if raw == null:
+		return {"ok": true, "error": "", "zov": SaveMigrations.default_zov_state()}
+	if typeof(raw) != TYPE_DICTIONARY:
+		return {"ok": false, "error": "поле zov должно быть объектом", "zov": {}}
+	var source: Dictionary = raw
+	for key in source.keys():
+		if typeof(key) != TYPE_STRING or not ZOV_FIELDS.has(String(key)):
+			return {"ok": false, "error": "неизвестное поле zov: %s" % String(key), "zov": {}}
+	var seals_value := 0
+	if source.has("seals"):
+		var raw_seals: Variant = source["seals"]
+		if not _is_integral_number(raw_seals) or int(raw_seals) < 0 or int(raw_seals) > MAX_ZOV_COUNTER:
+			return {"ok": false, "error": "zov.seals должен быть целым 0..%d" % MAX_ZOV_COUNTER, "zov": {}}
+		seals_value = int(raw_seals)
+	var sparks_value := {}
+	if source.has("sparks"):
+		var raw_sparks: Variant = source["sparks"]
+		if typeof(raw_sparks) != TYPE_DICTIONARY:
+			return {"ok": false, "error": "zov.sparks должен быть объектом", "zov": {}}
+		var sparks_source: Dictionary = raw_sparks
+		if sparks_source.size() > MAX_ZOV_SPARK_KEYS:
+			return {"ok": false, "error": "zov.sparks: слишком много записей (максимум %d)" % MAX_ZOV_SPARK_KEYS, "zov": {}}
+		for raw_key in sparks_source.keys():
+			if typeof(raw_key) != TYPE_STRING:
+				return {"ok": false, "error": "zov.sparks: ключ должен быть строкой", "zov": {}}
+			var character_id := String(raw_key).strip_edges()
+			if not _is_save_segment(character_id):
+				return {"ok": false, "error": "zov.sparks: некорректный id персонажа '%s'" % String(raw_key), "zov": {}}
+			var count_value: Variant = sparks_source[raw_key]
+			if not _is_integral_number(count_value) or int(count_value) < 0 or int(count_value) > MAX_ZOV_SPARK_VALUE:
+				return {"ok": false, "error": "zov.sparks.%s должен быть целым 0..%d" % [character_id, MAX_ZOV_SPARK_VALUE], "zov": {}}
+			if sparks_value.has(character_id):
+				return {"ok": false, "error": "zov.sparks: дублирующийся id после нормализации: %s" % character_id, "zov": {}}
+			if int(count_value) > 0:
+				sparks_value[character_id] = int(count_value)
+	var summon_value := {"total_pulls": 0, "pulls_since_sr_plus": 0, "pulls_since_ssr": 0}
+	if source.has("summon"):
+		var raw_summon: Variant = source["summon"]
+		if typeof(raw_summon) != TYPE_DICTIONARY:
+			return {"ok": false, "error": "zov.summon должен быть объектом", "zov": {}}
+		var summon_source: Dictionary = raw_summon
+		for key in summon_source.keys():
+			if typeof(key) != TYPE_STRING or not ZOV_SUMMON_FIELDS.has(String(key)):
+				return {"ok": false, "error": "zov.summon: неизвестное поле %s" % String(key), "zov": {}}
+		for field in ZOV_SUMMON_FIELDS:
+			if not summon_source.has(field):
+				continue
+			var counter_value: Variant = summon_source[field]
+			if not _is_integral_number(counter_value) or int(counter_value) < 0 or int(counter_value) > MAX_ZOV_COUNTER:
+				return {"ok": false, "error": "zov.summon.%s должен быть целым 0..%d" % [String(field), MAX_ZOV_COUNTER], "zov": {}}
+			summon_value[String(field)] = int(counter_value)
+	return {"ok": true, "error": "", "zov": {"seals": seals_value, "sparks": sparks_value, "summon": summon_value}}
 
 func _default_gacha_state() -> Dictionary:
 	return {"total_pulls": 0, "banners": {}, "duplicates": {}}
@@ -864,6 +944,26 @@ func _validate_hero(raw: Variant, index: int) -> Dictionary:
 				return {"ok": false, "error": "у героя #%d поле roles содержит дублирующуюся роль %s" % [index + 1, role_text], "hero": {}}
 			normalized_roles.append(role_text)
 		normalized["roles"] = normalized_roles
+	# Этап N3a: маркеры авторского происхождения героя (в т.ч. обученного
+	# авторского не-бойца) проверяются строго: типы, slug id шаблона и безопасный
+	# путь портрета — повреждённый сейв не должен влиять на уникальность/H1/UI.
+	if hero.has("content_source"):
+		if typeof(hero["content_source"]) != TYPE_STRING or not _is_save_segment(String(hero["content_source"]).strip_edges()):
+			return {"ok": false, "error": "у героя #%d поле content_source должно быть непустым slug [a-z0-9_]" % (index + 1), "hero": {}}
+		normalized["content_source"] = String(hero["content_source"]).strip_edges()
+	if hero.has("authored_citizen"):
+		if typeof(hero["authored_citizen"]) != TYPE_STRING or not _is_save_segment(String(hero["authored_citizen"]).strip_edges()):
+			return {"ok": false, "error": "у героя #%d поле authored_citizen должно быть непустым slug [a-z0-9_]" % (index + 1), "hero": {}}
+		normalized["authored_citizen"] = String(hero["authored_citizen"]).strip_edges()
+	if hero.has("citizen_portrait"):
+		var portrait_text: Variant = hero["citizen_portrait"]
+		var portrait_ok := typeof(portrait_text) == TYPE_STRING
+		if portrait_ok:
+			var portrait_path := String(portrait_text).strip_edges()
+			portrait_ok = not portrait_path.is_empty() and portrait_path.length() <= MAX_REF_LENGTH and portrait_path.begins_with("res://content/citizens/") and portrait_path.ends_with("/portrait.png") and not portrait_path.contains("..") and not portrait_path.contains("\\")
+		if not portrait_ok:
+			return {"ok": false, "error": "у героя #%d поле citizen_portrait должно быть путём res://content/citizens/<id>/portrait.png" % (index + 1), "hero": {}}
+		normalized["citizen_portrait"] = String(portrait_text).strip_edges()
 	if hero.has("rpg") and hero["rpg"] != null:
 		var catalogs := _get_rpg_catalogs()
 		if catalogs.is_empty():
