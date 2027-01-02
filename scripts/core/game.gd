@@ -84,6 +84,9 @@ var _world_battle_events: Array = []
 var _last_world_encounter_outcome: Dictionary = {}
 # Этап N4a: последняя заметка о приказе/отказе для строки статуса UI приказов.
 var _last_order_notice := ""
+# Хранит認 terminado битвы для отображения панели приказов на кадре результата.
+# Сбрасывается при сохранении/возврате в мир.
+var _battle_result_shown := false
 # Этап N2: UX-каркас хаба (HubShell) — обратная связь экранов «Отряд»/«Приключение»/«Гильдия».
 var _hub_shell_message := ""
 var _hub_shell_message_is_error := false
@@ -1165,7 +1168,7 @@ func _on_start_battle() -> void:
 func _refresh_battle_orders_ui() -> void:
 	if view == null or not view.has_method("set_battle_orders_state"):
 		return
-	var visible := battle != null and (battle_running or battle.finished)
+	var visible := battle != null and (battle_running or _battle_result_shown)
 	var enabled := battle != null and battle_running and not battle.finished
 	var state := {
 		"visible": visible,
@@ -1320,6 +1323,8 @@ func _on_battle_finished(victory: bool) -> void:
 	if view != null and view.is_hub_visible():
 		# Панель хаба не должна висеть поверх боя.
 		view.set_hub_visible(false)
+	_refresh_ui()
+	_battle_result_shown = true
 	_refresh_ui()
 
 func _on_guild_day() -> Dictionary:
@@ -1761,10 +1766,8 @@ func _on_save() -> void:
 		_append_log("Прогресс сохранён.")
 	else:
 		_append_log("[color=#ff9d9d]Не удалось сохранить прогресс: %s[/color]" % session.save_repository.last_save_error)
+	_battle_result_shown = false
 	_refresh_ui()
-	# Снять ссылку на завершённый бой, чтобы панель приказов скрылась после сохранения результата.
-	if battle != null and not battle_running:
-		battle = null
 
 # --- Мир и исследование: вход/выход из мира (этап 2A) -----------------------------
 
@@ -2307,6 +2310,7 @@ func _return_from_world_battle() -> Dictionary:
 	
 	battle_running = false
 	battle = null
+	_battle_result_shown = false
 	var outcome: Dictionary = _last_world_encounter_outcome
 	var ws = view.world_screen if view != null else null
 	if screen_stack.current_id() == "battle":

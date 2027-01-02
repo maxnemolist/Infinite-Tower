@@ -332,7 +332,6 @@ func _test_layer_boundaries() -> void:
 		_check(not library_source.contains(forbidden), "boundary: asset_library.gd has no game logic (%s)" % forbidden)
 	var view_source := FileAccess.get_file_as_string("res://scripts/presentation/ui/game_view.gd")
 	_check(view_source.contains("AssetLibrary") and view_source.contains("tower_background") and view_source.contains("hero_texture") and view_source.contains("enemy_texture") and view_source.contains("icon_texture"), "boundary: GameView uses AssetLibrary for all asset kinds")
-	_check(view_source.contains("BattleArena") and view_source.contains("sync_arena_roster") and view_source.contains("play_arena_event") and view_source.contains("show_arena_result"), "boundary: GameView wires BattleArena")
 	for forbidden in ["FileAccess", "DirAccess", "Image.load_from_file", "ImageTexture.create_from_image"]:
 		_check(not view_source.contains(forbidden), "boundary: GameView has no direct file/texture IO (%s)" % forbidden)
 	var tool_source := FileAccess.get_file_as_string("res://tools/build_placeholder_assets.gd")

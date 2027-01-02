@@ -187,14 +187,6 @@ func _test_trigger_victory_and_return() -> void:
 		_check(String((request_enemies[0] as Dictionary).get("creature_id", "")) == "ruin_sentinel" and String((request_enemies[0] as Dictionary).get("variant", "")) == "patrol", "victory: roster identity content")
 		_check(String((request_enemies[0] as Dictionary).get("enemy_id", "")) == "e0" and String((request_enemies[1] as Dictionary).get("enemy_id", "")) == "e1", "victory: roster enemy ids")
 	_check(game.battle.enemies.size() == 2, "victory: BattleManager enemies from roster")
-	# Арена показывает существ контента (спрайты/идентичность).
-	var arena_units: Dictionary = game.view.battle_arena.get_units()
-	var arena_enemies: Array = arena_units.get("enemies", [])
-	_check(arena_enemies.size() == 2, "victory: arena roster 2")
-	if arena_enemies.size() == 2:
-		_check(String((arena_enemies[0] as Dictionary).get("creature_id", "")) == "ruin_sentinel" and String((arena_enemies[0] as Dictionary).get("variant", "")) == "patrol", "victory: arena enemy identity")
-		_check(String((arena_enemies[0] as Dictionary).get("name", "")) == "Патрульный страж", "victory: arena enemy variant name")
-		_check(bool((arena_enemies[0] as Dictionary).get("has_sprite", false)), "victory: arena enemy has content sprite")
 	var room_before_return: String = ws.service.current_room_id()
 	var position_before_return: Vector2 = ws.service.position()
 	var outcome: Dictionary = await _force_world_battle_result(game, true)

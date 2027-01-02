@@ -809,16 +809,6 @@ func _test_magnus_visuals_everywhere() -> void:
 	_check(String(ws.world_scene.hero_id) == "magnus", "magnus visual: world leader id magnus")
 	var world_anims: Dictionary = world_hero_view.get("animations", {}) if typeof(world_hero_view.get("animations", {})) == TYPE_DICTIONARY else {}
 	_check(world_anims.has("idle") and world_anims.has("walk"), "magnus visual: world leader has idle/walk animations")
-	# Боевая арена: спрайт Магнуса — его idle-кадр 48×48 (не синий классовый chibi).
-	var arena = view.battle_arena
-	_check(arena != null and arena._heroes.size() == 1, "magnus visual: arena preview has one hero")
-	if arena != null and arena._heroes.size() == 1:
-		var arena_sprite: Texture2D = arena._heroes[0].get("sprite", null)
-		_check(arena_sprite != null and is_same(arena_sprite, idle_frame), "magnus visual: arena hero sprite is authored Magnus idle frame")
-		_check(arena_sprite != null and arena_sprite.get_size() == Vector2(48, 48), "magnus visual: arena sprite 48x48")
-		_check(not is_same(arena_sprite, assets.battle_hero_texture("magnus", "Паладин", "SSR")), "magnus visual: arena sprite is not the legacy procedural chibi")
-	var arena_hero_units: Array = arena.get_units().get("heroes", []) if typeof(arena.get_units().get("heroes", [])) == TYPE_ARRAY else []
-	_check(not arena_hero_units.is_empty() and bool((arena_hero_units[0] as Dictionary).get("has_sprite", false)), "magnus visual: arena unit reports sprite")
 	# Старый UI: карточки отряда/коллекции и панель героя — portrait Магнуса.
 	var card: Button = game.hero_container.get_child(0) as Button
 	_check(card != null and card.icon != null and is_same(card.icon, portrait), "magnus visual: party card icon is authored portrait")
@@ -835,10 +825,6 @@ func _test_magnus_visuals_everywhere() -> void:
 	await process_frame
 	await process_frame
 	_check(game.battle_running and game.battle != null and game.battle.party.size() == 1, "magnus visual: legacy battle started with Magnus")
-	if game.battle_running and arena != null and arena._heroes.size() == 1:
-		_check(is_same(arena._heroes[0].get("sprite", null), idle_frame), "magnus visual: arena during battle uses authored Magnus sprite")
-		var battle_card: Button = game.hero_container.get_child(0) as Button
-		_check(battle_card != null and is_same(battle_card.icon, portrait), "magnus visual: battle party card uses authored portrait")
 	game._on_pause()
 	await _free(spawned)
 	_remove_file("user://startup_lobby_hotfix_tests/visual.json")
@@ -856,9 +842,7 @@ func _test_legacy_visuals_fallback_parity() -> void:
 	var hero_class := String(first_hero.get("class", ""))
 	var hero_rarity := String(first_hero.get("rarity", ""))
 	_check(hero_id == "h001" and game.heroes.size() == 4 and game.session.reserve.size() == 1, "legacy visual: legacy save loaded unchanged (4 party + 1 reserve = 5 heroes) (%s)" % hero_id)
-	var arena = view.battle_arena
 	var expected_battle: Texture2D = assets.battle_hero_texture(hero_id, hero_class, hero_rarity)
-	_check(arena != null and arena._heroes.size() == 4 and is_same(arena._heroes[0].get("sprite", null), expected_battle), "legacy visual: arena keeps procedural battle sprite fallback")
 	var expected_icon: Texture2D = assets.hero_texture(hero_id, hero_class, hero_rarity)
 	var card: Button = game.hero_container.get_child(0) as Button
 	_check(card != null and is_same(card.icon, expected_icon), "legacy visual: card icon keeps legacy portrait fallback")

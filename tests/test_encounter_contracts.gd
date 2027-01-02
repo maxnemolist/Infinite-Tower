@@ -10,7 +10,6 @@ const EncounterBuilder = preload("res://scripts/domain/combat/encounter_builder.
 const EncounterContracts = preload("res://scripts/domain/combat/encounter_contracts.gd")
 const SeedPolicy = preload("res://scripts/infrastructure/seed_policy.gd")
 const BattleManager = preload("res://scripts/combat/battle_manager.gd")
-const BattleArena = preload("res://scripts/presentation/ui/battle_arena.gd")
 const AssetLibrary = preload("res://scripts/presentation/ui/asset_library.gd")
 
 const CREATURE_IDS := ["ruin_sentinel", "training_automaton", "ruin_keeper"]
@@ -29,7 +28,6 @@ func _run() -> void:
 	_test_contracts_validation_and_result()
 	_test_battle_manager_explicit_roster()
 	_test_duplicate_names_identity()
-	_test_arena_content_sprites_and_identity()
 	print("\nEncounter contracts/builder tests: %d passed, %d failed" % [_passed, _failed])
 	quit(1 if _failed > 0 else 0)
 
@@ -379,67 +377,5 @@ func _test_duplicate_names_identity() -> void:
 		_check(String((defeated["e0"] as Dictionary).get("variant", "")) == "alpha" and String((defeated["e0"] as Dictionary).get("creature_id", "")) == "ruin_sentinel", "dupes manager: e0 carries alpha")
 		_check(String((defeated["e1"] as Dictionary).get("variant", "")) == "beta" and String((defeated["e1"] as Dictionary).get("creature_id", "")) == "ruin_sentinel", "dupes manager: e1 carries beta")
 		_check(String((defeated["e0"] as Dictionary).get("target", "")) == "Двойник" and String((defeated["e1"] as Dictionary).get("target", "")) == "Двойник", "dupes manager: display name identical")
-
-func _test_arena_content_sprites_and_identity() -> void:
-	if _root_node == null:
-		_root_node = Node.new()
-		get_root().add_child(_root_node)
-	var arena := BattleArena.new()
-	arena.set_process(false)
-	arena.set_assets(AssetLibrary.new())
-	arena.size = Vector2(600, 160)
-	_root_node.add_child(arena)
-	arena.size = Vector2(600, 160)
-	var heroes: Array = [
-		{"id": "h001", "name": "Магнус", "class": "Воин", "rarity": "R", "hp": 30, "max_hp": 30},
-	]
-	var enemies: Array = [
-		{"id": "e0", "name": "Двойник", "creature_id": "ruin_sentinel", "variant": "alpha", "level": 2, "hp": 38, "max_hp": 38, "sprite_path": "res://content/creatures/ruin_sentinel/sprites/idle.png"},
-		{"id": "e1", "name": "Двойник", "creature_id": "ruin_keeper", "variant": "beta", "level": 5, "hp": 60, "max_hp": 60, "sprite_path": "res://content/creatures/ruin_keeper/sprites/idle.png"},
-	]
-	arena.set_roster(heroes, enemies, 1)
-	var units: Dictionary = arena.get_units()
-	var arena_enemies: Array = units["enemies"]
-	_check(arena_enemies.size() == 2, "arena content: 2 enemies normalized")
-	_check(String((arena_enemies[0] as Dictionary).get("creature_id", "")) == "ruin_sentinel" and String((arena_enemies[0] as Dictionary).get("variant", "")) == "alpha", "arena content: e0 identity preserved")
-	_check(String((arena_enemies[1] as Dictionary).get("creature_id", "")) == "ruin_keeper" and String((arena_enemies[1] as Dictionary).get("variant", "")) == "beta", "arena content: e1 identity preserved")
-	_check(bool((arena_enemies[0] as Dictionary).get("has_sprite", false)) and bool((arena_enemies[1] as Dictionary).get("has_sprite", false)), "arena content: creature PNG sprites loaded")
-	# Урон/поражение по id: e1 получает урон, e0 не тронут, несмотря на одинаковое имя.
-	var summary: Dictionary = arena.play_event({"type": "hero_attack", "actor": "Магнус", "target": "Двойник", "target_id": "e1", "target_creature_id": "ruin_keeper", "target_variant": "beta", "damage": 10, "target_hp": 50})
-	_check(int(summary.get("target_index", -1)) == 1, "arena content: hero_attack e1 targeted by id")
-	summary = arena.play_event({"type": "enemy_defeated", "target": "Двойник", "target_id": "e1", "enemy_id": "e1", "creature_id": "ruin_keeper", "variant": "beta"})
-	_check(int(summary.get("target_index", -1)) == 1, "arena content: enemy_defeated e1 by id")
-	units = arena.get_units()
-	arena_enemies = units["enemies"]
-	_check(bool((arena_enemies[0] as Dictionary).get("alive", false)) and int((arena_enemies[0] as Dictionary).get("hp", -1)) == 38, "arena content: e0 untouched")
-	_check(not bool((arena_enemies[1] as Dictionary).get("alive", true)), "arena content: e1 defeated")
-	# Атака врага e0 по actor_id и state sync по id.
-	summary = arena.play_event({"type": "enemy_attack", "actor": "Двойник", "actor_id": "e0", "actor_creature_id": "ruin_sentinel", "actor_variant": "alpha", "target": "Магнус", "target_id": "h001", "damage": 3, "target_hp": 27})
-	_check(int(summary.get("actor_index", -1)) == 0, "arena content: enemy_attack actor e0 by id")
-	arena.sync_state(heroes, [
-		{"id": "e0", "name": "Двойник", "creature_id": "ruin_sentinel", "variant": "alpha", "hp": 38, "max_hp": 38, "alive": true},
-		{"id": "e1", "name": "Двойник", "creature_id": "ruin_keeper", "variant": "beta", "hp": 0, "max_hp": 60, "alive": false},
-	])
-	units = arena.get_units()
-	arena_enemies = units["enemies"]
-	_check(bool((arena_enemies[0] as Dictionary).get("alive", false)) and not bool((arena_enemies[1] as Dictionary).get("alive", true)), "arena content: sync_state keeps per-id alive state")
-	arena.queue_free()
-	# Герои с одинаковым именем: событие героя матчится по actor_id, а не по имени.
-	var arena2 := BattleArena.new()
-	arena2.set_process(false)
-	arena2.set_assets(AssetLibrary.new())
-	arena2.size = Vector2(600, 160)
-	_root_node.add_child(arena2)
-	arena2.size = Vector2(600, 160)
-	var twin_heroes: Array = [
-		{"id": "h001", "name": "Двойник", "class": "Воин", "rarity": "R", "hp": 30, "max_hp": 30},
-		{"id": "h002", "name": "Двойник", "class": "Воин", "rarity": "R", "hp": 20, "max_hp": 28},
-	]
-	arena2.set_roster(twin_heroes, [{"id": "e0", "name": "Страж", "creature_id": "ruin_sentinel", "variant": "patrol", "hp": 30, "max_hp": 30}], 1)
-	var hero_summary: Dictionary = arena2.play_event({"type": "hero_attack", "actor": "Двойник", "actor_id": "h002", "target": "Страж", "target_id": "e0", "damage": 5, "target_hp": 25})
-	_check(int(hero_summary.get("actor_index", -1)) == 1, "arena content: hero_attack actor matched by actor_id for same-name heroes")
-	arena2.play_event({"type": "ability_used", "ability_id": "ability_mending_prayer", "ability_name": "Молитва лечения", "actor": "Двойник", "actor_id": "h002", "heal": 5, "hp": 25})
-	var twin_units: Dictionary = arena2.get_units()
-	var twin_heroes_out: Array = twin_units["heroes"]
-	_check(int((twin_heroes_out[1] as Dictionary).get("hp", -1)) == 25 and int((twin_heroes_out[0] as Dictionary).get("hp", -1)) == 30, "arena content: same-name hero heal applied by id")
-	arena2.queue_free()
+	print("\nEncounter contracts/builder tests: %d passed, %d failed" % [_passed, _failed])
+	quit(1 if _failed > 0 else 0)

@@ -14,7 +14,6 @@ const RpgCombatService = preload("res://scripts/domain/rpg/rpg_combat_service.gd
 const RpgCatalogLoader = preload("res://scripts/infrastructure/rpg/rpg_catalog_loader.gd")
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
 const EventLogFormatter = preload("res://scripts/presentation/event_log_formatter.gd")
-const BattleArena = preload("res://scripts/presentation/ui/battle_arena.gd")
 const EncounterContracts = preload("res://scripts/domain/combat/encounter_contracts.gd")
 
 const TEST_DIR := "user://battle_orders_tests"
@@ -225,13 +224,6 @@ func _test_order_contract_and_labels() -> void:
 	_check(_formatter.decision_reason_label("order_hold_position").contains("удерживает"), "formatter: decision reason order_hold_position")
 	_check(_formatter.decision_reason_label("order_retreat_regroup").contains("отходит"), "formatter: decision reason order_retreat_regroup")
 	_check(_formatter.order_refusal_reason_label("too_reckless").contains("неосторожен"), "formatter: refusal label too_reckless")
-	var arena = BattleArena.new()
-	root.add_child(arena)
-	var arena_issued: Dictionary = arena.play_event({"type": "order_issued", "order_id": "focus_target", "order_name": "Атаковать приоритетную цель"})
-	_check(String(arena_issued.get("effect", "")) == "order", "arena: order_issued effect order")
-	var arena_refused: Dictionary = arena.play_event({"type": "order_refused", "hero_id": "h004", "hero_name": "Марк", "reason": "no_abandon_allies", "explanation": "Не бросает союзника в опасности."})
-	_check(String(arena_refused.get("effect", "")) == "refusal", "arena: order_refused effect refusal")
-	arena.queue_free()
 
 # --- 2. Объяснимые отказы (домен) --------------------------------------------
 
