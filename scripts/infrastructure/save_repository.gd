@@ -11,6 +11,7 @@ const LOAD_READ_ERROR := 6
 var last_load_status: int = LOAD_NOT_FOUND
 var last_save_error: String = ""
 var last_archived_path: String = ""
+var last_archive_error: String = ""
 var last_found_version: int = -1
 
 # Storage boundary for save snapshots. Implementations persist/restore plain dictionaries
@@ -24,3 +25,11 @@ func load_game() -> Dictionary:
 func save_game(_state: Dictionary) -> bool:
 	last_save_error = "SaveRepository.save_game() is not implemented"
 	return false
+
+## Архивная копия текущего основного сохранения (байт-в-байт) для политики
+## старта (pre-V2 → новая игра V2). Возвращает путь архива или "" — если
+## хранилище не поддерживает архивацию либо копия не создана; в этом случае
+## вызывающий код обязан не изменять/не перезаписывать оригинал.
+func archive_legacy_copy(_tag: String) -> String:
+	last_archive_error = "SaveRepository.archive_legacy_copy() is not implemented"
+	return ""

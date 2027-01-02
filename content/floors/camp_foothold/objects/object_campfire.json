@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "id": "object_campfire",
+  "type": "interactable",
+  "name": "Костёр",
+  "description": "Тёплый костёр в центре лагеря.",
+  "sprite_key": "campfire",
+  "persistence_id": "floors/camp_foothold/objects/object_campfire",
+  "interaction": {
+    "prompt": "Отдохнуть у костра",
+    "action": "rest",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["rested_at_campfire"] },
+    "lines": [
+      "Костёр тихо потрескивает. Пламя отбрасывает отсвет на камень и траву.",
+      "Магнус присаживается у огня: «Пока горит этот костёр, у подножия Башни есть дом»."
+    ],
+    "repeat_lines": [
+      "Угли ровно дышат теплом. Можно идти дальше."
+    ],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "ready" }
+}

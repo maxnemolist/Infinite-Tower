@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "object_tent",
+  "type": "interactable",
+  "name": "Шатёр отряда",
+  "description": "Походный шатёр с красной полосой — временный кров для героев.",
+  "sprite_key": "tent",
+  "persistence_id": "floors/camp_foothold/objects/object_tent",
+  "hub_location_id": "hub_barracks",
+  "interaction": {
+    "prompt": "Осмотреть шатёр",
+    "action": "inspect",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["inspected_tent"] },
+    "lines": [
+      "Шатёр пахнет дорожной пылью и смолой. Внутри — две походные лежанки и свёрнутый плащ.",
+      "«Здесь отряд сможет передохнуть, когда нас станет больше», — думает Магнус."
+    ],
+    "repeat_lines": [
+      "Шатёр ждёт новых спутников."
+    ],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "ready" }
+}

@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "reward_guardian",
+  "title": "Награда Хранителя руин",
+  "kind": "encounter",
+  "entries": [
+    { "gold": 80 },
+    { "item": { "id": "keeper_sigil", "name": "Печать Хранителя", "quantity": 1, "category": "crystal" } },
+    { "flag": "keeper_defeated_reward" }
+  ],
+  "once": true,
+  "conditions": [],
+  "on_grant": { "flags": [] }
+}

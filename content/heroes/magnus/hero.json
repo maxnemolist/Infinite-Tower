@@ -1,0 +1,291 @@
+{
+  "schema_version": 1,
+  "kind": "hero",
+  "id": "magnus",
+  "name": "Магнус",
+  "title": "Щит новой семьи",
+  "class": "Паладин",
+  "rarity": "SSR",
+  "stars": 5,
+  "element": "light",
+  "roles": [
+    "tank",
+    "support"
+  ],
+  "hp": 165,
+  "attack": 21,
+  "defense": 4,
+  "rpg": {
+    "race_id": "race_giff",
+    "class_id": "class_paladin",
+    "subclass_id": "subclass_paladin_devotion",
+    "background_id": "background_veteran_guard",
+    "ability_scores": {
+      "STR": 17,
+      "DEX": 10,
+      "CON": 16,
+      "INT": 10,
+      "WIS": 12,
+      "CHA": 14
+    },
+    "skills": [
+      "skill_athletics",
+      "skill_perception",
+      "skill_persuasion",
+      "skill_insight"
+    ],
+    "proficiencies": [
+      "shield",
+      "weapons_simple",
+      "weapons_martial"
+    ],
+    "known_spells": [
+      "spell_shield_of_faith",
+      "spell_cure_wounds",
+      "spell_command",
+      "spell_searing_smite",
+      "spell_aura_of_vitality",
+      "spell_protection_from_evil_and_good",
+      "spell_bless",
+      "spell_heroism"
+    ],
+    "abilities": [],
+    "equipment": {
+      "weapon": "item_warhammer",
+      "armor": "item_plate",
+      "trinket": "item_amulet_of_the_devout"
+    },
+    "inventory": [
+      {
+        "item_id": "item_potion_of_healing",
+        "quantity": 2
+      }
+    ]
+  },
+  "life": {
+    "personality": {
+      "traits": {
+        "courage": 88,
+        "caution": 52,
+        "pride": 56,
+        "patience": 60,
+        "curiosity": 42,
+        "empathy": 84,
+        "discipline": 86,
+        "ambition": 50,
+        "independence": 44
+      },
+      "values": {
+        "loyalty": 94,
+        "justice": 86,
+        "duty": 92,
+        "freedom": 48,
+        "glory": 40,
+        "security": 80,
+        "mutual_aid": 86
+      },
+      "bio": "Магнус — гифф, бывший страж торгового союза. Десятки лет он встречал удары первым и привык, что за его спиной остаются те, кого он обещал довести живыми. Когда над миром поднялась Башня, он оставил прежнюю службу и пришёл в Гильдию Искателей: не за славой, а чтобы понять, откуда она взялась, и защитить тех, кого теперь считает своей семьёй.",
+      "strengths": [
+        "Держит удар и не отступает с позиции",
+        "Замечает, кому из товарищей тяжелее всего",
+        "Прямо говорит, что думает, и держит слово"
+      ],
+      "weaknesses": [
+        "Не умеет отступать первым, даже когда пора",
+        "Слишком буквально понимает приказы и не любит полутонов",
+        "Берёт на себя чужую боль"
+      ],
+      "preferences": [
+        "Утренние тренировки с молотом",
+        "Спокойный дозор у лагеря",
+        "Общая трапеза после боя"
+      ]
+    },
+    "state": {
+      "mood": 66,
+      "stress": 18,
+      "fatigue": 12,
+      "confidence": 66,
+      "satisfaction": 60,
+      "trust_in_commander": 56,
+      "motivation": 80
+    },
+    "goals": [
+      {
+        "id": "goal_magnus_shield_the_family",
+        "title": "Защитить спутников",
+        "description": "Не дать ни одному товарищу по отряду упасть рядом с ним.",
+        "progress": 0,
+        "status": "active",
+        "trigger": "battle_victory",
+        "progress_per_trigger": 20
+      },
+      {
+        "id": "goal_magnus_tower_truth",
+        "title": "Раскрыть тайну Башни",
+        "description": "Выяснить, откуда взялась Башня и что она делает с миром.",
+        "progress": 0,
+        "status": "active",
+        "trigger": "explore",
+        "progress_per_trigger": 20
+      },
+      {
+        "id": "goal_magnus_new_family",
+        "title": "Свить новый очаг",
+        "description": "Найти в Гильдии Искателей тех, кого можно назвать семьёй, и позаботиться о них.",
+        "progress": 0,
+        "status": "active",
+        "trigger": "social",
+        "progress_per_trigger": 15
+      }
+    ]
+  },
+  "identity": {
+    "origin": "Караванные дороги торгового союза",
+    "affiliation": "Гильдия Искателей",
+    "biography": "Бывший страж торгового союза. После появления Башни он оставил прежнюю службу и присоединился к Гильдии Искателей, чтобы выяснить её природу и защищать тех, кого считает своей семьёй. За плечами Магнуса — десятки караванных переходов и столько же битв, где он держал строй с молотом в руках; теперь он держит его ради новой семьи.",
+    "history": [
+      "Служил стражем торгового союза на караванных дорогах, прикрывая обозы и проводников.",
+      "Пережил десятки боёв и научился встречать угрозу первым — молотом и плечом.",
+      "В небе поднялась Башня, и прежние договоры союза потеряли силу.",
+      "Оставил прежнюю службу и вступил в Гильдию Искателей, чтобы узнать природу Башни.",
+      "Поклялся, что рядом с ним ни один товарищ не останется без прикрытия: так было, так будет."
+    ],
+    "personality_summary": "Прямолинейный, надёжный, заботливый и принципиальный. Говорит то, что думает, и делает то, что обещал. В бою думает прежде всего о тех, кто слабее, а не о собственной славе.",
+    "appearance": {
+      "height_cm": 212,
+      "build": "могучее, широкоплечее, крепкое телосложение гиффа",
+      "hair": "густая золотисто-коричневая грива, светлые пряди на макушке",
+      "eyes": "янтарные",
+      "feature": "серебряные латы с золотой отделкой, синяя накидка с золотым львом, белый меховой воротник, двуручный молот со светящейся звездой",
+      "palette": [
+        "#1d3168",
+        "#2f55ad",
+        "#f0bf4a",
+        "#a9782a",
+        "#c6ccd8",
+        "#8a93a3",
+        "#c98a3a",
+        "#f1e8d8"
+      ]
+    },
+    "starting_abilities": {
+      "spells": [
+        "spell_shield_of_faith",
+        "spell_cure_wounds",
+        "spell_command",
+        "spell_searing_smite",
+        "spell_aura_of_vitality",
+        "spell_protection_from_evil_and_good",
+        "spell_bless",
+        "spell_heroism"
+      ],
+      "abilities": [],
+      "signature_techniques": [
+        {
+          "name": "Щит веры",
+          "type": "spell",
+          "id": "spell_shield_of_faith",
+          "description": "Магнус поднимает молот и очерчивает золотой щит света: тот, кого он прикрывает, чувствует, что первый удар придётся по этой клятве."
+        },
+        {
+          "name": "Праведный удар",
+          "type": "spell",
+          "id": "spell_searing_smite",
+          "description": "Мощный удар двуручным молотом, в который вложена клятва защищать: удар вспыхивает светом и выжигает угрозу."
+        },
+        {
+          "name": "Аура стойкости",
+          "type": "spell",
+          "id": "spell_aura_of_vitality",
+          "description": "Тёплое золотое сияние расходится от Магнуса: спутники рядом с ним переступают через боль и снова держат строй."
+        }
+      ],
+      "equipment": {
+        "weapon": "item_warhammer",
+        "armor": "item_plate",
+        "trinket": "item_amulet_of_the_devout"
+      },
+      "inventory": [
+        {
+          "item_id": "item_potion_of_healing",
+          "quantity": 2
+        }
+      ]
+    }
+  },
+  "behavior": {
+    "role": "tank_support_frontline",
+    "temperament": "прямолинейный, надёжный, заботливый, принципиальный",
+    "decision_style": "Сначала закрывает самого уязвимого союзника — встаёт между ним и угрозой, поднимает щит веры или отвлекает врага на себя; затем бьёт молотом туда, где враг опаснее всего. Не отступает с позиции, пока рядом есть тот, кого нужно прикрыть.",
+    "combat_priorities": [
+      "protect_vulnerable_ally",
+      "hold_position",
+      "taunt_and_contain_threat",
+      "focus_dangerous_target"
+    ],
+    "preferred_activities": [
+      "training",
+      "rest",
+      "explore",
+      "social"
+    ],
+    "initiative_bias": {
+      "training": 32,
+      "explore": 24,
+      "rest": 20,
+      "social": 18,
+      "study": 8
+    },
+    "refusal_triggers": [
+      "бросить раненого товарища",
+      "бессмысленный риск для отряда",
+      "удар в спину тому, кто сдался"
+    ],
+    "battle_lines": [
+      {
+        "situation": "battle_start",
+        "text": "Пока я стою — мои спутники в безопасности. Так было, так будет."
+      },
+      {
+        "situation": "ally_hurt",
+        "text": "Держись! Я уже рядом, я закрою тебя."
+      },
+      {
+        "situation": "low_hp",
+        "text": "Ещё стою. Значит, ещё держимся."
+      },
+      {
+        "situation": "skill_use",
+        "text": "Свет, стань щитом!"
+      },
+      {
+        "situation": "victory",
+        "text": "Все целы? Вот и славно. Тогда идём дальше."
+      },
+      {
+        "situation": "defeat",
+        "text": "Уходите. Я прикрою отход и найду вас."
+      }
+    ]
+  },
+  "assets": {
+    "identity": {
+      "portrait": "identity/portrait.png",
+      "card": "identity/card.png",
+      "full_art": "identity/full_art.png",
+      "icon": "identity/icon.png"
+    },
+    "sprites_dir": "sprites",
+    "animations": "animations/animations.json",
+    "audio": {
+      "voice": "audio/voice",
+      "effects": "audio/effects"
+    },
+    "dialogue": {
+      "introduction": "dialogue/introduction.json",
+      "personal_story": "dialogue/personal_story.json"
+    }
+  },
+  "costumes": []
+}

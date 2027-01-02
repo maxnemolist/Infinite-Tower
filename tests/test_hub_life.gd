@@ -148,8 +148,9 @@ func _new_unlocked_session(path: String = "") -> GameSession:
 	session.load_or_create()
 	var party := _legacy_party()
 	session.heroes.clear()
-	for hero in party:
-		session.heroes.append(hero.duplicate(true))
+	# Этап N2: активный отряд — 4 героя (лимит 5→4).
+	for index in range(mini(party.size(), 4)):
+		session.heroes.append(party[index].duplicate(true))
 	session.reserve.clear()
 	session.solo_start = false
 	session.starter_seed = 0
@@ -666,7 +667,7 @@ func _test_history_and_persistence() -> void:
 	# Совместимость сохранения: новые поля не меняют схему и не пишутся в сейв.
 	_check(session.save_progress(), "persistence: save succeeds")
 	var saved: Dictionary = _load_json(SAVE_PATH)
-	_check(int(saved.get("schema_version", 0)) == 2, "persistence: schema stays v2")
+	_check(int(saved.get("schema_version", 0)) == 3, "persistence: schema v3")
 	_check(not saved.has("hub_events"), "persistence: no new save fields required")
 	_check(not saved.has("schedule"), "persistence: schedule is not persisted")
 	_check((saved.get("residents", []) as Array).size() == 2, "persistence: residents saved")
@@ -1071,6 +1072,10 @@ func _spawn_game(save_path: String, viewport_size: Vector2i = Vector2i.ZERO) -> 
 	if viewport_size == Vector2i.ZERO:
 		var game = scene.instantiate()
 		game.save_manager.save_path = save_path
+		game.start_in_lobby = false
+		# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+		game.start_tutorial_on_new_game = false
+		game.upgrade_legacy_save_on_start = false
 		root.add_child(game)
 		return {"game": game, "viewport": null}
 	var viewport := SubViewport.new()
@@ -1079,6 +1084,10 @@ func _spawn_game(save_path: String, viewport_size: Vector2i = Vector2i.ZERO) -> 
 	root.add_child(viewport)
 	var game_in_viewport = scene.instantiate()
 	game_in_viewport.save_manager.save_path = save_path
+	game_in_viewport.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game_in_viewport.start_tutorial_on_new_game = false
+	game_in_viewport.upgrade_legacy_save_on_start = false
 	viewport.add_child(game_in_viewport)
 	return {"game": game_in_viewport, "viewport": viewport}
 

@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "object_chest_archive",
+  "type": "chest",
+  "name": "Ящик Архива",
+  "description": "Запечатанный ящик с книгой первых покорителей.",
+  "sprite_key": "chest",
+  "persistence_id": "floors/floor_001/objects/object_chest_archive",
+  "interaction": {
+    "prompt": "Открыть ящик Архива",
+    "action": "open",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["opened_chest_archive"], "reward_ref": "floors/floor_001/rewards/reward_archive_chest" },
+    "lines": ["Запечатанный ящик Архива: внутри — книга первых покорителей."],
+    "repeat_lines": ["Ящик Архива пуст."],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "closed" }
+}

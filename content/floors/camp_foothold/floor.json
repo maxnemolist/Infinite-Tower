@@ -1,0 +1,67 @@
+﻿{
+  "schema_version": 1,
+  "id": "camp_foothold",
+  "kind": "location",
+  "type": "camp",
+  "name": "Приют Подножия",
+  "description": "Пространственный хаб гильдии у подножия Башни Завоевателей: площадь с Кругом Призыва, Шатром отряда и Доской заказов, таверна и лавка, ремесленный ряд и тропа к Вратам.",
+  "difficulty": {
+    "tier": 0,
+    "party_size_min": 1,
+    "party_size_max": 4,
+    "level_hint": [1, 1]
+  },
+  "links": {
+    "parent_ref": null,
+    "next_ref": null,
+    "exits": [
+      {
+        "id": "exit_to_tower",
+        "room_ref": "floors/camp_foothold/rooms/room_gate_path",
+        "to_floor_ref": "floors/floor_001",
+        "to_exit_id": "",
+        "note": "Врата ведут на этаж 1 «Башня Завоевателей — Забытые руины»."
+      }
+    ]
+  },
+  "config": {
+    "environment_ref": "environments/env_camp_foothold",
+    "theme": "camp_foothold",
+    "tile_size": 16,
+    "scene": "res://scenes/world/camp_foothold.tscn",
+    "music_ref": null,
+    "ambient_ref": null,
+    "battle_rules_ref": null,
+    "hub_coverage": true
+  },
+  "rooms": [
+    "floors/camp_foothold/rooms/room_camp_center",
+    "floors/camp_foothold/rooms/room_gate_path",
+    "floors/camp_foothold/rooms/room_tavern_market",
+    "floors/camp_foothold/rooms/room_craft_row"
+  ],
+  "objects": [
+    "floors/camp_foothold/objects/object_campfire",
+    "floors/camp_foothold/objects/object_tent",
+    "floors/camp_foothold/objects/object_notice_board",
+    "floors/camp_foothold/objects/object_signpost",
+    "floors/camp_foothold/objects/object_summon_circle",
+    "floors/camp_foothold/objects/object_tavern",
+    "floors/camp_foothold/objects/object_merchant",
+    "floors/camp_foothold/objects/object_kitchen",
+    "floors/camp_foothold/objects/object_forge",
+    "floors/camp_foothold/objects/object_workshop",
+    "floors/camp_foothold/objects/object_infirmary",
+    "floors/camp_foothold/objects/object_gate"
+  ],
+  "npcs": [
+    "floors/camp_foothold/npcs/npc_gatekeeper"
+  ],
+  "encounters": [],
+  "rewards": [],
+  "entry_point": {
+    "room_ref": "floors/camp_foothold/rooms/room_camp_center",
+    "spawn_id": "spawn_entry"
+  },
+  "content_notes": "Этап 7a: пространственный хаб «Приют Подножия» (4 комнаты/зоны, 10 точек хаба — по одной на hub_location_id из data/hub_locations.json). Каждая точка представлена объектом с hub_location_id; полнота покрытия и достижимость проверяются FloorContentLoader (config.hub_coverage). Лагерь — не этаж Башни (kind=location, type=camp), встреч/наград нет; Врата ведут на этаж 1."
+}

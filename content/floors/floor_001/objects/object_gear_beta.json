@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "object_gear_beta",
+  "type": "lever",
+  "name": "Большой механизм моста",
+  "description": "Рычаг древнего механизма на площадке у воды. Сцепляет шестерни и выдвигает мост к Архиву.",
+  "sprite_key": "lever",
+  "persistence_id": "floors/floor_001/objects/object_gear_beta",
+  "interaction": {
+    "prompt": "Потянуть рычаг",
+    "action": "activate",
+    "requires": { "flags": ["gear_alpha_on"] },
+    "consumes": false,
+    "grants": {
+      "flags": ["gear_beta_on", "bridge_extended"],
+      "reward_ref": "floors/floor_001/rewards/reward_bridge_puzzle"
+    },
+    "lines": ["Шестерни сцепляются, и мост с лязгом выдвигается над водой. Дверь Архива открыта."],
+    "repeat_lines": ["Мост уже выдвинут."],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "idle" }
+}

@@ -13,7 +13,10 @@ const UiTheme = preload("res://scripts/presentation/ui/ui_theme.gd")
 const UiLayout = preload("res://scripts/presentation/ui/ui_layout.gd")
 const AssetLibrary = preload("res://scripts/presentation/ui/asset_library.gd")
 const BattleArena = preload("res://scripts/presentation/ui/battle_arena.gd")
+const HeroShowcase = preload("res://scripts/presentation/ui/hero_showcase.gd")
 const HubLobby = preload("res://scripts/presentation/ui/hub_lobby.gd")
+const HubShell = preload("res://scripts/presentation/ui/hub_shell.gd")
+const WorldScreen = preload("res://scripts/presentation/ui/world_screen.gd")
 
 const HERO_CARD_SELECTED_COLOR := Color(0.85, 1.0, 0.95)
 const HERO_CARD_DEFAULT_COLOR := Color(1, 1, 1)
@@ -52,6 +55,22 @@ signal hub_location_selected(location_id: String)
 # с конкретным жителем в панели выбранной точки хаба (обучение/назначение).
 signal gacha_category_changed(category: String)
 signal hub_citizen_action_requested(citizen_id: String, action: String)
+# Этап 2A: запрос закрытия мира (кнопка «Назад» на экране мира).
+signal world_close_requested
+# Этап N2: события UX-каркаса хаба (HubShell) — навигация, экраны, Party Settings.
+signal hub_shell_nav_requested(screen_id: String)
+signal hub_shell_back_requested()
+signal hub_shell_party_action_requested(action: String, hero_id: String, other_id: String)
+signal hub_shell_hero_selected(hero_id: String)
+signal hub_shell_adventure_launch_requested(floor_id: String)
+signal hub_shell_adventure_auto_report_requested(floor_id: String)
+signal hub_shell_run_report_closed()
+signal world_run_report_closed()
+signal world_battle_result_closed()
+signal hub_shell_guild_action_requested(action: String)
+signal hub_shell_summons_legacy_requested()
+signal hub_shell_summons_action_requested(action: String)
+signal hub_shell_hero_spark_requested(hero_id: String)
 
 var host: Control
 var input_adapter
@@ -96,6 +115,26 @@ var start_button: Button
 var focus_button: Button
 var pause_button: Button
 var speed_button: Button
+# --- Боевые приказы (этап N4a) ------------------------------------------------
+# Панель в колонке «Управление» (широкий и компактный режимы) и дублирующая
+# компактная полоса в боевой вкладке (только compact) — доступна во время боя.
+var battle_orders_panel: VBoxContainer
+var battle_orders_status_label: Label
+var battle_orders_row: HFlowContainer
+var battle_order_panel_buttons: Dictionary = {}
+var compact_battle_orders_bar: PanelContainer
+var compact_battle_orders_status_label: Label
+var compact_battle_orders_row: HFlowContainer
+var compact_battle_order_buttons: Dictionary = {}
+var _battle_orders_visible := false
+const BATTLE_ORDER_BUTTON_DEFS := [
+	{"id": "focus_target", "panel": "Атаковать", "bar": "Цель", "icon": "focus", "tooltip": "Атаковать приоритетную цель. Повторное нажатие циклически меняет цель."},
+	{"id": "protect_ally", "panel": "Защищать", "bar": "Защита", "icon": "party", "tooltip": "Защищать союзника: угрозы для него в приоритете, защита +1. Повторное нажатие меняет союзника."},
+	{"id": "hold_position", "panel": "Удерживать", "bar": "Стой", "icon": "controls", "tooltip": "Удерживать позицию: оборона, лечение и осторожные решения."},
+	{"id": "retreat_regroup", "panel": "Отойти", "bar": "Отход", "icon": "demote", "tooltip": "Отступить и перегруппироваться: выживание, лечение, не бросать союзников."},
+	{"id": "free_tactics", "panel": "Свободно", "bar": "Свободно", "icon": "battle", "tooltip": "Свободная тактика: сбросить приказ, обычное поведение героев."},
+]
+const BATTLE_ORDER_ACTIVE_COLOR := Color(0.72, 1.0, 0.9)
 var guild_day_button: Button
 var gacha_category_row: VBoxContainer
 var gacha_category_buttons: Dictionary = {}
@@ -115,6 +154,9 @@ var save_button: Button
 
 # --- Хаб-лобби (2D-локация гильдии, этап 36) ---------------------------------
 var hub_toggle_button: Button
+# Этап 7a: корень/отступы оверлея хаба в host (над миром) + сама панель.
+var hub_root: Control
+var hub_root_margin: MarginContainer
 var hub_overlay: PanelContainer
 var hub_title_label: Label
 var hub_tagline_label: Label
@@ -128,6 +170,25 @@ var hub_actions_row: HBoxContainer
 var hub_citizen_actions_row: HFlowContainer
 var hub_log: RichTextLabel
 var _hub_log_lines: Array[String] = []
+
+# --- Мир и исследование (этап 2A) ---------------------------------------------
+var world_toggle_button: Button
+var world_screen = null
+# Этап N2: UX-каркас поверх автономного хаба (верхняя панель/навигация/экраны).
+var hub_shell: HubShell = null
+
+# --- Витрина авторского героя (этап H1) --------------------------------------
+var authored_views: Dictionary = {}
+var last_selected_hero_id := ""
+var _last_hero_id := ""
+var _last_hero_class := ""
+var _last_hero_rarity := ""
+var showcase_button: Button
+var showcase_overlay: PanelContainer
+var showcase_title_label: Label
+var showcase_subtitle_label: Label
+var showcase_close_button: Button
+var hero_showcase: HeroShowcase
 
 var layout_mode := "wide"
 var compact_tab := "battle"
@@ -144,6 +205,13 @@ func build(host_control: Control, adapter) -> void:
 	_apply_mobile_display_scale()
 	_build_margin_and_header()
 	_build_columns()
+	_build_showcase_overlay()
+	_build_world_screen()
+	# Этап N2: UX-каркас хаба (верхняя панель, нижняя навигация, экраны) —
+	# над миром, но под панелью точки хаба (лежит в корне host).
+	_build_hub_shell()
+	# Этап 7a: панель хаба строится после мира — она может открываться поверх
+	# пространственного хаба (мир на паузе), поэтому лежит в корне host.
 	_build_hub_overlay()
 	if not host.resized.is_connected(_on_host_resized):
 		host.resized.connect(_on_host_resized)
@@ -278,6 +346,15 @@ func _build_margin_and_header() -> void:
 	_apply_button_icon(hub_toggle_button, "hub", TAB_ICON_MAX_WIDTH)
 	input_adapter.bind_button(hub_toggle_button, InputAdapter.CMD_TOGGLE_HUB)
 	header.add_child(hub_toggle_button)
+	# Кнопка входа в мир (этап 2A): «В лагерь» — открывает лагерь «Приют Подножия».
+	world_toggle_button = Button.new()
+	world_toggle_button.text = "В лагерь"
+	world_toggle_button.tooltip_text = "Исследовать лагерь «Приют Подножия» (W)"
+	world_toggle_button.custom_minimum_size = Vector2(92, UiTheme.MIN_TOUCH_TARGET)
+	world_toggle_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	world_toggle_button.focus_mode = Control.FOCUS_NONE
+	input_adapter.bind_button(world_toggle_button, InputAdapter.CMD_ENTER_WORLD)
+	header.add_child(world_toggle_button)
 
 	subtitle_label = Label.new()
 	subtitle_label.text = "ПЕРВЫЙ ПРОТОТИП  •  ОТРЯД ПРИЗЫВАТЕЛЯ"
@@ -340,6 +417,16 @@ func _build_columns() -> void:
 	hero_detail_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hero_detail_portrait.visible = false
 	party_scroll_content.add_child(hero_detail_portrait)
+	# Витрина авторского героя (этап H1): доступна только для authored-героев;
+	# размещена над длинным описанием героя, чтобы быть видимой без прокрутки.
+	showcase_button = Button.new()
+	showcase_button.text = "Витрина героя"
+	showcase_button.custom_minimum_size.y = UiTheme.MIN_TOUCH_TARGET
+	showcase_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	showcase_button.focus_mode = Control.FOCUS_NONE
+	showcase_button.disabled = true
+	showcase_button.pressed.connect(_on_showcase_pressed)
+	party_scroll_content.add_child(showcase_button)
 	hero_detail_label = Label.new()
 	hero_detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hero_detail_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -386,6 +473,7 @@ func _build_columns() -> void:
 	battle_arena.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	battle_arena.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center_list.add_child(battle_arena)
+	_build_compact_battle_orders_bar(center_list)
 	enemy_scroll = ScrollContainer.new()
 	enemy_scroll.custom_minimum_size.y = ENEMY_SCROLL_HEIGHT_WIDE
 	enemy_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -420,6 +508,7 @@ func _build_columns() -> void:
 	controls_panel = controls["panel"]
 	controls_content = controls["content"]
 	columns.add_child(controls_panel)
+	_build_battle_orders_panel(controls_content)
 	controls_scroll = ScrollContainer.new()
 	controls_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	controls_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -477,15 +566,363 @@ func _build_columns() -> void:
 	save_button = _make_button("Сохранить", InputAdapter.CMD_SAVE, "save")
 	controls_list.add_child(save_button)
 
+# --- Боевые приказы (этап N4a) ------------------------------------------------
+
+## Панель приказов в колонке «Управление» (видна во время боя/результата).
+func _build_battle_orders_panel(parent: Control) -> void:
+	battle_orders_panel = VBoxContainer.new()
+	battle_orders_panel.add_theme_constant_override("separation", 6)
+	battle_orders_panel.visible = false
+	battle_orders_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(battle_orders_panel)
+	var heading := _make_heading("ПРИКАЗЫ В БОЮ")
+	battle_orders_panel.add_child(heading)
+	battle_orders_status_label = Label.new()
+	battle_orders_status_label.text = "Приказ: Свободная тактика"
+	battle_orders_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	battle_orders_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	battle_orders_status_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
+	battle_orders_status_label.add_theme_color_override("font_color", UiTheme.COLOR_TEXT)
+	battle_orders_panel.add_child(battle_orders_status_label)
+	battle_orders_row = HFlowContainer.new()
+	battle_orders_row.add_theme_constant_override("h_separation", 6)
+	battle_orders_row.add_theme_constant_override("v_separation", 6)
+	battle_orders_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	battle_orders_panel.add_child(battle_orders_row)
+	for raw_def in BATTLE_ORDER_BUTTON_DEFS:
+		var def: Dictionary = raw_def
+		var order_id := String(def.get("id", ""))
+		var button := _make_battle_order_button(
+			String(def.get("panel", order_id)),
+			String(def.get("icon", "")),
+			String(def.get("tooltip", "")),
+			order_id
+		)
+		battle_orders_row.add_child(button)
+		battle_order_panel_buttons[order_id] = button
+
+## Компактная полоса приказов в боевой вкладке (только compact-раскладка,
+## видна во время боя) — не перекрывает арену/журнал, идёт в потоке прокрутки.
+func _build_compact_battle_orders_bar(center_list: Control) -> void:
+	compact_battle_orders_bar = PanelContainer.new()
+	compact_battle_orders_bar.visible = false
+	compact_battle_orders_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center_list.add_child(compact_battle_orders_bar)
+	var inner := VBoxContainer.new()
+	inner.add_theme_constant_override("separation", 4)
+	compact_battle_orders_bar.add_child(inner)
+	compact_battle_orders_status_label = Label.new()
+	compact_battle_orders_status_label.text = "Приказ: Свободная тактика"
+	compact_battle_orders_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	compact_battle_orders_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	compact_battle_orders_status_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
+	compact_battle_orders_status_label.add_theme_color_override("font_color", UiTheme.COLOR_TEXT)
+	inner.add_child(compact_battle_orders_status_label)
+	compact_battle_orders_row = HFlowContainer.new()
+	compact_battle_orders_row.add_theme_constant_override("h_separation", 6)
+	compact_battle_orders_row.add_theme_constant_override("v_separation", 4)
+	compact_battle_orders_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inner.add_child(compact_battle_orders_row)
+	for raw_def in BATTLE_ORDER_BUTTON_DEFS:
+		var def: Dictionary = raw_def
+		var order_id := String(def.get("id", ""))
+		var button := _make_battle_order_button(
+			String(def.get("bar", order_id)),
+			String(def.get("icon", "")),
+			String(def.get("tooltip", "")),
+			order_id
+		)
+		compact_battle_orders_row.add_child(button)
+		compact_battle_order_buttons[order_id] = button
+
+func _make_battle_order_button(caption: String, icon_name: String, tooltip: String, order_id: String) -> Button:
+	var button := Button.new()
+	button.text = caption
+	button.tooltip_text = tooltip
+	button.custom_minimum_size = Vector2(0, UiTheme.MIN_TOUCH_TARGET)
+	button.focus_mode = Control.FOCUS_NONE
+	button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_apply_button_icon(button, icon_name, BUTTON_ICON_MAX_WIDTH)
+	input_adapter.bind_button(button, InputAdapter.CMD_BATTLE_ORDER, {"order": order_id})
+	return button
+
+## Обновляет панель приказов: видимость, статус активного приказа/отказа,
+## доступность и подсветку кнопок. Вызывается контроллером `game.gd`.
+func set_battle_orders_state(state: Dictionary) -> void:
+	_battle_orders_visible = bool(state.get("visible", false))
+	var enabled := bool(state.get("enabled", false))
+	var status_text := String(state.get("status_text", "Приказ: Свободная тактика"))
+	var active_order := String(state.get("order_id", "free_tactics"))
+	if battle_orders_panel != null:
+		battle_orders_panel.visible = _battle_orders_visible
+	if compact_battle_orders_bar != null:
+		compact_battle_orders_bar.visible = _battle_orders_visible and layout_mode == "compact"
+	if battle_orders_status_label != null:
+		battle_orders_status_label.text = status_text
+	if compact_battle_orders_status_label != null:
+		compact_battle_orders_status_label.text = status_text
+	for order_id in battle_order_panel_buttons.keys():
+		var panel_button: Variant = battle_order_panel_buttons[order_id]
+		if panel_button is Button:
+			(panel_button as Button).disabled = not enabled
+			(panel_button as Button).modulate = BATTLE_ORDER_ACTIVE_COLOR if String(order_id) == active_order else HERO_CARD_DEFAULT_COLOR
+	for order_id in compact_battle_order_buttons.keys():
+		var bar_button: Variant = compact_battle_order_buttons[order_id]
+		if bar_button is Button:
+			(bar_button as Button).disabled = not enabled
+			(bar_button as Button).modulate = BATTLE_ORDER_ACTIVE_COLOR if String(order_id) == active_order else HERO_CARD_DEFAULT_COLOR
+
+func _refresh_compact_order_bar_visibility() -> void:
+	if compact_battle_orders_bar != null:
+		compact_battle_orders_bar.visible = _battle_orders_visible and layout_mode == "compact"
+
+# --- Витрина авторского героя: оверлей (этап H1) -----------------------------
+
+## Оверлей «Витрина героя»: identity-ресурсы и проигрывание анимаций по
+## манифесту (HeroShowcase). Скрыт по умолчанию; открывается кнопкой
+## «Витрина героя» в панели выбранного героя (только для authored-героев).
+func _build_showcase_overlay() -> void:
+	showcase_overlay = PanelContainer.new()
+	showcase_overlay.visible = false
+	margin.add_child(showcase_overlay)
+	var overlay_margin := MarginContainer.new()
+	overlay_margin.add_theme_constant_override("margin_left", 12)
+	overlay_margin.add_theme_constant_override("margin_right", 12)
+	overlay_margin.add_theme_constant_override("margin_top", 12)
+	overlay_margin.add_theme_constant_override("margin_bottom", 12)
+	showcase_overlay.add_child(overlay_margin)
+	var overlay_scroll := ScrollContainer.new()
+	overlay_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	overlay_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	overlay_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	overlay_margin.add_child(overlay_scroll)
+	var overlay_box := VBoxContainer.new()
+	overlay_box.add_theme_constant_override("separation", 8)
+	overlay_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	overlay_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	overlay_scroll.add_child(overlay_box)
+	var header_row := HBoxContainer.new()
+	header_row.add_theme_constant_override("separation", 10)
+	header_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	overlay_box.add_child(header_row)
+	var title_box := VBoxContainer.new()
+	title_box.add_theme_constant_override("separation", 0)
+	title_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header_row.add_child(title_box)
+	showcase_title_label = Label.new()
+	showcase_title_label.text = "ВИТРИНА ГЕРОЯ"
+	showcase_title_label.add_theme_font_size_override("font_size", 20)
+	showcase_title_label.add_theme_color_override("font_color", UiTheme.COLOR_ACCENT)
+	showcase_title_label.clip_text = true
+	title_box.add_child(showcase_title_label)
+	showcase_subtitle_label = Label.new()
+	showcase_subtitle_label.text = "Авторский комплект: identity, спрайты и анимации по манифесту (pixel art, nearest; спрайты 48×48, полный арт из концепта владельца)."
+	showcase_subtitle_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
+	showcase_subtitle_label.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
+	showcase_subtitle_label.clip_text = true
+	title_box.add_child(showcase_subtitle_label)
+	showcase_close_button = Button.new()
+	showcase_close_button.text = "Закрыть"
+	showcase_close_button.custom_minimum_size = Vector2(120, UiTheme.MIN_TOUCH_TARGET)
+	showcase_close_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	showcase_close_button.focus_mode = Control.FOCUS_NONE
+	showcase_close_button.pressed.connect(_on_showcase_close_pressed)
+	header_row.add_child(showcase_close_button)
+	hero_showcase = HeroShowcase.new()
+	hero_showcase.set_assets(assets)
+	hero_showcase.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hero_showcase.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	overlay_box.add_child(hero_showcase)
+
+## View-модели авторских героев {hero_id: view} (от контроллера/сессии).
+## Чужие/legacy герои просто отсутствуют в карте — для них остаётся fallback.
+func set_authored_views(views: Dictionary) -> void:
+	if typeof(views) == TYPE_DICTIONARY:
+		authored_views = views.duplicate(true)
+	else:
+		authored_views = {}
+	_refresh_showcase_button()
+	if is_showcase_visible():
+		_refresh_showcase()
+	_apply_detail_portrait()
+	# Этап 52: авторские спрайты героев (magnus) в 2D-сцене хаба хаба-панели.
+	if hub_lobby != null:
+		hub_lobby.set_authored_sprites(_authored_sprite_map())
+
+## Карта {hero_id: Texture2D} первого кадра idle authored-анимации героя
+## (48×48 nearest из content/heroes через AssetLibrary). Legacy-героев в карте нет.
+func _authored_sprite_map() -> Dictionary:
+	var result := {}
+	for raw_id in authored_views.keys():
+		var hero_id := String(raw_id).strip_edges()
+		if hero_id.is_empty():
+			continue
+		var raw_view: Variant = authored_views[raw_id]
+		if typeof(raw_view) != TYPE_DICTIONARY:
+			continue
+		var raw_animations: Variant = (raw_view as Dictionary).get("animations", {})
+		if typeof(raw_animations) != TYPE_DICTIONARY:
+			continue
+		var raw_idle: Variant = (raw_animations as Dictionary).get("idle", null)
+		if typeof(raw_idle) != TYPE_DICTIONARY:
+			continue
+		var raw_frames: Variant = (raw_idle as Dictionary).get("frames", [])
+		if typeof(raw_frames) != TYPE_ARRAY or (raw_frames as Array).is_empty():
+			continue
+		var texture := assets.texture_from_path(String((raw_frames as Array)[0]))
+		if texture != null:
+			result[hero_id] = texture
+	return result
+
+func set_showcase_visible(visible_flag: bool) -> void:
+	if showcase_overlay == null:
+		return
+	showcase_overlay.visible = visible_flag
+	if visible_flag:
+		_refresh_showcase()
+	elif hero_showcase != null:
+		hero_showcase.stop()
+
+func is_showcase_visible() -> bool:
+	return showcase_overlay != null and showcase_overlay.visible
+
+func _on_showcase_pressed() -> void:
+	if not authored_views.has(last_selected_hero_id):
+		return
+	set_showcase_visible(true)
+
+func _on_showcase_close_pressed() -> void:
+	set_showcase_visible(false)
+
+func _authored_identity(hero_id: String) -> Dictionary:
+	if hero_id.is_empty() or not authored_views.has(hero_id):
+		return {}
+	var raw_view: Variant = authored_views[hero_id]
+	if typeof(raw_view) != TYPE_DICTIONARY:
+		return {}
+	var raw_identity: Variant = (raw_view as Dictionary).get("identity", null)
+	return raw_identity if typeof(raw_identity) == TYPE_DICTIONARY else {}
+
+func _refresh_showcase_button() -> void:
+	if showcase_button == null:
+		return
+	var has_authored := not _authored_identity(last_selected_hero_id).is_empty()
+	showcase_button.disabled = not has_authored
+	showcase_button.tooltip_text = "" if has_authored else "У выбранного героя нет авторского комплекта"
+
+func _refresh_showcase() -> void:
+	if hero_showcase == null:
+		return
+	var raw_view: Variant = authored_views.get(last_selected_hero_id, null)
+	if typeof(raw_view) == TYPE_DICTIONARY:
+		# Не перезапускаем анимацию, если витрина уже показывает этого же героя
+		# с теми же данными (обновление UI/выбор не сбрасывают воспроизведение);
+		# при изменении view-модели (например, hot-reload контента) — обновляем.
+		var view: Dictionary = raw_view
+		if hero_showcase.has_hero() and hero_showcase.current_hero_id() == last_selected_hero_id and hero_showcase.view_signature() == HeroShowcase.view_signature_of(view):
+			return
+		hero_showcase.show_hero(view)
+	else:
+		if not hero_showcase.has_hero() and hero_showcase.empty_label_visible():
+			return
+		hero_showcase.show_hero({})
+
+func _card_icon_texture(hero_id: String, hero_class: String, rarity: String) -> Texture2D:
+	var identity := _authored_identity(hero_id)
+	var portrait_path := String(identity.get("portrait", ""))
+	if not portrait_path.is_empty():
+		var authored_texture := assets.texture_from_path(portrait_path)
+		if authored_texture != null:
+			return authored_texture
+	return assets.hero_texture(hero_id, hero_class, rarity)
+
+# --- Мир и исследование: экран мира (этап 2A) ---------------------------------
+
+func _build_world_screen() -> void:
+	world_screen = WorldScreen.new()
+	world_screen.name = "WorldScreen"
+	host.add_child(world_screen)
+	world_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	world_screen.setup({"input_adapter": input_adapter, "assets": assets})
+	world_screen.visible = false
+	world_screen.close_requested.connect(func() -> void: world_close_requested.emit())
+	world_screen.run_report_closed.connect(func() -> void: world_run_report_closed.emit())
+	world_screen.battle_result_closed.connect(func() -> void: world_battle_result_closed.emit())
+	if world_toggle_button != null:
+		world_toggle_button.disabled = false
+
+## Этап N2: UX-каркас V2.1 поверх пространственного хаба.
+func _build_hub_shell() -> void:
+	hub_shell = HubShell.new()
+	hub_shell.name = "HubShell"
+	hub_shell.set_assets(assets)
+	host.add_child(hub_shell)
+	hub_shell.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hub_shell.visible = false
+	hub_shell.nav_requested.connect(func(screen_id: String) -> void: hub_shell_nav_requested.emit(screen_id))
+	hub_shell.back_requested.connect(func() -> void: hub_shell_back_requested.emit())
+	hub_shell.party_action_requested.connect(func(action: String, hero_id: String, other_id: String) -> void:
+		hub_shell_party_action_requested.emit(action, hero_id, other_id)
+	)
+	hub_shell.hero_selected.connect(func(hero_id: String) -> void: hub_shell_hero_selected.emit(hero_id))
+	hub_shell.adventure_launch_requested.connect(func(floor_id: String) -> void: hub_shell_adventure_launch_requested.emit(floor_id))
+	hub_shell.adventure_auto_report_requested.connect(func(floor_id: String) -> void: hub_shell_adventure_auto_report_requested.emit(floor_id))
+	hub_shell.run_report_closed.connect(func() -> void: hub_shell_run_report_closed.emit())
+	hub_shell.guild_action_requested.connect(func(action: String) -> void: hub_shell_guild_action_requested.emit(action))
+	hub_shell.summons_legacy_requested.connect(func() -> void: hub_shell_summons_legacy_requested.emit())
+	hub_shell.summons_action_requested.connect(func(action: String) -> void: hub_shell_summons_action_requested.emit(action))
+	hub_shell.hero_spark_requested.connect(func(hero_id: String) -> void: hub_shell_hero_spark_requested.emit(hero_id))
+
+## Портрет героя для карточек/экранов каркаса (авторский portrait или fallback).
+func hero_portrait_texture(hero_id: String, hero_class: String = "", rarity: String = "") -> Texture2D:
+	return _card_icon_texture(hero_id, hero_class, rarity)
+
+## View-модель авторского героя из уже загруженной карты (для витрины HeroShowcase).
+func authored_view_for(hero_id: String) -> Dictionary:
+	if hero_id.is_empty() or not authored_views.has(hero_id):
+		return {}
+	var raw_view: Variant = authored_views[hero_id]
+	if typeof(raw_view) == TYPE_DICTIONARY:
+		return (raw_view as Dictionary).duplicate(true)
+	return {}
+
+## Полный арт authored-героя (identity.full_art) как текстура; null для legacy.
+func authored_full_art_texture(hero_id: String) -> Texture2D:
+	var identity := _authored_identity(hero_id)
+	var path := String(identity.get("full_art", "")).strip_edges()
+	if path.is_empty():
+		return null
+	return assets.texture_from_path(path)
+
+## Основной экран меню (корень UI) — для ScreenStack (скрывается на время мира).
+func main_screen_node() -> Control:
+	return margin
+
+func is_world_visible() -> bool:
+	return world_screen != null and world_screen.visible
+
 # --- Хаб-лобби: сборка оверлея -----------------------------------------------
 
 ## Оверлей хаба-лобби: заголовок, 2D-сцена `HubLobby` с интерактивными
 ## точками, панель выбранной точки (описание, жители, кнопки действий,
 ## журнал обратной связи). Скрыт по умолчанию; показывает `set_hub_visible`.
 func _build_hub_overlay() -> void:
+	# Этап 7a: корень оверлея — полноэкранный Control в host (над миром), с
+	# внутренними отступами раскладки (зеркалят margin), чтобы панель хаба
+	# открывалась и из меню, и поверх пространственного хаба без сдвигов.
+	hub_root = Control.new()
+	hub_root.name = "HubOverlayRoot"
+	hub_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hub_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	host.add_child(hub_root)
+	hub_root_margin = MarginContainer.new()
+	hub_root_margin.name = "HubOverlayMargin"
+	hub_root_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hub_root_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hub_root.add_child(hub_root_margin)
 	hub_overlay = PanelContainer.new()
 	hub_overlay.visible = false
-	margin.add_child(hub_overlay)
+	hub_root_margin.add_child(hub_overlay)
 	var overlay_margin := MarginContainer.new()
 	overlay_margin.add_theme_constant_override("margin_left", 12)
 	overlay_margin.add_theme_constant_override("margin_right", 12)
@@ -563,12 +1000,8 @@ func _build_hub_overlay() -> void:
 	hub_location_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hub_location_desc_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	detail_box.add_child(hub_location_desc_label)
-	hub_residents_label = Label.new()
-	hub_residents_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hub_residents_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
-	hub_residents_label.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
-	hub_residents_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	detail_box.add_child(hub_residents_label)
+	# Этап 52 (mobile UX): кнопки действий точки — сразу под описанием, до списка
+	# жителей: в компактной раскладке (телефон landscape) они видны без прокрутки.
 	hub_actions_row = HBoxContainer.new()
 	hub_actions_row.add_theme_constant_override("separation", 8)
 	hub_actions_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -579,6 +1012,12 @@ func _build_hub_overlay() -> void:
 	hub_citizen_actions_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hub_citizen_actions_row.visible = false
 	detail_box.add_child(hub_citizen_actions_row)
+	hub_residents_label = Label.new()
+	hub_residents_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hub_residents_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
+	hub_residents_label.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
+	hub_residents_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail_box.add_child(hub_residents_label)
 	hub_log = RichTextLabel.new()
 	hub_log.bbcode_enabled = true
 	hub_log.scroll_following = true
@@ -842,6 +1281,11 @@ func apply_viewport_size(viewport_size: Vector2, safe_area: Rect2i = Rect2i(), s
 	margin.add_theme_constant_override("margin_right", int(insets.get("right", base_margins["horizontal"])))
 	margin.add_theme_constant_override("margin_top", int(insets.get("top", base_margins["vertical"])))
 	margin.add_theme_constant_override("margin_bottom", int(insets.get("bottom", base_margins["vertical"])))
+	if hub_root_margin != null:
+		hub_root_margin.add_theme_constant_override("margin_left", int(insets.get("left", base_margins["horizontal"])))
+		hub_root_margin.add_theme_constant_override("margin_right", int(insets.get("right", base_margins["horizontal"])))
+		hub_root_margin.add_theme_constant_override("margin_top", int(insets.get("top", base_margins["vertical"])))
+		hub_root_margin.add_theme_constant_override("margin_bottom", int(insets.get("bottom", base_margins["vertical"])))
 	_apply_layout_mode(viewport_size)
 
 ## Безопасная область текущего дисплея в пикселях экрана (пустые Rect2i,
@@ -868,6 +1312,8 @@ func _apply_layout_mode(viewport_size: Vector2) -> void:
 	if columns == null:
 		return
 	var compact := layout_mode == "compact"
+	if hub_shell != null:
+		hub_shell.set_layout_mode(layout_mode)
 	compact_tab_bar.visible = compact
 	if banner != null:
 		banner.custom_minimum_size.y = BANNER_HEIGHT_COMPACT if compact else BANNER_HEIGHT_WIDE
@@ -886,6 +1332,7 @@ func _apply_layout_mode(viewport_size: Vector2) -> void:
 		if hub_toggle_button != null:
 			# Touch-цель 48 dp сохраняется и в компактном режиме.
 			hub_toggle_button.custom_minimum_size = Vector2(76, UiTheme.MIN_TOUCH_TARGET)
+		_refresh_compact_order_bar_visibility()
 		if hub_title_label != null:
 			hub_title_label.add_theme_font_size_override("font_size", 18)
 		if hub_lobby != null:
@@ -927,6 +1374,7 @@ func _apply_layout_mode(viewport_size: Vector2) -> void:
 	party_panel.visible = true
 	center_panel.visible = true
 	controls_panel.visible = true
+	_refresh_compact_order_bar_visibility()
 	for tab_id in compact_tab_buttons.keys():
 		(compact_tab_buttons[tab_id] as Button).set_pressed_no_signal(tab_id == compact_tab)
 
@@ -967,13 +1415,32 @@ func set_mission_text(text: String) -> void:
 func set_hero_detail(text: String, hero_id: String = "", hero_class: String = "", rarity: String = "") -> void:
 	if hero_detail_label != null:
 		hero_detail_label.text = text
+	_last_hero_id = hero_id.strip_edges()
+	_last_hero_class = hero_class
+	_last_hero_rarity = rarity
+	# Пустой выбор (например, «Нет героев.») сбрасывает и id для витрины,
+	# чтобы кнопка не открывала ранее выбранного героя.
+	last_selected_hero_id = _last_hero_id
+	_apply_detail_portrait()
+	_refresh_showcase_button()
+	if is_showcase_visible():
+		_refresh_showcase()
+
+func _apply_detail_portrait() -> void:
 	if hero_detail_portrait == null:
 		return
-	if hero_id.strip_edges().is_empty():
+	if _last_hero_id.is_empty():
 		hero_detail_portrait.texture = null
 		hero_detail_portrait.visible = false
 		return
-	hero_detail_portrait.texture = assets.hero_texture(hero_id, hero_class, rarity)
+	var identity := _authored_identity(_last_hero_id)
+	var portrait_path := String(identity.get("portrait", ""))
+	var texture: Texture2D = null
+	if not portrait_path.is_empty():
+		texture = assets.texture_from_path(portrait_path)
+	if texture == null:
+		texture = assets.hero_texture(_last_hero_id, _last_hero_class, _last_hero_rarity)
+	hero_detail_portrait.texture = texture
 	hero_detail_portrait.visible = true
 
 func append_log(message: String) -> void:
@@ -1009,7 +1476,7 @@ func render_hero_cards(display_heroes: Array, selected_id: String) -> void:
 		card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		card.text = _hero_card_text(hero)
 		var hero_id := _safe_text(hero.get("id", ""), "")
-		card.icon = assets.hero_texture(hero_id, _safe_text(hero.get("class", ""), ""), _safe_text(hero.get("rarity", ""), ""))
+		card.icon = _card_icon_texture(hero_id, _safe_text(hero.get("class", ""), ""), _safe_text(hero.get("rarity", ""), ""))
 		card.expand_icon = false
 		card.add_theme_constant_override("icon_max_width", CARD_PORTRAIT_MAX_WIDTH)
 		card.pressed.connect(_on_hero_card_pressed.bind(hero_id))
@@ -1056,7 +1523,7 @@ func render_collection(entries: Array, selected_id: String) -> void:
 		card.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		card.text = _collection_card_text(entry)
 		var hero_id := _safe_text(entry.get("hero_id", ""), "")
-		card.icon = assets.hero_texture(hero_id, _safe_text(entry.get("class", ""), ""), _safe_text(entry.get("rarity", ""), ""))
+		card.icon = _card_icon_texture(hero_id, _safe_text(entry.get("class", ""), ""), _safe_text(entry.get("rarity", ""), ""))
 		card.expand_icon = false
 		card.add_theme_constant_override("icon_max_width", CARD_PORTRAIT_MAX_WIDTH)
 		card.pressed.connect(_on_hero_card_pressed.bind(hero_id))
@@ -1154,9 +1621,9 @@ func play_arena_event(event: Dictionary) -> Dictionary:
 
 ## Баннер результата боя (победа/поражение); `completed_floor` — пройденный
 ## этаж для подзаголовка (после победы этаж в сессии уже следующий).
-func show_arena_result(victory: bool, completed_floor: int = 0) -> void:
+func show_arena_result(victory: bool, completed_floor: int = 0, subtitle_override: String = "") -> void:
 	if battle_arena != null:
-		battle_arena.show_result(victory, completed_floor)
+		battle_arena.show_result(victory, completed_floor, subtitle_override)
 
 ## Пауза/скорость визуальных эффектов арены (синхронизация с боем).
 func set_arena_paused(paused: bool) -> void:
@@ -1186,7 +1653,12 @@ func render_enemies(enemies: Array) -> void:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
 		var portrait := TextureRect.new()
-		portrait.texture = assets.enemy_texture(enemy_name)
+		var content_sprite := String(enemy.get("sprite_path", "")).strip_edges()
+		var creature_texture: Texture2D = assets.texture_from_path(content_sprite) if not content_sprite.is_empty() else null
+		if creature_texture != null:
+			portrait.texture = creature_texture
+		else:
+			portrait.texture = assets.enemy_texture(enemy_name)
 		portrait.custom_minimum_size = Vector2(ENEMY_PORTRAIT_SIZE, ENEMY_PORTRAIT_SIZE)
 		portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED

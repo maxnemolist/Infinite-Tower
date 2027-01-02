@@ -1,0 +1,138 @@
+{
+  "schema_version": 1,
+  "id": "room_ruined_corridors",
+  "floor_id": "floor_001",
+  "title": "Разрушенные коридоры",
+  "kind": "room",
+  "description": "Основные пути этажа: обрушенные стены, заплесневелые плиты, патрули стражей и старые ловушки. В центре — площадь с золотой звездой и Кристаллом памяти.",
+  "size": { "w": 34, "h": 26 },
+  "layers": {
+    "ground": {
+      "fill": "floor_stone",
+      "patches": [
+        { "tile": "floor_stone_alt", "rect": { "x": 13, "y": 10, "w": 8, "h": 7 } },
+        { "tile": "floor_gold", "rect": { "x": 15, "y": 12, "w": 4, "h": 4 } },
+        { "tile": "floor_crack", "rect": { "x": 5, "y": 4, "w": 5, "h": 3 } },
+        { "tile": "floor_moss", "rect": { "x": 24, "y": 4, "w": 6, "h": 4 } },
+        { "tile": "floor_moss", "rect": { "x": 4, "y": 15, "w": 5, "h": 3 } },
+        { "tile": "water", "rect": { "x": 4, "y": 19, "w": 6, "h": 4 } },
+        { "tile": "water_deep", "rect": { "x": 5, "y": 20, "w": 4, "h": 2 } },
+        { "tile": "water", "rect": { "x": 24, "y": 19, "w": 6, "h": 4 } },
+        { "tile": "water_deep", "rect": { "x": 25, "y": 20, "w": 4, "h": 2 } },
+        { "tile": "wall_stone", "rect": { "x": 0, "y": 0, "w": 34, "h": 2 } },
+        { "tile": "wall_stone", "rect": { "x": 0, "y": 24, "w": 15, "h": 2 } },
+        { "tile": "wall_stone", "rect": { "x": 19, "y": 24, "w": 15, "h": 2 } },
+        { "tile": "wall_moss", "rect": { "x": 0, "y": 0, "w": 2, "h": 11 } },
+        { "tile": "wall_moss", "rect": { "x": 0, "y": 14, "w": 2, "h": 12 } },
+        { "tile": "wall_moss", "rect": { "x": 32, "y": 0, "w": 2, "h": 11 } },
+        { "tile": "wall_moss", "rect": { "x": 32, "y": 14, "w": 2, "h": 12 } },
+        { "tile": "carpet_gold", "rect": { "x": 16, "y": 20, "w": 2, "h": 4 } }
+      ]
+    },
+    "decor": {
+      "tiles": [
+        { "tile": "stairs", "rect": { "x": 15, "y": 23, "w": 4, "h": 1 } },
+        { "tile": "leaves_floor", "rect": { "x": 10, "y": 7, "w": 2, "h": 2 } },
+        { "tile": "leaves_floor", "rect": { "x": 23, "y": 16, "w": 2, "h": 2 } },
+        { "tile": "rune_wall", "rect": { "x": 10, "y": 0, "w": 1, "h": 1 } },
+        { "tile": "rune_wall", "rect": { "x": 23, "y": 0, "w": 1, "h": 1 } }
+      ]
+    }
+  },
+  "collisions": [
+    { "x": 0, "y": 0, "w": 34, "h": 2 },
+    { "x": 0, "y": 24, "w": 15, "h": 2 },
+    { "x": 19, "y": 24, "w": 15, "h": 2 },
+    { "x": 0, "y": 0, "w": 2, "h": 11 },
+    { "x": 0, "y": 14, "w": 2, "h": 12 },
+    { "x": 32, "y": 0, "w": 2, "h": 11 },
+    { "x": 32, "y": 14, "w": 2, "h": 12 },
+    { "x": 4, "y": 19, "w": 6, "h": 4 },
+    { "x": 24, "y": 19, "w": 6, "h": 4 },
+    { "x": 8, "y": 15, "w": 2, "h": 1 },
+    { "x": 24, "y": 15, "w": 2, "h": 1 },
+    { "x": 3, "y": 9, "w": 1, "h": 2 },
+    { "x": 30, "y": 9, "w": 1, "h": 2 }
+  ],
+  "spawns": [
+    { "id": "spawn_from_entrance", "x": 272, "y": 360 },
+    { "id": "spawn_from_training", "x": 88, "y": 200 },
+    { "id": "spawn_from_bridge", "x": 456, "y": 200 }
+  ],
+  "objects": [
+    { "ref": "floors/floor_001/objects/object_save_crystal", "position": { "x": 272, "y": 120 } },
+    { "ref": "floors/floor_001/objects/object_chest_corridors", "position": { "x": 112, "y": 120 } },
+    { "ref": "floors/floor_001/objects/object_trap_corridor", "position": { "x": 416, "y": 280 } }
+  ],
+  "npcs": [],
+  "props": [
+    { "sprite": "star_circle", "x": 272, "y": 224 },
+    { "sprite": "banner", "x": 64, "y": 72 },
+    { "sprite": "banner", "x": 480, "y": 72 },
+    { "sprite": "banner", "x": 64, "y": 264 },
+    { "sprite": "banner", "x": 480, "y": 264 },
+    { "sprite": "torch", "x": 208, "y": 176 },
+    { "sprite": "torch", "x": 336, "y": 176 },
+    { "sprite": "torch", "x": 208, "y": 320 },
+    { "sprite": "torch", "x": 336, "y": 320 },
+    { "sprite": "blue_crystal", "x": 336, "y": 132 },
+    { "sprite": "rubble", "x": 144, "y": 176 },
+    { "sprite": "rubble", "x": 400, "y": 144 },
+    { "sprite": "pillar", "x": 144, "y": 152 },
+    { "sprite": "pillar", "x": 400, "y": 152 }
+  ],
+  "exits": [
+    {
+      "id": "exit_to_entrance",
+      "title": "Во Входной зал",
+      "kind": "zone",
+      "rect": { "x": 240, "y": 400, "w": 64, "h": 16 },
+      "to_room_ref": "floors/floor_001/rooms/room_entrance_hall",
+      "to_spawn_id": "spawn_from_corridors",
+      "to_floor_ref": null,
+      "requires": {},
+      "blocked_message": ""
+    },
+    {
+      "id": "exit_to_training",
+      "title": "В Учебный зал",
+      "kind": "zone",
+      "rect": { "x": 0, "y": 184, "w": 16, "h": 40 },
+      "to_room_ref": "floors/floor_001/rooms/room_training_hall",
+      "to_spawn_id": "spawn_from_corridors",
+      "to_floor_ref": null,
+      "requires": {},
+      "blocked_message": ""
+    },
+    {
+      "id": "exit_to_bridge",
+      "title": "К Механическому мосту",
+      "kind": "zone",
+      "rect": { "x": 528, "y": 184, "w": 16, "h": 40 },
+      "to_room_ref": "floors/floor_001/rooms/room_mechanical_bridge",
+      "to_spawn_id": "spawn_from_corridors",
+      "to_floor_ref": null,
+      "requires": {},
+      "blocked_message": ""
+    }
+  ],
+  "triggers": [
+    {
+      "id": "trigger_patrol_corridors",
+      "kind": "encounter",
+      "rect": { "x": 372, "y": 112, "w": 96, "h": 72 },
+      "ref": "floors/floor_001/encounters/encounter_patrol_corridors",
+      "once": true
+    },
+    {
+      "id": "trigger_trap_corridor",
+      "kind": "trap",
+      "rect": { "x": 376, "y": 256, "w": 80, "h": 48 },
+      "ref": "floors/floor_001/objects/object_trap_corridor",
+      "once": true,
+      "skip_if_flags": ["trap_corridor_disarmed"],
+      "grants": { "flags": ["trap_corridor_triggered"] },
+      "message": "Из щелей в полу взметнулись ржавые шипы! Вы успели отступить — ловушка осталась позади (урон и последствия — этап 4/6)."
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 # Хаб-лобби (2D-локация гильдии у подножия Башни)
 
+> **Этап N2 (2027-01-02):** отряд 4 героя (резерв 21); старые 5-геройные сейвы переносят 5-го героя в резерв; основной экран хаба — автономная сцена + HubShell (docs/UX_HUB_MENUS.md), диорама HubLobby — панель точки/legacy-оверлей.
+
 **Статус:** первый вертикальный срез (этап 36, 2026-12-31).
 **Код:** `data/hub_locations.json`, `scripts/infrastructure/hub_loader.gd`, `scripts/domain/hub/hub_service.gd`, `scripts/presentation/hub_formatter.gd`, `scripts/presentation/ui/hub_lobby.gd`, `scripts/presentation/ui/game_view.gd`, `scripts/core/game.gd`, `scripts/application/game_session.gd`, `scripts/core/save_manager.gd`, `scripts/input/input_adapter.gd`, `scripts/presentation/ui/procedural_art.gd`, `scripts/presentation/ui/asset_library.gd`.
 **Тесты:** `tests/test_hub_lobby.gd` (608 проверок), `tests/test_procedural_assets.gd` (1431), `tests/test_adaptive_ui.gd` (248), `tests/test_game_flow.gd` (205).
@@ -519,3 +521,17 @@ disabled-состояния кнопок действий синхронизир
   «Сейчас здесь: …» до 8 записей; их пузыри показываются у маркера точки) — логика, выбор
   точки и клик по размещённым актёрам не страдают.
 - Ручная проверка GUI Windows/Android не выполнялась (только headless + SubViewport).
+
+## Обновление этапа 7a (этап 51): пространственный хаб и статус диорамы
+
+- «Приют Подножия» теперь **пространственный хаб** (top-down локация `camp_foothold`
+  из 4 комнат, все 10 точек хаба — объекты с `hub_location_id`, подход + «Действие» →
+  панель точки с действиями; актёры по расписанию; полное описание —
+  `docs/SPATIAL_HUB.md`). Основная кнопка **«Хаб»/H и «В лагерь»** открывают
+  пространственный хаб (мир, сохранённая комната/позиция).
+- Диорама `HubLobby` остаётся рабочей **legacy/fallback-панелью**: открывается
+  командой `CMD_HUB_PANEL` (клавиша P) / `_open_hub()` из меню и автоматически
+  поверх приостановленного мира при взаимодействии с точкой хаба. Весь описанный
+  выше UI/сервис/форматтер/тесты сохранены; корень оверлея (`hub_root` +
+  `hub_root_margin`) перенесён в `host` над `world_screen`, отступы зеркалят
+  `margin`. `HubService`/`HubFormatter`/`HubLobby` не менялись.

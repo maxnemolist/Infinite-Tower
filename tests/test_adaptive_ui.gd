@@ -263,6 +263,10 @@ func _spawn_game(viewport_size: Vector2i) -> Dictionary:
 	var scene: PackedScene = load("res://scenes/main.tscn")
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
+	game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game.start_tutorial_on_new_game = false
+	game.upgrade_legacy_save_on_start = false
 	viewport.add_child(game)
 	return {"viewport": viewport, "game": game}
 
@@ -319,7 +323,7 @@ func _test_wide_layout(viewport_size: Vector2i) -> void:
 	_check(game.status_label == view.status_label and game.log_box == view.log_box and game.hero_container == view.hero_container, "wide %s: controller exposes view nodes" % label)
 	_check(game.save_button == view.save_button and game.save_button != null, "wide %s: save button delegated" % label)
 	_check(view.applied_mobile_scale == 1.0, "wide %s: desktop/headless keeps mobile scale 1.0" % label)
-	_check(game.hero_container.get_child_count() == 5, "wide %s: hero cards rendered" % label)
+	_check(game.hero_container.get_child_count() == 4, "wide %s: hero cards rendered" % label)
 	_check(game.mission_label.text.contains("Первый шаг"), "wide %s: mission panel rendered" % label)
 	viewport.queue_free()
 	await process_frame
@@ -360,7 +364,7 @@ func _test_compact_layout(viewport_size: Vector2i) -> void:
 	_check(view.party_panel.visible and not view.center_panel.visible and not view.controls_panel.visible, "compact %s: party tab shows only party" % label)
 	_check(tab_party.button_pressed and not tab_battle.button_pressed, "compact %s: party tab pressed state" % label)
 	_check(absi(view.party_panel.size.x - inner_width) <= 1, "compact %s: party panel fills width" % label)
-	_check(game.hero_container.get_child_count() == 5 and game.hero_detail_label.text.contains("RPG-профиль"), "compact %s: party content rendered" % label)
+	_check(game.hero_container.get_child_count() == 4 and game.hero_detail_label.text.contains("RPG-профиль"), "compact %s: party content rendered" % label)
 	# Переключение нажатием на кнопку вкладки.
 	tab_controls.pressed.emit()
 	await process_frame
@@ -454,6 +458,10 @@ func _test_window_reachability() -> void:
 	var scene: PackedScene = load("res://scenes/main.tscn")
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
+	game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game.start_tutorial_on_new_game = false
+	game.upgrade_legacy_save_on_start = false
 	root.add_child(game)
 	await process_frame
 	await process_frame

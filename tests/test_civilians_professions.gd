@@ -132,8 +132,9 @@ func _new_unlocked_session(path: String = "") -> GameSession:
 	session.load_or_create()
 	var party := _legacy_party()
 	session.heroes.clear()
-	for hero in party:
-		session.heroes.append(hero.duplicate(true))
+	# Этап N2: активный отряд — 4 героя (лимит 5→4).
+	for index in range(mini(party.size(), 4)):
+		session.heroes.append(party[index].duplicate(true))
 	session.reserve.clear()
 	session.solo_start = false
 	session.starter_seed = 0
@@ -1034,7 +1035,8 @@ func _test_guild_day_production() -> void:
 	var formatted: Array[String] = fmt.format_workshops(workshops)
 	_check(formatted.size() == 5, "guild day: formatter returns summary + four quotes (%d)" % formatted.size())
 	if formatted.size() >= 1:
-		_check(formatted[0].contains("Работа обывателей: дел на 4") and formatted[0].contains("золото +4") and formatted[0].contains("лечение +17") and formatted[0].contains("настроение +20"), "guild day: summary line lists effects (%s)" % formatted[0])
+		# Этап N2: отряд 4 героя — вклад настроения +16 (по 4 на героя) вместо +20 при 5 героях.
+		_check(formatted[0].contains("Работа обывателей: дел на 4") and formatted[0].contains("золото +4") and formatted[0].contains("лечение +17") and formatted[0].contains("настроение +16"), "guild day: summary line lists effects (%s)" % formatted[0])
 	# Второй день: мастерство растёт дальше; реплика детерминирована днём.
 	var second_day: Dictionary = session.simulate_guild_cycle(1)
 	var second_lines: Array = (second_day.get("workshops", {}) as Dictionary).get("lines", [])
@@ -1175,7 +1177,7 @@ func _test_train_class() -> void:
 	var full = _new_unlocked_session()
 	var extra_hero := _legacy_party()[0].duplicate(true)
 	extra_hero["id"] = "reserve_extra"
-	for i in range(20):
+	for i in range(SaveManagerScript.MAX_RESERVE_SIZE):
 		var clone: Dictionary = extra_hero.duplicate(true)
 		clone["id"] = "reserve_extra_%02d" % i
 		full.reserve.append(clone)
@@ -1355,7 +1357,8 @@ func _test_persistence_and_legacy() -> void:
 	_check(_write_legacy_save(LEGACY_PATH, 500), "legacy: five-hero save written")
 	var legacy = GameSession.new(LEGACY_PATH)
 	legacy.load_or_create()
-	_check(legacy.heroes.size() == 5 and legacy.reserve.is_empty() and not legacy.solo_start and not legacy.is_guild_locked(), "legacy: five-hero save loads unlocked")
+	# Этап N2: лимит отряда 4 — старый 5-геройный сейв сохраняет всех (4+1 резерв).
+	_check(legacy.heroes.size() == 4 and legacy.reserve.size() == 1 and not legacy.solo_start and not legacy.is_guild_locked(), "legacy: five-hero save loads unlocked as 4 party + 1 reserve")
 	_check(legacy.residents.is_empty() and legacy.civilian_state == {"assignments": {}}, "legacy: residents default empty")
 	var legacy_summon: Dictionary = legacy.summon_civilians("", false, 11)
 	_check(bool(legacy_summon.get("ok", false)) and legacy.gold == 450, "legacy: civilians can be summoned in old save")
@@ -1695,6 +1698,10 @@ func _spawn_game(save_path: String, viewport_size: Vector2i = Vector2i.ZERO):
 	if viewport_size == Vector2i.ZERO:
 		var game = scene.instantiate()
 		game.save_manager.save_path = save_path
+		game.start_in_lobby = false
+		# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+		game.start_tutorial_on_new_game = false
+		game.upgrade_legacy_save_on_start = false
 		root.add_child(game)
 		return {"game": game, "viewport": null}
 	var viewport := SubViewport.new()
@@ -1703,6 +1710,10 @@ func _spawn_game(save_path: String, viewport_size: Vector2i = Vector2i.ZERO):
 	root.add_child(viewport)
 	var game_in_viewport = scene.instantiate()
 	game_in_viewport.save_manager.save_path = save_path
+	game_in_viewport.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game_in_viewport.start_tutorial_on_new_game = false
+	game_in_viewport.upgrade_legacy_save_on_start = false
 	viewport.add_child(game_in_viewport)
 	return {"game": game_in_viewport, "viewport": viewport}
 

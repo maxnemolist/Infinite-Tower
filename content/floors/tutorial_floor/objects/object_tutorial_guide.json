@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "object_tutorial_guide",
+  "type": "note",
+  "name": "Памятка новичка",
+  "description": "Каменная табличка у стены двора с краткими наставлениями для первого выхода.",
+  "sprite_key": "note_scroll",
+  "persistence_id": "floors/tutorial_floor/objects/object_tutorial_guide",
+  "interaction": {
+    "prompt": "Прочитать памятку новичка",
+    "action": "read",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["tutorial_read_guide"] },
+    "lines": [
+      "«Отряд идёт сам. Ваша задача — наблюдать и вовремя подсказывать: пауза, скорость, приоритет, отзыв». ",
+      "«Осмотрите тренировочную цель в центре двора — и обучение будет завершено. За него гильдия даст Печати Зова на первый Призыв»."
+    ],
+    "repeat_lines": ["«Пауза — Пробел, скорость — F, приоритет — G, отзыв — R. Удачи, новичок!»"],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "unread" }
+}

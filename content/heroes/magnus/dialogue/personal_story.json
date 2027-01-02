@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "hero_id": "magnus",
+  "story_id": "magnus_personal_story",
+  "title": "Щит новой семьи",
+  "chapters": [
+    {
+      "id": "chapter_01",
+      "title": "Дорога с обозами",
+      "trigger": "first_camp_rest",
+      "required_level": 1,
+      "lines": [
+        {
+          "id": "story_01_01",
+          "speaker": "magnus",
+          "emotion": "quiet",
+          "portrait": "identity/portrait.png",
+          "text": "В союзе меня учили простой вещи: если ты в дозоре, думай не о себе. Обоз дойдёт, если первый удар примет тот, кто крепче."
+        },
+        {
+          "id": "story_01_02",
+          "speaker": "magnus",
+          "emotion": "calm",
+          "portrait": "identity/portrait.png",
+          "text": "Я принял много ударов. И каждый раз после боя пересчитывал своих — всех, кого вёл. Пока все на месте, день был не зря."
+        },
+        {
+          "id": "story_01_03",
+          "speaker": "narrator",
+          "emotion": "neutral",
+          "text": "Магнус проводит ладонью по рукояти молота. На золотой звезде на миг вспыхивает отблеск костра."
+        }
+      ]
+    },
+    {
+      "id": "chapter_02",
+      "title": "День, когда поднялась Башня",
+      "trigger": "floor_1_cleared",
+      "required_level": 2,
+      "lines": [
+        {
+          "id": "story_02_01",
+          "speaker": "magnus",
+          "emotion": "serious",
+          "portrait": "identity/portrait.png",
+          "text": "В то утро караван встал сам собой. Впереди, там, где всегда было чистое небо, стояла Башня — и никто не помнил, чтобы она росла."
+        },
+        {
+          "id": "story_02_02",
+          "speaker": "magnus",
+          "emotion": "thoughtful",
+          "portrait": "identity/portrait.png",
+          "text": "Союз развёл руками: «Не наша забота». А я подумал о тех, кто остался в городах. Если не разобраться, что это, — однажды утром никто не проснётся в своём доме."
+        },
+        {
+          "id": "story_02_03",
+          "speaker": "magnus",
+          "emotion": "determined",
+          "portrait": "identity/portrait.png",
+          "text": "Я оставил службу в тот же день. Мне не нужны были приказы, чтобы понять: моё место теперь здесь, у подножия."
+        }
+      ]
+    },
+    {
+      "id": "chapter_03",
+      "title": "Щит для своих",
+      "trigger": "floor_3_cleared",
+      "required_level": 4,
+      "lines": [
+        {
+          "id": "story_03_01",
+          "speaker": "magnus",
+          "emotion": "warm",
+          "portrait": "identity/portrait.png",
+          "text": "В Гильдии Искателей каждый пришёл со своей потерей. Но когда беда на пороге, они встают плечом к плечу, как старый обоз в бурю."
+        },
+        {
+          "id": "story_03_02",
+          "speaker": "magnus",
+          "emotion": "resolute",
+          "portrait": "identity/portrait.png",
+          "text": "Я поклялся не оставить их. Не потому, что так велит клятва, а потому, что это уже моя семья."
+        },
+        {
+          "id": "story_03_03",
+          "speaker": "magnus",
+          "emotion": "determined",
+          "portrait": "identity/portrait.png",
+          "text": "Пока я стою — мои спутники в безопасности. Так было, так будет. Идём выше."
+        }
+      ]
+    }
+  ]
+}

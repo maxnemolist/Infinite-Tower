@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "id": "map",
+  "floor_id": "floor_001",
+  "tile_size": 16,
+  "tileset_ref": "environments/env_tower_floor_001",
+  "rooms": [
+    "floors/floor_001/rooms/room_entrance_hall",
+    "floors/floor_001/rooms/room_ruined_corridors",
+    "floors/floor_001/rooms/room_training_hall",
+    "floors/floor_001/rooms/room_mechanical_bridge",
+    "floors/floor_001/rooms/room_archive",
+    "floors/floor_001/rooms/room_guardian_hall",
+    "floors/floor_001/rooms/room_secret_vault"
+  ],
+  "entry": {
+    "room_ref": "floors/floor_001/rooms/room_entrance_hall",
+    "spawn_id": "spawn_from_camp"
+  },
+  "content_notes": "Каркас этажа 1 «Забытые руины»: 6 основных комнат и скрытый тайник; планировка по концепту владельца (вход снизу, коридоры-хаб, Учебный зал слева, Механический мост справа, Архив и Зал Хранителя за мостом)."
+}

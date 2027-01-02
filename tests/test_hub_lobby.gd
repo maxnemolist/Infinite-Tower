@@ -568,7 +568,7 @@ func _test_persistence() -> void:
 	_check(_write_text(TEST_PATH, JSON.stringify(legacy_payload)), "persist: write legacy payload")
 	var legacy = GameSession.new(TEST_PATH)
 	legacy.load_or_create()
-	_check(legacy.hub_state == {"visited": {}, "last_location": ""} and legacy.heroes.size() == 5, "persist: legacy save without hub loads with default state")
+	_check(legacy.hub_state == {"visited": {}, "last_location": ""} and legacy.heroes.size() == 4 and legacy.reserve.size() == 1, "persist: legacy save without hub loads with default state (4 party + 1 reserve)")
 	_check(not legacy.solo_start and not legacy.is_guild_locked(), "persist: legacy save is not solo and guild is unlocked")
 	var legacy_view: Dictionary = legacy.get_hub_view()
 	var legacy_total := 0
@@ -742,12 +742,23 @@ func _spawn_game(viewport_size: Vector2i, use_legacy_save: bool = true) -> Dicti
 	var scene: PackedScene = load("res://scenes/main.tscn")
 	var game = scene.instantiate()
 	game.save_manager.save_path = TEST_PATH
+	game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game.start_tutorial_on_new_game = false
+	game.upgrade_legacy_save_on_start = false
 	viewport.add_child(game)
 	return {"viewport": viewport, "game": game}
 
 func _saved_hub() -> Dictionary:
 	var saved: Dictionary = _load_json(TEST_PATH)
 	return saved.get("hub", {}) if typeof(saved.get("hub", null)) == TYPE_DICTIONARY else {}
+
+func _key_event(keycode: int) -> InputEventKey:
+	var event := InputEventKey.new()
+	event.physical_keycode = keycode
+	event.keycode = keycode
+	event.pressed = true
+	return event
 
 func _action_commands(row: Node) -> Array:
 	var result: Array = []
@@ -790,7 +801,17 @@ func _test_ui_new_game_locked() -> void:
 	_check(game.session.solo_start and game.heroes.size() == 1, "%s: new game has solo start and one generated hero" % label)
 	_check(game.status_label.text.begins_with("Сольный этаж 1/5"), "%s: status shows solo floor 1/5 (got '%s')" % [label, game.status_label.text])
 	_check(game.summon_button.disabled and game.summon_button.text.contains("(после этажа 5)"), "%s: summon button locked in solo" % label)
+	# Этап 7a: основная кнопка «Хаб» открывает пространственный хаб (мир);
+	# старая диорама доступна как legacy-панель (_open_hub / CMD_HUB_PANEL).
 	game.hub_toggle_button.pressed.emit()
+	await process_frame
+	await process_frame
+	_check(view.is_world_visible() and view.world_screen.is_open(), "%s: hub button opens spatial hub world" % label)
+	game._unhandled_input(_key_event(KEY_ESCAPE))
+	await process_frame
+	await process_frame
+	_check(not view.is_world_visible(), "%s: spatial hub closes by Escape" % label)
+	game._open_hub()
 	await process_frame
 	await process_frame
 	_check(view.is_hub_visible() and game.hub_selected_location == "hub_tavern", "%s: hub opens on available tavern, not locked circle" % label)
@@ -930,11 +951,22 @@ func _test_ui_wide() -> void:
 	_check(game.hub_toggle_button.focus_mode == Control.FOCUS_NONE, "ui %s: hub toggle no focus" % label)
 	_check(not game.hub_toggle_button.disabled, "ui %s: hub toggle enabled outside battle" % label)
 	_check(view.hub_overlay != null and not view.hub_overlay.visible and not view.is_hub_visible(), "ui %s: hub overlay hidden by default" % label)
-	# Открытие хаба кнопкой.
+	# Этап 7a: кнопка «Хаб» открывает пространственный хаб (мир, площадь Приюта);
+	# legacy-диорама открывается командой CMD_HUB_PANEL (клавиша P / fallback).
 	game.hub_toggle_button.pressed.emit()
 	await process_frame
 	await process_frame
-	_check(view.is_hub_visible() and view.hub_overlay.visible, "ui %s: hub opens via button" % label)
+	_check(view.is_world_visible() and view.world_screen.is_open() and view.world_screen.current_world_id() == "camp_foothold", "ui %s: hub button opens spatial hub (camp world)" % label)
+	_check(view.world_screen.room_label.text == "Площадь Приюта", "ui %s: spatial hub starts at square (%s)" % [label, view.world_screen.room_label.text])
+	game._unhandled_input(_key_event(KEY_ESCAPE))
+	await process_frame
+	await process_frame
+	_check(not view.is_world_visible() and not view.is_hub_visible(), "ui %s: spatial hub closes by Escape" % label)
+	# Legacy-панель хаба (диорама HubLobby).
+	game.input_adapter.send_command(InputAdapter.CMD_HUB_PANEL)
+	await process_frame
+	await process_frame
+	_check(view.is_hub_visible() and view.hub_overlay.visible, "ui %s: legacy hub panel opens via CMD_HUB_PANEL" % label)
 	_check(view.hub_title_label.text == "Приют Подножия", "ui %s: hub title (got '%s')" % [label, view.hub_title_label.text])
 	_check(view.hub_tagline_label.text.contains("подножия"), "ui %s: hub tagline shown" % label)
 	_check(view.hub_summary_label.text == "Точки хаба: исследовано 1 из 10.", "ui %s: summary after auto-visit (got '%s')" % [label, view.hub_summary_label.text])
@@ -1018,7 +1050,9 @@ func _test_ui_wide() -> void:
 	_check(_button_by_text(game.hub_actions_row, "Взять в отряд") != null and _button_by_text(game.hub_actions_row, "Взять в отряд").disabled, "ui %s: promote disabled for party hero" % label)
 	_check(_button_by_text(game.hub_actions_row, "В резерв") != null and not _button_by_text(game.hub_actions_row, "В резерв").disabled, "ui %s: demote enabled for party hero" % label)
 	# Выбран герой резерва: действия, требующие героя отряда, недоступны.
-	_check(bool(game.session.demote_party_hero("h005").get("ok", false)), "ui %s: h005 moved to reserve" % label)
+	# Этап N2: h005 из старого 5-геройного сейва уже в резерве; освобождаем слот, сняв h004.
+	_check(game.session.reserve.size() == 1 and String((game.session.reserve[0] as Dictionary).get("id", "")) == "h005", "ui %s: legacy h005 in reserve after limit-4 migration" % label)
+	_check(bool(game.session.demote_party_hero("h004").get("ok", false)), "ui %s: h004 moved to reserve" % label)
 	game._select_hero("h005")
 	game._refresh_ui()
 	await process_frame
@@ -1034,7 +1068,7 @@ func _test_ui_wide() -> void:
 	_check(_button_by_text(game.hub_actions_row, "Продать настой") != null and _button_by_text(game.hub_actions_row, "Продать настой").disabled, "ui %s: sell disabled for reserve hero" % label)
 	_check(_button_by_text(game.hub_actions_row, "Передать настой") != null and _button_by_text(game.hub_actions_row, "Передать настой").disabled, "ui %s: transfer disabled for reserve hero" % label)
 	# Возврат героя в отряд и выбор героя отряда.
-	_check(bool(game.session.promote_reserve_hero("h005").get("ok", false)), "ui %s: h005 returned to party" % label)
+	_check(bool(game.session.promote_reserve_hero("h005").get("ok", false)), "ui %s: h005 promoted from reserve into free slot" % label)
 	game._select_hero("h001")
 	game._refresh_ui()
 	await process_frame
@@ -1084,7 +1118,7 @@ func _test_ui_wide() -> void:
 	view.hub_close_button.pressed.emit()
 	await process_frame
 	_check(not view.is_hub_visible(), "ui %s: close button hides hub" % label)
-	game.hub_toggle_button.pressed.emit()
+	game.input_adapter.send_command(InputAdapter.CMD_HUB_PANEL)
 	await process_frame
 	_check(view.is_hub_visible() and game.hub_selected_location == "hub_tower_gate", "ui %s: reopen selects last location (got '%s')" % [label, game.hub_selected_location])
 	_check(view.hub_log.get_parsed_text().strip_edges().is_empty(), "ui %s: hub log cleared on reopen (got '%s')" % [label, view.hub_log.get_parsed_text()])
@@ -1098,9 +1132,9 @@ func _test_ui_wide() -> void:
 	game.input_adapter.send_command(InputAdapter.CMD_CLOSE_HUB)
 	await process_frame
 	_check(not view.is_hub_visible(), "ui %s: close command hides hub" % label)
-	game.input_adapter.send_command(InputAdapter.CMD_TOGGLE_HUB)
+	game.input_adapter.send_command(InputAdapter.CMD_HUB_PANEL)
 	await process_frame
-	_check(view.is_hub_visible(), "ui %s: toggle command opens hub" % label)
+	_check(view.is_hub_visible(), "ui %s: CMD_HUB_PANEL opens legacy panel" % label)
 	# Действие «Войти в Башню» закрывает хаб и запускает бой.
 	var tower_buttons: Array = []
 	for child in game.hub_actions_row.get_children():
@@ -1115,9 +1149,10 @@ func _test_ui_wide() -> void:
 		_check(game.battle_running, "ui %s: entering tower starts battle" % label)
 		_check(view.hub_log.get_parsed_text().strip_edges().is_empty(), "ui %s: battle start clears hub log" % label)
 		_check(view.hub_toggle_button.disabled, "ui %s: hub toggle disabled during battle" % label)
+		game.input_adapter.send_command(InputAdapter.CMD_HUB_PANEL)
 		game.input_adapter.send_command(InputAdapter.CMD_TOGGLE_HUB)
 		await process_frame
-		_check(not view.is_hub_visible(), "ui %s: hub cannot open during battle" % label)
+		_check(not view.is_hub_visible() and not view.is_world_visible(), "ui %s: hub cannot open during battle" % label)
 	viewport.queue_free()
 	await process_frame
 	await process_frame
@@ -1141,7 +1176,7 @@ func _test_ui_compact() -> void:
 	# Окно 800×450 с шапкой и вкладками: кнопка хаба не ломает основную раскладку.
 	_check(view.banner.size.y >= 52.0 and view.compact_tab_bar.visible, "ui %s: main layout preserved with hub button" % label)
 	_check(view.center_panel.visible and view.center_panel.global_position.y + view.center_panel.size.y <= 450 - 10 + 1, "ui %s: battle panel still fits bottom margin" % label)
-	game.input_adapter.send_command(InputAdapter.CMD_TOGGLE_HUB)
+	game.input_adapter.send_command(InputAdapter.CMD_HUB_PANEL)
 	await process_frame
 	await process_frame
 	_check(view.is_hub_visible(), "ui %s: hub opens in compact mode" % label)
@@ -1207,7 +1242,7 @@ func _test_ui_unavailable() -> void:
 	game.session._hub_content = {}
 	game.session._hub_content_error = "тестовый сбой"
 	game.session._hub_content_attempted = true
-	game.hub_toggle_button.pressed.emit()
+	game._open_hub()
 	await process_frame
 	_check(view.is_hub_visible(), "ui unavailable: hub overlay still opens")
 	_check(view.hub_title_label.text == "Хаб гильдии", "ui unavailable: fallback hub title")
@@ -1227,7 +1262,7 @@ func _test_ui_unavailable() -> void:
 	game.session._hub_content_attempted = false
 	game.session.load_or_create()
 	game.hub_selected_location = "hub_missing"
-	game.hub_toggle_button.pressed.emit()
+	game._open_hub()
 	await process_frame
 	_check(view.is_hub_visible() and game.hub_selected_location == "hub_summon_circle", "ui unavailable: invalid selection falls back to default (got '%s')" % game.hub_selected_location)
 	viewport.queue_free()

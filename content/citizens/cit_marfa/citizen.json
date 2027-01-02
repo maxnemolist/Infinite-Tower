@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "id": "cit_marfa",
+  "name": "Марфа",
+  "title": "Хозяйка кухни",
+  "rarity": "N",
+  "profession_id": "prof_cook",
+  "class_id": "",
+  "biography": "Марфа держала постоялый двор на тракте у подножия Башни, пока не решила, что кормить гильдию надёжнее, чем случайных путников. Её котлы не пустеют с рассвета до заката.",
+  "quote": "Голодный герой далеко не уйдёт — сначала похлёбка, потом подвиги.",
+  "personality": {
+    "traits": {
+      "courage": 54, "caution": 62, "pride": 46, "patience": 74, "curiosity": 50,
+      "empathy": 76, "discipline": 68, "ambition": 40, "independence": 52
+    },
+    "values": {
+      "loyalty": 72, "justice": 58, "duty": 64, "freedom": 48,
+      "glory": 30, "security": 66, "mutual_aid": 80
+    },
+    "bio": "Немолодая повариха с твёрдой рукой и добрым словом для каждого новичка.",
+    "strengths": ["Сытная стряпня", "Запоминает вкусы каждого"],
+    "weaknesses": ["Не любит спешку", "Обижается на недоеденное"],
+    "preferences": ["Утренние часы", "Большие котлы", "Тёплая компания"]
+  },
+  "appearance": {
+    "hair": "русые с проседью", "eyes": "карие", "build": "плотное", "feature": "румянец", "height_cm": 164
+  },
+  "portrait": "portrait.png"
+}

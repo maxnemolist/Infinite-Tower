@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "object_archive_note_3",
+  "type": "note",
+  "name": "Запись третья: стражи-автоматы",
+  "description": "Пожелтевший лист из Архива Башни.",
+  "sprite_key": "note_scroll",
+  "persistence_id": "floors/floor_001/objects/object_archive_note_3",
+  "interaction": {
+    "prompt": "Прочитать третью запись",
+    "action": "read",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["read_archive_note_3"] },
+    "lines": ["Запись третья: «Стражей-автоматов лепили из глины и камня, вкладывая в грудь руну послушания. Они не устают и не забывают приказ»."],
+    "repeat_lines": ["«Они не устают и не забывают приказ»."],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "unread" }
+}

@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "object_chest_training",
+  "type": "chest",
+  "name": "Сундук полигона",
+  "description": "Награда за прохождение Учебного зала.",
+  "sprite_key": "chest",
+  "persistence_id": "floors/floor_001/objects/object_chest_training",
+  "interaction": {
+    "prompt": "Открыть сундук полигона",
+    "action": "open",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["opened_chest_training"], "reward_ref": "floors/floor_001/rewards/reward_training_chest" },
+    "lines": ["Сундук полигона: среди пыли — синий кристалл и горсть монет."],
+    "repeat_lines": ["Сундук полигона пуст."],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "closed" }
+}

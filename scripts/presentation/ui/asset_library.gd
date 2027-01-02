@@ -226,6 +226,29 @@ func citizen_sprite_texture(profession_id: String, rarity: String = "N") -> Text
 	_cache[cache_key] = texture
 	return texture
 
+## Текстура ресурса контента по уже разрешённому пути (этап H1: identity и
+## кадры спрайтов авторских героев из content/heroes/<id>/). Путь приходит из
+## view-модели (application-слой/загрузчик контента), сам AssetLibrary пути
+## героев не строит. Тот же порядок загрузки, что и у остальных ассетов:
+## импортированный ресурс → декодирование PNG из байтов; при отсутствии — null
+## (без fallback, чтобы вызывающий код мог показать «нет авторского комплекта»).
+## Принимаются только пути res:// и user:// без `..` и `\` (защита от выхода из
+## корня проекта); кэш по пути.
+func texture_from_path(path: String) -> Texture2D:
+	if path.is_empty() or path.contains("..") or path.contains("\\"):
+		return null
+	if not path.begins_with("res://") and not path.begins_with("user://"):
+		return null
+	var cache_key := "content:" + path
+	if _cache.has(cache_key):
+		var cached: Variant = _cache[cache_key]
+		return cached as Texture2D if cached != null else null
+	var texture := _load_texture_from_disk(path)
+	if texture != null:
+		_disk_loads += 1
+	_cache[cache_key] = texture
+	return texture
+
 ## Сброс кеша (например, для тестов fallback-пути или горячей перезагрузки).
 func clear_cache() -> void:
 	_cache.clear()

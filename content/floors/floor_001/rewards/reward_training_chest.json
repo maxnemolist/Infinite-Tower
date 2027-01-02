@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "reward_training_chest",
+  "title": "Синий кристалл полигона",
+  "kind": "chest",
+  "entries": [
+    { "item": { "id": "blue_crystal", "name": "Синий кристалл", "quantity": 1, "category": "crystal" } },
+    { "gold": 15 }
+  ],
+  "once": true,
+  "conditions": [],
+  "on_grant": { "flags": [] }
+}

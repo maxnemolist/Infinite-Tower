@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "id": "room_gate_path",
+  "floor_id": "camp_foothold",
+  "title": "Тропа к Вратам",
+  "kind": "open",
+  "description": "Каменная площадка перед Вратами Башни Завоевателей. У Врат дежурит смотритель Бранн.",
+  "size": { "w": 44, "h": 26 },
+  "layers": {
+    "ground": {
+      "fill": "grass",
+      "patches": [
+        { "tile": "dark_grass", "rect": { "x": 0, "y": 0, "w": 12, "h": 26 } },
+        { "tile": "dark_grass", "rect": { "x": 32, "y": 0, "w": 12, "h": 26 } },
+        { "tile": "path", "rect": { "x": 20, "y": 0, "w": 4, "h": 26 } },
+        { "tile": "stone", "rect": { "x": 14, "y": 2, "w": 16, "h": 9 } },
+        { "tile": "moss_stone", "rect": { "x": 19, "y": 0, "w": 1, "h": 2 } },
+        { "tile": "moss_stone", "rect": { "x": 24, "y": 0, "w": 1, "h": 2 } }
+      ]
+    },
+    "decor": {
+      "tiles": [
+        { "tile": "flowers", "rect": { "x": 14, "y": 12, "w": 3, "h": 2 } },
+        { "tile": "flowers", "rect": { "x": 27, "y": 14, "w": 3, "h": 2 } },
+        { "tile": "flowers", "rect": { "x": 16, "y": 20, "w": 2, "h": 2 } },
+        { "tile": "grass_flower", "rect": { "x": 25, "y": 11, "w": 2, "h": 2 } },
+        { "tile": "flowers", "rect": { "x": 28, "y": 6, "w": 2, "h": 1 } }
+      ]
+    }
+  },
+  "collisions": [
+    { "x": 21, "y": 4, "w": 2, "h": 3 },
+    { "x": 14, "y": 3, "w": 1, "h": 1 },
+    { "x": 29, "y": 3, "w": 1, "h": 1 },
+    { "x": 14, "y": 8, "w": 1, "h": 1 },
+    { "x": 29, "y": 8, "w": 1, "h": 1 },
+    { "x": 3, "y": 6, "w": 2, "h": 2 },
+    { "x": 7, "y": 11, "w": 2, "h": 2 },
+    { "x": 38, "y": 7, "w": 2, "h": 2 },
+    { "x": 34, "y": 17, "w": 2, "h": 2 },
+    { "x": 5, "y": 19, "w": 2, "h": 2 },
+    { "x": 17, "y": 9, "w": 1, "h": 1 },
+    { "x": 26, "y": 19, "w": 1, "h": 1 }
+  ],
+  "spawns": [
+    { "id": "spawn_from_camp", "x": 372, "y": 164 }
+  ],
+  "objects": [
+    { "ref": "floors/camp_foothold/objects/object_gate", "position": { "x": 352, "y": 112 } }
+  ],
+  "npcs": [
+    { "ref": "floors/camp_foothold/npcs/npc_gatekeeper", "position": { "x": 392, "y": 152 } }
+  ],
+  "props": [
+    { "sprite": "tree", "x": 64, "y": 128 },
+    { "sprite": "tree", "x": 128, "y": 208 },
+    { "sprite": "tree", "x": 624, "y": 144 },
+    { "sprite": "tree", "x": 560, "y": 304 },
+    { "sprite": "tree", "x": 96, "y": 336 },
+    { "sprite": "rock", "x": 288, "y": 160 },
+    { "sprite": "rock", "x": 432, "y": 320 },
+    { "sprite": "fence", "x": 208, "y": 192 },
+    { "sprite": "fence", "x": 208, "y": 208 },
+    { "sprite": "fence", "x": 208, "y": 224 },
+    { "sprite": "fence", "x": 496, "y": 192 },
+    { "sprite": "fence", "x": 496, "y": 208 },
+    { "sprite": "fence", "x": 496, "y": 224 }
+  ],
+  "exits": [
+    {
+      "id": "exit_south",
+      "title": "Назад в лагерь",
+      "kind": "zone",
+      "rect": { "x": 320, "y": 392, "w": 64, "h": 24 },
+      "to_room_ref": "floors/camp_foothold/rooms/room_camp_center",
+      "to_spawn_id": "spawn_from_gate",
+      "to_floor_ref": null,
+      "requires": {},
+      "blocked_message": ""
+    }
+  ],
+  "triggers": []
+}

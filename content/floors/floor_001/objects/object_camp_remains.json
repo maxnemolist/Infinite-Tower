@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "object_camp_remains",
+  "type": "note",
+  "name": "Следы древнего лагеря",
+  "description": "Полусгнившие ящики, обрывок синего знамени и выцарапанная на камне надпись.",
+  "sprite_key": "camp_remains",
+  "persistence_id": "floors/floor_001/objects/object_camp_remains",
+  "interaction": {
+    "prompt": "Осмотреть следы лагеря",
+    "action": "read",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["found_camp_remains"] },
+    "lines": [
+      "Полусгнившие ящики и обрывок синего знамени: здесь когда-то стоял лагерь первых исследователей.",
+      "На камне выцарапано: «Кто дойдёт до Архива — вернись с записью»."
+    ],
+    "repeat_lines": ["Здесь давно никого не было. Только пыль и обломки."],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "untouched" }
+}

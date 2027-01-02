@@ -26,6 +26,7 @@ func _run_tests() -> void:
 	_test_hero_without_life_uses_defaults()
 	_test_defeat_memory_increases_threat()
 	_test_relationship_increases_ally_protection()
+	_test_battle_orders_context()
 
 func _check(condition: bool, message: String) -> void:
 	if condition:
@@ -227,3 +228,38 @@ func _test_relationship_increases_ally_protection() -> void:
 	_check(is_equal_approx(bond_protection, base_protection * 3.0), "relationship: full bond triples protection factor")
 	_check(String(bond_result["reason"]) == "protect_allies", "relationship: protection becomes primary reason")
 	_check(String(no_bond_result["reason"]) == "counter_threat", "relationship: no bond keeps threat reason")
+
+# Этап N4a: приказы как модификаторы решений (фокус на конкретной цели, защита
+# союзника, удержание, отступление, свободная тактика = прежнее поведение).
+func _test_battle_orders_context() -> void:
+	var hero := _make_hero("h001", 10)
+	var enemies: Array[Dictionary] = [
+		_make_enemy("e0", 10, 2),
+		_make_enemy("e1", 100, 12)
+	]
+	var base_result: Dictionary = _service.choose_attack_target(hero, [hero], enemies)
+	_check(String(base_result["target_id"]) == "e0", "orders: base decision finishes e0")
+	var focus_result: Dictionary = _service.choose_attack_target(hero, [hero], enemies, {"order": {"id": "focus_target", "target_id": "e1"}})
+	_check(String(focus_result["target_id"]) == "e1", "orders: focus_target explicit target overrides")
+	_check(String(focus_result["reason"]) == "commander_focus_order", "orders: focus reason")
+	_check(String(focus_result.get("order_id", "")) == "focus_target", "orders: focus result tagged order_id")
+	var protect_result: Dictionary = _service.choose_attack_target(hero, [hero], enemies, {"order": {"id": "protect_ally", "target_id": ""}})
+	_check(String(protect_result["target_id"]) == "e1", "orders: protect_ally targets threat")
+	_check(String(protect_result["reason"]) == "order_protect_ally", "orders: protect reason")
+	_check(float((protect_result["components"] as Dictionary).get("order", 0.0)) > 0.0, "orders: protect adds order component")
+	var free_result: Dictionary = _service.choose_attack_target(hero, [hero], enemies, {"order": {"id": "free_tactics", "target_id": ""}})
+	_check(JSON.stringify(free_result) == JSON.stringify(base_result), "orders: free_tactics equals base decision")
+	# Порог лечения способностей зависит от приказа.
+	var abilities := {
+		"ability_second_wind": {
+			"id": "ability_second_wind", "name": "Второе дыхание", "activation": "bonus_action",
+			"uses_remaining": 1, "effects": [{"type": "heal", "value": "1d10"}]
+		}
+	}
+	var wounded := _make_hero("h001", 10)
+	wounded["hp"] = 60
+	wounded["max_hp"] = 100
+	_check(String(_service.choose_rpg_ability(wounded, [], enemies, {"abilities": abilities}).get("action", "")) == "none", "orders: free does not heal at 60%")
+	var retreat_ability: Dictionary = _service.choose_rpg_ability(wounded, [], enemies, {"abilities": abilities, "order": {"id": "retreat_regroup"}})
+	_check(String(retreat_ability.get("ability_id", "")) == "ability_second_wind", "orders: retreat heals at 60%")
+	_check(String(retreat_ability.get("order_id", "")) == "retreat_regroup", "orders: ability result tagged order_id")

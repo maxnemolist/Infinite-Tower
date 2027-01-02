@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "kind": "creatures",
+  "entries": [
+    { "id": "ruin_sentinel", "path": "creatures/ruin_sentinel/creature.json" },
+    { "id": "training_automaton", "path": "creatures/training_automaton/creature.json" },
+    { "id": "ruin_keeper", "path": "creatures/ruin_keeper/creature.json" }
+  ]
+}

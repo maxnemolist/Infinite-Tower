@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "kind": "heroes",
+  "entries": [
+    {
+      "id": "magnus",
+      "path": "heroes/magnus/hero.json"
+    }
+  ]
+}

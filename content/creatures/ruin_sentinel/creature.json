@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "ruin_sentinel",
+  "name": "Страж-автоматон",
+  "description": "Глиняно-каменный автоматон учебного комплекса. Патрулирует разрушенные коридоры и атакует чужаков, едва заслышав шаги.",
+  "type": "construct",
+  "origin": "Учебный комплекс Башни Завоевателей",
+  "level": 2,
+  "stats": { "hp": 38, "attack": 8, "defense": 2, "speed": 2 },
+  "traits": ["construct", "patrol"],
+  "abilities": [
+    { "id": "clay_fist", "name": "Глиняный кулак", "description": "Тяжёлый удар каменной рукой по ближайшей цели.", "type": "attack" },
+    { "id": "guard_stance", "name": "Стойка стража", "description": "Автоматон смыкает руки-щиты, готовясь держать удар.", "type": "defend" }
+  ],
+  "tactical_preferences": { "targeting": "nearest", "engagement": "melee", "aggression": "normal" },
+  "behavior": { "patrol": true, "aggro_radius_px": 112, "idle_behavior": "Размеренный патруль по залам и коридорам." },
+  "variants": [
+    { "id": "patrol", "name": "Патрульный страж", "level": 2, "stat_multiplier": 1.0, "is_elite": false, "is_boss": false, "flags": ["patrol"] },
+    { "id": "veteran", "name": "Закалённый страж", "level": 3, "stat_multiplier": 1.2, "is_elite": true, "is_boss": false, "flags": ["elite", "patrol"] }
+  ],
+  "visuals": {
+    "sprite": "sprites/idle.png",
+    "frame_size": { "width": 48, "height": 48 },
+    "anchor": { "x": 24, "y": 46 }
+  },
+  "sounds": { "attack_ref": null, "hurt_ref": null },
+  "rpg_ref": null
+}

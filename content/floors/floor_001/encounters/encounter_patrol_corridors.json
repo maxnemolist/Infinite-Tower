@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "encounter_patrol_corridors",
+  "title": "Патруль стражей",
+  "level": 2,
+  "trigger": { "kind": "zone", "zone_id": "trigger_patrol_corridors" },
+  "once": true,
+  "waves": [
+    {
+      "entries": [
+        { "creature_ref": "creatures/ruin_sentinel", "count": 2, "variant": "patrol", "level": 2 }
+      ]
+    }
+  ],
+  "battle": { "arena_ref": null, "music_ref": null, "escape_allowed": true },
+  "on_victory": {
+    "flags": ["cleared_patrol_corridors"],
+    "reward_ref": null,
+    "floor_cleared": false
+  },
+  "seed_salt": "floor_001_patrol"
+}

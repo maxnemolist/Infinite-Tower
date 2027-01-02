@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 ## TD-45 (срез 2): коллекция героев и управление составом отряда —
 ## доменные операции GameSession (резерв → отряд, отряд → резерв, обмен),
 ## представление коллекции и форматтер.
@@ -94,8 +94,9 @@ func _templates() -> Dictionary:
 func _apply_legacy_party(session: GameSession) -> void:
 	var party: Array[Dictionary] = HeroContentLoader.new().load_starting_party()
 	session.heroes.clear()
-	for hero in party:
-		session.heroes.append(hero.duplicate(true))
+	# Этап N2: активный отряд — 4 героя (лимит 5→4).
+	for index in range(mini(party.size(), 4)):
+		session.heroes.append(party[index].duplicate(true))
 	session.reserve.clear()
 	session.solo_start = false
 	session.starter_seed = 0
@@ -161,7 +162,7 @@ func _test_formatter_panel() -> void:
 	for index in range(2):
 		entries.append({"hero_id": "g10%d" % (index + 1), "location": "reserve", "in_party": false, "slot": index})
 	var summary: String = formatter.format_panel(entries)
-	_check(summary == "В отряде: 5 / 5   •   В резерве: 2 / 20   •   Всего героев: 7", "panel: summary text (got '%s')" % summary)
+	_check(summary == "В отряде: 5 / 4   •   В резерве: 2 / 21   •   Всего героев: 7", "panel: summary text (got '%s')" % summary)
 	var empty_summary: String = formatter.format_panel([])
 	_check(empty_summary == "Коллекция пуста: героев пока нет.", "panel: empty collection message")
 	var custom: String = formatter.format_panel(entries, 3, 10)
@@ -177,7 +178,7 @@ func _test_formatter_panel() -> void:
 		{},
 	]
 	var mixed_summary: String = formatter.format_panel(mixed)
-	_check(mixed_summary == "В отряде: 1 / 5   •   В резерве: 3 / 20   •   Всего героев: 4", "panel: malformed entries handled (got '%s')" % mixed_summary)
+	_check(mixed_summary == "В отряде: 1 / 4   •   В резерве: 3 / 21   •   Всего героев: 4", "panel: malformed entries handled (got '%s')" % mixed_summary)
 	var negative_limits: String = formatter.format_panel(entries, -1, -5)
 	_check(negative_limits.contains("5 / 0") and negative_limits.contains("2 / 0"), "panel: negative limits clamp to 0")
 
@@ -233,9 +234,9 @@ func _test_formatter_failure_labels() -> void:
 		"invalid_hero_id": "не указан герой",
 		"reserve_hero_not_found": "герой не найден в резерве",
 		"party_hero_not_found": "герой не найден в отряде",
-		"party_full": "отряд заполнен (не больше 5 героев)",
+		"party_full": "отряд заполнен (не больше 4 героев)",
 		"party_too_small": "в отряде должен остаться хотя бы один герой",
-		"reserve_full": "резерв заполнен (не больше 20 героев)",
+		"reserve_full": "резерв заполнен (не больше 21 героя)",
 		"hero_already_in_party": "герой уже в отряде",
 		"hero_already_in_reserve": "герой уже в резерве",
 		"duplicate_hero_id": "обнаружены дублирующиеся id героев",
@@ -251,10 +252,10 @@ func _test_formatter_failure_labels() -> void:
 
 func _test_initial_state_and_collection_view() -> void:
 	var session = _new_session()
-	_check(_ids(session.heroes) == ["h001", "h002", "h003", "h004", "h005"], "init: starting party order")
+	_check(_ids(session.heroes) == ["h001", "h002", "h003", "h004"], "init: starting party order (limit 4)")
 	_check(session.reserve.is_empty(), "init: reserve empty")
 	var view: Array = session.get_collection_view()
-	_check(view.size() == 5, "init: collection has five entries")
+	_check(view.size() == 4, "init: collection has four entries (party limit 4)")
 	var first: Dictionary = view[0]
 	_check(String(first.get("hero_id", "")) == "h001" and String(first.get("name", "")) == "Рейн", "init: first entry hero id/name")
 	_check(String(first.get("location", "")) == "party" and bool(first.get("in_party", false)) and int(first.get("slot", -1)) == 0, "init: first entry location/slot")
@@ -263,35 +264,36 @@ func _test_initial_state_and_collection_view() -> void:
 	_check(int(first.get("duplicate_count", -1)) == 0, "init: duplicate count zero by default")
 
 func _test_promote_into_free_slot() -> void:
+	# Этап N2: лимит отряда 4 — освобождаем слот, снимая последнего героя h004.
 	var session = _new_session()
-	var demote: Dictionary = session.demote_party_hero("h005")
-	_check(bool(demote.get("ok", false)), "promote setup: demote h005 ok")
+	var demote: Dictionary = session.demote_party_hero("h004")
+	_check(bool(demote.get("ok", false)), "promote setup: demote h004 ok")
 	var before_hero: String = JSON.stringify(session.reserve[0])
-	var promoted: Dictionary = session.promote_reserve_hero("h005")
+	var promoted: Dictionary = session.promote_reserve_hero("h004")
 	_check(bool(promoted.get("ok", false)) and String(promoted.get("reason", "x")) == "", "promote: ok with empty reason")
-	_check(String(promoted.get("action", "")) == "promote" and String(promoted.get("hero_id", "")) == "h005" and String(promoted.get("hero_name", "")) == "Бран", "promote: result identity")
+	_check(String(promoted.get("action", "")) == "promote" and String(promoted.get("hero_id", "")) == "h004" and String(promoted.get("hero_name", "")) == "Мира", "promote: result identity")
 	_check(String(promoted.get("from", "")) == "reserve" and String(promoted.get("to", "")) == "party", "promote: from/to")
-	_check(int(promoted.get("party_index", -1)) == 4 and int(promoted.get("reserve_index", -1)) == 0, "promote: indices")
-	_check(int(promoted.get("party_size", -1)) == 5 and int(promoted.get("reserve_size", -1)) == 0, "promote: sizes after")
-	_check(_ids(session.heroes) == ["h001", "h002", "h003", "h004", "h005"], "promote: hero appended to party end")
+	_check(int(promoted.get("party_index", -1)) == 3 and int(promoted.get("reserve_index", -1)) == 0, "promote: indices")
+	_check(int(promoted.get("party_size", -1)) == 4 and int(promoted.get("reserve_size", -1)) == 0, "promote: sizes after")
+	_check(_ids(session.heroes) == ["h001", "h002", "h003", "h004"], "promote: hero appended to party end")
 	_check(session.reserve.is_empty(), "promote: removed from reserve")
-	_check(JSON.stringify(session.heroes[4]) == before_hero, "promote: hero data preserved exactly")
+	_check(JSON.stringify(session.heroes[3]) == before_hero, "promote: hero data preserved exactly")
 	# trim идентификатора.
 	var session2 = _new_session()
 	session2.demote_party_hero("h002")
 	var trimmed: Dictionary = session2.promote_reserve_hero("  h002  ")
 	_check(bool(trimmed.get("ok", false)) and String(trimmed.get("hero_id", "")) == "h002", "promote: id trimmed")
-	_check(_ids(session2.heroes) == ["h001", "h003", "h004", "h005", "h002"], "promote: trimmed hero appended")
+	_check(_ids(session2.heroes) == ["h001", "h003", "h004", "h002"], "promote: trimmed hero appended")
 	# Резерв с несколькими героями: переносится именно выбранный, порядок остальных сохраняется.
 	var session3 = _new_session()
 	var templates := _templates()
-	session3.demote_party_hero("h005")
+	session3.demote_party_hero("h004")
 	session3.reserve.append((templates["g101"] as Dictionary).duplicate(true))
 	session3.reserve.append((templates["g103"] as Dictionary).duplicate(true))
 	var pick: Dictionary = session3.promote_reserve_hero("g101")
-	_check(bool(pick.get("ok", false)) and int(pick.get("reserve_index", -1)) == 1 and int(pick.get("party_index", -1)) == 4, "promote: picks selected reserve hero")
-	_check(_ids(session3.heroes) == ["h001", "h002", "h003", "h004", "g101"], "promote: party order with new hero")
-	_check(_ids(session3.reserve) == ["h005", "g103"], "promote: remaining reserve order preserved")
+	_check(bool(pick.get("ok", false)) and int(pick.get("reserve_index", -1)) == 1 and int(pick.get("party_index", -1)) == 3, "promote: picks selected reserve hero")
+	_check(_ids(session3.heroes) == ["h001", "h002", "h003", "g101"], "promote: party order with new hero")
+	_check(_ids(session3.reserve) == ["h004", "g103"], "promote: remaining reserve order preserved")
 
 func _test_promote_failures_and_no_mutation() -> void:
 	var session = _new_session()
@@ -317,17 +319,17 @@ func _test_demote_and_order() -> void:
 	_check(String(demoted.get("action", "")) == "demote" and String(demoted.get("hero_id", "")) == "h002" and String(demoted.get("hero_name", "")) == "Лира", "demote: result identity")
 	_check(String(demoted.get("from", "")) == "party" and String(demoted.get("to", "")) == "reserve", "demote: from/to")
 	_check(int(demoted.get("party_index", -1)) == 1 and int(demoted.get("reserve_index", -1)) == 0, "demote: indices")
-	_check(int(demoted.get("party_size", -1)) == 4 and int(demoted.get("reserve_size", -1)) == 1, "demote: sizes after")
-	_check(_ids(session.heroes) == ["h001", "h003", "h004", "h005"], "demote: party order preserved without hero")
+	_check(int(demoted.get("party_size", -1)) == 3 and int(demoted.get("reserve_size", -1)) == 1, "demote: sizes after")
+	_check(_ids(session.heroes) == ["h001", "h003", "h004"], "demote: party order preserved without hero")
 	_check(_ids(session.reserve) == ["h002"], "demote: hero appended to reserve")
 	_check(JSON.stringify(session.reserve[0]) == before_h002, "demote: hero data preserved exactly")
 	var second: Dictionary = session.demote_party_hero("h004")
 	_check(bool(second.get("ok", false)) and int(second.get("party_index", -1)) == 2 and int(second.get("reserve_index", -1)) == 1, "demote: second demote indices")
-	_check(_ids(session.heroes) == ["h001", "h003", "h005"] and _ids(session.reserve) == ["h002", "h004"], "demote: order after two demotions")
+	_check(_ids(session.heroes) == ["h001", "h003"] and _ids(session.reserve) == ["h002", "h004"], "demote: order after two demotions")
 	# trim идентификатора.
-	var trimmed: Dictionary = session.demote_party_hero(" h005 ")
-	_check(bool(trimmed.get("ok", false)) and String(trimmed.get("hero_id", "")) == "h005", "demote: id trimmed")
-	_check(_ids(session.reserve) == ["h002", "h004", "h005"], "demote: trimmed hero appended")
+	var trimmed: Dictionary = session.demote_party_hero(" h003 ")
+	_check(bool(trimmed.get("ok", false)) and String(trimmed.get("hero_id", "")) == "h003", "demote: id trimmed")
+	_check(_ids(session.reserve) == ["h002", "h004", "h003"], "demote: trimmed hero appended")
 
 func _test_demote_failures_and_no_mutation() -> void:
 	var session = _new_session()
@@ -374,8 +376,8 @@ func _test_swap() -> void:
 	_check(String(swapped.get("party_hero_id", "")) == "h002" and String(swapped.get("party_hero_name", "")) == "Лира", "swap: moved party hero identity")
 	_check(String(swapped.get("from", "")) == "reserve" and String(swapped.get("to", "")) == "party", "swap: from/to")
 	_check(int(swapped.get("party_index", -1)) == 1 and int(swapped.get("reserve_index", -1)) == 0, "swap: indices preserved")
-	_check(int(swapped.get("party_size", -1)) == 5 and int(swapped.get("reserve_size", -1)) == 2, "swap: sizes unchanged")
-	_check(_ids(session.heroes) == ["h001", "g101", "h003", "h004", "h005"], "swap: reserve hero takes party slot")
+	_check(int(swapped.get("party_size", -1)) == 4 and int(swapped.get("reserve_size", -1)) == 2, "swap: sizes unchanged")
+	_check(_ids(session.heroes) == ["h001", "g101", "h003", "h004"], "swap: reserve hero takes party slot")
 	_check(_ids(session.reserve) == ["h002", "g103"], "swap: party hero takes reserve slot")
 	_check(JSON.stringify(session.heroes[1]) == before_g101, "swap: reserve hero data preserved")
 	_check(JSON.stringify(session.reserve[0]) == before_h002, "swap: party hero data preserved")
@@ -404,10 +406,10 @@ func _test_swap_failures_and_no_mutation() -> void:
 	_check(_snapshot(session) == before, "swap fail: failed calls do not mutate")
 	# Резервный герой передан как party_hero_id (а в отряде его нет) — отказ.
 	var session2 = _new_session()
-	session2.demote_party_hero("h005")
+	session2.demote_party_hero("h004")
 	session2.reserve.append((templates["g101"] as Dictionary).duplicate(true))
 	var before2 := _snapshot(session2)
-	var reserve_as_party_swap: Dictionary = session2.swap_reserve_and_party("g101", "h005")
+	var reserve_as_party_swap: Dictionary = session2.swap_reserve_and_party("g101", "h004")
 	_check(not bool(reserve_as_party_swap.get("ok", true)) and String(reserve_as_party_swap.get("reason", "")) == "hero_already_in_reserve", "swap fail: reserve hero passed as party id")
 	_check(_snapshot(session2) == before2, "swap fail: cross-slot duplicate does not mutate")
 
@@ -450,13 +452,13 @@ func _test_duplicate_ids_within_lists() -> void:
 	_check(_snapshot(session2) == before_party_dup, "within party: no mutation")
 	# Дубль чужого id в резерве не мешает операции над другим героем.
 	var session3 = _new_session()
-	var h005_copy: Dictionary = (session3.heroes[4] as Dictionary).duplicate(true)
+	var h004_copy: Dictionary = (session3.heroes[3] as Dictionary).duplicate(true)
 	session3.demote_party_hero("h002")
-	session3.reserve.append(h005_copy.duplicate(true))
-	session3.reserve.append(h005_copy.duplicate(true))
+	session3.reserve.append(h004_copy.duplicate(true))
+	session3.reserve.append(h004_copy.duplicate(true))
 	var promote_other: Dictionary = session3.promote_reserve_hero("h002")
 	_check(bool(promote_other.get("ok", false)), "other id: duplicate of another id does not block promote")
-	_check(_ids(session3.heroes) == ["h001", "h003", "h004", "h005", "h002"], "other id: promote appends selected hero")
+	_check(_ids(session3.heroes) == ["h001", "h003", "h004", "h002"], "other id: promote appends selected hero")
 
 func _test_save_manager_id_invariants() -> void:
 	var base := _base_payload()
@@ -489,30 +491,30 @@ func _test_collection_view_details_and_copy() -> void:
 	session.reserve.append((templates["g103"] as Dictionary).duplicate(true))
 	session.gacha_state = {"total_pulls": 3, "banners": {}, "duplicates": {"g101": 2}}
 	var view: Array = session.get_collection_view()
-	_check(view.size() == 7, "view: party and reserve combined")
+	_check(view.size() == 6, "view: party and reserve combined (4 + 2)")
 	var party_ids := []
-	for index in range(5):
+	for index in range(4):
 		party_ids.append(String((view[index] as Dictionary).get("hero_id", "")))
-	_check(party_ids == ["h001", "h002", "h003", "h004", "h005"], "view: party entries first in slot order")
-	_check(String((view[5] as Dictionary).get("hero_id", "")) == "g101" and int((view[5] as Dictionary).get("slot", -1)) == 0, "view: reserve first entry slot 0")
-	_check(String((view[6] as Dictionary).get("hero_id", "")) == "g103" and int((view[6] as Dictionary).get("slot", -1)) == 1, "view: reserve second entry slot 1")
-	var g101: Dictionary = view[5]
+	_check(party_ids == ["h001", "h002", "h003", "h004"], "view: party entries first in slot order")
+	_check(String((view[4] as Dictionary).get("hero_id", "")) == "g101" and int((view[4] as Dictionary).get("slot", -1)) == 0, "view: reserve first entry slot 0")
+	_check(String((view[5] as Dictionary).get("hero_id", "")) == "g103" and int((view[5] as Dictionary).get("slot", -1)) == 1, "view: reserve second entry slot 1")
+	var g101: Dictionary = view[4]
 	_check(String(g101.get("name", "")) == "Тим" and String(g101.get("class", "")) == "Лучник" and String(g101.get("rarity", "")) == "N", "view: reserve entry identity")
 	_check(String(g101.get("location", "")) == "reserve" and not bool(g101.get("in_party", true)), "view: reserve entry location/in_party")
 	_check(int(g101.get("duplicate_count", -1)) == 2, "view: duplicate count from gacha state")
-	_check(int((view[6] as Dictionary).get("duplicate_count", -1)) == 0, "view: untouched reserve hero duplicate count 0")
+	_check(int((view[5] as Dictionary).get("duplicate_count", -1)) == 0, "view: untouched reserve hero duplicate count 0")
 	_check(int((view[0] as Dictionary).get("duplicate_count", -1)) == 0, "view: party hero duplicate count default 0")
 	# Копия: мутация записи не меняет сессию.
 	g101["name"] = "Изменён"
 	g101["slot"] = 99
 	g101["in_party"] = true
 	var fresh: Array = session.get_collection_view()
-	_check(String((fresh[5] as Dictionary).get("name", "")) == "Тим" and int((fresh[5] as Dictionary).get("slot", -1)) == 0 and not bool((fresh[5] as Dictionary).get("in_party", true)), "view: entries are copies")
+	_check(String((fresh[4] as Dictionary).get("name", "")) == "Тим" and int((fresh[4] as Dictionary).get("slot", -1)) == 0 and not bool((fresh[4] as Dictionary).get("in_party", true)), "view: entries are copies")
 	_check(String((session.reserve[0] as Dictionary).get("name", "")) == "Тим", "view: session data untouched")
 	# Форматтер панели на реальном представлении (свежая копия после мутаций).
 	var formatter = HeroCollectionFormatter.new()
 	var summary: String = formatter.format_panel(fresh)
-	_check(summary == "В отряде: 5 / 5   •   В резерве: 2 / 20   •   Всего героев: 7", "view: formatter summary (got '%s')" % summary)
+	_check(summary == "В отряде: 4 / 4   •   В резерве: 2 / 21   •   Всего героев: 6", "view: formatter summary (got '%s')" % summary)
 	# Пустая коллекция.
 	var empty_session = GameSession.new(TEST_PATH + ".empty")
 	_check(empty_session.get_collection_view().is_empty(), "view: empty session yields empty view")
@@ -566,34 +568,34 @@ func _test_persistence_roundtrip() -> void:
 	session.reserve.append((templates["g103"] as Dictionary).duplicate(true))
 	var swap: Dictionary = session.swap_reserve_and_party("g101", "h002")
 	_check(bool(swap.get("ok", false)), "persist: swap ok")
-	var demote: Dictionary = session.demote_party_hero("h005")
+	var demote: Dictionary = session.demote_party_hero("h004")
 	_check(bool(demote.get("ok", false)), "persist: demote ok")
 	_check(session.save_progress(), "persist: save succeeds after roster changes")
 	var reloaded = GameSession.new(TEST_PATH)
 	reloaded.load_or_create()
-	_check(_ids(reloaded.heroes) == ["h001", "g101", "h003", "h004"], "persist: party order restored")
-	_check(_ids(reloaded.reserve) == ["h002", "g103", "h005"], "persist: reserve order restored")
+	_check(_ids(reloaded.heroes) == ["h001", "g101", "h003"], "persist: party order restored")
+	_check(_ids(reloaded.reserve) == ["h002", "g103", "h004"], "persist: reserve order restored")
 	_check(JSON.stringify(reloaded.heroes) == JSON.stringify(session.heroes), "persist: party hero data identical")
 	_check(JSON.stringify(reloaded.reserve) == JSON.stringify(session.reserve), "persist: reserve hero data identical")
 	var view: Array = reloaded.get_collection_view()
-	_check(view.size() == 7 and String((view[1] as Dictionary).get("hero_id", "")) == "g101", "persist: collection view after reload")
+	_check(view.size() == 6 and String((view[1] as Dictionary).get("hero_id", "")) == "g101", "persist: collection view after reload")
 	# Продолжение операций после загрузки.
 	var demote_after: Dictionary = reloaded.demote_party_hero("g101")
 	_check(bool(demote_after.get("ok", false)), "persist: roster ops work after reload")
 	var promote_after: Dictionary = reloaded.promote_reserve_hero("h002")
-	_check(bool(promote_after.get("ok", false)) and int(promote_after.get("party_index", -1)) == 3, "persist: promote after reload")
+	_check(bool(promote_after.get("ok", false)) and int(promote_after.get("party_index", -1)) == 2, "persist: promote after reload")
 	_check(reloaded.save_progress(), "persist: second save succeeds")
 	var manager = SaveManagerScript.new(TEST_PATH)
 	var loaded: Dictionary = manager.load_game()
 	_check(manager.last_load_status == SaveManagerScript.LOAD_OK, "persist: save file valid")
-	_check(_ids(loaded.get("heroes", [])) == ["h001", "h003", "h004", "h002"], "persist: final party persisted")
-	_check(_ids(loaded.get("reserve", [])) == ["g103", "h005", "g101"], "persist: final reserve persisted")
+	_check(_ids(loaded.get("heroes", [])) == ["h001", "h003", "h002"], "persist: final party persisted")
+	_check(_ids(loaded.get("reserve", [])) == ["g103", "h004", "g101"], "persist: final reserve persisted")
 
 # --- Новая игра: один сгенерированный герой, гильдия закрыта ----------------
 
 func _test_solo_start_defaults_and_guild_lock() -> void:
 	var session = _new_solo_session()
-	_check(session.heroes.size() == 1, "solo: new game has one generated hero (got %d)" % session.heroes.size())
+	_check(session.heroes.size() == 1, "solo: new game has one authored hero (got %d)" % session.heroes.size())
 	_check(session.reserve.is_empty(), "solo: reserve empty on new game")
 	_check(session.solo_start and session.starter_seed == 424242, "solo: solo flag and injected seed")
 	_check(session.floor_number == 1 and session.gold == 100, "solo: floor 1 and 100 gold")
@@ -601,8 +603,10 @@ func _test_solo_start_defaults_and_guild_lock() -> void:
 	if session.heroes.size() != 1:
 		return
 	var starter_id := String(session.heroes[0].get("id", ""))
-	_check(starter_id.begins_with("hero_") and starter_id.length() == 13, "solo: generated starter id format (%s)" % starter_id)
-	_check(not ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"].has(starter_id), "solo: starter not from fixed roster")
+	# Этап H1: стартовый герой — авторский Магнус из стартового пула.
+	_check(starter_id == "magnus", "solo: authored starter id magnus (%s)" % starter_id)
+	_check(not ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"].has(starter_id), "solo: starter not from fixed legacy roster")
+	_check(not (session.heroes[0] as Dictionary).has("generation_seed"), "solo: starter is not procedurally generated")
 	var view: Array = session.get_collection_view()
 	_check(view.size() == 1 and String((view[0] as Dictionary).get("hero_id", "")) == starter_id and String((view[0] as Dictionary).get("location", "")) == "party", "solo: collection shows single starter in party")
 	# Операции состава закрыты до открытия гильдии и не меняют состояние.

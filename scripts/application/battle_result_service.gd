@@ -21,6 +21,13 @@ func victory_xp_reward(floor_number: int, rules: Dictionary = {}) -> int:
 		reward += maxi(0, _rule_int(rules, "solo_reward_xp_bonus", 0))
 	return reward
 
+## Опыт за победу во встрече из мира (этап 4): база + уровень встречи × шаг.
+## Детерминированно от данных встречи/правил; не зависит от золота/этажа legacy.
+func encounter_xp_reward(encounter_level: int, rules: Dictionary = {}) -> int:
+	var base_xp := _rule_int(rules, "reward_base_xp", BASE_VICTORY_XP)
+	var per_level := _rule_int(rules, "reward_xp_per_floor", VICTORY_XP_PER_FLOOR)
+	return maxi(0, base_xp + maxi(1, encounter_level) * per_level)
+
 # Сольные этажи 1..solo_floor_limit: награда получает data-driven бонус
 # (нужен, чтобы одиночный старт копил на первый призыв и оставался в балансе).
 func _is_solo_floor(floor_number: int, rules: Dictionary) -> bool:

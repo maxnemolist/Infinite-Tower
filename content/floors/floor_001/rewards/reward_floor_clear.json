@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "reward_floor_clear",
+  "title": "Завершение этажа «Забытые руины»",
+  "kind": "floor_clear",
+  "entries": [
+    { "gold": 25 },
+    { "seals": 50 },
+    { "flag": "floor_001_cleared" }
+  ],
+  "once": true,
+  "conditions": [],
+  "on_grant": { "flags": [] }
+}

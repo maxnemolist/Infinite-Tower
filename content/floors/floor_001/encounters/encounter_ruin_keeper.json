@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "encounter_ruin_keeper",
+  "title": "Хранитель руин",
+  "level": 5,
+  "trigger": { "kind": "zone", "zone_id": "trigger_ruin_keeper" },
+  "once": true,
+  "waves": [
+    {
+      "entries": [
+        { "creature_ref": "creatures/ruin_keeper", "count": 1, "variant": "keeper", "level": 5 }
+      ]
+    }
+  ],
+  "battle": { "arena_ref": null, "music_ref": null, "escape_allowed": false },
+  "on_victory": {
+    "flags": ["guardian_defeated"],
+    "reward_ref": "floors/floor_001/rewards/reward_guardian",
+    "floor_cleared": true
+  },
+  "seed_salt": "floor_001_keeper"
+}

@@ -1,31 +1,39 @@
 extends RefCounted
 
+const AuthoredHeroAdapter = preload("res://scripts/infrastructure/content/authored_hero_adapter.gd")
+const FloorContentAdapter = preload("res://scripts/infrastructure/content/floor_content_adapter.gd")
+const CreatureContentAdapter = preload("res://scripts/infrastructure/content/creature_content_adapter.gd")
+const BattleOutcomeApplier = preload("res://scripts/application/battle_outcome_applier.gd")
 const BattleResultService = preload("res://scripts/application/battle_result_service.gd")
-const BattleRulesLoader = preload("res://scripts/infrastructure/battle_rules_loader.gd")
+const EncounterBuilder = preload("res://scripts/domain/combat/encounter_builder.gd")
 const CharacterInitiativeService = preload("res://scripts/domain/character/character_initiative_service.gd")
 const CharacterLifeModel = preload("res://scripts/domain/character/character_life_model.gd")
 const CharacterLifeService = preload("res://scripts/domain/character/character_life_service.gd")
-const GachaContentLoader = preload("res://scripts/infrastructure/gacha_content_loader.gd")
+const ContentRegistry = preload("res://scripts/infrastructure/content/content_registry.gd")
+const EventBus = preload("res://scripts/application/event_bus.gd")
 const HeroGenerator = preload("res://scripts/domain/heroes/hero_generator.gd")
-const HeroGeneratorConfigLoader = preload("res://scripts/infrastructure/hero_generator_config_loader.gd")
 const GachaService = preload("res://scripts/domain/gacha/gacha_service.gd")
 const CivilianService = preload("res://scripts/domain/civilians/civilian_service.gd")
 const CitizenGenerator = preload("res://scripts/domain/civilians/citizen_generator.gd")
-const ProfessionsLoader = preload("res://scripts/infrastructure/professions_loader.gd")
-const GuildActivitiesLoader = preload("res://scripts/infrastructure/guild_activities_loader.gd")
+const UnifiedSummonService = preload("res://scripts/domain/summon/unified_summon_service.gd")
+const SparkService = preload("res://scripts/domain/summon/spark_service.gd")
+const CitizenContentAdapter = preload("res://scripts/infrastructure/content/citizen_content_adapter.gd")
 const GuildSimulationService = preload("res://scripts/domain/guild/guild_simulation_service.gd")
-const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
-const HubLoader = preload("res://scripts/infrastructure/hub_loader.gd")
+# Единственное статическое обращение к загрузчику — чистая функция форматирования
+# текста событий (`render_text`), без файлового I/O; сами данные событий
+# загружаются через ContentRegistry (адаптер `hub_events`).
 const HubEventsLoader = preload("res://scripts/infrastructure/hub_events_loader.gd")
 const HubService = preload("res://scripts/domain/hub/hub_service.gd")
 const MissionService = preload("res://scripts/domain/missions/mission_service.gd")
-const MissionsLoader = preload("res://scripts/infrastructure/missions_loader.gd")
-const RpgCatalogLoader = preload("res://scripts/infrastructure/rpg/rpg_catalog_loader.gd")
 const RpgProfileModel = preload("res://scripts/domain/rpg/rpg_profile_model.gd")
 const RpgProgressionService = preload("res://scripts/domain/rpg/rpg_progression_service.gd")
 const RpgSkillCheckService = preload("res://scripts/domain/rpg/rpg_skill_check_service.gd")
+const SaveApplier = preload("res://scripts/application/save_applier.gd")
 const SaveManager = preload("res://scripts/core/save_manager.gd")
+const SaveMigrations = preload("res://scripts/infrastructure/save_migrations.gd")
 const SaveRepository = preload("res://scripts/infrastructure/save_repository.gd")
+const SeedPolicy = preload("res://scripts/infrastructure/seed_policy.gd")
+const FloorRunRules = preload("res://scripts/domain/exploration/floor_run_rules.gd")
 # Commander influence actions map to CharacterLifeService events.
 const COMMANDER_ACTION_EVENTS := {
 	"praise": "commander_praise",
@@ -55,6 +63,10 @@ const REASON_BANNER_CATEGORY_MISMATCH := "banner_category_mismatch"
 # жителя по умолчанию, если в профиле `life` нет корректного значения.
 const HUB_EVENTS_HISTORY_LIMIT := 24
 const HUB_MOOD_FALLBACK := 60
+# Допустимые направления взгляда в секции exploration (схема v3).
+const FACINGS_FOR_SAVE := ["down", "up", "left", "right"]
+# Этап 52 (hotfix V2): тег архивной копии доавторского сохранения рядом с сейвом.
+const PRE_V2_ARCHIVE_TAG := "pre_v2_archive"
 
 var save_manager: SaveManager
 var save_repository: SaveRepository:
@@ -65,61 +77,32 @@ var save_repository: SaveRepository:
 		else:
 			save_manager = null
 var battle_result_service := BattleResultService.new()
-var battle_rules_loader = BattleRulesLoader.new()
 var character_life_service := CharacterLifeService.new()
 var character_initiative_service := CharacterInitiativeService.new()
 var hero_generator = HeroGenerator.new()
-var hero_generator_config_loader = HeroGeneratorConfigLoader.new()
-var _hero_generator_config: Dictionary = {}
-var _hero_generator_config_error := ""
-var _hero_generator_config_attempted := false
-var _battle_rules: Dictionary = {}
-var _battle_rules_error := ""
-var _battle_rules_attempted := false
 var rpg_progression_service := RpgProgressionService.new()
 var rpg_skill_check_service := RpgSkillCheckService.new()
-var guild_activities_loader = GuildActivitiesLoader.new()
 var guild_simulation_service := GuildSimulationService.new()
-var hero_content_loader = HeroContentLoader.new()
-var gacha_content_loader = GachaContentLoader.new()
 var gacha_service := GachaService.new()
-var missions_loader = MissionsLoader.new()
+var unified_summon_service := UnifiedSummonService.new()
+var spark_service := SparkService.new()
 var mission_service := MissionService.new()
-var hub_loader = HubLoader.new()
-var hub_events_loader = HubEventsLoader.new()
 var hub_service := HubService.new()
-var professions_loader = ProfessionsLoader.new()
 var civilian_service := CivilianService.new()
 var citizen_generator := CitizenGenerator.new()
 var _life_model := CharacterLifeModel.new()
-var _rpg_loader = RpgCatalogLoader.new()
 var _rpg_model := RpgProfileModel.new()
-var _rpg_catalogs: Dictionary = {}
-var _rpg_catalogs_error := ""
-var _gacha_content: Dictionary = {}
-var _gacha_content_error := ""
-var _gacha_content_attempted := false
-var _missions: Array[Dictionary] = []
-var _missions_error := ""
-var _missions_attempted := false
-var _hub_content: Dictionary = {}
-var _hub_content_error := ""
-var _hub_content_attempted := false
-var _hub_events_content: Dictionary = {}
-var _hub_events_error := ""
-var _hub_events_attempted := false
-var _hub_events_warning_logged := false
+# Application-шина событий и ContentRegistry (этап 1): владелец — сессия, без autoload.
+var event_bus = EventBus.new()
+var content_registry = null
+var authored_hero_adapter = null
+var floor_content_adapter = null
+var creature_content_adapter = null
+var citizen_content_adapter = null
+var save_applier = null
 # История событий «Дня гильдии» у жителей (этап 41): кольцевой буфер
 # последних записей в рамках сессии (не сохраняется, сейвы не меняются).
 var hub_events_history: Array = []
-var _professions_content: Dictionary = {}
-var _professions_error := ""
-var _professions_attempted := false
-var _professions_warning_logged := false
-var _content_lives := {}
-var _content_rpgs := {}
-var _content_heroes_attempted := false
-var _content_loader_owner: Object = null
 var guild_activities: Array[Dictionary] = []
 var guild_time := 0
 var heroes: Array[Dictionary] = []
@@ -131,15 +114,268 @@ var residents: Array[Dictionary] = []
 var civilian_state: Dictionary = {"assignments": {}}
 var floor_number := 1
 var gold := 100
+# Этап N3a: Печати Зова, искры персонажей, состояние единого призыва, туториал.
+var zov_seals := 0
+var character_sparks: Dictionary = {}
+var zov_summon_state: Dictionary = {"total_pulls": 0, "pulls_since_sr_plus": 0, "pulls_since_ssr": 0}
+var unified_summon_history: Array = []
+var last_unified_summon_result: Dictionary = {}
+var tutorial_done := false
 var load_notice := ""
+# Этап 52: итог политики апгрейда pre-V2 сохранения на старте.
+var legacy_upgrade_archive_path := ""
+var legacy_upgrade_performed := false
+var legacy_upgrade_notice := ""
+# Этап 52: архив pre-V2 не создан — первое сохранение старой игры сначала
+# повторяет архивацию; пока архива нет, оригинал не перезаписывается.
+var _legacy_archive_pending := false
+# Этап 52 (аудит M-1): файловые проверки контента (сырые PNG/сцена) в runtime
+# включены в редакторе/десктоп-разработке (не template) и отключены в
+# экспортированной сборке (APK/PCK: PNG только импортированы, сырых файлов
+# нет). Тесты export-подобной среды выставляют флаг вручную.
+var use_strict_content_file_checks := not OS.has_feature("template")
 # Одиночный старт: seed генерации стартового героя (0 — случайный при новой
 # игре; ненулевой — детерминированный для тестов/симуляторов) и признак того,
 # что партия создана новым стартом с одним героем (старые сейвы — false).
 var new_game_seed := 0
 var starter_seed := 0
 var solo_start := false
+# Кэш view-моделей авторских героев (этап H1); сбрасывается в load_or_create.
+var _authored_view_cache: Dictionary = {}
+# Журнал мира (этап 2B; с этапа 3 сохраняется в секции exploration схемы v3):
+# ключи наград floors/<floor>/rewards/<id>, встреч floors/<floor>/encounters/<id>,
+# собранные предметы. Синхронизируется в exploration_state (_refresh_exploration_ledger_state).
+var _world_reward_claims: Dictionary = {}
+var _world_encounter_clears: Dictionary = {}
+var world_items: Dictionary = {}
+# Этап 4: идемпотентность применения EncounterResult в рамках сессии (request_id →
+# true). Сбрасывается при load_or_create; персистентное состояние исхода —
+# encounters_done/flags/reward_claims/encounters в exploration (v3).
+var _encounter_results_applied: Dictionary = {}
+var encounter_builder := EncounterBuilder.new()
+var battle_outcome_applier := BattleOutcomeApplier.new()
+# Кэш нормализованных моделей этажей в рамках сессии (этап 2B: не перечитывать
+# JSON/PNG на каждую награду/встречу); сбрасывается в load_or_create.
+var _world_model_cache: Dictionary = {}
+# Кэш нормализованных моделей существ на сессию (этап 4: EncounterBuilder не
+# перечитывает creature.json/PNG на каждый триггер встречи); сбрасывается в load_or_create.
+var _creature_model_cache: Dictionary = {}
+# Явный world_seed (этап 1, директива V2): выводится детерминированно из
+# сохранённого starter_seed (schema v2 хранит starter_seed; в v3 — отдельное поле).
+# Все производные seed (бой/призыв) считаются из него, без randomize() по умолчанию.
+var world_seed := SeedPolicy.DEFAULT_WORLD_SEED
+# Схема сохранения v3 (этап 3; docs/SAVE_SYSTEM_V3.md): аддитивные секции.
+# content_version на диск пишется текущей версией контента (current_content_version);
+# поле хранит версию, загруженную из сейва (диагностика).
+var content_version := ""
+# Этап N3b: постоянный мета-прогресс забегов этажей (Save v3, аддитивно).
+var floor_progress_state: Dictionary = SaveMigrations.default_floor_progress_state()
+var exploration_state: Dictionary = SaveMigrations.default_exploration_state()
+var narrative_state: Dictionary = SaveMigrations.default_narrative_state()
+var npcs_state: Dictionary = {}
+var presentation_state: Dictionary = SaveMigrations.default_presentation_state()
+
+# --- Фасады к ContentRegistry (совместимость внутренних полей/загрузчиков) ------
+# Реальные ленивые кэши, ошибки и загрузчики контента живут в ContentRegistry
+# (legacy-адаптеры над 10 загрузчиками `data/*.json` / `data/rpg/*`). Эти
+# свойства — тонкие прокси без собственной логики загрузки/файлового I/O.
+var battle_rules_loader:
+	get:
+		return content_registry.legacy_loader("battle_rules")
+	set(value):
+		content_registry.set_legacy_loader("battle_rules", value)
+var hero_generator_config_loader:
+	get:
+		return content_registry.legacy_loader("hero_generator_config")
+	set(value):
+		content_registry.set_legacy_loader("hero_generator_config", value)
+var guild_activities_loader:
+	get:
+		return content_registry.legacy_loader("guild_activities")
+	set(value):
+		content_registry.set_legacy_loader("guild_activities", value)
+var hero_content_loader:
+	get:
+		return content_registry.legacy_loader("hero_content")
+	set(value):
+		content_registry.set_legacy_loader("hero_content", value)
+var gacha_content_loader:
+	get:
+		return content_registry.legacy_loader("gacha")
+	set(value):
+		content_registry.set_legacy_loader("gacha", value)
+var missions_loader:
+	get:
+		return content_registry.legacy_loader("missions")
+	set(value):
+		content_registry.set_legacy_loader("missions", value)
+var hub_loader:
+	get:
+		return content_registry.legacy_loader("hub")
+	set(value):
+		content_registry.set_legacy_loader("hub", value)
+var hub_events_loader:
+	get:
+		return content_registry.legacy_loader("hub_events")
+	set(value):
+		content_registry.set_legacy_loader("hub_events", value)
+var professions_loader:
+	get:
+		return content_registry.legacy_loader("professions")
+	set(value):
+		content_registry.set_legacy_loader("professions", value)
+var _rpg_loader:
+	get:
+		return content_registry.legacy_loader("rpg_catalogs")
+	set(value):
+		content_registry.set_legacy_loader("rpg_catalogs", value)
+
+var _battle_rules: Dictionary:
+	get:
+		var value: Variant = content_registry.legacy_adapter("battle_rules").peek_data()
+		return value if typeof(value) == TYPE_DICTIONARY else {}
+	set(value):
+		content_registry.set_legacy_data("battle_rules", value)
+var _battle_rules_error: String:
+	get:
+		return content_registry.legacy_error("battle_rules")
+	set(value):
+		content_registry.set_legacy_error("battle_rules", value)
+var _battle_rules_attempted: bool:
+	get:
+		return content_registry.legacy_attempted("battle_rules")
+	set(value):
+		content_registry.set_legacy_attempted("battle_rules", value)
+var _hero_generator_config: Dictionary:
+	get:
+		var value: Variant = content_registry.legacy_adapter("hero_generator_config").peek_data()
+		return value if typeof(value) == TYPE_DICTIONARY else {}
+	set(value):
+		content_registry.set_legacy_data("hero_generator_config", value)
+var _hero_generator_config_error: String:
+	get:
+		return content_registry.legacy_error("hero_generator_config")
+	set(value):
+		content_registry.set_legacy_error("hero_generator_config", value)
+var _hero_generator_config_attempted: bool:
+	get:
+		return content_registry.legacy_attempted("hero_generator_config")
+	set(value):
+		content_registry.set_legacy_attempted("hero_generator_config", value)
+var _rpg_catalogs: Dictionary:
+	get:
+		var value: Variant = content_registry.legacy_adapter("rpg_catalogs").peek_data()
+		return value if typeof(value) == TYPE_DICTIONARY else {}
+	set(value):
+		content_registry.set_legacy_data("rpg_catalogs", value)
+var _rpg_catalogs_error: String:
+	get:
+		return content_registry.legacy_error("rpg_catalogs")
+	set(value):
+		content_registry.set_legacy_error("rpg_catalogs", value)
+var _gacha_content: Dictionary:
+	get:
+		var value: Variant = content_registry.legacy_adapter("gacha").peek_data()
+		return value if typeof(value) == TYPE_DICTIONARY else {}
+	set(value):
+		content_registry.set_legacy_data("gacha", value)
+var _gacha_content_error: String:
+	get:
+		return content_registry.legacy_error("gacha")
+	set(value):
+		content_registry.set_legacy_error("gacha", value)
+var _gacha_content_attempted: bool:
+	get:
+		return content_registry.legacy_attempted("gacha")
+	set(value):
+		content_registry.set_legacy_attempted("gacha", value)
+var _missions: Array[Dictionary]:
+	get:
+		var value: Variant = content_registry.legacy_adapter("missions").peek_data()
+		if typeof(value) != TYPE_ARRAY:
+			return []
+		var result: Array[Dictionary] = []
+		for raw in (value as Array):
+			if typeof(raw) == TYPE_DICTIONARY:
+				result.append(raw)
+		return result
+	set(value):
+		content_registry.set_legacy_data("missions", value)
+var _missions_error: String:
+	get:
+		return content_registry.legacy_error("missions")
+	set(value):
+		content_registry.set_legacy_error("missions", value)
+var _missions_attempted: bool:
+	get:
+		return content_registry.legacy_attempted("missions")
+	set(value):
+		content_registry.set_legacy_attempted("missions", value)
+var _hub_content: Dictionary:
+	get:
+		var value: Variant = content_registry.legacy_adapter("hub").peek_data()
+		return value if typeof(value) == TYPE_DICTIONARY else {}
+	set(value):
+		content_registry.set_legacy_data("hub", value)
+var _hub_content_error: String:
+	get:
+		return content_registry.legacy_error("hub")
+	set(value):
+		content_registry.set_legacy_error("hub", value)
+var _hub_content_attempted: bool:
+	get:
+		return content_registry.legacy_attempted("hub")
+	set(value):
+		content_registry.set_legacy_attempted("hub", value)
+var _hub_events_content: Dictionary:
+	get:
+		var value: Variant = content_registry.legacy_adapter("hub_events").peek_data()
+		return value if typeof(value) == TYPE_DICTIONARY else {}
+	set(value):
+		content_registry.set_legacy_data("hub_events", value)
+var _hub_events_error: String:
+	get:
+		return content_registry.legacy_error("hub_events")
+	set(value):
+		content_registry.set_legacy_error("hub_events", value)
+var _hub_events_attempted: bool:
+	get:
+		return content_registry.legacy_attempted("hub_events")
+	set(value):
+		content_registry.set_legacy_attempted("hub_events", value)
+var _professions_content: Dictionary:
+	get:
+		var value: Variant = content_registry.legacy_adapter("professions").peek_data()
+		return value if typeof(value) == TYPE_DICTIONARY else {}
+	set(value):
+		content_registry.set_legacy_data("professions", value)
+var _professions_error: String:
+	get:
+		return content_registry.legacy_error("professions")
+	set(value):
+		content_registry.set_legacy_error("professions", value)
+var _professions_attempted: bool:
+	get:
+		return content_registry.legacy_attempted("professions")
+	set(value):
+		content_registry.set_legacy_attempted("professions", value)
 
 func _init(save_path: String = "", repository: SaveRepository = null) -> void:
+	content_registry = ContentRegistry.new(event_bus)
+	# Валидатор authored-героев (kind "heroes") для content_registry.validate_all().
+	# Адаптер хранится в сессии: Callable валидатора должен жить, пока жив реестр.
+	authored_hero_adapter = AuthoredHeroAdapter.new()
+	authored_hero_adapter.register(content_registry)
+	# Валидаторы мира (kind "floors"/"environments") для content_registry.validate_all().
+	floor_content_adapter = FloorContentAdapter.new()
+	floor_content_adapter.register(content_registry)
+	# Валидатор существ (kind "creatures") — этап 2B.
+	creature_content_adapter = CreatureContentAdapter.new()
+	creature_content_adapter.register(content_registry)
+	# Валидатор авторских не-бойцов (kind "citizens") — этап N3a.
+	citizen_content_adapter = CitizenContentAdapter.new()
+	citizen_content_adapter.register(content_registry)
+	save_applier = SaveApplier.new(content_registry)
 	if repository != null:
 		save_repository = repository
 		return
@@ -149,119 +385,223 @@ func _init(save_path: String = "", repository: SaveRepository = null) -> void:
 		save_manager = SaveManager.new(save_path)
 	save_repository = save_manager
 
-func load_or_create() -> void:
+## Загрузка или новая игра. `upgrade_legacy_pre_v2 = true` включает политику
+## старта этапа 52 (hotfix V2): если сохранение — доавторская версия (ни один
+## герой отряда/резерва не входит в authored-пул content/heroes), исходный файл
+## сохраняется байт-в-байт в архив рядом с сейвом, после чего создаётся новая
+## игра V2 со стартовым пулом (Магнус). Прямые вызовы без аргумента (тесты
+## SaveManager/SaveMigrations/сессий) сохраняют прежнее поведение загрузки.
+func load_or_create(upgrade_legacy_pre_v2: bool = false) -> void:
 	load_notice = ""
+	legacy_upgrade_archive_path = ""
+	legacy_upgrade_performed = false
+	legacy_upgrade_notice = ""
+	_legacy_archive_pending = false
+	# In-memory журнал TD-35 привязан к состоянию текущей загрузки/новой игры.
+	character_life_service.reset_event_ledger()
 	guild_time = 0
 	floor_number = 1
 	gold = 100
 	starter_seed = 0
 	solo_start = false
+	_authored_view_cache.clear()
 	reserve.clear()
 	gacha_state = gacha_service.default_state()
-	_gacha_content = {}
-	_gacha_content_error = ""
-	_gacha_content_attempted = false
 	missions_state = mission_service.default_state()
-	_missions = []
-	_missions_error = ""
-	_missions_attempted = false
 	hub_state = hub_service.default_state()
-	_hub_content = {}
-	_hub_content_error = ""
-	_hub_content_attempted = false
-	_hub_events_content = {}
-	_hub_events_error = ""
-	_hub_events_attempted = false
-	_hub_events_warning_logged = false
 	hub_events_history.clear()
 	residents.clear()
 	civilian_state = civilian_service.default_state()
-	_professions_content = {}
-	_professions_error = ""
-	_professions_attempted = false
-	_professions_warning_logged = false
-	_hero_generator_config = {}
-	_hero_generator_config_error = ""
-	_hero_generator_config_attempted = false
-	_battle_rules = {}
-	_battle_rules_error = ""
-	_battle_rules_attempted = false
-	_content_heroes_attempted = false
-	if not is_same(_content_loader_owner, hero_content_loader):
-		_content_lives.clear()
-		_content_rpgs.clear()
-		_content_loader_owner = hero_content_loader
+	# N3a: Печати Зова, искры, единый призыв и туториал сбрасываются к дефолтам.
+	zov_seals = 0
+	character_sparks = {}
+	zov_summon_state = unified_summon_service.default_state()
+	unified_summon_history.clear()
+	last_unified_summon_result = {}
+	tutorial_done = false
+	# Схема v3 (этап 3): секции состояния мира/нарратива/презентации.
+	floor_progress_state = SaveMigrations.default_floor_progress_state()
+	exploration_state = SaveMigrations.default_exploration_state()
+	narrative_state = SaveMigrations.default_narrative_state()
+	npcs_state = {}
+	presentation_state = SaveMigrations.default_presentation_state()
+	content_version = ""
+	# Журнал мира (этап 2B/3): полученные награды, побеждённые встречи,
+	# собранные предметы. При загрузке v3 восстанавливается из exploration.
+	_world_reward_claims.clear()
+	_world_encounter_clears.clear()
+	world_items.clear()
+	_world_model_cache.clear()
+	_creature_model_cache.clear()
+	_encounter_results_applied.clear()
+	# Сброс ленивого кэша контента, который прежний load_or_create сбрасывал
+	# (rpg_catalogs и guild_activities не сбрасывались — семантика сохранена).
+	for kind in ["gacha", "missions", "hub", "hub_events", "professions", "hero_generator_config", "battle_rules", "hero_content", "zov_economy"]:
+		content_registry.reset_legacy(kind)
 	var saved: Dictionary = save_repository.load_game()
-	if saved.is_empty():
+	var loaded: Dictionary = save_applier.apply_loaded(saved, save_repository)
+	var upgraded_legacy := false
+	var previous_notice := String(loaded.get("load_notice", ""))
+	# Апгрейд pre-V2 выполняется только если доступен стартовый пул authored-
+	# героев (иначе новая игра получила бы fallback-героя — см. needs_pre_v2_upgrade
+	# и аудит H-1: повторный апгрейд fallback-старта недопустим).
+	if upgrade_legacy_pre_v2 and bool(loaded.get("loaded", false)) and needs_pre_v2_upgrade(loaded) and get_authored_starter_pool_ids().size() > 0:
+		var archive_path := String(save_repository.archive_legacy_copy(PRE_V2_ARCHIVE_TAG))
+		if not archive_path.is_empty():
+			# Архив создан и проверен побайтно — можно начинать новую игру V2.
+			legacy_upgrade_archive_path = archive_path
+			legacy_upgrade_performed = true
+			upgraded_legacy = true
+			saved = {}
+			loaded = {"loaded": false, "load_notice": ""}
+		else:
+			# Архив не создан: оригинал не трогаем, старая игра остаётся как была,
+			# а запись поверх оригинала блокируется до успешной архивации.
+			_legacy_archive_pending = true
+			legacy_upgrade_notice = "Не удалось сохранить архив старого сохранения (%s) — загружена прежняя игра без изменений; сохранение заблокировано до создания архива." % String(save_repository.last_archive_error)
+	if not bool(loaded.get("loaded", false)):
 		_create_starting_party()
-		load_notice = _build_load_notice()
+		load_notice = previous_notice
+		world_seed = SeedPolicy.world_seed_from_starter(starter_seed)
+		content_version = current_content_version()
+		if upgraded_legacy:
+			var starter_name := "Герой"
+			if not heroes.is_empty():
+				starter_name = String((heroes[0] as Dictionary).get("name", starter_name)).strip_edges()
+				if starter_name.is_empty():
+					starter_name = "Герой"
+			legacy_upgrade_notice = "Старое сохранение сохранено в архив: %s. Начата новая игра V2: %s." % [legacy_upgrade_archive_path, starter_name]
+			# Новая игра V2 сразу фиксируется на диске (старый файл уже в архиве,
+			# SaveManager сохранит его и в .bak): повторный запуск не запускает
+			# апгрейд заново и не создаёт новых архивов.
+			if not save_progress():
+				legacy_upgrade_notice += " Новая игра V2 не сохранена на диск (%s) — при следующем запуске апгрейд повторится." % String(save_repository.last_save_error)
+			load_notice = _combine_notices(previous_notice, "[color=#f6cf83]%s[/color]" % legacy_upgrade_notice)
 		return
+	if not legacy_upgrade_notice.is_empty():
+		load_notice = _combine_notices(previous_notice, "[color=#ffd37a]%s[/color]" % legacy_upgrade_notice)
 	heroes.clear()
-	var loaded_heroes: Variant = saved.get("heroes", [])
-	if typeof(loaded_heroes) == TYPE_ARRAY:
-		for hero_data in loaded_heroes:
-			if typeof(hero_data) == TYPE_DICTIONARY:
-				var hero: Dictionary = hero_data
-				_migrate_legacy_life(hero)
-				_migrate_legacy_rpg(hero)
-				heroes.append(hero)
-	if heroes.is_empty():
-		_create_starting_party()
-		load_notice = _build_load_notice()
-		return
-	var raw_reserve: Variant = saved.get("reserve", null)
-	if typeof(raw_reserve) == TYPE_ARRAY:
-		for raw_reserve_hero in (raw_reserve as Array):
-			if typeof(raw_reserve_hero) == TYPE_DICTIONARY:
-				reserve.append((raw_reserve_hero as Dictionary).duplicate(true))
-	gacha_state = gacha_service.normalize_state(saved.get("gacha", null))
-	missions_state = mission_service.normalize_state(saved.get("missions", null))
-	hub_state = hub_service.normalize_state(saved.get("hub", null))
-	_load_residents_and_civilian(saved.get("residents", null), saved.get("civilian", null))
-	floor_number = maxi(1, int(saved.get("floor", 1)))
-	gold = maxi(0, int(saved.get("gold", 100)))
-	guild_time = maxi(0, int(saved.get("guild_time", 0)))
-	starter_seed = maxi(0, int(saved.get("starter_seed", 0)))
-	var raw_solo_start: Variant = saved.get("solo_start", false)
-	solo_start = bool(raw_solo_start) if typeof(raw_solo_start) == TYPE_BOOL else false
-	if save_repository.last_load_status == SaveRepository.LOAD_RECOVERED_FROM_BACKUP:
-		load_notice = _build_load_notice()
+	for hero_entry in (loaded.get("heroes", []) as Array):
+		if typeof(hero_entry) == TYPE_DICTIONARY:
+			heroes.append(hero_entry)
+	reserve.clear()
+	for reserve_entry in (loaded.get("reserve", []) as Array):
+		if typeof(reserve_entry) == TYPE_DICTIONARY:
+			reserve.append(reserve_entry)
+	_normalize_party_limit()
+	var loaded_gacha: Variant = loaded.get("gacha_state", null)
+	if typeof(loaded_gacha) == TYPE_DICTIONARY:
+		gacha_state = loaded_gacha
+	var loaded_missions: Variant = loaded.get("missions_state", null)
+	if typeof(loaded_missions) == TYPE_DICTIONARY:
+		missions_state = loaded_missions
+	var loaded_hub: Variant = loaded.get("hub_state", null)
+	if typeof(loaded_hub) == TYPE_DICTIONARY:
+		hub_state = loaded_hub
+	residents.clear()
+	for resident_entry in (loaded.get("residents", []) as Array):
+		if typeof(resident_entry) == TYPE_DICTIONARY:
+			residents.append(resident_entry)
+	var loaded_civilian: Variant = loaded.get("civilian_state", null)
+	if typeof(loaded_civilian) == TYPE_DICTIONARY:
+		civilian_state = loaded_civilian
+	floor_number = int(loaded.get("floor_number", 1))
+	gold = int(loaded.get("gold", 100))
+	var loaded_zov: Variant = loaded.get("zov_state", null)
+	if typeof(loaded_zov) == TYPE_DICTIONARY:
+		var zov_source: Dictionary = loaded_zov
+		var loaded_seals: Variant = zov_source.get("seals", 0)
+		zov_seals = clampi(int(loaded_seals), 0, 2147483647) if SaveMigrations.is_integral_int32(loaded_seals) else 0
+		character_sparks = spark_service.normalize_state(zov_source.get("sparks", {}))
+		zov_summon_state = unified_summon_service.normalize_state(zov_source.get("summon", {}))
+	tutorial_done = bool(loaded.get("tutorial_done", true))
+	guild_time = int(loaded.get("guild_time", 0))
+	starter_seed = int(loaded.get("starter_seed", 0))
+	solo_start = bool(loaded.get("solo_start", false))
+	load_notice = String(loaded.get("load_notice", ""))
+	var loaded_world_seed := int(loaded.get("world_seed", 0))
+	world_seed = loaded_world_seed if loaded_world_seed > 0 else SeedPolicy.world_seed_from_starter(starter_seed)
+	var loaded_content_version: Variant = loaded.get("content_version", "")
+	if typeof(loaded_content_version) == TYPE_STRING and not String(loaded_content_version).is_empty():
+		content_version = String(loaded_content_version)
+	else:
+		content_version = current_content_version()
+	exploration_state = _section_with_defaults(loaded.get("exploration_state", null), SaveMigrations.default_exploration_state())
+	narrative_state = _section_with_defaults(loaded.get("narrative_state", null), SaveMigrations.default_narrative_state())
+	npcs_state = _section_with_defaults(loaded.get("npcs_state", null), {})
+	presentation_state = _section_with_defaults(loaded.get("presentation_state", null), SaveMigrations.default_presentation_state())
+	floor_progress_state = _section_with_defaults(loaded.get("floor_progress_state", null), SaveMigrations.default_floor_progress_state())
+	_migrate_legacy_floor_progress()
+	_load_world_ledgers_from_exploration()
 
 func save_progress() -> bool:
-	return save_repository.save_game({
+	# Аудит L-4: если pre-V2 архив ещё не создан (ошибка на старте), перед
+	# любой записью поверх старого сейва повторяем архивацию; без архива
+	# оригинал не перезаписывается (возврат false + причина).
+	if _legacy_archive_pending:
+		var archived := String(save_repository.archive_legacy_copy(PRE_V2_ARCHIVE_TAG))
+		if archived.is_empty():
+			var pending_error := "Старое сохранение не сохранено в архив (%s) — запись отменена, чтобы не перезаписать оригинал." % String(save_repository.last_archive_error)
+			save_repository.last_save_error = pending_error
+			event_bus.publish("save_failed", {"ok": false, "error": pending_error})
+			return false
+		_legacy_archive_pending = false
+		legacy_upgrade_archive_path = archived
+	_refresh_exploration_ledger_state()
+	var saved_ok: bool = save_repository.save_game(save_applier.build_snapshot({
 		"heroes": heroes,
 		"reserve": reserve,
-		"gacha": gacha_state,
-		"missions": _missions_state_for_save(),
-		"hub": _hub_state_for_save(),
-		"residents": _residents_for_save(),
-		"civilian": _civilian_state_for_save(),
-		"floor": floor_number,
+		"gacha_state": gacha_state,
+		"missions_state": missions_state,
+		"hub_state": hub_state,
+		"residents": residents,
+		"civilian_state": civilian_state,
+		"floor_number": floor_number,
 		"gold": gold,
 		"guild_time": guild_time,
 		"starter_seed": starter_seed,
-		"solo_start": solo_start
-	})
+		"solo_start": solo_start,
+		"content_version": current_content_version(),
+		"world_seed": world_seed,
+		"exploration_state": exploration_state,
+		"narrative_state": narrative_state,
+		"npcs_state": npcs_state,
+		"presentation_state": presentation_state,
+		"zov_state": {
+			"seals": zov_seals,
+			"sparks": character_sparks.duplicate(true),
+			"summon": unified_summon_service.banner_pity(zov_summon_state)
+		},
+		"tutorial_done": tutorial_done,
+		"floor_progress_state": floor_progress_state
+	}))
+	if saved_ok:
+		event_bus.publish("save_completed", {"ok": true, "error": ""})
+	else:
+		event_bus.publish("save_failed", {"ok": false, "error": String(save_repository.last_save_error)})
+	return saved_ok
+
+## Детерминированный seed следующего боя (world_seed + этаж + день гильдии).
+func derive_battle_seed() -> int:
+	return SeedPolicy.battle_seed_for(world_seed, floor_number, guild_time)
+
+## Этап N2: инвариант «в отряде не больше MAX_PARTY_SIZE героев». SaveManager
+## уже переносит «лишних» героев старых 5-геройных сейвов в резерв при
+## валидации; эта страховка нужна для сессий, собранных в обход загрузки
+## (тесты/фикстуры): герой не теряется, а встаёт в конец резерва.
+func _normalize_party_limit() -> void:
+	while heroes.size() > SaveManager.MAX_PARTY_SIZE:
+		var extra: Dictionary = heroes[heroes.size() - 1]
+		heroes.remove_at(heroes.size() - 1)
+		reserve.append(extra)
 
 # --- Одиночный старт и сольные этажи ---------------------------------------
 
 ## Правила боя (data/battle_rules.json): ленивая загрузка и кэш. Используются
 ## для рубежа сольных этажей (`solo_floor_limit`).
 func _get_battle_rules() -> Dictionary:
-	if _battle_rules_attempted:
-		return _battle_rules
-	var loaded: Dictionary = battle_rules_loader.load_rules()
-	if not loaded.is_empty():
-		_battle_rules = loaded
-		_battle_rules_attempted = true
-		_battle_rules_error = ""
-		return _battle_rules
-	var rules_error := String(battle_rules_loader.last_error).strip_edges()
-	_battle_rules_error = rules_error if not rules_error.is_empty() else "правила боя недоступны"
-	push_warning("Battle rules unavailable (%s); using built-in fallback rules." % _battle_rules_error)
-	# Fallback согласован с гейтингом и сольными наградами (этапы 1..5).
-	_battle_rules = BattleRulesLoader.fallback_rules()
-	return _battle_rules
+	var loaded: Variant = content_registry.legacy_data("battle_rules")
+	return loaded if typeof(loaded) == TYPE_DICTIONARY else {}
 
 func get_battle_rules() -> Dictionary:
 	return _get_battle_rules().duplicate(true)
@@ -316,69 +656,11 @@ func get_solo_start_view() -> Dictionary:
 		"lock_hint": guild_lock_hint()
 	}
 
-# Состояние заданий для записи в сейв: при доступном контенте неизвестные id
-# (не входящие в текущий каталог) отбрасываются, чтобы ограничение
-# `SaveManager.MAX_MISSION_KEYS` не могло быть превышено при добавлении
-# прогресса по известным заданиям. Если контент недоступен, состояние
-# возвращается как есть (новые события/награды в этом случае не применяются).
-func _missions_state_for_save() -> Dictionary:
-	var missions := _get_missions()
-	if missions.is_empty():
-		return missions_state
-	var known_ids := {}
-	for mission in missions:
-		var mission_id := String(mission.get("id", "")).strip_edges()
-		if not mission_id.is_empty():
-			known_ids[mission_id] = true
-	var progress := {}
-	var raw_progress: Variant = missions_state.get("progress", {})
-	if typeof(raw_progress) == TYPE_DICTIONARY:
-		for key in (raw_progress as Dictionary).keys():
-			var mission_id := String(key).strip_edges()
-			if known_ids.has(mission_id):
-				progress[mission_id] = int((raw_progress as Dictionary)[key])
-	var claimed := {}
-	var raw_claimed: Variant = missions_state.get("claimed", {})
-	if typeof(raw_claimed) == TYPE_DICTIONARY:
-		for key in (raw_claimed as Dictionary).keys():
-			var mission_id := String(key).strip_edges()
-			if known_ids.has(mission_id) and bool((raw_claimed as Dictionary)[key]):
-				claimed[mission_id] = true
-	return {"progress": progress, "claimed": claimed}
-
 # --- Хаб-лобби (2D-локация гильдии у подножия Башни) ----------------------
 
-# Состояние хаба для записи в сейв: при доступном контенте неизвестные id
-# точек отбрасываются (visited/last_location), чтобы состояние не росло от
-# посторонних ключей; при недоступном контенте возвращается нормализованная
-# копия. Лимит ключей SaveManager.MAX_HUB_KEYS соблюдается.
-func _hub_state_for_save() -> Dictionary:
-	var normalized := hub_service.normalize_state(hub_state)
-	var content := _get_hub_content()
-	if content.is_empty():
-		return normalized
-	var locations: Array = content.get("locations", [])
-	if locations.is_empty():
-		return normalized
-	var known_ids := {}
-	for raw_location in locations:
-		if typeof(raw_location) != TYPE_DICTIONARY:
-			continue
-		var location_id := String((raw_location as Dictionary).get("id", "")).strip_edges()
-		if not location_id.is_empty():
-			known_ids[location_id] = true
-	var visited := {}
-	var raw_visited: Dictionary = normalized["visited"]
-	for location_id in raw_visited.keys():
-		if known_ids.has(location_id) and visited.size() < SaveManager.MAX_HUB_KEYS:
-			visited[location_id] = true
-	var last_location := String(normalized["last_location"])
-	if not known_ids.has(last_location):
-		last_location = ""
-	return {"visited": visited, "last_location": last_location}
-
-# Контент хаба (data/hub_locations.json): ленивая загрузка и кэш; наружу
-# отдаётся глубокая копия. При ошибке — пустой словарь, текст в get_hub_error().
+# Контент хаба (data/hub_locations.json): ленивая загрузка и кэш через
+# ContentRegistry (адаптер `hub`); наружу отдаётся глубокая копия.
+# При ошибке — пустой словарь, текст в get_hub_error().
 func get_hub_content() -> Dictionary:
 	return _get_hub_content().duplicate(true)
 
@@ -387,25 +669,13 @@ func get_hub_error() -> String:
 	return _hub_content_error
 
 func _get_hub_content() -> Dictionary:
-	if _hub_content_attempted:
-		return _hub_content
-	var loaded: Variant = hub_loader.load_hub()
-	if typeof(loaded) == TYPE_DICTIONARY and not (loaded as Dictionary).is_empty():
-		_hub_content = (loaded as Dictionary).duplicate(true)
-		_hub_content_attempted = true
-		_hub_content_error = ""
-		return _hub_content
-	_hub_content = {}
-	var loader_error := String(hub_loader.last_error).strip_edges()
-	if loader_error.is_empty():
-		loader_error = "каталог хаба недоступен"
-	_hub_content_error = loader_error
-	push_warning("Hub content unavailable: %s" % _hub_content_error)
-	return _hub_content
+	var loaded: Variant = content_registry.legacy_data("hub")
+	return loaded if typeof(loaded) == TYPE_DICTIONARY else {}
 
 # Контент событий «Дня гильдии» у жителей (data/hub_events.json): ленивая
-# загрузка и кэш; наружу отдаётся глубокая копия. При ошибке — пустой словарь,
-# текст в get_hub_events_error(); ошибка не кэшируется (как у заданий/призыва).
+# загрузка и кэш через ContentRegistry (адаптер `hub_events`, индекс профессий
+# берётся адаптером из реестра); наружу отдаётся глубокая копия. При ошибке —
+# пустой словарь, текст в get_hub_events_error().
 func get_hub_events_content() -> Dictionary:
 	return _get_hub_events_content().duplicate(true)
 
@@ -414,27 +684,8 @@ func get_hub_events_error() -> String:
 	return _hub_events_error
 
 func _get_hub_events_content() -> Dictionary:
-	if _hub_events_attempted:
-		return _hub_events_content
-	var professions_index := _professions_index()
-	var loaded: Variant = hub_events_loader.load_events(HubEventsLoader.DEFAULT_PATH, professions_index)
-	if typeof(loaded) == TYPE_DICTIONARY and not (loaded as Dictionary).is_empty():
-		_hub_events_content = (loaded as Dictionary).duplicate(true)
-		_hub_events_attempted = true
-		_hub_events_error = ""
-		_hub_events_warning_logged = false
-		return _hub_events_content
-	_hub_events_content = {}
-	var loader_error := String(hub_events_loader.last_error).strip_edges()
-	if loader_error.is_empty():
-		loader_error = "каталог событий хаба недоступен"
-	_hub_events_error = loader_error
-	# Ошибка не кэшируется (повторная попытка при следующем обращении), но
-	# предупреждение пишется один раз за сессию: get_hub_view вызывается часто.
-	if not _hub_events_warning_logged:
-		_hub_events_warning_logged = true
-		push_warning("Hub events content unavailable: %s" % _hub_events_error)
-	return _hub_events_content
+	var loaded: Variant = content_registry.legacy_data("hub_events")
+	return loaded if typeof(loaded) == TYPE_DICTIONARY else {}
 
 # История событий «Дня гильдии» у жителей за текущую сессию (последние
 # `HUB_EVENTS_HISTORY_LIMIT` записей; копия). В сохранение не входит.
@@ -721,23 +972,8 @@ func get_professions_error() -> String:
 	return _professions_error
 
 func _get_professions_content() -> Dictionary:
-	if _professions_attempted:
-		return _professions_content
-	var loaded: Variant = professions_loader.load_professions()
-	if typeof(loaded) == TYPE_DICTIONARY and not (loaded as Dictionary).is_empty():
-		_professions_content = (loaded as Dictionary).duplicate(true)
-		_professions_attempted = true
-		_professions_error = ""
-		return _professions_content
-	_professions_content = {}
-	var loader_error := String(professions_loader.last_error).strip_edges()
-	if loader_error.is_empty():
-		loader_error = "каталог профессий недоступен"
-	_professions_error = loader_error
-	if not _professions_warning_logged:
-		_professions_warning_logged = true
-		push_warning("Professions content unavailable: %s" % _professions_error)
-	return _professions_content
+	var loaded: Variant = content_registry.legacy_data("professions")
+	return loaded if typeof(loaded) == TYPE_DICTIONARY else {}
 
 func _professions_index() -> Dictionary:
 	var content := _get_professions_content()
@@ -821,119 +1057,6 @@ func _class_names_map() -> Dictionary:
 			names[class_id] = class_title
 	return names
 
-# Загрузка жителей и назначений из сейва: структурно уже проверено SaveManager;
-# неизвестные контенту профессии/точки отфильтровываются (если контент
-# доступен). При недоступном контенте данные сохраняются как есть.
-func _load_residents_and_civilian(raw_residents: Variant, raw_civilian: Variant) -> void:
-	residents.clear()
-	var professions_index := _professions_index()
-	var seen_ids := {}
-	if typeof(raw_residents) == TYPE_ARRAY:
-		for raw_entry in (raw_residents as Array):
-			var validated: Dictionary = civilian_service.validate_resident_record(raw_entry)
-			if not bool(validated["ok"]):
-				continue
-			var resident: Dictionary = validated["resident"]
-			if not professions_index.is_empty():
-				var content_check: Dictionary = civilian_service.validate_with_content(resident, professions_index)
-				if not bool(content_check["ok"]):
-					continue
-			var resident_id := String(resident.get("id", "")).strip_edges()
-			if resident_id.is_empty() or seen_ids.has(resident_id):
-				continue
-			seen_ids[resident_id] = true
-			residents.append(resident)
-	civilian_state = civilian_service.normalize_state(raw_civilian)
-	if professions_index.is_empty():
-		return
-	# Неизвестные контенту назначения отфильтровываются без обращения к контенту
-	# хаба: допустима только рабочая точка профессии жителя. Проверка слотов
-	# выполняется при сохранении/назначении (когда контент хаба доступен).
-	var assignments: Dictionary = (civilian_state["assignments"] as Dictionary)
-	var filtered := {}
-	for key in assignments.keys():
-		var citizen_id := String(key).strip_edges()
-		var location_id := String(assignments[key]).strip_edges()
-		if not seen_ids.has(citizen_id):
-			continue
-		var resident_index := _resident_index_of(citizen_id)
-		if resident_index < 0:
-			continue
-		var resident: Dictionary = residents[resident_index]
-		var profession_id := String(resident.get("profession_id", "")).strip_edges()
-		if not professions_index.has(profession_id):
-			continue
-		var profession: Dictionary = professions_index[profession_id]
-		if String(profession.get("hub_location", "")).strip_edges() != location_id:
-			continue
-		filtered[citizen_id] = location_id
-	civilian_state = {"assignments": filtered}
-
-# Жители для записи в сейв: при доступном контенте профессий остаются только
-# записи, валидные для контента (неизвестные id отфильтровываются).
-func _residents_for_save() -> Array:
-	var professions_index := _professions_index()
-	var result: Array = []
-	var seen_ids := {}
-	for resident in residents:
-		var validated: Dictionary = civilian_service.validate_resident_record(resident)
-		if not bool(validated["ok"]):
-			continue
-		var normalized: Dictionary = validated["resident"]
-		if not professions_index.is_empty():
-			var content_check: Dictionary = civilian_service.validate_with_content(normalized, professions_index)
-			if not bool(content_check["ok"]):
-				continue
-		var resident_id := String(normalized.get("id", "")).strip_edges()
-		if resident_id.is_empty() or seen_ids.has(resident_id):
-			continue
-		seen_ids[resident_id] = true
-		result.append(normalized)
-		# Не обрезаем жителей по контентному лимиту при сохранении (иначе
-		# снижение max_residents в контенте молча теряло бы жителей); предел —
-		# только жёсткий лимит схемы SaveManager.
-		if result.size() >= SaveManager.MAX_RESIDENTS:
-			break
-	return result
-
-# Состояние назначений для сейва: только известные жители и рабочие точки
-# профессий (при доступном контенте), не более лимита слотов.
-func _civilian_state_for_save() -> Dictionary:
-	var normalized := civilian_service.normalize_state(civilian_state)
-	var raw_assignments: Dictionary = normalized["assignments"]
-	if raw_assignments.is_empty():
-		return {"assignments": {}}
-	var professions_index := _professions_index()
-	var locations_index := _hub_locations_index()
-	if professions_index.is_empty() or locations_index.is_empty():
-		return {"assignments": raw_assignments.duplicate(true)}
-	var filtered := {}
-	for key in raw_assignments.keys():
-		var citizen_id := String(key).strip_edges()
-		var location_id := String(raw_assignments[key]).strip_edges()
-		var resident_index := _resident_index_of(citizen_id)
-		if resident_index < 0:
-			continue
-		if not locations_index.has(location_id):
-			continue
-		var location: Dictionary = locations_index[location_id]
-		var work_slots := maxi(0, int(location.get("work_slots", 0)))
-		if work_slots <= 0:
-			continue
-		var resident: Dictionary = residents[resident_index]
-		var profession_id := String(resident.get("profession_id", "")).strip_edges()
-		if not professions_index.has(profession_id):
-			continue
-		var profession: Dictionary = professions_index[profession_id]
-		if String(profession.get("hub_location", "")).strip_edges() != location_id:
-			continue
-		if civilian_service.assigned_count_at(filtered, location_id) >= work_slots:
-			continue
-		if filtered.size() >= SaveManager.MAX_CITIZEN_ASSIGNMENTS:
-			break
-		filtered[citizen_id] = location_id
-	return {"assignments": filtered}
-
 func _resident_index_of(citizen_id: String) -> int:
 	var normalized_id := citizen_id.strip_edges()
 	if normalized_id.is_empty():
@@ -958,11 +1081,18 @@ func _enrich_resident(resident: Dictionary, professions_index: Dictionary, assig
 		talent_target = String(talent_map.get("class_id", "")).strip_edges()
 	elif talent_type == "craft":
 		talent_target = String(talent_map.get("craft_id", "")).strip_edges()
+	var authored_citizen := String(resident.get("authored_citizen", "")).strip_edges()
+	var portrait_path := ""
+	if not authored_citizen.is_empty():
+		portrait_path = citizen_content_adapter.portrait_res_path(authored_citizen)
 	return {
 		"id": String(resident.get("id", "")).strip_edges(),
 		"name": String(resident.get("name", "")).strip_edges(),
 		"profession_id": profession_id,
 		"profession_name": profession_name,
+		"is_unprofessed": profession_id.is_empty(),
+		"authored_citizen": authored_citizen,
+		"portrait_path": portrait_path,
 		"rarity": String(resident.get("rarity", "")).strip_edges(),
 		"mastery": int(resident.get("mastery", 0)),
 		"mastery_level": String(resident.get("mastery_level", "apprentice")).strip_edges(),
@@ -1026,12 +1156,42 @@ func get_resident_view(citizen_id: String) -> Dictionary:
 	if is_guild_locked():
 		assign_reason = "guild_locked"
 	elif profession.is_empty():
-		assign_reason = "professions_unavailable"
+		assign_reason = "no_profession" if not String(resident.get("authored_citizen", "")).is_empty() else "professions_unavailable"
 	else:
 		var check: Dictionary = civilian_service.check_assignment(resident, assignments, profession, locations_index)
 		assign_reason = String(check.get("reason", ""))
 	var can_unassign := not assigned_location.is_empty()
 	var train_reason := _train_class_block_reason(resident, index, professions_index)
+	# Этап H1: в игре с авторским ростером обучение жителя в процедурного героя
+	# недоступно (решение владельца — без случайных героев в основном ростере).
+	# Этап N3a: авторский не-боец (authored_citizen) — не процедурный герой:
+	# его боевой класс собирается по авторскому таланту, поэтому H1 его не блокирует.
+	var authored_citizen := String(resident.get("authored_citizen", "")).strip_edges()
+	if _has_authored_roster_hero() and not is_guild_locked() and train_reason.is_empty() and authored_citizen.is_empty():
+		train_reason = "authored_roster_only"
+	# Этап N3a: обучение профессии для персонажа «без профессии».
+	var profession_options: Array = []
+	var train_profession_reason := ""
+	if is_guild_locked():
+		train_profession_reason = "guild_locked"
+	elif not profession_id.is_empty():
+		train_profession_reason = "already_has_profession"
+	elif professions_index.is_empty():
+		train_profession_reason = "professions_unavailable"
+	else:
+		for profession_entry in (_get_professions_content().get("professions", []) as Array):
+			if typeof(profession_entry) != TYPE_DICTIONARY:
+				continue
+			var option: Dictionary = profession_entry
+			if String(option.get("rarity", "")).strip_edges() != String(resident.get("rarity", "")).strip_edges():
+				continue
+			profession_options.append({
+				"id": String(option.get("id", "")).strip_edges(),
+				"name": String(option.get("name", "")).strip_edges(),
+				"description": String(option.get("description", "")).strip_edges()
+			})
+		if profession_options.is_empty():
+			train_profession_reason = "no_available_professions"
 	var train_cost := get_combat_train_cost()
 	var raw_talent: Variant = resident.get("talent", {})
 	var talent_map: Dictionary = raw_talent if typeof(raw_talent) == TYPE_DICTIONARY else {}
@@ -1063,7 +1223,14 @@ func get_resident_view(citizen_id: String) -> Dictionary:
 		"promote_cost": promote_cost,
 		"mastery_max": int(progression.get("mastery_max", 0)),
 		"master_threshold": int(progression.get("master_threshold", 0)),
-		"quotes": quotes
+		"quotes": quotes,
+		"authored_citizen": authored_citizen,
+		"is_unprofessed": profession_id.is_empty(),
+		"portrait_path": citizen_content_adapter.portrait_res_path(authored_citizen) if not authored_citizen.is_empty() else "",
+		"can_train_profession": train_profession_reason.is_empty() and not profession_options.is_empty(),
+		"train_profession_reason": train_profession_reason,
+		"profession_options": profession_options,
+		"sparks": int(character_sparks.get(authored_citizen, 0)) if not authored_citizen.is_empty() else 0
 	}
 
 ## Список представлений всех жителей (порядок жителей).
@@ -1099,6 +1266,19 @@ func get_master_promote_cost() -> int:
 	var progression := _professions_progression()
 	var base_cost := maxi(0, int(progression.get("promote_cost_gold", 60)))
 	return civilian_service.discounted_cost(base_cost, get_training_discount_percent())
+
+# Есть ли в ростере (отряд/резерв) герой авторского нового старта (этап H1:
+# content_source "authored" или аварийный "authored_fallback"): для таких игр
+# процедурная генерация в ростер (train_resident_class) заблокирована до
+# решения владельца; legacy-сейвы без таких героев работают как раньше.
+func _has_authored_roster_hero() -> bool:
+	for hero in heroes:
+		if String(hero.get("content_source", "")).begins_with("authored"):
+			return true
+	for hero in reserve:
+		if String(hero.get("content_source", "")).begins_with("authored"):
+			return true
+	return false
 
 func _roster_space_storage() -> String:
 	if heroes.size() < SaveManager.MAX_PARTY_SIZE:
@@ -1290,7 +1470,7 @@ func summon_civilians(banner_id: String = "", multi: bool = false, seed: int = 0
 		return result
 	var used_seed := seed
 	if used_seed == 0:
-		used_seed = _generate_gacha_seed()
+		used_seed = _generate_gacha_seed(resolved_banner_id)
 	var roll: Dictionary = gacha_service.roll_batch(banner, gacha_state, pull_count, used_seed)
 	if not bool(roll.get("ok", false)):
 		result["reason"] = "roll_failed"
@@ -1605,9 +1785,14 @@ func unassign_last_at(location_id: String) -> Dictionary:
 ## имя, внешность, характер (жизненный профиль), память и отношения; герой
 ## встаёт в свободный слот отряда (или резерва), житель убирается из
 ## жителей и назначений. При отказе состояние не меняется. Причины:
-## `guild_locked`, `resident_not_found`, `no_combat_talent`, `class_unavailable`,
-## `roster_full`, `professions_unavailable`, `generator_unavailable`,
+## `guild_locked`, `authored_roster_only`, `resident_not_found`,
+## `no_combat_talent`, `class_unavailable`, `roster_full`,
+## `professions_unavailable`, `generator_unavailable`,
 ## `catalogs_unavailable`, `not_enough_gold`, `generation_failed`.
+## Этап H1: в играх с авторским ростером (есть герой с `content_source =
+## "authored"`) процедурно сгенерированные герои не допускаются в основной
+## ростер до отдельного решения владельца (`authored_roster_only`); старые
+## сейвы без авторских героев сохраняют прежнее поведение (совместимость).
 func train_resident_class(citizen_id: String) -> Dictionary:
 	var normalized_id := citizen_id.strip_edges()
 	var result := {
@@ -1631,6 +1816,15 @@ func train_resident_class(citizen_id: String) -> Dictionary:
 		result["reason"] = "guild_locked"
 		return result
 	var resident_index := _resident_index_of(normalized_id)
+	var resident_authored := ""
+	if resident_index >= 0:
+		resident_authored = String((residents[resident_index] as Dictionary).get("authored_citizen", "")).strip_edges()
+	# Этап H1: в играх с авторским ростером процедурно сгенерированные герои не
+	# допускаются в основной ростер до отдельного решения владельца.
+	# Этап N3a: авторский не-боец (authored_citizen) — не процедурный герой.
+	if _has_authored_roster_hero() and resident_authored.is_empty():
+		result["reason"] = "authored_roster_only"
+		return result
 	if resident_index < 0:
 		result["reason"] = "resident_not_found"
 		return result
@@ -1695,6 +1889,13 @@ func train_resident_class(citizen_id: String) -> Dictionary:
 	hero["rarity"] = rarity
 	if typeof(resident.get("appearance", null)) == TYPE_DICTIONARY:
 		hero["appearance"] = (resident["appearance"] as Dictionary).duplicate(true)
+	# Этап N3a: обученный авторский не-боец сохраняет личность/портрет и получает
+	# маркер authored_citizen (не процедурный герой; H1-запрет не применяется).
+	var authored_citizen := String(resident.get("authored_citizen", "")).strip_edges()
+	if not authored_citizen.is_empty():
+		hero["content_source"] = "authored_citizen"
+		hero["authored_citizen"] = authored_citizen
+		hero["citizen_portrait"] = citizen_content_adapter.portrait_res_path(authored_citizen)
 	var life_result: Dictionary = _life_model.validate(resident.get("life", null), normalized_id)
 	var life: Dictionary = {}
 	if bool(life_result["ok"]):
@@ -1742,6 +1943,7 @@ func train_resident_class(citizen_id: String) -> Dictionary:
 	result["gold_before"] = gold_before
 	result["gold_after"] = gold
 	result["storage"] = storage
+	result["authored_citizen"] = authored_citizen
 	if storage == "party":
 		result["missions"] = _apply_mission_event({"type": "roster_update", "party_size": heroes.size(), "reserve_size": reserve.size()})
 	else:
@@ -2972,7 +3174,10 @@ func _resolve_guild_skill_checks(report: Dictionary) -> void:
 
 func get_guild_activities() -> Array[Dictionary]:
 	_ensure_guild_activities()
-	return guild_activities
+	var result: Array[Dictionary] = []
+	for activity in guild_activities:
+		result.append(activity.duplicate(true))
+	return result
 
 # Applies one commander influence action (praise/reprimand/rest) to a selected hero through
 # CharacterLifeService. The hero profile is mutated only when the event was validated and
@@ -3029,21 +3234,8 @@ func get_gacha_content() -> Dictionary:
 	return _get_gacha_content().duplicate(true)
 
 func _get_gacha_content() -> Dictionary:
-	if _gacha_content_attempted:
-		return _gacha_content
-	var loaded: Variant = gacha_content_loader.load_content()
-	if typeof(loaded) == TYPE_DICTIONARY and not (loaded as Dictionary).is_empty():
-		_gacha_content = loaded
-		_gacha_content_attempted = true
-		_gacha_content_error = ""
-	else:
-		_gacha_content = {}
-		var loader_error := String(gacha_content_loader.last_error).strip_edges()
-		if loader_error.is_empty():
-			loader_error = "каталог призыва недоступен"
-		_gacha_content_error = loader_error
-		push_warning("Gacha content unavailable: %s" % _gacha_content_error)
-	return _gacha_content
+	var loaded: Variant = content_registry.legacy_data("gacha")
+	return loaded if typeof(loaded) == TYPE_DICTIONARY else {}
 
 # Призыв героев (Gacha / Summon), вертикальный срез:
 # - `multi=false` — одиночный призыв (`cost_gold`), `multi=true` — пакетный
@@ -3115,7 +3307,7 @@ func summon_heroes(banner_id: String = "", multi: bool = false, seed: int = 0) -
 		return result
 	var used_seed := seed
 	if used_seed == 0:
-		used_seed = _generate_gacha_seed()
+		used_seed = _generate_gacha_seed(resolved_banner_id)
 	var roll: Dictionary = gacha_service.roll_batch(banner, gacha_state, pull_count, used_seed)
 	if not bool(roll.get("ok", false)):
 		result["reason"] = "roll_failed"
@@ -3532,11 +3724,14 @@ func _find_gacha_banner(content: Dictionary, banner_id: String, category: String
 			return {}
 	return {}
 
-func _generate_gacha_seed() -> int:
-	var generated := int(Time.get_ticks_usec()) ^ (int(randi()) << 1)
-	if generated == 0:
-		generated = 1
-	return generated
+## Детерминированный seed призыва при `seed == 0` (world_seed + баннер + число
+## призывов + день гильдии; без Time/randi — директива V2 §4.4).
+func _generate_gacha_seed(banner_id: String = "") -> int:
+	var total_pulls := 0
+	var raw_total: Variant = gacha_state.get("total_pulls", 0)
+	if typeof(raw_total) == TYPE_INT or typeof(raw_total) == TYPE_FLOAT:
+		total_pulls = int(raw_total)
+	return SeedPolicy.gacha_seed_for(world_seed, banner_id, total_pulls, guild_time)
 
 # Контент заданий гильдии (data/missions.json): ленивая загрузка и кэш.
 # При ошибке возвращает пустой список; текст ошибки — в get_missions_error();
@@ -3553,26 +3748,14 @@ func get_missions_error() -> String:
 	return _missions_error
 
 func _get_missions() -> Array[Dictionary]:
-	if _missions_attempted:
-		return _missions
-	var loaded: Variant = missions_loader.load_missions()
-	if typeof(loaded) == TYPE_ARRAY and not (loaded as Array).is_empty():
-		var normalized: Array[Dictionary] = []
-		for raw_mission in (loaded as Array):
-			if typeof(raw_mission) == TYPE_DICTIONARY:
-				normalized.append((raw_mission as Dictionary).duplicate(true))
-		if not normalized.is_empty():
-			_missions = normalized
-			_missions_attempted = true
-			_missions_error = ""
-			return _missions
-	_missions = []
-	var loader_error := String(missions_loader.last_error).strip_edges()
-	if loader_error.is_empty():
-		loader_error = "каталог заданий недоступен"
-	_missions_error = loader_error
-	push_warning("Missions content unavailable: %s" % _missions_error)
-	return _missions
+	var loaded: Variant = content_registry.legacy_data("missions")
+	if typeof(loaded) != TYPE_ARRAY:
+		return []
+	var result: Array[Dictionary] = []
+	for raw_mission in (loaded as Array):
+		if typeof(raw_mission) == TYPE_DICTIONARY:
+			result.append(raw_mission)
+	return result
 
 # Представление заданий для UI/тестов: список с прогрессом, статусом
 # завершения и доступностью награды (пустой, если контент недоступен).
@@ -3713,6 +3896,9 @@ func _find_hero(hero_id: String) -> Dictionary:
 			return hero
 	return {}
 
+## RPG-каталоги: контракт «только чтение» (возвращается живой кэш без глубокой
+## копии — каталоги ~8.8 МиБ, копия на каждый вызов недопустима по памяти/времени;
+## так было и до этапа 1). Вызывающие не мутируют результат.
 func get_rpg_catalogs() -> Dictionary:
 	return _get_rpg_catalogs()
 
@@ -3741,228 +3927,2580 @@ func _progression_summary_failure(reason: String, message: String) -> Dictionary
 		"spell_slots": {}
 	}
 
-# Saves created before the Character Life foundation get a neutral default life from SaveManager.
-# Match such heroes to data/heroes.json by id and restore the authored personality, goals and
-# (when still untouched) state, while preserving any progress/memories the legacy save already has.
-# Saves created on the TD-31 branch may contain Mira's goal with the old "shared_training"
-# trigger; her goal now follows the solo/guild "training" activity event.
-func _migrate_legacy_life(hero: Dictionary) -> void:
-	_migrate_neutral_placeholder_life(hero)
-	_migrate_legacy_goal_triggers(hero)
-
-func _migrate_neutral_placeholder_life(hero: Dictionary) -> void:
-	var raw_life: Variant = hero.get("life", null)
-	if typeof(raw_life) != TYPE_DICTIONARY:
-		return
-	var life: Dictionary = (raw_life as Dictionary).duplicate(true)
-	if not _life_model.is_neutral_placeholder(life):
-		return
-	var hero_id := String(hero.get("id", "")).strip_edges()
-	if hero_id.is_empty():
-		return
-	var content_life := _content_life_for_hero(hero_id)
-	if content_life.is_empty():
-		return
-	var raw_content_personality: Variant = content_life.get("personality", null)
-	var raw_content_goals: Variant = content_life.get("goals", null)
-	var raw_content_state: Variant = content_life.get("state", null)
-	if typeof(raw_content_personality) != TYPE_DICTIONARY or typeof(raw_content_goals) != TYPE_ARRAY or typeof(raw_content_state) != TYPE_DICTIONARY:
-		push_warning("Legacy life migration skipped for %s: content life has unexpected structure" % hero_id)
-		return
-	var default_life: Dictionary = _life_model.default_life()
-	var merged: Dictionary = life.duplicate(true)
-	merged["personality"] = (raw_content_personality as Dictionary).duplicate(true)
-	merged["goals"] = (raw_content_goals as Array).duplicate(true)
-	if (life.get("state", {}) as Dictionary) == (default_life["state"] as Dictionary):
-		merged["state"] = (raw_content_state as Dictionary).duplicate(true)
-	var validation := _life_model.validate(merged, hero_id)
-	if not bool(validation["ok"]):
-		push_warning("Legacy life migration failed for %s: %s" % [hero_id, String(validation["error"])])
-		return
-	hero["life"] = validation["life"]
-
-func _ensure_content_heroes() -> void:
-	if _content_heroes_attempted:
-		return
-	_content_heroes_attempted = true
-	var content_heroes: Variant = hero_content_loader.load_starting_party()
-	if typeof(content_heroes) != TYPE_ARRAY or (content_heroes as Array).is_empty():
-		return
-	for content_hero in (content_heroes as Array):
-		if typeof(content_hero) != TYPE_DICTIONARY:
-			continue
-		var content_id := String((content_hero as Dictionary).get("id", ""))
-		if content_id.is_empty():
-			continue
-		var raw_life: Variant = (content_hero as Dictionary).get("life", null)
-		if typeof(raw_life) == TYPE_DICTIONARY:
-			var life_validation := _life_model.validate(raw_life, content_id)
-			if bool(life_validation["ok"]):
-				_content_lives[content_id] = (life_validation["life"] as Dictionary).duplicate(true)
-			else:
-				push_warning("Hero content life for %s is invalid: %s" % [content_id, String(life_validation["error"])])
-		var raw_rpg: Variant = (content_hero as Dictionary).get("rpg", null)
-		if typeof(raw_rpg) == TYPE_DICTIONARY and not (raw_rpg as Dictionary).is_empty():
-			_content_rpgs[content_id] = (raw_rpg as Dictionary).duplicate(true)
-
-func _content_life_for_hero(hero_id: String) -> Dictionary:
-	_ensure_content_heroes()
-	if _content_lives.has(hero_id):
-		return (_content_lives[hero_id] as Dictionary).duplicate(true)
-	return {}
-
 func _get_rpg_catalogs() -> Dictionary:
-	if not _rpg_catalogs.is_empty():
-		return _rpg_catalogs
-	var loaded: Dictionary = _rpg_loader.load_all()
-	if loaded.is_empty():
-		_rpg_catalogs_error = _rpg_loader.last_error
-		return {}
-	_rpg_catalogs = loaded
-	_rpg_catalogs_error = ""
-	return _rpg_catalogs
-
-func _content_rpg_for_hero(hero_id: String) -> Dictionary:
-	_ensure_content_heroes()
-	if _content_rpgs.has(hero_id):
-		return (_content_rpgs[hero_id] as Dictionary).duplicate(true)
-	return {}
-
-# Legacy saves (schema v1) have no hero.rpg block; restore the authored RPG profile
-# from data/heroes.json by hero id the same way legacy life is restored. Unknown ids
-# and saves that already carry a non-empty rpg are left untouched. Restored profiles
-# are validated against the RPG catalogs at the hero level; invalid content is skipped.
-func _migrate_legacy_rpg(hero: Dictionary) -> void:
-	var raw_existing: Variant = hero.get("rpg", null)
-	if raw_existing != null:
-		if not (typeof(raw_existing) == TYPE_DICTIONARY and (raw_existing as Dictionary).is_empty()):
-			return
-		hero.erase("rpg")
-	var hero_id := String(hero.get("id", "")).strip_edges()
-	if hero_id.is_empty():
-		return
-	var content_rpg := _content_rpg_for_hero(hero_id)
-	if content_rpg.is_empty():
-		return
-	var catalogs := _get_rpg_catalogs()
-	if catalogs.is_empty():
-		push_warning("Legacy rpg migration skipped for %s: RPG catalogs unavailable (%s)" % [hero_id, _rpg_catalogs_error])
-		return
-	var hero_level: Variant = hero.get("level", 1)
-	var validation: Dictionary = _rpg_model.validate(content_rpg, catalogs, hero_level, "hero %s rpg" % hero_id)
-	if not bool(validation["ok"]):
-		push_warning("Legacy rpg migration skipped for %s: %s" % [hero_id, String(validation["error"])])
-		return
-	hero["rpg"] = (validation["profile"] as Dictionary).duplicate(true)
-
-func _migrate_legacy_goal_triggers(hero: Dictionary) -> void:
-	var raw_life: Variant = hero.get("life", null)
-	if typeof(raw_life) != TYPE_DICTIONARY:
-		return
-	var raw_goals: Variant = (raw_life as Dictionary).get("goals", null)
-	if typeof(raw_goals) != TYPE_ARRAY:
-		return
-	for goal in (raw_goals as Array):
-		if typeof(goal) != TYPE_DICTIONARY:
-			continue
-		if String(goal.get("id", "")) != "goal_mira_care":
-			continue
-		if String(goal.get("trigger", "")) == "shared_training":
-			goal["trigger"] = "training"
+	var loaded: Variant = content_registry.legacy_data("rpg_catalogs")
+	return loaded if typeof(loaded) == TYPE_DICTIONARY else {}
 
 func _ensure_guild_activities() -> void:
 	if not guild_activities.is_empty():
 		return
-	var loaded: Array[Dictionary] = guild_activities_loader.load_activities()
-	if not loaded.is_empty():
-		guild_activities = loaded
+	var loaded: Variant = content_registry.legacy_data("guild_activities")
+	if typeof(loaded) != TYPE_ARRAY or (loaded as Array).is_empty():
 		return
-	push_warning("Guild activities failed (%s); using built-in fallback." % guild_activities_loader.last_error)
-	guild_activities = [
-		{"id": "guild_rest", "type": "rest", "label": "Отдых", "description": "Восстановить силы."},
-		{"id": "guild_training", "type": "training", "label": "Тренировка", "description": "Поддержать боевую форму."},
-		{"id": "guild_study", "type": "study", "label": "Учёба", "description": "Изучать записи и руны."},
-		{"id": "guild_social", "type": "social", "label": "Общение", "description": "Провести время с товарищами."},
-		{"id": "guild_explore", "type": "explore", "label": "Разведка", "description": "Исследовать окрестности."}
-	]
+	guild_activities.clear()
+	for raw_activity in (loaded as Array):
+		if typeof(raw_activity) == TYPE_DICTIONARY:
+			guild_activities.append(raw_activity)
 
-# Новая игра: ровно один СЛУЧАЙНО СГЕНЕРИРОВАННЫЙ герой (не из фиксированного
-# ростера h001–h005/g101–g104). Seed выбирается случайно (или инъектируется
-# через `new_game_seed` для тестов/симуляторов) и сохраняется в сейве.
+# Новая игра (этап H1; docs/AUTHORED_HEROES.md): ровно один герой — случайный
+# герой из НАСТРАИВАЕМОГО стартового пула авторских героев
+# (content/heroes/starter_pool.json). Выбор детерминирован по seed новой игры
+# (SeedPolicy.starter_pool_index): при пуле из 1 героя — всегда он, при 2+ —
+# разные seed дают разных героев. HeroGenerator для новых игр не используется
+# (остаётся для инструментов/тестов/совместимости старых сохранений).
+# Seed выбирается случайно (или инъектируется через `new_game_seed` для
+# тестов/симуляторов) и сохраняется в сейве (`starter_seed`).
 func _create_starting_party() -> void:
 	heroes.clear()
 	var used_seed := _generate_new_game_seed()
 	# Инъектированный seed потребляется один раз (фактический сохраняется в starter_seed).
 	new_game_seed = 0
-	var starter_hero: Dictionary = {}
-	var catalogs := _get_rpg_catalogs()
-	var config := _get_hero_generator_config()
-	if catalogs.is_empty():
-		push_warning("Hero generator skipped: RPG catalogs unavailable (%s)" % _rpg_catalogs_error)
-	elif config.is_empty():
-		push_warning("Hero generator skipped: config unavailable (%s)" % _hero_generator_config_error)
-	else:
-		var generated: Dictionary = hero_generator.generate(used_seed, catalogs, config)
-		if bool(generated.get("ok", false)):
-			var candidate: Variant = generated.get("hero", {})
-			if typeof(candidate) == TYPE_DICTIONARY:
-				starter_hero = candidate
-		else:
-			push_warning("Hero generator failed (%s); using fallback starter." % String(generated.get("error", "")))
+	var starter_hero := _pick_authored_starter(used_seed)
 	if starter_hero.is_empty():
-		var fallback: Dictionary = hero_generator.generate_fallback(used_seed)
-		var fallback_hero: Variant = fallback.get("hero", {})
-		if typeof(fallback_hero) == TYPE_DICTIONARY:
-			starter_hero = fallback_hero
-	if starter_hero.is_empty():
-		# Последний рубеж: минимальная валидная запись героя без RPG-блока.
-		starter_hero = _make_hero("hero_00000001", "Путник", "Воин", 100, 12, 5)
+		# Последний рубеж (авторский контент недоступен): минимальная валидная
+		# запись героя без RPG-блока; это не случайно сгенерированный герой.
+		starter_hero = SaveApplier.make_hero("hero_00000001", "Путник", "Воин", 100, 12, 5)
 		starter_hero["rarity"] = "N"
 		starter_hero["life"] = _life_model.default_life()
+		# Маркер нового авторского старта (не процедурная генерация): сохраняет
+		# запрет генерации в ростер (train_resident_class) до решения владельца.
+		starter_hero["content_source"] = "authored_fallback"
 	heroes.append(starter_hero)
 	starter_seed = used_seed
 	solo_start = true
+
+# Выбор стартового героя из стартового пула по seed новой игры.
+func _pick_authored_starter(seed_value: int) -> Dictionary:
+	var pool_ids := get_authored_starter_pool_ids()
+	if pool_ids.is_empty():
+		push_warning("Authored starter pool unavailable: using minimal fallback starter.")
+		return {}
+	var hero_id: String = hero_content_loader.select_starter_hero_id(pool_ids, seed_value)
+	if hero_id.is_empty():
+		return {}
+	var starter := _load_authored_hero_runtime(hero_id)
+	if starter.is_empty():
+		push_warning("Authored starter '%s' unavailable: using minimal fallback starter." % hero_id)
+	return starter
+
+## Настраиваемый стартовый пул авторских героев: content/heroes/starter_pool.json
+## (через ContentRegistry.get_index("heroes", "starter_pool")). Пустой список,
+## если пул недоступен или некорректен (ошибка фиксируется в ContentRegistry).
+## Runtime-фильтр: дубликаты id пропускаются, неизвестные индексу герои
+## отбрасываются с предупреждением (валидатор ловит их заранее), чтобы
+## повреждённый пул не приводил к fallback при наличии валидных героев.
+func get_authored_starter_pool_ids() -> Array[String]:
+	var result: Array[String] = []
+	var pool_index: Dictionary = content_registry.get_index("heroes", "starter_pool")
+	var raw_heroes: Variant = pool_index.get("heroes", null)
+	if typeof(raw_heroes) != TYPE_ARRAY:
+		return result
+	var seen := {}
+	for raw_id in (raw_heroes as Array):
+		if typeof(raw_id) != TYPE_STRING:
+			continue
+		var hero_id := String(raw_id).strip_edges()
+		if hero_id.is_empty() or seen.has(hero_id):
+			continue
+		seen[hero_id] = true
+		if not content_registry.has("heroes", hero_id):
+			push_warning("Authored starter pool references unknown hero '%s'; skipped." % hero_id)
+			continue
+		result.append(hero_id)
+	return result
+
+# Конвертирует authored-героя content/heroes/<id>/hero.json в runtime-запись
+# героя (id/name/class/rarity/hp/attack/defense/rpg/life/appearance).
+func _load_authored_hero_runtime(hero_id: String) -> Dictionary:
+	var normalized_id := hero_id.strip_edges()
+	if normalized_id.is_empty() or not content_registry.has("heroes", normalized_id):
+		return {}
+	var entity: Dictionary = content_registry.get_entity("heroes", normalized_id)
+	if entity.is_empty():
+		return {}
+	var converted: Dictionary = hero_content_loader.authored_hero_to_runtime(entity, content_registry.base_dir, _get_rpg_catalogs())
+	if not bool(converted.get("ok", false)):
+		push_warning("Authored hero '%s' is invalid: %s" % [normalized_id, String(converted.get("error", ""))])
+		return {}
+	var hero: Variant = converted.get("hero", {})
+	return hero if typeof(hero) == TYPE_DICTIONARY else {}
+
+## Этап 52: нужно ли апгрейдить загруженное сохранение по политике V2.
+## Истина только для непустого состава героев, в котором НЕТ ни одного
+## authored-героя (content/heroes: magnus и т.п.): legacy h001–h005 и
+## сгенерированные hero_* не считаются авторскими. Если authored-контент
+## недоступен (пустой индекс), политика не применяется (безопасно).
+func needs_pre_v2_upgrade(loaded: Dictionary) -> bool:
+	var authored_ids := {}
+	for raw_id in content_registry.list_ids("heroes"):
+		var id_text := String(raw_id).strip_edges()
+		if not id_text.is_empty():
+			authored_ids[id_text] = true
+	if authored_ids.is_empty():
+		return false
+	var raw_heroes: Variant = loaded.get("heroes", [])
+	if typeof(raw_heroes) != TYPE_ARRAY or (raw_heroes as Array).is_empty():
+		return false
+	for source in [raw_heroes, loaded.get("reserve", [])]:
+		if typeof(source) != TYPE_ARRAY:
+			continue
+		for entry in (source as Array):
+			if typeof(entry) != TYPE_DICTIONARY:
+				continue
+			var hero: Dictionary = entry
+			var hero_id := String(hero.get("id", "")).strip_edges()
+			if authored_ids.has(hero_id):
+				return false
+			# Аудит H-1: герой, созданный V2-стартом (в т.ч. fallback-стартер
+			# «авторский старт недоступен»), — маркер уже V2-игры, повторный
+			# апгрейд/архив на каждом запуске недопустим.
+			if String(hero.get("content_source", "")).strip_edges() in ["authored", "authored_fallback"]:
+				return false
+	return true
+
+func _combine_notices(first: String, second: String) -> String:
+	var a := first.strip_edges()
+	var b := second.strip_edges()
+	if a.is_empty():
+		return b
+	if b.is_empty():
+		return a
+	return a + "\n" + b
+
+## Id героев authored-контента (content/heroes/*), пустой массив при
+## недоступном контенте.
+func get_authored_hero_ids() -> Array[String]:
+	var result: Array[String] = []
+	for raw_id in content_registry.list_ids("heroes"):
+		var id_text := String(raw_id).strip_edges()
+		if not id_text.is_empty() and not result.has(id_text):
+			result.append(id_text)
+	return result
+
+## Путь к кадру анимации authored-героя из манифеста (для арены/хаба:
+## `idle`, кадр 0 и т.п.). "" — для legacy-героя/недоступного кадра.
+func get_authored_hero_sprite_path(hero_id: String, animation: String = "idle", frame_index: int = 0) -> String:
+	var normalized_id := hero_id.strip_edges()
+	if normalized_id.is_empty():
+		return ""
+	if not _authored_view_cache.has(normalized_id):
+		get_authored_hero_view(normalized_id)
+	if not _authored_view_cache.has(normalized_id):
+		return ""
+	var cached_view: Variant = _authored_view_cache[normalized_id]
+	if typeof(cached_view) != TYPE_DICTIONARY:
+		return ""
+	var view: Dictionary = cached_view
+	var raw_animations: Variant = view.get("animations", {})
+	if typeof(raw_animations) != TYPE_DICTIONARY:
+		return ""
+	var raw_anim: Variant = (raw_animations as Dictionary).get(animation, null)
+	if typeof(raw_anim) != TYPE_DICTIONARY:
+		return ""
+	var raw_frames: Variant = (raw_anim as Dictionary).get("frames", [])
+	if typeof(raw_frames) != TYPE_ARRAY or (raw_frames as Array).is_empty():
+		return ""
+	var frames: Array = raw_frames
+	var index := clampi(frame_index, 0, frames.size() - 1)
+	return String(frames[index]).strip_edges()
+
+## View-модель авторского героя для UI: identity-пути, манифест анимаций
+## (fps/loop/кадры/события), подписи диалогов. Пути разрешены infrastructure-
+## загрузчиком относительно content base_dir. Пустой словарь — герой не
+## authored (legacy h001..h005, g101..g119, сгенерированные hero_<hex>).
+func get_authored_hero_view(hero_id: String) -> Dictionary:
+	var normalized_id := hero_id.strip_edges()
+	if normalized_id.is_empty():
+		return {}
+	if _authored_view_cache.has(normalized_id):
+		var cached: Variant = _authored_view_cache[normalized_id]
+		return (cached as Dictionary).duplicate(true) if typeof(cached) == TYPE_DICTIONARY else {}
+	if not content_registry.has("heroes", normalized_id):
+		return {}
+	var entity: Dictionary = content_registry.get_entity("heroes", normalized_id)
+	if entity.is_empty():
+		return {}
+	var view: Dictionary = hero_content_loader.build_authored_hero_view(entity, content_registry.base_dir)
+	if not bool(view.get("available", false)):
+		return {}
+	_authored_view_cache[normalized_id] = view.duplicate(true)
+	return view
+
+## View-модели авторских героев {hero_id: view} только для authored-героев из
+## переданного списка id (identity, анимации по манифесту; для UI/витрины).
+func get_authored_views(hero_ids: Array) -> Dictionary:
+	var result := {}
+	for raw_id in hero_ids:
+		if typeof(raw_id) != TYPE_STRING:
+			continue
+		var normalized_id := String(raw_id).strip_edges()
+		if normalized_id.is_empty() or result.has(normalized_id):
+			continue
+		var view := get_authored_hero_view(normalized_id)
+		if not view.is_empty():
+			result[normalized_id] = view
+	return result
+
+## Карта identity-ассетов {hero_id: {portrait, card, full_art, icon}} только для
+## авторских героев из переданного списка id (для карточек/панелей UI).
+func get_authored_identity_map(hero_ids: Array) -> Dictionary:
+	var result := {}
+	for raw_id in hero_ids:
+		if typeof(raw_id) != TYPE_STRING:
+			continue
+		var normalized_id := String(raw_id).strip_edges()
+		if normalized_id.is_empty() or result.has(normalized_id):
+			continue
+		var view := get_authored_hero_view(normalized_id)
+		if view.is_empty():
+			continue
+		var raw_identity: Variant = view.get("identity", null)
+		if typeof(raw_identity) == TYPE_DICTIONARY:
+			result[normalized_id] = (raw_identity as Dictionary).duplicate(true)
+	return result
 
 func _generate_new_game_seed() -> int:
 	if new_game_seed != 0:
 		var forced := absi(new_game_seed) & 0x7fffffff
 		return forced if forced != 0 else 1
-	var generated := int(Time.get_ticks_usec()) ^ (int(randi()) << 1) ^ absi(int(randi()))
-	generated = generated & 0x7fffffff
-	if generated == 0:
-		generated = 1
-	return generated
+	# Единственное место с энтропией: явное создание новой игры (результат
+	# сохраняется в starter_seed, из него выводится world_seed).
+	return SeedPolicy.new_game_entropy_seed(int(Time.get_ticks_usec()), int(randi()), int(randi()))
 
 func _get_hero_generator_config() -> Dictionary:
-	if _hero_generator_config_attempted:
-		return _hero_generator_config
-	var loaded: Dictionary = hero_generator_config_loader.load_config()
-	if not loaded.is_empty():
-		_hero_generator_config = loaded
-		_hero_generator_config_attempted = true
-		_hero_generator_config_error = ""
-		return _hero_generator_config
-	_hero_generator_config = {}
-	var loader_error := String(hero_generator_config_loader.last_error).strip_edges()
-	_hero_generator_config_error = loader_error if not loader_error.is_empty() else "конфигурация генератора недоступна"
-	push_warning("Hero generator config unavailable: %s" % _hero_generator_config_error)
-	return _hero_generator_config
+	var loaded: Variant = content_registry.legacy_data("hero_generator_config")
+	return loaded if typeof(loaded) == TYPE_DICTIONARY else {}
 
-func _build_load_notice() -> String:
-	match save_repository.last_load_status:
-		SaveRepository.LOAD_RECOVERED_FROM_BACKUP:
-			return "[color=#f6cf83]Основное сохранение отсутствует или повреждено — загружена резервная копия.[/color]"
-		SaveRepository.LOAD_CORRUPT, SaveRepository.LOAD_INVALID_STRUCTURE:
-			if save_repository.last_archived_path != "":
-				return "[color=#ff9d9d]Сохранение повреждено и не может быть загружено. Копия файла сохранена: %s. Начата новая игра.[/color]" % save_repository.last_archived_path
-			return "[color=#ff9d9d]Сохранение повреждено и не может быть загружено. Начата новая игра.[/color]"
-		SaveRepository.LOAD_UNSUPPORTED_VERSION:
-			if save_repository.last_archived_path != "":
-				return "[color=#f6cf83]Версия сохранения %d не поддерживается. Копия файла сохранена: %s. Начата новая игра.[/color]" % [save_repository.last_found_version, save_repository.last_archived_path]
-			return "[color=#f6cf83]Версия сохранения %d не поддерживается. Начата новая игра.[/color]" % save_repository.last_found_version
-		SaveRepository.LOAD_READ_ERROR:
-			return "[color=#ff9d9d]Не удалось прочитать сохранение. Начата новая игра.[/color]"
-	return ""
+# --- Мир и исследование (этап 2A) ---------------------------------------------
 
-func _make_hero(id: String, hero_name: String, hero_class: String, hp: int, attack: int, defense: int) -> Dictionary:
-	return {"id": id, "name": hero_name, "class": hero_class, "level": 1, "hp": hp, "max_hp": hp, "attack": attack, "defense": defense, "alive": true, "xp": 0}
+## Загружает нормализованную модель локации через FloorContentLoader
+## (ContentRegistry -> floors/<floor_id>). Возвращает {ok, errors, model}.
+## Успешная модель кэшируется на сессию (копия наружу); ошибки не кэшируются.
+func load_world_model(floor_id: String) -> Dictionary:
+	var key := floor_id.strip_edges()
+	if not key.is_empty() and _world_model_cache.has(key):
+		return {"ok": true, "errors": [], "model": (_world_model_cache[key] as Dictionary).duplicate(true)}
+	# Этап 52 (hotfix Android/export): в экспортированной сборке (APK/PCK) PNG
+	# контента лежат только импортированными ресурсами (.ctex/.import), исходных
+	# PNG нет — проверки наличия файлов (check_files=true) там всегда падали и
+	# мир не открывался. В template-сборке runtime строит модель без файловых
+	# проверок (JSON/структура валидируются, сцена проверяется WorldScreen,
+	# текстуры грузятся через ResourceLoader/AssetLibrary); в редакторе/на
+	# десктопе и в тестах сохраняются строгие проверки (fallback на меню при
+	# ошибке контента). Полная файловая валидация — validate_content.gd/тесты.
+	var result: Dictionary = floor_content_adapter.load_floor(content_registry, key, {"check_files": use_strict_content_file_checks})
+	if bool(result.get("ok", false)) and typeof(result.get("model", null)) == TYPE_DICTIONARY:
+		_world_model_cache[key] = (result.get("model", {}) as Dictionary).duplicate(true)
+	return result
+
+## Id локаций/этажей, доступных в контенте (отсортировано).
+func get_world_floor_ids() -> PackedStringArray:
+	return content_registry.list_ids("floors")
+
+# --- Сохранение v3: секции состояния мира/нарратива/презентации (этап 3) ------
+
+## Текущая версия контента из ContentRegistry (fallback "0.0.0" без контента).
+func current_content_version() -> String:
+	var version := ""
+	if content_registry != null and content_registry.has_method("content_version"):
+		version = String(content_registry.content_version()).strip_edges()
+	if version.is_empty():
+		version = SaveMigrations.DEFAULT_CONTENT_VERSION
+	return version
+
+func _section_with_defaults(raw: Variant, defaults: Dictionary) -> Dictionary:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return defaults.duplicate(true)
+	var result: Dictionary = (raw as Dictionary).duplicate(true)
+	for key in defaults.keys():
+		if not result.has(key):
+			result[key] = defaults[key]
+	return result.duplicate(true)
+
+func get_exploration_state() -> Dictionary:
+	return exploration_state.duplicate(true)
+
+func get_narrative_state() -> Dictionary:
+	return narrative_state.duplicate(true)
+
+func get_npcs_state() -> Dictionary:
+	return npcs_state.duplicate(true)
+
+func get_presentation_state() -> Dictionary:
+	return presentation_state.duplicate(true)
+
+func _load_world_ledgers_from_exploration() -> void:
+	_world_reward_claims.clear()
+	_world_encounter_clears.clear()
+	world_items.clear()
+	var raw_claims: Variant = exploration_state.get("reward_claims", {})
+	if typeof(raw_claims) == TYPE_DICTIONARY:
+		for key in (raw_claims as Dictionary).keys():
+			if typeof((raw_claims as Dictionary)[key]) == TYPE_BOOL and bool((raw_claims as Dictionary)[key]):
+				_world_reward_claims[String(key)] = true
+	var raw_done: Variant = exploration_state.get("encounters_done", [])
+	if typeof(raw_done) == TYPE_ARRAY:
+		for raw_ref in (raw_done as Array):
+			var ref := String(raw_ref).strip_edges()
+			if not ref.is_empty():
+				_world_encounter_clears[ref] = true
+	var raw_encounters: Variant = exploration_state.get("encounters", {})
+	if typeof(raw_encounters) == TYPE_DICTIONARY:
+		for key in (raw_encounters as Dictionary).keys():
+			var entry: Variant = (raw_encounters as Dictionary)[key]
+			if typeof(entry) == TYPE_DICTIONARY and bool((entry as Dictionary).get("cleared", false)):
+				_world_encounter_clears[String(key)] = true
+	var raw_items: Variant = exploration_state.get("world_items", {})
+	if typeof(raw_items) == TYPE_DICTIONARY:
+		for key in (raw_items as Dictionary).keys():
+			if typeof((raw_items as Dictionary)[key]) == TYPE_DICTIONARY:
+				world_items[String(key)] = ((raw_items as Dictionary)[key] as Dictionary).duplicate(true)
+	_refresh_exploration_ledger_state()
+
+func _refresh_exploration_ledger_state() -> void:
+	if typeof(exploration_state) != TYPE_DICTIONARY or (exploration_state as Dictionary).is_empty():
+		exploration_state = SaveMigrations.default_exploration_state()
+	var defaults := SaveMigrations.default_exploration_state()
+	for key in defaults.keys():
+		if not exploration_state.has(key):
+			exploration_state[key] = defaults[key]
+	var claims := {}
+	for key in _world_reward_claims.keys():
+		if bool(_world_reward_claims[key]):
+			claims[String(key)] = true
+	exploration_state["reward_claims"] = claims
+	var items := {}
+	for key in world_items.keys():
+		if typeof(world_items[key]) == TYPE_DICTIONARY:
+			items[String(key)] = (world_items[key] as Dictionary).duplicate(true)
+	exploration_state["world_items"] = items
+	var done_map := {}
+	for key in _world_encounter_clears.keys():
+		if bool(_world_encounter_clears[key]):
+			done_map[String(key)] = true
+	var encounters_section: Variant = exploration_state.get("encounters", {})
+	if typeof(encounters_section) == TYPE_DICTIONARY:
+		for key in (encounters_section as Dictionary).keys():
+			var entry: Variant = (encounters_section as Dictionary)[key]
+			if typeof(entry) == TYPE_DICTIONARY and bool((entry as Dictionary).get("cleared", false)):
+				done_map[String(key)] = true
+	var done_list: Array = done_map.keys()
+	done_list.sort()
+	exploration_state["encounters_done"] = done_list
+
+## Локация для продолжения: сохранённый exploration.location_ref, если он есть
+## в контенте; "" → новая игра/неизвестная локация (лагерь по умолчанию).
+func get_world_resume_floor_id() -> String:
+	var loc_ref := ""
+	if typeof(exploration_state) == TYPE_DICTIONARY:
+		loc_ref = String(exploration_state.get("location_ref", "")).strip_edges()
+	if not loc_ref.begins_with("floors/"):
+		return ""
+	var floor_id := loc_ref.substr(7).strip_edges()
+	if floor_id.is_empty():
+		return ""
+	var available := get_world_floor_ids()
+	if not available.has(floor_id):
+		return ""
+	return floor_id
+
+## Сводка сохранённой точки продолжения ({} если сохранённая локация недоступна).
+func get_world_resume_info() -> Dictionary:
+	var floor_id := get_world_resume_floor_id()
+	if floor_id.is_empty():
+		return {}
+	var floor_ref := "floors/%s" % floor_id
+	if typeof(exploration_state) != TYPE_DICTIONARY or String(exploration_state.get("location_ref", "")).strip_edges() != floor_ref:
+		return {}
+	var info := {
+		"floor_id": floor_id,
+		"location_ref": floor_ref,
+		"room_ref": String(exploration_state.get("room_ref", "")).strip_edges(),
+		"facing": String(exploration_state.get("facing", "down")).strip_edges(),
+		"leader_hero_id": String(exploration_state.get("leader_hero_id", "")).strip_edges()
+	}
+	var raw_pos: Variant = exploration_state.get("position", {})
+	if typeof(raw_pos) == TYPE_DICTIONARY:
+		info["position"] = Vector2(float((raw_pos as Dictionary).get("x", 0.0)), float((raw_pos as Dictionary).get("y", 0.0)))
+	else:
+		info["position"] = Vector2.ZERO
+	return info
+
+## Восстанавливает сохранённое состояние исследования в сервис этажа
+## (flags/rooms/objects/encounters/triggers/discovered + npcs) и, если это
+## сохранённая текущая локация и не задан явный spawn_id, комнату/позицию.
+func restore_exploration_into_service(service, floor_id: String, spawn_id: String = "") -> Dictionary:
+	if service == null or not service.has_method("restore_persisted_state"):
+		return {"ok": false, "reason": "no_service", "restored": {}, "restored_position": false, "room_id": "", "entered_room": false}
+	var floor := floor_id.strip_edges()
+	var state_copy := _section_with_defaults(exploration_state, SaveMigrations.default_exploration_state())
+	var state_result: Dictionary = service.restore_persisted_state(state_copy, npcs_state.duplicate(true))
+	var info := {
+		"ok": bool(state_result.get("ok", false)),
+		"reason": String(state_result.get("reason", "")),
+		"restored": state_result.get("restored", {}),
+		"restored_position": false,
+		"room_id": "",
+		"entered_room": false
+	}
+	if not bool(info["ok"]):
+		return info
+	var floor_ref := "floors/%s" % floor
+	var loc_ref := String(exploration_state.get("location_ref", "")).strip_edges()
+	if spawn_id.strip_edges().is_empty() and loc_ref == floor_ref:
+		var room_ref := String(exploration_state.get("room_ref", "")).strip_edges()
+		var rooms_prefix := floor_ref + "/rooms/"
+		var room_id := ""
+		if room_ref.begins_with(rooms_prefix):
+			room_id = room_ref.substr(rooms_prefix.length()).strip_edges()
+		info["room_id"] = room_id
+		if not room_id.is_empty():
+			var pos := Vector2.ZERO
+			var raw_pos: Variant = exploration_state.get("position", {})
+			if typeof(raw_pos) == TYPE_DICTIONARY:
+				pos = Vector2(float((raw_pos as Dictionary).get("x", 0.0)), float((raw_pos as Dictionary).get("y", 0.0)))
+			var facing := String(exploration_state.get("facing", "down")).strip_edges()
+			if service.restore_position(room_id, pos, facing):
+				info["restored_position"] = true
+			else:
+				var entered: Dictionary = service.enter_room(room_id, "")
+				info["entered_room"] = bool(entered.get("ok", false))
+	return info
+
+## Переносит живое состояние исследования (snapshot_state сервиса) в каноническую
+## секцию exploration текущей сессии (этап 3). Ключи — канонические ссылки:
+## floors/<floor>/rooms/<id>, /objects/<persistence_id>, /encounters/<id>,
+## /triggers/<id>; флаги — общие; NPC met/talk_count → секция npcs.
+func capture_exploration(snapshot: Dictionary, floor_id: String, leader_hero_id: String = "") -> void:
+	if typeof(exploration_state) != TYPE_DICTIONARY or (exploration_state as Dictionary).is_empty():
+		exploration_state = SaveMigrations.default_exploration_state()
+	var defaults := SaveMigrations.default_exploration_state()
+	for key in defaults.keys():
+		if not exploration_state.has(key):
+			exploration_state[key] = defaults[key]
+	var floor := floor_id.strip_edges()
+	if floor.is_empty():
+		var loc_hint := String(snapshot.get("location_ref", "")).strip_edges()
+		if loc_hint.begins_with("floors/"):
+			floor = loc_hint.substr(7).strip_edges()
+	if floor.is_empty():
+		return
+	var floor_ref := "floors/%s" % floor
+	exploration_state["location_ref"] = floor_ref
+	var snapshot_room_ref := String(snapshot.get("room_ref", "")).strip_edges()
+	if not snapshot_room_ref.is_empty():
+		exploration_state["room_ref"] = snapshot_room_ref
+	var snapshot_position: Variant = snapshot.get("position", null)
+	if typeof(snapshot_position) == TYPE_DICTIONARY:
+		exploration_state["position"] = {
+			"x": float((snapshot_position as Dictionary).get("x", 0.0)),
+			"y": float((snapshot_position as Dictionary).get("y", 0.0))
+		}
+	var snapshot_facing := String(snapshot.get("facing", "")).strip_edges()
+	if FACINGS_FOR_SAVE.has(snapshot_facing):
+		exploration_state["facing"] = snapshot_facing
+	var leader := leader_hero_id.strip_edges()
+	if not leader.is_empty():
+		exploration_state["leader_hero_id"] = leader
+	elif String(exploration_state.get("leader_hero_id", "")).strip_edges().is_empty() and not heroes.is_empty():
+		exploration_state["leader_hero_id"] = String((heroes[0] as Dictionary).get("id", "")).strip_edges()
+	var visited_locations: Array = exploration_state["visited_locations"] if typeof(exploration_state["visited_locations"]) == TYPE_ARRAY else []
+	if not visited_locations.has(floor_ref):
+		visited_locations.append(floor_ref)
+	exploration_state["visited_locations"] = visited_locations
+	var flags_section: Dictionary = exploration_state["flags"] if typeof(exploration_state["flags"]) == TYPE_DICTIONARY else {}
+	var snapshot_flags: Variant = snapshot.get("flags", {})
+	if typeof(snapshot_flags) == TYPE_DICTIONARY:
+		for raw_flag in (snapshot_flags as Dictionary).keys():
+			if typeof((snapshot_flags as Dictionary)[raw_flag]) == TYPE_BOOL and bool((snapshot_flags as Dictionary)[raw_flag]):
+				var flag_text := String(raw_flag).strip_edges()
+				if not flag_text.is_empty():
+					flags_section[flag_text] = true
+	exploration_state["flags"] = flags_section
+	var rooms_section: Dictionary = exploration_state["rooms"] if typeof(exploration_state["rooms"]) == TYPE_DICTIONARY else {}
+	var snapshot_rooms: Variant = snapshot.get("rooms", {})
+	if typeof(snapshot_rooms) == TYPE_DICTIONARY:
+		for raw_room_id in (snapshot_rooms as Dictionary).keys():
+			var room_id := String(raw_room_id).strip_edges()
+			if room_id.is_empty():
+				continue
+			var raw_room_entry: Variant = (snapshot_rooms as Dictionary)[raw_room_id]
+			var visited := true
+			var cleared := false
+			if typeof(raw_room_entry) == TYPE_DICTIONARY:
+				visited = bool((raw_room_entry as Dictionary).get("visited", true))
+				cleared = bool((raw_room_entry as Dictionary).get("cleared", false))
+			rooms_section["%s/rooms/%s" % [floor_ref, room_id]] = {"visited": visited, "cleared": cleared}
+	exploration_state["rooms"] = rooms_section
+	var objects_section: Dictionary = exploration_state["objects"] if typeof(exploration_state["objects"]) == TYPE_DICTIONARY else {}
+	var snapshot_objects: Variant = snapshot.get("objects", {})
+	if typeof(snapshot_objects) == TYPE_DICTIONARY:
+		for raw_pid in (snapshot_objects as Dictionary).keys():
+			var pid := String(raw_pid).strip_edges()
+			if pid.is_empty():
+				continue
+			var raw_piece: Variant = (snapshot_objects as Dictionary)[raw_pid]
+			if typeof(raw_piece) != TYPE_DICTIONARY:
+				continue
+			var piece: Dictionary = raw_piece
+			var state_text := String(piece.get("state", "")).strip_edges()
+			var interactions := maxi(0, int(piece.get("interactions", 0)))
+			if pid.find("/npcs/") >= 0:
+				var previous_npc := {}
+				if typeof(npcs_state.get(pid, null)) == TYPE_DICTIONARY:
+					previous_npc = (npcs_state[pid] as Dictionary).duplicate(true)
+				var previous_count := maxi(0, int(previous_npc.get("talk_count", 0)))
+				npcs_state[pid] = {"met": true, "talk_count": maxi(previous_count, interactions)}
+			elif pid.find("/objects/") >= 0:
+				var consumed := false
+				if typeof(objects_section.get(pid, null)) == TYPE_DICTIONARY:
+					consumed = bool((objects_section[pid] as Dictionary).get("consumed", false))
+				objects_section[pid] = {"state": state_text, "interactions": interactions, "consumed": consumed}
+	exploration_state["objects"] = objects_section
+	var triggers_section: Dictionary = exploration_state["triggers"] if typeof(exploration_state["triggers"]) == TYPE_DICTIONARY else {}
+	var snapshot_triggers: Variant = snapshot.get("triggers", {})
+	# Синхронизация триггеров этапа: снятые в домене (например, освобождённый
+	# триггер встречи после поражения) удаляются из секции, активные — пишутся.
+	var triggers_prefix := "%s/triggers/" % floor_ref
+	var snapshot_true := {}
+	if typeof(snapshot_triggers) == TYPE_DICTIONARY:
+		for raw_trigger_id in (snapshot_triggers as Dictionary).keys():
+			if typeof((snapshot_triggers as Dictionary)[raw_trigger_id]) != TYPE_BOOL or not bool((snapshot_triggers as Dictionary)[raw_trigger_id]):
+				continue
+			var trigger_id := String(raw_trigger_id).strip_edges()
+			if not trigger_id.is_empty():
+				snapshot_true[trigger_id] = true
+	for existing_key in triggers_section.keys():
+		var key_text := String(existing_key)
+		if key_text.begins_with(triggers_prefix):
+			var existing_id := key_text.substr(triggers_prefix.length())
+			if not snapshot_true.has(existing_id):
+				triggers_section.erase(existing_key)
+	for raw_trigger_id in snapshot_true.keys():
+		triggers_section["%s%s" % [triggers_prefix, String(raw_trigger_id)]] = true
+	exploration_state["triggers"] = triggers_section
+	var encounters_section_capture: Dictionary = exploration_state["encounters"] if typeof(exploration_state["encounters"]) == TYPE_DICTIONARY else {}
+	var snapshot_encounters: Variant = snapshot.get("encounters", {})
+	if typeof(snapshot_encounters) == TYPE_DICTIONARY:
+		for raw_encounter_id in (snapshot_encounters as Dictionary).keys():
+			var encounter_id := String(raw_encounter_id).strip_edges()
+			if encounter_id.is_empty():
+				continue
+			var raw_enc_entry: Variant = (snapshot_encounters as Dictionary)[raw_encounter_id]
+			if typeof(raw_enc_entry) != TYPE_DICTIONARY:
+				continue
+			var enc_entry: Dictionary = raw_enc_entry
+			var enc_ref := "%s/encounters/%s" % [floor_ref, encounter_id]
+			var previous_enc := {}
+			if typeof(encounters_section_capture.get(enc_ref, null)) == TYPE_DICTIONARY:
+				previous_enc = (encounters_section_capture[enc_ref] as Dictionary).duplicate(true)
+			var session_cleared := _world_encounter_clears.has(enc_ref)
+			var cleared_value := bool(enc_entry.get("cleared", false)) or bool(previous_enc.get("cleared", false)) or session_cleared
+			# Незавершённая встреча не должна сохранять stale triggered=true
+			# (иначе после загрузки одноразовый триггер навсегда блокирует повтор).
+			var triggered_value := cleared_value if cleared_value else bool(enc_entry.get("triggered", false))
+			var trigger_ref_value := String(enc_entry.get("trigger_ref", "")).strip_edges()
+			if trigger_ref_value.is_empty():
+				trigger_ref_value = String(previous_enc.get("trigger_ref", "")).strip_edges()
+			var captured_entry := {"triggered": triggered_value, "cleared": cleared_value, "trigger_ref": trigger_ref_value}
+			# Этап 4: счётчик попыток (аддитивное поле v3) сохраняется при
+			# синхронизации снимка домена, чтобы retry после поражения менял seed.
+			var attempts_value := maxi(0, int(previous_enc.get("attempts", 0)))
+			if enc_entry.has("attempts"):
+				attempts_value = maxi(attempts_value, maxi(0, int(enc_entry.get("attempts", 0))))
+			if attempts_value > 0:
+				captured_entry["attempts"] = attempts_value
+			encounters_section_capture[enc_ref] = captured_entry
+	exploration_state["encounters"] = encounters_section_capture
+	var discovered_section: Dictionary = exploration_state["discovered"] if typeof(exploration_state["discovered"]) == TYPE_DICTIONARY else {}
+	var snapshot_discovered: Variant = snapshot.get("discovered", {})
+	if typeof(snapshot_discovered) == TYPE_DICTIONARY:
+		for raw_room_ref in (snapshot_discovered as Dictionary).keys():
+			if typeof((snapshot_discovered as Dictionary)[raw_room_ref]) == TYPE_BOOL and bool((snapshot_discovered as Dictionary)[raw_room_ref]):
+				var room_ref_key := String(raw_room_ref).strip_edges()
+				if not room_ref_key.is_empty():
+					discovered_section[room_ref_key] = true
+	exploration_state["discovered"] = discovered_section
+	_refresh_exploration_ledger_state()
+
+# --- Существа (этап 2B) ---------------------------------------------------------
+
+## Загружает нормализованную модель существа (CreatureContentLoader). {ok, errors, model}.
+func load_creature_model(creature_id: String) -> Dictionary:
+	var key := creature_id.strip_edges()
+	if not key.is_empty() and _creature_model_cache.has(key):
+		return {"ok": true, "errors": [], "model": (_creature_model_cache[key] as Dictionary).duplicate(true)}
+	# Этап 52: runtime без файловых проверок сырых PNG (см. load_world_model и
+	# hotfix Android/export); JSON существ в PCK включены, спрайты — импортом.
+	var result: Dictionary = creature_content_adapter.load_creature(content_registry, key, {"check_files": use_strict_content_file_checks})
+	if bool(result.get("ok", false)) and typeof(result.get("model", null)) == TYPE_DICTIONARY:
+		_creature_model_cache[key] = (result.get("model", {}) as Dictionary).duplicate(true)
+	return result
+
+## Id существ, доступных в контенте (отсортировано).
+func get_creature_ids() -> PackedStringArray:
+	return content_registry.list_ids("creatures")
+
+# --- Награды/встречи мира (этап 2B; in-memory, персистентность — этап 3) --------
+
+func _parse_floor_sub_ref(ref_value: String, section: String) -> Dictionary:
+	var normalized := ref_value.strip_edges()
+	var parts := normalized.split("/", true)
+	if parts.size() != 4 or String(parts[0]) != "floors" or String(parts[2]) != section:
+		return {}
+	var floor_id := String(parts[1]).strip_edges()
+	var entry_id := String(parts[3]).strip_edges()
+	if floor_id.is_empty() or entry_id.is_empty():
+		return {}
+	return {"ref": normalized, "floor_id": floor_id, "id": entry_id}
+
+func _first_model_error(model_result: Dictionary) -> String:
+	var raw_errors: Variant = model_result.get("errors", [])
+	if typeof(raw_errors) == TYPE_ARRAY and not (raw_errors as Array).is_empty():
+		var first: Variant = (raw_errors as Array)[0]
+		if typeof(first) == TYPE_DICTIONARY:
+			return String((first as Dictionary).get("message", "Ошибка контента"))
+	return "Модель этажа недоступна"
+
+# --- Этап N3b: забеги этажей, звёзды, первое/повторное прохождение ----------------
+
+## Конфигурация забегов/повторов из data/zov_economy.json → floor_runs (с
+## дефолтами при отсутствии секции: старые/тестовые конфиги).
+func _heroes_total_xp() -> int:
+	var total := 0
+	for raw_hero in heroes:
+		if typeof(raw_hero) == TYPE_DICTIONARY:
+			total += maxi(0, int((raw_hero as Dictionary).get("xp", 0)))
+	return total
+
+func _floor_runs_config() -> Dictionary:
+	var economy := _get_zov_economy()
+	var raw: Variant = economy.get("floor_runs", null) if typeof(economy) == TYPE_DICTIONARY else null
+	if typeof(raw) == TYPE_DICTIONARY:
+		var source: Dictionary = raw
+		var categories: Array = ["book", "equipment"]
+		var raw_categories: Variant = source.get("unique_item_categories", null)
+		if typeof(raw_categories) == TYPE_ARRAY:
+			categories = []
+			for raw_category in (raw_categories as Array):
+				var category := String(raw_category).strip_edges()
+				if not category.is_empty() and not categories.has(category):
+					categories.append(category)
+		return {
+			"repeat_gold": maxi(0, int(source.get("repeat_gold", 25))),
+			"unique_item_repeat_gold": maxi(0, int(source.get("unique_item_repeat_gold", 50))),
+			"unique_item_categories": categories,
+			"auto_report_max_ticks": maxi(100, int(source.get("auto_report_max_ticks", 90000)))
+		}
+	return {"repeat_gold": 25, "unique_item_repeat_gold": 50, "unique_item_categories": ["book", "equipment"], "auto_report_max_ticks": 90000}
+
+## Печати Зова за повторное прохождение этажа (zov_economy.seals.floor_repeat_reward).
+func _repeat_seals_reward() -> int:
+	var seals_config := _zov_seals_config()
+	return maxi(0, int(seals_config.get("floor_repeat_reward", 0)))
+
+func _ensure_floor_progress_state() -> void:
+	if typeof(floor_progress_state) != TYPE_DICTIONARY or (floor_progress_state as Dictionary).is_empty():
+		floor_progress_state = SaveMigrations.default_floor_progress_state()
+	var defaults := SaveMigrations.default_floor_progress_state()
+	for key in defaults.keys():
+		if not floor_progress_state.has(key):
+			floor_progress_state[key] = defaults[key]
+	if typeof(floor_progress_state.get("floors", null)) != TYPE_DICTIONARY:
+		floor_progress_state["floors"] = {}
+	if typeof(floor_progress_state.get("last_report", null)) != TYPE_DICTIONARY:
+		floor_progress_state["last_report"] = {}
+
+## Запись меты этажа внутри floor_progress_state (живая ссылка при create=true).
+func _floor_meta_map(floor_id: String, create: bool = true) -> Dictionary:
+	_ensure_floor_progress_state()
+	var floors: Dictionary = floor_progress_state["floors"]
+	var key := floor_id.strip_edges()
+	if key.is_empty():
+		return {}
+	if not floors.has(key):
+		if not create:
+			return {}
+		floors[key] = FloorRunRules.empty_floor_entry()
+		return floors[key]
+	if not create:
+		# Чтение не мутирует состояние сессии (без normalize-записи в floors).
+		return FloorRunRules.normalize_floor_entry(floors[key])
+	floors[key] = FloorRunRules.normalize_floor_entry(floors[key])
+	return floors[key]
+
+func _floor_best_stars(floor_id: String) -> int:
+	var entry := get_floor_progress_entry(floor_id)
+	return int(entry.get("best_stars", 0))
+
+## Миграция прогресса старых сейвов (v2/v3 без floor_progress): если этаж уже
+## завершён по флагам (clear-флаги/floor_cleared/guardian_defeated) —
+## first_clear=true, clears>=1, best_stars>=1 (пересчёт по флагам/комнатам).
+func _migrate_legacy_floor_progress() -> void:
+	_ensure_floor_progress_state()
+	var floors: Dictionary = floor_progress_state["floors"]
+	var normalized_floors := {}
+	for raw_key in floors.keys():
+		var floor_key := String(raw_key).strip_edges()
+		if floor_key.is_empty():
+			continue
+		normalized_floors[floor_key] = FloorRunRules.normalize_floor_entry(floors[raw_key])
+	for raw_floor_id in get_world_floor_ids():
+		var floor_id := String(raw_floor_id).strip_edges()
+		if floor_id.is_empty() or floor_id == "camp_foothold" or is_tutorial_floor(floor_id):
+			continue
+		var model_result: Dictionary = load_world_model(floor_id)
+		if not bool(model_result.get("ok", false)):
+			continue
+		var model: Dictionary = model_result.get("model", {}) if typeof(model_result.get("model", null)) == TYPE_DICTIONARY else {}
+		if not FloorRunRules.is_tower_floor(floor_id, model):
+			continue
+		# Важно: legacy-восстановление применяется ТОЛЬКО к отсутствующей записи
+		# этажа (старый сейв без floor_progress для этого этажа). Уже существующая
+		# запись (современный сейв, где забег начат/идёт) не мутируется по
+		# generic-флагам: победа над Хранителем до активации печати не должна
+		# превращаться в first_clear (иначе теряется уникальная награда первого
+		# прохождения и ломается repeat-логика).
+		if normalized_floors.has(floor_id):
+			normalized_floors[floor_id] = FloorRunRules.normalize_floor_entry(normalized_floors[floor_id])
+			continue
+		var legacy_cleared := _legacy_floor_cleared(floor_id, model)
+		if not legacy_cleared:
+			continue
+		var fresh := FloorRunRules.empty_floor_entry()
+		fresh["first_clear"] = true
+		fresh["clears"] = 1
+		var flags_map: Dictionary = exploration_state.get("flags", {}) if typeof(exploration_state.get("flags", null)) == TYPE_DICTIONARY else {}
+		var flags_for_stars: Dictionary = flags_map.duplicate(true)
+		# Legacy-завершение могло быть зафиксировано generic-флагами
+		# (floor_cleared/guardian_defeated) без clear-флага этажа — для расчёта
+		# звёзд подставляем синтетический clear-флаг (в сейв не пишется).
+		var has_clear_flag := false
+		for raw_clear_flag in FloorRunRules.clear_flags(floor_id, model):
+			if bool(flags_for_stars.get(String(raw_clear_flag), false)):
+				has_clear_flag = true
+				break
+		if not has_clear_flag:
+			flags_for_stars["%s_completed" % floor_id] = true
+		var visited := FloorRunRules.visited_rooms_from_exploration(floor_id, exploration_state)
+		var breakdown := FloorRunRules.stars_breakdown(floor_id, model, flags_for_stars, visited)
+		var legacy_stars := maxi(1, int(breakdown.get("stars", 0)))
+		fresh["best_stars"] = legacy_stars
+		fresh["last_run"] = {"run_id": 0, "stars": legacy_stars, "cleared": true, "first_clear": true, "result": "completed"}
+		normalized_floors[floor_id] = fresh
+	floor_progress_state["floors"] = normalized_floors
+
+func _legacy_floor_cleared(floor_id: String, model: Dictionary) -> bool:
+	var flags_map: Variant = exploration_state.get("flags", {})
+	if typeof(flags_map) != TYPE_DICTIONARY:
+		return false
+	var flags: Dictionary = flags_map
+	for raw_flag in FloorRunRules.clear_flags(floor_id, model):
+		if bool(flags.get(String(raw_flag), false)):
+			return true
+	for generic in ["floor_cleared", "guardian_defeated"]:
+		if bool(flags.get(generic, false)):
+			return true
+	return false
+
+## Копия меты всех этажей (floor_progress).
+func get_floor_progress() -> Dictionary:
+	_ensure_floor_progress_state()
+	return floor_progress_state.duplicate(true)
+
+func get_floor_progress_entry(floor_id: String) -> Dictionary:
+	var meta := _floor_meta_map(floor_id, false)
+	return FloorRunRules.normalize_floor_entry(meta) if not meta.is_empty() else FloorRunRules.empty_floor_entry()
+
+## Активный забег ({} если нет): {floor_id, run_id}.
+func get_active_floor_run() -> Dictionary:
+	if typeof(exploration_state) != TYPE_DICTIONARY:
+		return {}
+	var floor_id := String(exploration_state.get("run_floor_id", "")).strip_edges()
+	if floor_id.is_empty():
+		return {}
+	return {"floor_id": floor_id, "run_id": maxi(0, int(exploration_state.get("run_id", 0)))}
+
+func has_active_floor_run(floor_id: String) -> bool:
+	var active := get_active_floor_run()
+	return not active.is_empty() and String(active.get("floor_id", "")) == floor_id.strip_edges()
+
+## Сводка этажа для карты/UI/автоотчёта.
+func get_floor_run_info(floor_id: String) -> Dictionary:
+	var normalized := floor_id.strip_edges()
+	var entry := get_floor_progress_entry(normalized)
+	var active := get_active_floor_run()
+	var active_here := not active.is_empty() and String(active.get("floor_id", "")) == normalized
+	var any_active := not active.is_empty()
+	var first_clear := bool(entry.get("first_clear", false))
+	return {
+		"floor_id": normalized,
+		"first_clear": first_clear,
+		"clears": int(entry.get("clears", 0)),
+		"best_stars": int(entry.get("best_stars", 0)),
+		"runs": int(entry.get("runs", 0)),
+		"stars_text": FloorRunRules.stars_text(int(entry.get("best_stars", 0))),
+		"active_run": active_here,
+		"any_active_run": any_active,
+		"active_floor_id": String(active.get("floor_id", "")),
+		"active_run_id": int(active.get("run_id", 0)),
+		"can_auto_report": first_clear and not any_active,
+		"can_start_new_run": not active_here and not any_active,
+		"last_run": (entry.get("last_run", {}) as Dictionary).duplicate(true) if typeof(entry.get("last_run", null)) == TYPE_DICTIONARY else {}
+	}
+
+## unlocked-механика: этаж N (floor_00N) открыт по прогрессу, если предыдущий
+## этаж Башни пройден (first_clear). Для floor_001 — доступ по обучению
+## (get_floor_access). Контент этажа при этом может отсутствовать («Скоро»).
+func is_floor_progress_unlocked(floor_id: String) -> bool:
+	var normalized := floor_id.strip_edges()
+	if not normalized.begins_with("floor_"):
+		return true
+	var digits := normalized.substr(6)
+	if digits.is_empty():
+		return true
+	for index in range(digits.length()):
+		var code := digits.unicode_at(index)
+		if code < 48 or code > 57:
+			return true
+	var ordinal := int(digits)
+	if ordinal <= 1:
+		return true
+	var previous_id := "floor_%03d" % (ordinal - 1)
+	return bool(get_floor_progress_entry(previous_id).get("first_clear", false))
+
+## Начать новый забег этажа или продолжить активный. Возвращает
+## {ok, action: "started"|"resumed"|"none", floor_id, floor_ref, run_id, first_clear}.
+func begin_or_resume_floor_run(floor_id: String, model: Dictionary = {}) -> Dictionary:
+	var normalized := floor_id.strip_edges()
+	if normalized.is_empty():
+		return {"ok": false, "reason": "bad_floor_id", "action": "none", "floor_id": "", "run_id": 0}
+	if model.is_empty():
+		var loaded: Dictionary = load_world_model(normalized)
+		if bool(loaded.get("ok", false)) and typeof(loaded.get("model", null)) == TYPE_DICTIONARY:
+			model = loaded.get("model", {})
+	if not FloorRunRules.is_tower_floor(normalized, model):
+		return {"ok": true, "reason": "", "action": "none", "floor_id": normalized, "floor_ref": "floors/%s" % normalized, "run_id": 0, "first_clear": bool(get_floor_progress_entry(normalized).get("first_clear", false))}
+	if has_active_floor_run(normalized):
+		return {"ok": true, "reason": "", "action": "resumed", "floor_id": normalized, "floor_ref": "floors/%s" % normalized, "run_id": int(exploration_state.get("run_id", 0)), "first_clear": bool(get_floor_progress_entry(normalized).get("first_clear", false))}
+	# Одновременно активен только один забег: забег на другом этаже прерывается.
+	var active := get_active_floor_run()
+	if not active.is_empty():
+		abort_floor_run(String(active.get("floor_id", "")), "superseded")
+	return _start_new_floor_run(normalized, model)
+
+func _start_new_floor_run(floor_id: String, model: Dictionary) -> Dictionary:
+	_ensure_floor_progress_state()
+	var meta := _floor_meta_map(floor_id, true)
+	var next_counter := maxi(1, int(floor_progress_state.get("run_counter", 0)) + 1)
+	floor_progress_state["run_counter"] = next_counter
+	meta["runs"] = maxi(0, int(meta.get("runs", 0))) + 1
+	(floor_progress_state["floors"] as Dictionary)[floor_id] = meta
+	_reset_floor_run_state(floor_id, model)
+	exploration_state["run_floor_id"] = floor_id
+	# Базовая линия забега для итогового отчёта (дельты золота/Печатей/опыта/искр).
+	exploration_state["run_baseline"] = {
+		"gold": gold,
+		"seals": zov_seals,
+		"xp": _heroes_total_xp(),
+		"sparks": _sparks_total()
+	}
+	var entry := _apply_floor_entry_point(floor_id, model)
+	exploration_state["run_id"] = next_counter
+	event_bus.publish("floor_run_started", {
+		"floor_id": floor_id,
+		"run_id": next_counter,
+		"runs": int(meta["runs"]),
+		"first_clear_before": bool(meta.get("first_clear", false)),
+		"entry": entry.duplicate(true)
+	})
+	return {"ok": true, "reason": "", "action": "started", "floor_id": floor_id, "floor_ref": "floors/%s" % floor_id, "run_id": next_counter, "first_clear": bool(meta.get("first_clear", false)), "entry": entry}
+
+## Сброс состояния забега этажа: комнаты/объекты/встречи/триггеры/флаги этажа/
+## награды за забег/world-items-за-забег очищаются; мета (floor_progress, zov,
+## жители/герои, награды первого прохождения, туториал, сюжетные флаги) — нет.
+func _reset_floor_run_state(floor_id: String, model: Dictionary) -> void:
+	if typeof(exploration_state) != TYPE_DICTIONARY or (exploration_state as Dictionary).is_empty():
+		exploration_state = SaveMigrations.default_exploration_state()
+	var defaults := SaveMigrations.default_exploration_state()
+	for key in defaults.keys():
+		if not exploration_state.has(key):
+			exploration_state[key] = defaults[key]
+	var floor_ref := "floors/%s" % floor_id
+	var floor_flags := FloorRunRules.floor_run_flags(floor_id, model)
+	var kept_flags := {}
+	if typeof(exploration_state.get("flags", null)) == TYPE_DICTIONARY:
+		for raw_flag in (exploration_state["flags"] as Dictionary).keys():
+			var flag_text := String(raw_flag).strip_edges()
+			if flag_text.is_empty():
+				continue
+			if not floor_flags.has(flag_text) and bool((exploration_state["flags"] as Dictionary)[raw_flag]):
+				kept_flags[flag_text] = true
+	exploration_state["flags"] = kept_flags
+	var section_names := {"rooms": "rooms", "objects": "objects", "encounters": "encounters", "triggers": "triggers", "discovered": "rooms", "reward_claims": "rewards"}
+	for section_key in section_names.keys():
+		var section_name := String(section_names[section_key])
+		var prefix := "%s/%s/" % [floor_ref, section_name]
+		var section_value: Variant = exploration_state.get(section_key, {})
+		var kept_section := {}
+		if typeof(section_value) == TYPE_DICTIONARY:
+			for raw_key in (section_value as Dictionary).keys():
+				var key_text := String(raw_key).strip_edges()
+				if not key_text.begins_with(prefix):
+					kept_section[key_text] = (section_value as Dictionary)[raw_key]
+		exploration_state[section_key] = kept_section
+	# Журнал очищенных встреч (encounters_done) — только записи других этажей.
+	var encounters_prefix := "%s/encounters/" % floor_ref
+	var kept_done: Array = []
+	var raw_done: Variant = exploration_state.get("encounters_done", [])
+	if typeof(raw_done) == TYPE_ARRAY:
+		for raw_entry in (raw_done as Array):
+			var ref := String(raw_entry).strip_edges()
+			if not ref.is_empty() and not ref.begins_with(encounters_prefix) and not kept_done.has(ref):
+				kept_done.append(ref)
+	kept_done.sort()
+	exploration_state["encounters_done"] = kept_done
+	# NPC этажа (met/talk_count) — состояние забега: сбрасывается для этажа,
+	# чтобы диалоги/условия NPC не «протекали» между забегами будущих этажей.
+	var npcs_prefix := "%s/npcs/" % floor_ref
+	for raw_npc_key in npcs_state.keys():
+		if String(raw_npc_key).begins_with(npcs_prefix):
+			npcs_state.erase(raw_npc_key)
+	# In-memory журналы: награды/встречи этажа сбрасываются (повторный забег
+	# снова открывает сундуки/встречи; уникальные награды защищены метой).
+	var rewards_prefix := "%s/rewards/" % floor_ref
+	for raw_key in _world_reward_claims.keys():
+		if String(raw_key).begins_with(rewards_prefix):
+			_world_reward_claims.erase(raw_key)
+	for raw_key in _world_encounter_clears.keys():
+		if String(raw_key).begins_with(encounters_prefix):
+			_world_encounter_clears.erase(raw_key)
+	_encounter_results_applied.clear()
+	# world_items — постоянная коллекция (мета), не сбрасывается.
+	_refresh_exploration_ledger_state()
+	exploration_state["location_ref"] = floor_ref
+	exploration_state["room_ref"] = ""
+	exploration_state["position"] = {"x": 0.0, "y": 0.0}
+	exploration_state["facing"] = "down"
+
+## Точка входа забега (entry_point этажа): комната/спавн/позиция.
+func _apply_floor_entry_point(floor_id: String, model: Dictionary) -> Dictionary:
+	var floor_ref := "floors/%s" % floor_id
+	var room_id := ""
+	var spawn_id := ""
+	var raw_entry: Variant = model.get("entry", null)
+	if typeof(raw_entry) == TYPE_DICTIONARY:
+		room_id = String((raw_entry as Dictionary).get("room_id", "")).strip_edges()
+		spawn_id = String((raw_entry as Dictionary).get("spawn_id", "")).strip_edges()
+	var rooms: Dictionary = model.get("rooms", {}) if typeof(model.get("rooms", null)) == TYPE_DICTIONARY else {}
+	if room_id.is_empty() or not rooms.has(room_id):
+		var order: Variant = model.get("room_order", [])
+		room_id = ""
+		if typeof(order) == TYPE_ARRAY and not (order as Array).is_empty():
+			room_id = String((order as Array)[0])
+	if room_id.is_empty() or not rooms.has(room_id):
+		return {"room_id": "", "spawn_id": "", "room_ref": "", "position": {"x": 0.0, "y": 0.0}}
+	var room: Dictionary = rooms[room_id]
+	var spawns: Dictionary = room.get("spawns", {}) if typeof(room.get("spawns", null)) == TYPE_DICTIONARY else {}
+	var used_spawn := spawn_id
+	if used_spawn.is_empty() or not spawns.has(used_spawn):
+		var spawn_keys: Array = spawns.keys()
+		spawn_keys.sort()
+		used_spawn = String(spawn_keys[0]) if not spawn_keys.is_empty() else ""
+	var pos := Vector2.ZERO
+	if not used_spawn.is_empty():
+		var raw_pos: Variant = spawns[used_spawn]
+		if typeof(raw_pos) == TYPE_VECTOR2:
+			pos = raw_pos
+	exploration_state["location_ref"] = floor_ref
+	exploration_state["room_ref"] = "%s/rooms/%s" % [floor_ref, room_id]
+	exploration_state["position"] = {"x": pos.x, "y": pos.y}
+	exploration_state["facing"] = "down"
+	var visited_locations: Array = exploration_state.get("visited_locations", []) if typeof(exploration_state.get("visited_locations", null)) == TYPE_ARRAY else []
+	if not visited_locations.has(floor_ref):
+		visited_locations.append(floor_ref)
+	exploration_state["visited_locations"] = visited_locations
+	return {"room_id": room_id, "spawn_id": used_spawn, "room_ref": "%s/rooms/%s" % [floor_ref, room_id], "position": {"x": pos.x, "y": pos.y}}
+
+## Прерывание активного забега (отзыв отряда/поражение/замена другим забегом):
+## без наград за прохождение. Состояние забега сохраняется до следующего входа
+## (там будет сброшено новым забегом); активный маркер снимается — новый старт
+## не блокируется.
+func abort_floor_run(floor_id: String, reason: String = "aborted") -> Dictionary:
+	var normalized := floor_id.strip_edges()
+	var active := get_active_floor_run()
+	if active.is_empty() or String(active.get("floor_id", "")) != normalized:
+		return {"ok": false, "reason": "no_active_run", "floor_id": normalized}
+	var run_id := int(active.get("run_id", 0))
+	exploration_state["run_floor_id"] = ""
+	exploration_state["run_id"] = 0
+	exploration_state["run_baseline"] = {}
+	var meta := _floor_meta_map(normalized, false)
+	if not meta.is_empty():
+		meta["last_run"] = {"run_id": run_id, "stars": 0, "cleared": false, "first_clear": false, "result": "aborted"}
+		(floor_progress_state["floors"] as Dictionary)[normalized] = meta
+	event_bus.publish("floor_run_aborted", {"floor_id": normalized, "run_id": run_id, "reason": reason})
+	return {"ok": true, "reason": "", "floor_id": normalized, "run_id": run_id, "abort_reason": reason}
+
+## Расчёт звёзд забега по флагам/посещённым комнатам (по умолчанию — из
+## текущего exploration_state с добавлением переданных флагов).
+func compute_floor_stars(floor_id: String, flags: Dictionary = {}, visited_rooms: Array = []) -> Dictionary:
+	var normalized := floor_id.strip_edges()
+	var model_result: Dictionary = load_world_model(normalized)
+	var model: Dictionary = model_result.get("model", {}) if bool(model_result.get("ok", false)) and typeof(model_result.get("model", null)) == TYPE_DICTIONARY else {}
+	var merged := {}
+	if typeof(exploration_state) == TYPE_DICTIONARY and typeof(exploration_state.get("flags", null)) == TYPE_DICTIONARY:
+		for raw_key in (exploration_state["flags"] as Dictionary).keys():
+			if bool((exploration_state["flags"] as Dictionary)[raw_key]):
+				merged[String(raw_key)] = true
+	for raw_key in flags.keys():
+		if typeof(flags[raw_key]) == TYPE_BOOL and bool(flags[raw_key]):
+			merged[String(raw_key)] = true
+	var visits: Array = visited_rooms
+	if visits.is_empty():
+		visits = FloorRunRules.visited_rooms_from_exploration(normalized, exploration_state if typeof(exploration_state) == TYPE_DICTIONARY else {})
+	return FloorRunRules.stars_breakdown(normalized, model, merged, visits)
+
+## Финализация забега при завершении этажа (идемпотентно по run_id): звёзды,
+## best_stars=max, clears+=1, first_clear=false→true, last_run, снятие активного
+## маркера. Повторный вызов для того же run_id — {ok:false, reason:"already_finalized"}.
+func _finalize_floor_run(floor_id: String, model: Dictionary, extra_flags: Dictionary = {}) -> Dictionary:
+	var normalized := floor_id.strip_edges()
+	_ensure_floor_progress_state()
+	var active := get_active_floor_run()
+	var active_matches := not active.is_empty() and String(active.get("floor_id", "")) == normalized
+	var run_id := int(active.get("run_id", 0)) if active_matches else 0
+	var meta := _floor_meta_map(normalized, true)
+	if run_id > 0 and int(meta.get("last_finalized_run_id", 0)) == run_id:
+		return {"ok": false, "reason": "already_finalized", "floor_id": normalized, "run_id": run_id}
+	var merged_flags := {}
+	if typeof(exploration_state.get("flags", null)) == TYPE_DICTIONARY:
+		for raw_key in (exploration_state["flags"] as Dictionary).keys():
+			if bool((exploration_state["flags"] as Dictionary)[raw_key]):
+				merged_flags[String(raw_key)] = true
+	for raw_key in extra_flags.keys():
+		if typeof(extra_flags[raw_key]) == TYPE_BOOL and bool(extra_flags[raw_key]):
+			merged_flags[String(raw_key)] = true
+	var visited := FloorRunRules.visited_rooms_from_exploration(normalized, exploration_state)
+	var breakdown := FloorRunRules.stars_breakdown(normalized, model, merged_flags, visited)
+	var stars := int(breakdown.get("stars", 0))
+	var was_first_clear := not bool(meta.get("first_clear", false))
+	# Дельты забега относительно базовой линии (до сброса baseline).
+	var deltas := {"gold": 0, "seals": 0, "xp": 0, "sparks": 0}
+	if typeof(exploration_state.get("run_baseline", null)) == TYPE_DICTIONARY:
+		var baseline: Dictionary = exploration_state.get("run_baseline", {})
+		if not baseline.is_empty():
+			deltas = {
+				"gold": maxi(0, gold - int(baseline.get("gold", gold))),
+				"seals": maxi(0, zov_seals - int(baseline.get("seals", zov_seals))),
+				"xp": maxi(0, _heroes_total_xp() - int(baseline.get("xp", _heroes_total_xp()))),
+				"sparks": maxi(0, _sparks_total() - int(baseline.get("sparks", _sparks_total())))
+			}
+	meta["first_clear"] = true
+	meta["clears"] = maxi(0, int(meta.get("clears", 0))) + 1
+	meta["best_stars"] = maxi(int(meta.get("best_stars", 0)), stars)
+	meta["last_finalized_run_id"] = maxi(int(meta.get("last_finalized_run_id", 0)), run_id)
+	meta["last_run"] = {"run_id": run_id, "stars": stars, "cleared": true, "first_clear": was_first_clear, "result": "completed"}
+	(floor_progress_state["floors"] as Dictionary)[normalized] = meta
+	if run_id > 0 or active_matches:
+		exploration_state["run_floor_id"] = ""
+		exploration_state["run_id"] = 0
+	exploration_state["run_baseline"] = {}
+	return {
+		"ok": true,
+		"reason": "",
+		"floor_id": normalized,
+		"run_id": run_id,
+		"stars": stars,
+		"best_stars": int(meta["best_stars"]),
+		"clears": int(meta["clears"]),
+		"first_clear": bool(meta["first_clear"]),
+		"first_clear_run": was_first_clear,
+		"deltas": deltas,
+		"breakdown": breakdown,
+		"visited_rooms": visited
+	}
+
+## Сохранение последнего отчёта забега/автоотчёта (сводка для UI и сейва).
+func set_last_floor_report(report: Dictionary) -> void:
+	_ensure_floor_progress_state()
+	floor_progress_state["last_report"] = report.duplicate(true)
+
+func get_last_floor_report() -> Dictionary:
+	_ensure_floor_progress_state()
+	return (floor_progress_state.get("last_report", {}) as Dictionary).duplicate(true) if typeof(floor_progress_state.get("last_report", null)) == TYPE_DICTIONARY else {}
+
+## Применяет награду этажа (gold/flag/item) один раз за забег (in-memory журнал).
+## Возвращает {ok, reason, reward_ref, floor_id, reward_id, gold, seals, items,
+## converted_items, flags, repeat, stars, best_stars, first_clear_run, floor_run, message}.
+func apply_world_reward(reward_ref: String) -> Dictionary:
+	var parsed := _parse_floor_sub_ref(reward_ref, "rewards")
+	if parsed.is_empty():
+		return {"ok": false, "reason": "bad_reward_ref", "reward_ref": reward_ref, "message": "Некорректная ссылка награды."}
+	var normalized := String(parsed["ref"])
+	if _world_reward_claims.has(normalized):
+		return {"ok": false, "reason": "already_claimed", "reward_ref": normalized, "message": "Награда уже получена ранее."}
+	var model_result: Dictionary = load_world_model(String(parsed["floor_id"]))
+	if not bool(model_result.get("ok", false)):
+		return {"ok": false, "reason": "model_unavailable", "reward_ref": normalized, "message": _first_model_error(model_result)}
+	var model: Dictionary = model_result.get("model", {})
+	var rewards: Dictionary = model.get("rewards", {})
+	var reward: Dictionary = rewards.get(String(parsed["id"]), {})
+	if reward.is_empty():
+		return {"ok": false, "reason": "unknown_reward", "reward_ref": normalized, "message": "Награда не найдена в этаже."}
+	var floor_id := String(parsed["floor_id"])
+	var reward_id := String(parsed["id"])
+	var reward_kind := String(reward.get("reward_kind", "")).strip_edges()
+	var tower_floor := FloorRunRules.is_tower_floor(floor_id, model)
+	var meta: Dictionary = _floor_meta_map(floor_id, true) if tower_floor else {}
+	var first_clear_before := bool(meta.get("first_clear", false)) if tower_floor else false
+	var is_floor_clear_reward := tower_floor and reward_kind == "floor_clear"
+	var repeat_mode := is_floor_clear_reward and first_clear_before
+	var entries: Array = reward.get("entries", [])
+	var gold_gain := 0
+	var seals_gain := 0
+	var items_gain: Array = []
+	var flags_gain: Array = []
+	for raw_entry in entries:
+		if typeof(raw_entry) != TYPE_DICTIONARY:
+			continue
+		var entry: Dictionary = raw_entry
+		if entry.has("gold"):
+			var amount := int(entry.get("gold", 0))
+			if amount < 0:
+				return {"ok": false, "reason": "bad_reward_entry", "reward_ref": normalized, "message": "Некорректная награда золота."}
+			gold_gain += amount
+		elif entry.has("seals"):
+			# Этап N3a: Печати Зова в наградах этажей (например, первое
+			# прохождение этажа 1 — reward_floor_clear).
+			var seals_amount := int(entry.get("seals", 0))
+			if seals_amount < 0:
+				return {"ok": false, "reason": "bad_reward_entry", "reward_ref": normalized, "message": "Некорректная награда Печатей Зова."}
+			seals_gain += seals_amount
+		elif entry.has("flag"):
+			var flag := String(entry.get("flag", "")).strip_edges()
+			if not flag.is_empty() and not flags_gain.has(flag):
+				flags_gain.append(flag)
+		elif entry.has("item"):
+			var raw_item: Variant = entry.get("item", null)
+			if typeof(raw_item) != TYPE_DICTIONARY:
+				continue
+			var item: Dictionary = raw_item
+			var item_id := String(item.get("id", "")).strip_edges()
+			if item_id.is_empty():
+				continue
+			var quantity := maxi(1, int(item.get("quantity", 1)))
+			items_gain.append({
+				"id": item_id,
+				"name": String(item.get("name", item_id)),
+				"quantity": quantity,
+				"category": String(item.get("category", "loot")),
+			})
+	# Этап N3b: повторное прохождение этажа. Уникальная награда завершения
+	# (gold/seals/item reward_floor_clear) не дублируется: вместо неё — repeat-награда
+	# из data/zov_economy.json (Печати floor_repeat_reward + золото floor_runs.repeat_gold)
+	# и флаги этапа (флаг очистки этажа для текущего забега).
+	var runs_config := _floor_runs_config()
+	if repeat_mode:
+		gold_gain = maxi(0, int(runs_config.get("repeat_gold", 0)))
+		seals_gain = _repeat_seals_reward()
+	# Этап N3b: уникальные предметы (категории из floor_runs.unique_item_categories,
+	# напр. book/equipment) выдаются один раз на этаж (мета unique_items); на
+	# повторе (этаж уже пройден) или при повторной попытке — конвертируются в золото.
+	var unique_categories: Array = runs_config.get("unique_item_categories", [])
+	var unique_gold := maxi(0, int(runs_config.get("unique_item_repeat_gold", 50)))
+	var unique_map: Dictionary = {}
+	if tower_floor and typeof(meta.get("unique_items", null)) == TYPE_DICTIONARY:
+		unique_map = (meta.get("unique_items", {}) as Dictionary).duplicate(true)
+	var final_items: Array = []
+	var converted_items: Array = []
+	if not items_gain.is_empty():
+		for raw_item_gain in items_gain:
+			var item_entry: Dictionary = raw_item_gain
+			var item_category := String(item_entry.get("category", "loot"))
+			var item_key := String(item_entry["id"])
+			if tower_floor and unique_categories.has(item_category):
+				if unique_map.has(item_key) or first_clear_before:
+					var bonus := unique_gold * int(item_entry.get("quantity", 1))
+					gold_gain += bonus
+					converted_items.append({
+						"id": item_key,
+						"name": String(item_entry["name"]),
+						"quantity": int(item_entry.get("quantity", 1)),
+						"gold": bonus,
+						"reason": "unique_repeat"
+					})
+					continue
+				unique_map[item_key] = true
+			final_items.append(item_entry)
+	if gold_gain > 0 and gold > 2147483647 - gold_gain:
+		return {"ok": false, "reason": "gold_limit", "reward_ref": normalized, "message": "Достигнут предел золота."}
+	if seals_gain > 0 and zov_seals > 2147483647 - seals_gain:
+		return {"ok": false, "reason": "seals_limit", "reward_ref": normalized, "message": "Достигнут предел Печатей Зова."}
+	gold += gold_gain
+	zov_seals += seals_gain
+	for raw_item_gain in final_items:
+		var item_entry: Dictionary = raw_item_gain
+		var item_key := String(item_entry["id"])
+		var current: Dictionary = {}
+		if typeof(world_items.get(item_key, null)) == TYPE_DICTIONARY:
+			current = (world_items[item_key] as Dictionary).duplicate(true)
+		current["id"] = item_key
+		current["name"] = String(item_entry["name"])
+		current["category"] = String(item_entry["category"])
+		current["quantity"] = int(current.get("quantity", 0)) + int(item_entry["quantity"])
+		world_items[item_key] = current
+	_world_reward_claims[normalized] = true
+	if tower_floor:
+		meta["unique_items"] = unique_map
+		(floor_progress_state["floors"] as Dictionary)[floor_id] = meta
+	# Схема v3: флаги награды и журнал наград/предметов синхронизируются с exploration.
+	if typeof(exploration_state) != TYPE_DICTIONARY or (exploration_state as Dictionary).is_empty():
+		exploration_state = SaveMigrations.default_exploration_state()
+	var reward_flags_section: Dictionary = exploration_state["flags"] if typeof(exploration_state.get("flags", null)) == TYPE_DICTIONARY else {}
+	for raw_flag in flags_gain:
+		var flag_text := String(raw_flag).strip_edges()
+		if not flag_text.is_empty():
+			reward_flags_section[flag_text] = true
+	exploration_state["flags"] = reward_flags_section
+	_refresh_exploration_ledger_state()
+	# Этап N3b: завершение этажа (floor_clear) фиксирует забег и звёзды в мете.
+	var floor_run_result: Dictionary = {}
+	if is_floor_clear_reward:
+		var extra_flags := {}
+		for raw_flag in flags_gain:
+			extra_flags[String(raw_flag)] = true
+		floor_run_result = _finalize_floor_run(floor_id, model, extra_flags)
+		if bool(floor_run_result.get("ok", false)):
+			event_bus.publish("floor_run_finalized", floor_run_result.duplicate(true))
+	var parts := PackedStringArray()
+	if repeat_mode:
+		parts.append("повторное прохождение")
+	if gold_gain > 0:
+		parts.append("%d золота" % gold_gain)
+	if seals_gain > 0:
+		parts.append("%d Печатей Зова" % seals_gain)
+	for raw_item_gain in final_items:
+		var item_entry: Dictionary = raw_item_gain
+		parts.append("%s ×%d" % [String(item_entry["name"]), int(item_entry["quantity"])])
+	for raw_converted in converted_items:
+		var converted: Dictionary = raw_converted
+		parts.append("%s (уникальный предмет → %d золота)" % [String(converted["name"]), int(converted["gold"])])
+	for raw_flag in flags_gain:
+		parts.append("флаг «%s»" % String(raw_flag))
+	if bool(floor_run_result.get("ok", false)):
+		parts.append("звёзды: %s" % FloorRunRules.stars_text(int(floor_run_result.get("stars", 0))))
+	var message := "Награда получена"
+	if not parts.is_empty():
+		message += ": " + ", ".join(parts) + "."
+	else:
+		message += "."
+	event_bus.publish("world_reward_granted", {
+		"reward_ref": normalized,
+		"floor_id": floor_id,
+		"reward_id": reward_id,
+		"gold": gold_gain,
+		"seals": seals_gain,
+		"items": final_items.duplicate(true),
+		"converted_items": converted_items.duplicate(true),
+		"flags": flags_gain.duplicate(),
+		"repeat": repeat_mode,
+		"stars": int(floor_run_result.get("stars", 0)),
+		"floor_run": floor_run_result.duplicate(true),
+		"message": message,
+	})
+	var result := {
+		"ok": true,
+		"reason": "",
+		"reward_ref": normalized,
+		"floor_id": floor_id,
+		"reward_id": reward_id,
+		"reward_kind": reward_kind,
+		"gold": gold_gain,
+		"seals": seals_gain,
+		"items": final_items,
+		"converted_items": converted_items,
+		"flags": flags_gain,
+		"repeat": repeat_mode,
+		"stars": int(floor_run_result.get("stars", 0)),
+		"best_stars": int(floor_run_result.get("best_stars", _floor_best_stars(floor_id))) if tower_floor else 0,
+		"first_clear_run": bool(floor_run_result.get("first_clear_run", false)),
+		"floor_run": floor_run_result,
+		"message": message,
+	}
+	return result
+
+## Завершает встречу (этап 2B — тестовый API/заглушка без реального боя):
+## применяет on_victory.flags, награду (однократно) и floor_cleared.
+func complete_world_encounter(encounter_ref: String) -> Dictionary:
+	var parsed := _parse_floor_sub_ref(encounter_ref, "encounters")
+	if parsed.is_empty():
+		return {"ok": false, "reason": "bad_encounter_ref", "encounter_ref": encounter_ref, "message": "Некорректная ссылка встречи."}
+	var normalized := String(parsed["ref"])
+	var model_result: Dictionary = load_world_model(String(parsed["floor_id"]))
+	if not bool(model_result.get("ok", false)):
+		return {"ok": false, "reason": "model_unavailable", "encounter_ref": normalized, "message": _first_model_error(model_result)}
+	var model: Dictionary = model_result.get("model", {})
+	var encounters: Dictionary = model.get("encounters", {})
+	var encounter: Dictionary = encounters.get(String(parsed["id"]), {})
+	if encounter.is_empty():
+		return {"ok": false, "reason": "unknown_encounter", "encounter_ref": normalized, "message": "Встреча не найдена в этаже."}
+	var on_victory: Dictionary = {}
+	if typeof(encounter.get("on_victory", null)) == TYPE_DICTIONARY:
+		on_victory = encounter.get("on_victory") as Dictionary
+	var flags: Array = []
+	for raw_flag in (on_victory.get("flags", []) as Array):
+		var flag := String(raw_flag).strip_edges()
+		if not flag.is_empty() and not flags.has(flag):
+			flags.append(flag)
+	var floor_cleared := bool(on_victory.get("floor_cleared", false))
+	if _world_encounter_clears.has(normalized):
+		# Идемпотентно возвращаем on_victory-флаги: после переоткрытия мира домен
+		# нового визита «чистый», и приложению нужно восстановить флаг победы (напр. guardian_defeated).
+		return {
+			"ok": false,
+			"reason": "already_cleared",
+			"encounter_ref": normalized,
+			"floor_id": String(parsed["floor_id"]),
+			"encounter_id": String(parsed["id"]),
+			"flags": flags,
+			"floor_cleared": floor_cleared,
+			"message": "Встреча уже побеждена.",
+		}
+	var reward_result: Dictionary = {}
+	var reward_ref := String(on_victory.get("reward_ref", "")).strip_edges()
+	if not reward_ref.is_empty():
+		reward_result = apply_world_reward(reward_ref)
+		if not bool(reward_result.get("ok", false)) and String(reward_result.get("reason", "")) != "already_claimed":
+			return {
+				"ok": false,
+				"reason": "reward_failed",
+				"reward_reason": String(reward_result.get("reason", "")),
+				"encounter_ref": normalized,
+				"reward": reward_result,
+				"flags": [],
+				"floor_cleared": false,
+				"message": "Награда встречи не выдана: %s" % String(reward_result.get("message", "")),
+			}
+	_world_encounter_clears[normalized] = true
+	# Схема v3: завершённая встреча/флаги/награда фиксируются в exploration.
+	if typeof(exploration_state) != TYPE_DICTIONARY or (exploration_state as Dictionary).is_empty():
+		exploration_state = SaveMigrations.default_exploration_state()
+	var encounter_flags_section: Dictionary = exploration_state["flags"] if typeof(exploration_state.get("flags", null)) == TYPE_DICTIONARY else {}
+	for raw_flag in flags:
+		var flag_text := String(raw_flag).strip_edges()
+		if not flag_text.is_empty():
+			encounter_flags_section[flag_text] = true
+	exploration_state["flags"] = encounter_flags_section
+	var encounter_section: Dictionary = exploration_state["encounters"] if typeof(exploration_state.get("encounters", null)) == TYPE_DICTIONARY else {}
+	var previous_encounter := {}
+	if typeof(encounter_section.get(normalized, null)) == TYPE_DICTIONARY:
+		previous_encounter = encounter_section[normalized]
+	var completed_entry := {
+		"triggered": true,
+		"cleared": true,
+		"trigger_ref": String(previous_encounter.get("trigger_ref", "")).strip_edges()
+	}
+	var previous_attempts := maxi(0, int(previous_encounter.get("attempts", 0)))
+	if previous_attempts > 0:
+		completed_entry["attempts"] = previous_attempts
+	encounter_section[normalized] = completed_entry
+	exploration_state["encounters"] = encounter_section
+	_refresh_exploration_ledger_state()
+	var message := "Встреча пройдена: %s." % String(encounter.get("title", String(parsed["id"])))
+	if bool(reward_result.get("ok", false)):
+		message += " " + String(reward_result.get("message", ""))
+	if floor_cleared:
+		message += " Этаж пройден!"
+	event_bus.publish("world_encounter_completed", {
+		"encounter_ref": normalized,
+		"floor_id": String(parsed["floor_id"]),
+		"encounter_id": String(parsed["id"]),
+		"flags": flags.duplicate(),
+		"floor_cleared": floor_cleared,
+		"reward": reward_result.duplicate(true),
+		"message": message,
+	})
+	return {
+		"ok": true,
+		"reason": "",
+		"encounter_ref": normalized,
+		"floor_id": String(parsed["floor_id"]),
+		"encounter_id": String(parsed["id"]),
+		"flags": flags,
+		"reward": reward_result,
+		"floor_cleared": floor_cleared,
+		"message": message,
+	}
+
+func world_reward_claimed(reward_ref: String) -> bool:
+	return _world_reward_claims.has(reward_ref.strip_edges())
+
+func world_encounter_cleared(encounter_ref: String) -> bool:
+	return _world_encounter_clears.has(encounter_ref.strip_edges())
+
+func get_world_items() -> Dictionary:
+	return world_items.duplicate(true)
+
+func get_world_reward_claims() -> Dictionary:
+	return _world_reward_claims.duplicate(true)
+
+func get_world_encounter_clears() -> Dictionary:
+	return _world_encounter_clears.duplicate(true)
+
+# --- Встречи и бой из мира (этап 4) -----------------------------------------------
+
+func get_world_seed() -> int:
+	return world_seed
+
+## Счётчик попыток встречи (0 — ещё не запускалась/не завершалась). Хранится в
+## exploration.encounters[ref].attempts (аддитивное поле схемы v3).
+func get_encounter_attempts(encounter_ref: String) -> int:
+	var normalized := encounter_ref.strip_edges()
+	if normalized.is_empty() or typeof(exploration_state) != TYPE_DICTIONARY:
+		return 0
+	var raw_section: Variant = exploration_state.get("encounters", {})
+	if typeof(raw_section) != TYPE_DICTIONARY:
+		return 0
+	var raw_entry: Variant = (raw_section as Dictionary).get(normalized, null)
+	if typeof(raw_entry) != TYPE_DICTIONARY:
+		return 0
+	return maxi(0, int((raw_entry as Dictionary).get("attempts", 0)))
+
+## Фиксирует завершение попытки встречи: attempts = max(prev, attempt); победа —
+## cleared=true/triggered=true, поражение — cleared=false/triggered=false (встреча
+## доступна для повтора). Возвращает запись encounters[ref].
+func record_encounter_attempt(encounter_ref: String, attempt: int, cleared: bool, trigger_ref: String = "") -> Dictionary:
+	var normalized := encounter_ref.strip_edges()
+	if normalized.is_empty():
+		return {}
+	if typeof(exploration_state) != TYPE_DICTIONARY or (exploration_state as Dictionary).is_empty():
+		exploration_state = SaveMigrations.default_exploration_state()
+	var raw_section: Variant = exploration_state.get("encounters", {})
+	var section: Dictionary = (raw_section as Dictionary).duplicate(true) if typeof(raw_section) == TYPE_DICTIONARY else {}
+	var entry: Dictionary = {}
+	if typeof(section.get(normalized, null)) == TYPE_DICTIONARY:
+		entry = (section[normalized] as Dictionary).duplicate(true)
+	var previous_attempts := maxi(0, int(entry.get("attempts", 0)))
+	entry["attempts"] = maxi(previous_attempts, maxi(1, attempt))
+	if cleared:
+		entry["triggered"] = true
+		entry["cleared"] = true
+	else:
+		entry["triggered"] = false
+		entry["cleared"] = false
+	var previous_trigger_ref := String(entry.get("trigger_ref", "")).strip_edges()
+	var trigger_text := trigger_ref.strip_edges()
+	if trigger_text.is_empty():
+		trigger_text = previous_trigger_ref
+	entry["trigger_ref"] = trigger_text
+	section[normalized] = entry
+	exploration_state["encounters"] = section
+	_refresh_exploration_ledger_state()
+	return entry.duplicate(true)
+
+## Добавляет флаги мира в exploration.flags (идемпотентно). Возвращает список
+## реально добавленных (нормализованных) флагов.
+func add_world_flags(flags: Array) -> Array:
+	if typeof(exploration_state) != TYPE_DICTIONARY or (exploration_state as Dictionary).is_empty():
+		exploration_state = SaveMigrations.default_exploration_state()
+	var raw_flags: Variant = exploration_state.get("flags", {})
+	var section: Dictionary = (raw_flags as Dictionary).duplicate(true) if typeof(raw_flags) == TYPE_DICTIONARY else {}
+	var added: Array = []
+	for raw_flag in flags:
+		var flag_text := String(raw_flag).strip_edges()
+		if flag_text.is_empty():
+			continue
+		if not bool(section.get(flag_text, false)):
+			added.append(flag_text)
+		section[flag_text] = true
+	exploration_state["flags"] = section
+	return added
+
+## Строит EncounterRequest из контента встречи + content/creatures (EncounterBuilder).
+## options: room_ref, trigger_id, source, position/context, attempt (иначе
+## attempts+1), seed (явный override), modifiers, flags. Возвращает
+## {ok, request, errors:[{code, message}]}; неизвестные ссылки — безопасная ошибка.
+func build_encounter_request(encounter_ref: String, options: Dictionary = {}) -> Dictionary:
+	var normalized_ref := encounter_ref.strip_edges()
+	var parsed := _parse_floor_sub_ref(normalized_ref, "encounters")
+	if parsed.is_empty():
+		return {"ok": false, "request": {}, "errors": [{"code": "bad_encounter_ref", "message": "Некорректная ссылка встречи."}]}
+	var floor_id := String(parsed["floor_id"])
+	var encounter_id := String(parsed["id"])
+	var model_result: Dictionary = load_world_model(floor_id)
+	if not bool(model_result.get("ok", false)):
+		return {"ok": false, "request": {}, "errors": [{"code": "model_unavailable", "message": _first_model_error(model_result)}]}
+	var model: Dictionary = model_result.get("model", {}) if typeof(model_result.get("model", null)) == TYPE_DICTIONARY else {}
+	var encounters: Dictionary = model.get("encounters", {}) if typeof(model.get("encounters", null)) == TYPE_DICTIONARY else {}
+	var encounter_model: Dictionary = encounters.get(encounter_id, {}) if typeof(encounters.get(encounter_id, null)) == TYPE_DICTIONARY else {}
+	if encounter_model.is_empty():
+		return {"ok": false, "request": {}, "errors": [{"code": "unknown_encounter", "message": "Встреча не найдена в этаже."}]}
+	var creature_ids: Array = []
+	var raw_waves: Variant = encounter_model.get("waves", [])
+	if typeof(raw_waves) == TYPE_ARRAY:
+		for raw_wave in (raw_waves as Array):
+			if typeof(raw_wave) != TYPE_DICTIONARY:
+				continue
+			var raw_entries: Variant = (raw_wave as Dictionary).get("entries", [])
+			if typeof(raw_entries) != TYPE_ARRAY:
+				continue
+			for raw_entry in (raw_entries as Array):
+				if typeof(raw_entry) != TYPE_DICTIONARY:
+					continue
+				var creature_ref := String((raw_entry as Dictionary).get("creature_ref", "")).strip_edges()
+				var creature_id := creature_ref.get_file()
+				if not creature_id.is_empty() and not creature_ids.has(creature_id):
+					creature_ids.append(creature_id)
+	var creature_models: Dictionary = {}
+	var load_errors: Array = []
+	for creature_id in creature_ids:
+		var loaded: Dictionary = load_creature_model(String(creature_id))
+		if bool(loaded.get("ok", false)) and typeof(loaded.get("model", null)) == TYPE_DICTIONARY:
+			creature_models[String(creature_id)] = loaded.get("model", {})
+		else:
+			load_errors.append({"code": "creature_unavailable", "message": "Существо '%s' недоступно в контенте." % String(creature_id)})
+	if not load_errors.is_empty():
+		return {"ok": false, "request": {}, "errors": load_errors}
+	var party_ids: Array = []
+	for hero in heroes:
+		var hero_id := String(hero.get("id", "")).strip_edges()
+		if not hero_id.is_empty():
+			party_ids.append(hero_id)
+	var attempt := maxi(1, int(options.get("attempt", get_encounter_attempts(normalized_ref) + 1)))
+	var builder_options := {
+		"encounter_ref": normalized_ref,
+		"encounter_id": encounter_id,
+		"floor_id": floor_id,
+		"location_ref": "floors/%s" % floor_id,
+		"room_ref": String(options.get("room_ref", "")).strip_edges(),
+		"trigger_id": String(options.get("trigger_id", "")).strip_edges(),
+		"source": String(options.get("source", "trigger")).strip_edges(),
+		"party": party_ids,
+		"leader_id": String(party_ids[0]) if not party_ids.is_empty() else "",
+		"world_seed": world_seed,
+		"attempt": attempt,
+		"guild_day": guild_time,
+		"title": String(options.get("title", encounter_model.get("title", ""))),
+		"modifiers": options.get("modifiers", {}),
+		"flags": options.get("flags", {}),
+		"context": options.get("context", {"floor": floor_id, "guild_day": guild_time}),
+	}
+	if options.has("seed") and int(options.get("seed", 0)) > 0:
+		builder_options["seed"] = int(options.get("seed", 0))
+	else:
+		# Seed встречи считается в application через SeedPolicy (domain-билдер
+		# получает готовое значение и не зависит от infrastructure).
+		var seed_salt := String(encounter_model.get("seed_salt", "")).strip_edges()
+		builder_options["seed"] = SeedPolicy.encounter_seed_for(world_seed, normalized_ref, seed_salt, attempt)
+	return encounter_builder.build_request(encounter_model, creature_models, builder_options)
+
+## Применяет EncounterResult (победа/поражение) через BattleOutcomeApplier.
+func apply_encounter_result(result: Variant) -> Dictionary:
+	return battle_outcome_applier.apply(self, result)
+
+func is_encounter_result_applied(result_id: String) -> bool:
+	return _encounter_results_applied.has(result_id.strip_edges())
+
+func mark_encounter_result_applied(result_id: String) -> void:
+	var normalized := result_id.strip_edges()
+	if not normalized.is_empty():
+		_encounter_results_applied[normalized] = true
+
+## Начисляет опыт отряду за победу во встрече (RpgProgressionService, тот же путь,
+## что apply_battle_result). Возвращает {xp_reward, xp_events, xp_applied,
+## level_ups, xp_skipped}.
+func apply_encounter_xp(xp_amount: int) -> Dictionary:
+	var result := {
+		"xp_reward": maxi(0, xp_amount),
+		"xp_events": [],
+		"xp_applied": 0,
+		"level_ups": 0,
+		"xp_skipped": false
+	}
+	if xp_amount <= 0:
+		return result
+	var catalogs := _get_rpg_catalogs()
+	if catalogs.is_empty():
+		push_warning("Encounter progression skipped: RPG catalogs unavailable (%s)" % _rpg_catalogs_error)
+		result["xp_skipped"] = true
+		return result
+	for hero in heroes:
+		var xp_event: Dictionary = rpg_progression_service.apply_xp(hero, xp_amount, catalogs)
+		(result["xp_events"] as Array).append(xp_event)
+		if bool(xp_event.get("ok", false)):
+			result["xp_applied"] = int(result["xp_applied"]) + 1
+			result["level_ups"] = int(result["level_ups"]) + int(xp_event.get("levels_gained", 0))
+		else:
+			push_warning("Encounter progression skipped for %s: %s" % [String(hero.get("id", "")), String(xp_event.get("error", ""))])
+	return result
+
+## Прогресс заданий от победы/поражения во встрече (тот же MissionService, что
+## apply_battle_result): победа → событие battle_victory, поражение — no-op.
+func apply_encounter_mission_event(victory: bool, floor_number_value: int = 1) -> Dictionary:
+	if victory:
+		return _apply_mission_event({"type": "battle_victory", "floor": maxi(1, floor_number_value)})
+	return _mission_noop_result("battle_defeat")
+
+## События Character Life для отряда от встречи (event_id — TD-35 идемпотентность;
+## при размере отряда > 1 герой получает базовое отношение к напарнику по кругу).
+## Возвращает {applied, duplicates, failed, goals_progressed, goals_completed,
+## memories_added}.
+func apply_encounter_life_event(event_type: String, event_id: String, encounter_context: String, participants: Array = []) -> Dictionary:
+	var summary := {
+		"applied": 0,
+		"duplicates": 0,
+		"failed": 0,
+		"goals_progressed": 0,
+		"goals_completed": 0,
+		"memories_added": 0
+	}
+	var party_ids: Array = []
+	for hero in heroes:
+		var hero_id := String(hero.get("id", "")).strip_edges()
+		if not hero_id.is_empty():
+			party_ids.append(hero_id)
+	var all_participants: Array = []
+	for raw_id in participants:
+		var text := String(raw_id).strip_edges()
+		if not text.is_empty() and not all_participants.has(text):
+			all_participants.append(text)
+	for raw_id in party_ids:
+		if not all_participants.has(raw_id):
+			all_participants.append(raw_id)
+	for index in range(heroes.size()):
+		var hero: Dictionary = heroes[index]
+		var hero_id := String(hero.get("id", "")).strip_edges()
+		var event := {
+			"type": event_type,
+			"event_id": event_id,
+			"context": encounter_context,
+			"participants": all_participants.duplicate(),
+			"game_time": maxi(0, guild_time)
+		}
+		if party_ids.size() > 1:
+			var participant_index := (index + 1) % party_ids.size()
+			if participant_index == index:
+				participant_index = (index + 1) % party_ids.size()
+			var partner_id := String(party_ids[participant_index])
+			if partner_id != hero_id:
+				event["participant_id"] = partner_id
+		var life_result: Dictionary = character_life_service.apply_event(hero, event)
+		if bool(life_result.get("applied", false)):
+			summary["applied"] = int(summary["applied"]) + 1
+			summary["goals_progressed"] = int(summary["goals_progressed"]) + (life_result.get("goals_progressed", []) as Array).size()
+			summary["goals_completed"] = int(summary["goals_completed"]) + (life_result.get("goals_completed", []) as Array).size()
+			if bool(life_result.get("memory_added", false)):
+				summary["memories_added"] = int(summary["memories_added"]) + 1
+		elif String(life_result.get("reason", "")) == "duplicate_event":
+			summary["duplicates"] = int(summary["duplicates"]) + 1
+		else:
+			summary["failed"] = int(summary["failed"]) + 1
+	return summary
+
+## Списывает расходники, потраченные в бою (тот же путь, что apply_battle_result).
+func apply_encounter_consumables(consumable_usage: Dictionary) -> Dictionary:
+	var spent: Array = _apply_rpg_consumable_usage(consumable_usage)
+	var total := 0
+	for spent_entry in spent:
+		total += int((spent_entry as Dictionary).get("quantity", 0))
+	return {"consumables_spent": spent, "consumables_spent_total": total}
+
+# --- Этап N3a: Печати Зова, единый призыв, искры, авторские не-бойцы, туториал ---
+
+func _get_zov_economy() -> Dictionary:
+	var loaded: Variant = content_registry.legacy_data("zov_economy")
+	return loaded if typeof(loaded) == TYPE_DICTIONARY else {}
+
+func get_zov_economy_error() -> String:
+	_get_zov_economy()
+	return content_registry.legacy_error("zov_economy")
+
+func _zov_seals_config() -> Dictionary:
+	var economy := _get_zov_economy()
+	if economy.is_empty():
+		return {}
+	var raw: Variant = economy.get("seals", null)
+	return raw if typeof(raw) == TYPE_DICTIONARY else {}
+
+func _zov_sparks_config() -> Dictionary:
+	var economy := _get_zov_economy()
+	if economy.is_empty():
+		return {}
+	var raw: Variant = economy.get("sparks", null)
+	return raw if typeof(raw) == TYPE_DICTIONARY else {}
+
+func _zov_summon_config() -> Dictionary:
+	var economy := _get_zov_economy()
+	if economy.is_empty():
+		return {}
+	var raw: Variant = economy.get("summon", null)
+	return raw if typeof(raw) == TYPE_DICTIONARY else {}
+
+func _zov_tutorial_config() -> Dictionary:
+	var economy := _get_zov_economy()
+	if economy.is_empty():
+		return {}
+	var raw: Variant = economy.get("tutorial", null)
+	return raw if typeof(raw) == TYPE_DICTIONARY else {}
+
+## Стоимость/выгода вложения искр бойца (data/zov_economy.json → sparks).
+func get_spark_invest_cost() -> int:
+	var config := _zov_sparks_config()
+	if config.is_empty():
+		return 0
+	return maxi(0, int(config.get("invest_cost", 0)))
+
+func get_spark_invest_xp() -> int:
+	var config := _zov_sparks_config()
+	if config.is_empty():
+		return 0
+	return maxi(0, int(config.get("invest_xp", 0)))
+
+func get_zov_seals() -> int:
+	return zov_seals
+
+## Сводка валют для верхней панели/тестов.
+func get_zov_status() -> Dictionary:
+	return {
+		"seals": zov_seals,
+		"gold": gold,
+		"tutorial_done": tutorial_done,
+		"sparks_total": _sparks_total(),
+		"sparks": character_sparks.duplicate(true),
+		"summon": unified_summon_service.banner_pity(zov_summon_state)
+	}
+
+func _sparks_total() -> int:
+	var total := 0
+	for key in character_sparks.keys():
+		total += int(character_sparks[key])
+	return total
+
+## Обмен золота на Печати Зова по фиксированному курсу из data/zov_economy.json
+## (`exchange_gold_cost` золота → `exchange_seals_gain` Печатей за 1 единицу
+## обмена; `units` — число единиц). Операция атомарна: при нехватке золота,
+## неверном количестве или переполнении состояние не меняется. Обратный обмен
+## не предусмотрен. Возвращает `{ok, reason, units, gold_cost, seals_gain,
+## gold_before, gold_after, seals_before, seals_after}`.
+func exchange_gold_for_seals(units: int = 1) -> Dictionary:
+	var result := {
+		"ok": false,
+		"reason": "",
+		"units": units,
+		"gold_cost": 0,
+		"seals_gain": 0,
+		"gold_before": gold,
+		"gold_after": gold,
+		"seals_before": zov_seals,
+		"seals_after": zov_seals
+	}
+	var config := _zov_seals_config()
+	if config.is_empty():
+		result["reason"] = "economy_unavailable"
+		return result
+	var gold_cost_unit := int(config.get("exchange_gold_cost", 0))
+	var seals_gain_unit := int(config.get("exchange_seals_gain", 0))
+	if gold_cost_unit < 1 or seals_gain_unit < 1:
+		result["reason"] = "economy_unavailable"
+		return result
+	if units < 1 or units > 1000:
+		result["reason"] = "invalid_units"
+		return result
+	if gold_cost_unit > 2147483647 / units or seals_gain_unit > 2147483647 / units:
+		result["reason"] = "invalid_units"
+		return result
+	var gold_cost := gold_cost_unit * units
+	var seals_gain := seals_gain_unit * units
+	result["gold_cost"] = gold_cost
+	result["seals_gain"] = seals_gain
+	if gold < gold_cost:
+		result["reason"] = "not_enough_gold"
+		return result
+	if zov_seals > 2147483647 - seals_gain:
+		result["reason"] = "seals_limit"
+		return result
+	gold -= gold_cost
+	zov_seals += seals_gain
+	result["ok"] = true
+	result["gold_after"] = gold
+	result["seals_after"] = zov_seals
+	return result
+
+# --- Туториал и гейты старта -------------------------------------------------------
+
+func is_tutorial_pending() -> bool:
+	return not tutorial_done
+
+func _tutorial_floor_id() -> String:
+	return get_tutorial_floor_id()
+
+func get_tutorial_floor_id() -> String:
+	var config := _zov_tutorial_config()
+	var floor_id := String(config.get("floor_id", "")).strip_edges()
+	return floor_id if not floor_id.is_empty() else "tutorial_floor"
+
+func is_tutorial_floor(floor_id: String) -> bool:
+	return floor_id.strip_edges() == _tutorial_floor_id()
+
+## Доступ к этажу: туториальный этаж и лагерь доступны всегда; остальные этажи
+## (в том числе floor_001) — только после завершения обучения. Гейт применяется
+## UI/запуском приключения; прямой внутренний переход по миру не блокируется.
+func get_floor_access(floor_id: String) -> Dictionary:
+	var normalized := floor_id.strip_edges()
+	if normalized.is_empty() or normalized == "camp_foothold" or is_tutorial_floor(normalized):
+		return {"allowed": true, "reason": "", "message": ""}
+	if not tutorial_done:
+		return {"allowed": false, "reason": "tutorial_required", "message": "Сначала пройдите обучение — оно откроет Призыв и этаж 1."}
+	return {"allowed": true, "reason": "", "message": ""}
+
+## Представление туториала для UI/тестов: статус, этаж, награда, подсказки, гейты.
+func get_tutorial_view() -> Dictionary:
+	var config := _zov_tutorial_config()
+	var seals_config := _zov_seals_config()
+	var hints: Array = []
+	var raw_hints: Variant = config.get("hints", [])
+	if typeof(raw_hints) == TYPE_ARRAY:
+		for raw_hint in (raw_hints as Array):
+			if typeof(raw_hint) == TYPE_STRING and not String(raw_hint).strip_edges().is_empty():
+				hints.append(String(raw_hint).strip_edges())
+	return {
+		"done": tutorial_done,
+		"pending": not tutorial_done,
+		"floor_id": _tutorial_floor_id(),
+		"title": String(config.get("title", "Обучение")),
+		"reward_seals": int(seals_config.get("tutorial_reward", 0)),
+		"hints": hints,
+		"gates": {"summons_locked": not tutorial_done, "floor_locked": not tutorial_done},
+		"message": ("Обучение пройдено." if tutorial_done else "Пройдите обучение: отряд сам исследует тренировочный двор.")
+	}
+
+## Завершение обучения (идемпотентно): один раз начисляет `tutorial_reward`
+## Печатей Зова, ставит `tutorial_done = true` и снимает сольную блокировку
+## старта (гильдия/Призыв открываются). При отказе состояние не меняется.
+func complete_tutorial() -> Dictionary:
+	var result := {
+		"ok": false,
+		"reason": "",
+		"tutorial_done": tutorial_done,
+		"seals_before": zov_seals,
+		"seals_after": zov_seals,
+		"reward_seals": 0
+	}
+	if tutorial_done:
+		result["reason"] = "already_done"
+		return result
+	var seals_config := _zov_seals_config()
+	if seals_config.is_empty():
+		result["reason"] = "economy_unavailable"
+		return result
+	var reward := maxi(0, int(seals_config.get("tutorial_reward", 0)))
+	if reward > 0 and zov_seals > 2147483647 - reward:
+		result["reason"] = "seals_limit"
+		return result
+	zov_seals += reward
+	tutorial_done = true
+	# Обучение открывает гильдейский хаб: сольная фаза старта завершается.
+	solo_start = false
+	result["ok"] = true
+	result["tutorial_done"] = true
+	result["seals_after"] = zov_seals
+	result["reward_seals"] = reward
+	return result
+
+# --- Единый общий призыв -----------------------------------------------------------
+
+## Пул единого призыва по трём категориям: бойцы (`fighter`), рабочие профессий
+## (`worker`), персонажи без профессии (`unprofessed`). Бойцы — авторские герои
+## из конфига (`fighter_authored_heroes`, напр. magnus) + временный legacy-пул
+## фиксированных шаблонов data/gacha_heroes.json (`fighter_include_legacy_templates`);
+## не-бойцы — content/citizens (kind `citizens`).
+func _build_unified_summon_pool() -> Dictionary:
+	var pool := {"fighter": [], "worker": [], "unprofessed": []}
+	var seen := {}
+	var summon_config := _zov_summon_config()
+	var authored_ids: Variant = summon_config.get("fighter_authored_heroes", [])
+	if typeof(authored_ids) == TYPE_ARRAY:
+		for raw_id in (authored_ids as Array):
+			var hero_id := String(raw_id).strip_edges()
+			if hero_id.is_empty() or seen.has(hero_id) or not content_registry.has("heroes", hero_id):
+				continue
+			var runtime := _load_authored_hero_runtime(hero_id)
+			if runtime.is_empty():
+				continue
+			var authored_rarity := String(runtime.get("rarity", "SSR")).strip_edges()
+			if authored_rarity.is_empty():
+				authored_rarity = "SSR"
+			seen[hero_id] = true
+			(pool["fighter"] as Array).append({
+				"id": hero_id,
+				"name": String(runtime.get("name", hero_id)).strip_edges(),
+				"class": String(runtime.get("class", "")).strip_edges(),
+				"rarity": authored_rarity,
+				"source": "authored",
+				"category": "fighter"
+			})
+	if bool(summon_config.get("fighter_include_legacy_templates", false)):
+		var content := _get_gacha_content()
+		var raw_templates: Variant = content.get("heroes", null)
+		if typeof(raw_templates) == TYPE_DICTIONARY:
+			for key in (raw_templates as Dictionary).keys():
+				var template_value: Variant = (raw_templates as Dictionary)[key]
+				if typeof(template_value) != TYPE_DICTIONARY:
+					continue
+				var template: Dictionary = template_value
+				var template_id := String(template.get("id", key)).strip_edges()
+				if template_id.is_empty() or seen.has(template_id):
+					continue
+				var template_rarity := String(template.get("rarity", "")).strip_edges()
+				if not UnifiedSummonService.RARITIES.has(template_rarity):
+					continue
+				seen[template_id] = true
+				(pool["fighter"] as Array).append({
+					"id": template_id,
+					"name": String(template.get("name", template_id)).strip_edges(),
+					"class": String(template.get("class", "")).strip_edges(),
+					"rarity": template_rarity,
+					"source": "legacy_template",
+					"category": "fighter"
+				})
+	for raw_citizen_id in content_registry.list_ids("citizens"):
+		var citizen_id := String(raw_citizen_id).strip_edges()
+		if citizen_id.is_empty() or seen.has(citizen_id):
+			continue
+		var loaded: Dictionary = citizen_content_adapter.load_citizen(content_registry, citizen_id, {"check_files": use_strict_content_file_checks})
+		if not bool(loaded.get("ok", false)):
+			continue
+		var model: Dictionary = loaded.get("model", {})
+		var category := String(model.get("category", "")).strip_edges()
+		if category != "worker" and category != "unprofessed":
+			continue
+		seen[citizen_id] = true
+		(pool[category] as Array).append({
+			"id": citizen_id,
+			"name": String(model.get("name", citizen_id)).strip_edges(),
+			"title": String(model.get("title", "")).strip_edges(),
+			"rarity": String(model.get("rarity", "N")).strip_edges(),
+			"profession_id": String(model.get("profession_id", "")).strip_edges(),
+			"class_id": String(model.get("class_id", "")).strip_edges(),
+			"source": "authored_citizen",
+			"category": category
+		})
+	return pool
+
+func _build_authored_citizen_talent(model: Dictionary) -> Dictionary:
+	var profession_id := String(model.get("profession_id", "")).strip_edges()
+	if not profession_id.is_empty():
+		var professions_index := _professions_index()
+		var raw_profession: Variant = professions_index.get(profession_id, null)
+		var profession: Dictionary = raw_profession if typeof(raw_profession) == TYPE_DICTIONARY else {}
+		var profession_name := String(profession.get("name", profession_id)).strip_edges()
+		return {"type": "craft", "craft_id": profession_id, "label": "Ремесло: %s" % profession_name}
+	var class_id := String(model.get("class_id", "")).strip_edges()
+	return {"type": "class", "class_id": class_id, "label": "Боевой талант: %s" % _class_display_name(class_id)}
+
+func _class_display_name(class_id: String) -> String:
+	var normalized := class_id.strip_edges()
+	if normalized.is_empty():
+		return ""
+	var class_map := _class_names_map()
+	return String(class_map.get(normalized, normalized)).strip_edges()
+
+func _authored_citizen_life(model: Dictionary, resident_id: String) -> Dictionary:
+	var life: Dictionary = _life_model.default_life()
+	var raw_personality: Variant = model.get("personality", null)
+	if typeof(raw_personality) == TYPE_DICTIONARY:
+		var personality: Dictionary = raw_personality
+		var life_personality: Dictionary = life.get("personality", {}) if typeof(life.get("personality", null)) == TYPE_DICTIONARY else {}
+		for key in ["traits", "values"]:
+			if typeof(personality.get(key, null)) != TYPE_DICTIONARY:
+				continue
+			var target_map: Dictionary = {}
+			if typeof(life_personality.get(key, null)) == TYPE_DICTIONARY:
+				target_map = (life_personality[key] as Dictionary).duplicate(true)
+			var source_map: Dictionary = personality[key]
+			for map_key in source_map.keys():
+				target_map[String(map_key)] = int(source_map[map_key])
+			life_personality[key] = target_map
+		for key in ["bio", "strengths", "weaknesses", "preferences"]:
+			if personality.has(key):
+				var value: Variant = personality[key]
+				life_personality[key] = (value as Array).duplicate(true) if typeof(value) == TYPE_ARRAY else String(value)
+		life["personality"] = life_personality
+	var validated: Dictionary = _life_model.validate(life, resident_id)
+	if not bool(validated.get("ok", false)):
+		return {}
+	return validated["life"]
+
+## Собирает запись жителя (`civ_<citizen_id>`) из авторского гражданина.
+func _build_authored_citizen_resident(citizen_id: String) -> Dictionary:
+	var loaded: Dictionary = citizen_content_adapter.load_citizen(content_registry, citizen_id, {"check_files": use_strict_content_file_checks})
+	if not bool(loaded.get("ok", false)):
+		return {"ok": false, "reason": "citizen_content_invalid", "resident": {}}
+	var model: Dictionary = loaded.get("model", {})
+	var resident_id := "civ_" + citizen_id
+	if resident_id.length() > 64 or _resident_id_taken(resident_id, residents):
+		return {"ok": false, "reason": "generation_failed", "resident": {}}
+	var life := _authored_citizen_life(model, resident_id)
+	if life.is_empty():
+		return {"ok": false, "reason": "generation_failed", "resident": {}}
+	var seed_value := 1
+	for index in range(citizen_id.length()):
+		seed_value = (seed_value * 31 + citizen_id.unicode_at(index)) & 0x7fffffff
+	if seed_value == 0:
+		seed_value = 1
+	var raw_appearance: Variant = model.get("appearance", null)
+	var resident := {
+		"id": resident_id,
+		"name": String(model.get("name", citizen_id)).strip_edges(),
+		"profession_id": String(model.get("profession_id", "")).strip_edges(),
+		"rarity": String(model.get("rarity", "N")).strip_edges(),
+		"talent": _build_authored_citizen_talent(model),
+		"mastery": 0,
+		"mastery_level": "apprentice",
+		"generation_seed": seed_value,
+		"appearance": (raw_appearance as Dictionary).duplicate(true) if typeof(raw_appearance) == TYPE_DICTIONARY else {},
+		"life": life,
+		"authored_citizen": citizen_id
+	}
+	var record_check: Dictionary = civilian_service.validate_resident_record(resident)
+	if not bool(record_check.get("ok", false)):
+		return {"ok": false, "reason": "generation_failed", "resident": {}}
+	return {"ok": true, "reason": "", "resident": record_check["resident"]}
+
+## Единый общий призыв за Печати Зова (`multi=false` — одиночный `single_cost`,
+## `multi=true` — `multi_count` за `multi_cost`). Случайный результат одной из
+## трёх категорий (боец / рабочий профессии / без профессии). Все выпадающие —
+## уникальные персонажи: повторный выпад НЕ создаёт второй экземпляр, а даёт
+## искры развития персонажа (`sparks_by_rarity`); для нового бойца нужен слот
+## отряда/резерва (`roster_full`), для нового жителя — место жителей
+## (`residents_full`). При любом отказе (`tutorial_required`, `guild_locked`,
+## `not_enough_seals`, `pool_unavailable`, `roster_full`, `residents_full`,
+## `spark_limit`, …) состояние не меняется: списание Печатей, выдача персонажей
+## и искр выполняются только после успешной проверки всего пакета.
+func summon_unified(multi: bool = false, seed: int = 0) -> Dictionary:
+	var summon_config := _zov_summon_config()
+	var seals_before := zov_seals
+	var result := {
+		"ok": false,
+		"reason": "",
+		"banner_id": String(summon_config.get("id", "")).strip_edges(),
+		"banner_name": String(summon_config.get("name", "")).strip_edges(),
+		"multi": multi,
+		"count": 0,
+		"total_cost": 0,
+		"seals_before": seals_before,
+		"seals_after": seals_before,
+		"seed": 0,
+		"results": [],
+		"new_characters": [],
+		"new_character_count": 0,
+		"duplicate_count": 0,
+		"sparks_total": 0,
+		"sparks": character_sparks.duplicate(true),
+		"pity": unified_summon_service.banner_pity(zov_summon_state),
+		"missions": {}
+	}
+	if is_tutorial_pending():
+		result["reason"] = "tutorial_required"
+		return result
+	if is_guild_locked():
+		result["reason"] = "guild_locked"
+		return result
+	if summon_config.is_empty():
+		result["reason"] = "economy_unavailable"
+		return result
+	if not bool(unified_summon_service.validate_config(summon_config).get("ok", false)):
+		result["reason"] = "invalid_banner"
+		return result
+	var pull_count := 1
+	var total_cost := int(summon_config.get("single_cost", 0))
+	if multi:
+		pull_count = int(summon_config.get("multi_count", 0))
+		total_cost = int(summon_config.get("multi_cost", 0))
+	result["count"] = pull_count
+	result["total_cost"] = total_cost
+	if zov_seals < total_cost:
+		result["reason"] = "not_enough_seals"
+		return result
+	var pool := _build_unified_summon_pool()
+	var pool_total := (pool["fighter"] as Array).size() + (pool["worker"] as Array).size() + (pool["unprofessed"] as Array).size()
+	if pool_total <= 0:
+		result["reason"] = "pool_unavailable"
+		return result
+	var used_seed := seed
+	if used_seed == 0:
+		var total_pulls := int(unified_summon_service.normalize_state(zov_summon_state)["total_pulls"])
+		used_seed = unified_summon_service.derive_seed(world_seed, total_pulls, guild_time, String(summon_config.get("id", "zov_call")))
+	var roll: Dictionary = unified_summon_service.roll_batch(summon_config, pool, zov_summon_state, pull_count, used_seed)
+	if not bool(roll.get("ok", false)):
+		result["reason"] = "roll_failed"
+		return result
+	result["seed"] = used_seed
+	var pool_index := {}
+	for category_key in ["fighter", "worker", "unprofessed"]:
+		for raw_entry in (pool[category_key] as Array):
+			if typeof(raw_entry) != TYPE_DICTIONARY:
+				continue
+			var entry: Dictionary = raw_entry
+			pool_index[String(entry.get("id", ""))] = entry
+	var raw_templates: Variant = _get_gacha_content().get("heroes", null)
+	var legacy_templates: Dictionary = raw_templates if typeof(raw_templates) == TYPE_DICTIONARY else {}
+	var raw_sparks_cfg: Variant = summon_config.get("sparks_by_rarity", null)
+	var sparks_cfg: Dictionary = raw_sparks_cfg if typeof(raw_sparks_cfg) == TYPE_DICTIONARY else {}
+	var professions_index := _professions_index()
+	var max_residents := _resident_limit()
+	# Рабочие копии — изменения применяются только после успешной проверки пакета.
+	var working_heroes: Array = []
+	for raw_hero in heroes:
+		if typeof(raw_hero) == TYPE_DICTIONARY:
+			working_heroes.append((raw_hero as Dictionary).duplicate(true))
+	var working_reserve: Array = []
+	for raw_hero in reserve:
+		if typeof(raw_hero) == TYPE_DICTIONARY:
+			working_reserve.append((raw_hero as Dictionary).duplicate(true))
+	var working_residents: Array = []
+	for raw_resident in residents:
+		if typeof(raw_resident) == TYPE_DICTIONARY:
+			working_residents.append((raw_resident as Dictionary).duplicate(true))
+	var working_sparks: Dictionary = spark_service.normalize_state(character_sparks)
+	# Уникальность: уже полученные персонажи (герои, жители, обученные бойцы).
+	var owned_templates := {}
+	for raw_hero in working_heroes + working_reserve:
+		var hero_entry: Dictionary = raw_hero
+		var hero_key := String(hero_entry.get("id", "")).strip_edges()
+		if not hero_key.is_empty():
+			owned_templates[hero_key] = true
+		var hero_authored := String(hero_entry.get("authored_citizen", "")).strip_edges()
+		if not hero_authored.is_empty():
+			owned_templates[hero_authored] = true
+	for raw_resident in working_residents:
+		var resident_entry: Dictionary = raw_resident
+		var resident_authored := String(resident_entry.get("authored_citizen", "")).strip_edges()
+		if not resident_authored.is_empty():
+			owned_templates[resident_authored] = true
+	var party_slots := maxi(0, SaveManager.MAX_PARTY_SIZE - working_heroes.size())
+	var reserve_slots := maxi(0, SaveManager.MAX_RESERVE_SIZE - working_reserve.size())
+	var processed: Array = []
+	var new_characters: Array = []
+	var duplicate_count := 0
+	var sparks_total := 0
+	var raw_results: Variant = roll.get("results", [])
+	if typeof(raw_results) != TYPE_ARRAY:
+		result["reason"] = "roll_failed"
+		return result
+	for index in range((raw_results as Array).size()):
+		var raw_roll_entry: Variant = (raw_results as Array)[index]
+		if typeof(raw_roll_entry) != TYPE_DICTIONARY:
+			continue
+		var roll_entry: Dictionary = raw_roll_entry
+		var character_id := String(roll_entry.get("character_id", "")).strip_edges()
+		var category := String(roll_entry.get("category", "")).strip_edges()
+		var rarity := String(roll_entry.get("rarity", "")).strip_edges()
+		if not pool_index.has(character_id):
+			result["reason"] = "pool_entry_missing"
+			return result
+		var pool_entry: Dictionary = pool_index[character_id]
+		var display_name := String(pool_entry.get("name", character_id)).strip_edges()
+		var pool_profession_id := String(pool_entry.get("profession_id", "")).strip_edges()
+		var pool_profession_name := ""
+		if not pool_profession_id.is_empty() and professions_index.has(pool_profession_id):
+			pool_profession_name = String((professions_index[pool_profession_id] as Dictionary).get("name", "")).strip_edges()
+		var entry_result := {
+			"slot": int(roll_entry.get("slot", index)),
+			"category": category,
+			"character_id": character_id,
+			"name": display_name,
+			"title": String(pool_entry.get("title", "")).strip_edges(),
+			"class": String(pool_entry.get("class", "")).strip_edges(),
+			"profession_id": pool_profession_id,
+			"profession_name": pool_profession_name,
+			"rarity": rarity,
+			"pity": String(roll_entry.get("pity", "")),
+			"is_new": false,
+			"duplicate": false,
+			"sparks": 0,
+			"sparks_total": 0,
+			"storage": "",
+			"resident_id": ""
+		}
+		if owned_templates.has(character_id):
+			var gain := maxi(0, int(sparks_cfg.get(rarity, 0)))
+			if gain > 0:
+				var added: Dictionary = spark_service.add(working_sparks, character_id, gain)
+				if not bool(added.get("ok", false)):
+					result["reason"] = "spark_limit"
+					return result
+				working_sparks = added["sparks"]
+			duplicate_count += 1
+			sparks_total += gain
+			entry_result["duplicate"] = true
+			entry_result["sparks"] = gain
+			entry_result["sparks_total"] = int(working_sparks.get(character_id, 0))
+			processed.append(entry_result)
+			continue
+		if category == "fighter":
+			var hero_template: Dictionary = {}
+			if String(pool_entry.get("source", "")) == "authored":
+				hero_template = _load_authored_hero_runtime(character_id)
+			elif legacy_templates.has(character_id) and typeof(legacy_templates[character_id]) == TYPE_DICTIONARY:
+				hero_template = (legacy_templates[character_id] as Dictionary).duplicate(true)
+			if hero_template.is_empty():
+				result["reason"] = "hero_template_missing"
+				return result
+			var storage := ""
+			if party_slots > 0:
+				party_slots -= 1
+				storage = "party"
+				working_heroes.append(hero_template)
+			elif reserve_slots > 0:
+				reserve_slots -= 1
+				storage = "reserve"
+				working_reserve.append(hero_template)
+			else:
+				result["reason"] = "roster_full"
+				return result
+			owned_templates[character_id] = true
+			entry_result["is_new"] = true
+			entry_result["storage"] = storage
+			processed.append(entry_result)
+			new_characters.append({
+				"character_id": character_id,
+				"name": display_name,
+				"category": category,
+				"rarity": rarity,
+				"storage": storage,
+				"resident_id": ""
+			})
+			continue
+		# worker / unprofessed: авторский гражданин → житель гильдии.
+		if working_residents.size() >= max_residents:
+			result["reason"] = "residents_full"
+			return result
+		var resident_result := _build_authored_citizen_resident(character_id)
+		if not bool(resident_result.get("ok", false)):
+			result["reason"] = String(resident_result.get("reason", "generation_failed"))
+			return result
+		var resident: Dictionary = resident_result["resident"]
+		working_residents.append(resident)
+		owned_templates[character_id] = true
+		entry_result["is_new"] = true
+		entry_result["storage"] = "residents"
+		entry_result["resident_id"] = String(resident.get("id", ""))
+		entry_result["profession_id"] = String(resident.get("profession_id", "")).strip_edges()
+		entry_result["profession_name"] = ""
+		if not String(entry_result["profession_id"]).is_empty() and professions_index.has(String(entry_result["profession_id"])):
+			entry_result["profession_name"] = String((professions_index[String(entry_result["profession_id"])] as Dictionary).get("name", "")).strip_edges()
+		processed.append(entry_result)
+		new_characters.append({
+			"character_id": character_id,
+			"name": display_name,
+			"category": category,
+			"rarity": rarity,
+			"storage": "residents",
+			"resident_id": String(resident.get("id", ""))
+		})
+	# Коммит: списание Печатей, ростёр/жители, искры, состояние pity.
+	zov_seals = seals_before - total_cost
+	heroes.clear()
+	for raw_hero in working_heroes:
+		heroes.append(raw_hero)
+	reserve.clear()
+	for raw_hero in working_reserve:
+		reserve.append(raw_hero)
+	residents.clear()
+	for raw_resident in working_residents:
+		residents.append(raw_resident)
+	character_sparks = working_sparks
+	var next_state: Variant = roll.get("state", {})
+	zov_summon_state = unified_summon_service.normalize_state(next_state)
+	result["ok"] = true
+	result["reason"] = ""
+	result["seals_after"] = zov_seals
+	result["results"] = processed
+	result["new_characters"] = new_characters
+	result["new_character_count"] = new_characters.size()
+	result["duplicate_count"] = duplicate_count
+	result["sparks_total"] = sparks_total
+	result["sparks"] = character_sparks.duplicate(true)
+	result["pity"] = unified_summon_service.banner_pity(zov_summon_state)
+	result["missions"] = _apply_mission_event({"type": "summon_result", "count": pull_count})
+	# Новые бойцы в отряде обновляют цель `party_size` (как в legacy summon_heroes).
+	var party_roster_changed := false
+	for raw_new in new_characters:
+		if typeof(raw_new) == TYPE_DICTIONARY and String((raw_new as Dictionary).get("storage", "")) == "party":
+			party_roster_changed = true
+			break
+	if party_roster_changed:
+		result["roster_missions"] = _apply_mission_event({"type": "roster_update", "party_size": heroes.size(), "reserve_size": reserve.size()})
+	_push_unified_history(processed, used_seed, multi)
+	last_unified_summon_result = result.duplicate(true)
+	return result
+
+func _push_unified_history(processed: Array, used_seed: int, multi: bool) -> void:
+	var limit := maxi(0, int(_zov_summon_config().get("history_limit", 20)))
+	for raw_entry in processed:
+		if typeof(raw_entry) != TYPE_DICTIONARY:
+			continue
+		var entry: Dictionary = raw_entry
+		unified_summon_history.push_front({
+			"character_id": String(entry.get("character_id", "")),
+			"name": String(entry.get("name", "")),
+			"category": String(entry.get("category", "")),
+			"rarity": String(entry.get("rarity", "")),
+			"is_new": bool(entry.get("is_new", false)),
+			"duplicate": bool(entry.get("duplicate", false)),
+			"sparks": int(entry.get("sparks", 0)),
+			"pity": String(entry.get("pity", "")),
+			"seed": used_seed,
+			"multi": multi
+		})
+	while unified_summon_history.size() > limit:
+		unified_summon_history.pop_back()
+
+## Представление единого призыва для UI/тестов: валюта/цены/шансы/пул/история/
+## гейты/обмен золота/последний результат.
+func get_unified_summon_view() -> Dictionary:
+	var summon_config := _zov_summon_config()
+	var seals_config := _zov_seals_config()
+	var pool := _build_unified_summon_pool()
+	var single_cost := int(summon_config.get("single_cost", 0))
+	var multi_cost := int(summon_config.get("multi_cost", 0))
+	var multi_count := int(summon_config.get("multi_count", 0))
+	var tutorial_pending := is_tutorial_pending()
+	var guild_locked := is_guild_locked()
+	var config_valid := not summon_config.is_empty() and bool(unified_summon_service.validate_config(summon_config).get("ok", false))
+	var pool_total := (pool["fighter"] as Array).size() + (pool["worker"] as Array).size() + (pool["unprofessed"] as Array).size()
+	var can_pull := config_valid and pool_total > 0 and not tutorial_pending and not guild_locked
+	var odds: Dictionary
+	if summon_config.is_empty():
+		odds = {"categories": [], "by_category": {}, "overall": [], "pity": {"sr_plus_pulls": 0, "ssr_pulls": 0}}
+	else:
+		odds = unified_summon_service.odds_view(summon_config, pool)
+	var exchange_gold_cost := int(seals_config.get("exchange_gold_cost", 0))
+	var exchange_seals_gain := int(seals_config.get("exchange_seals_gain", 0))
+	var message := "Печати Зова открывают общий призыв: боец, рабочий или персонаж без профессии."
+	if tutorial_pending:
+		message = "Призыв откроется после обучения."
+	elif guild_locked:
+		message = guild_lock_hint()
+	return {
+		"banner_id": String(summon_config.get("id", "")).strip_edges(),
+		"banner_name": String(summon_config.get("name", "")).strip_edges(),
+		"seals": zov_seals,
+		"gold": gold,
+		"single_cost": single_cost,
+		"multi_count": multi_count,
+		"multi_cost": multi_cost,
+		"can_pull": can_pull,
+		"can_pull_single": can_pull and single_cost > 0 and zov_seals >= single_cost,
+		"can_pull_multi": can_pull and multi_cost > 0 and multi_count > 0 and zov_seals >= multi_cost,
+		"tutorial_required": tutorial_pending,
+		"tutorial_message": "Призыв откроется после обучения." if tutorial_pending else "",
+		"guild_locked": guild_locked,
+		"lock_hint": guild_lock_hint(),
+		"exchange_gold_cost": exchange_gold_cost,
+		"exchange_seals_gain": exchange_seals_gain,
+		"can_exchange": exchange_gold_cost > 0 and exchange_seals_gain > 0 and gold >= exchange_gold_cost and zov_seals <= 2147483647 - exchange_seals_gain,
+		"odds": odds,
+		"pool_counts": {
+			"fighter": (pool["fighter"] as Array).size(),
+			"worker": (pool["worker"] as Array).size(),
+			"unprofessed": (pool["unprofessed"] as Array).size()
+		},
+		"pity": unified_summon_service.banner_pity(zov_summon_state),
+		"history": unified_summon_history.duplicate(true),
+		"last_result": last_unified_summon_result.duplicate(true),
+		"sparks": character_sparks.duplicate(true),
+		"message": message,
+		"economy_error": get_zov_economy_error() if summon_config.is_empty() else ""
+	}
+
+# --- Искры развития -----------------------------------------------------------------
+
+func get_character_spark_count(character_id: String) -> int:
+	return spark_service.get_count(character_sparks, character_id)
+
+## Ключ искр для персонажа: для обученного авторского не-бойца (hero с
+## authored_citizen) искры живут на id шаблона `cit_*` (как у жителя/дубликатов),
+## для остальных героев — на id героя. Так искры не «теряются» после обучения
+## классу и продолжают начисляться дубликатами.
+func get_character_spark_key(character_id: String) -> String:
+	var normalized := character_id.strip_edges()
+	if normalized.is_empty():
+		return ""
+	for hero in heroes + reserve:
+		if String(hero.get("id", "")).strip_edges() == normalized:
+			var authored := String(hero.get("authored_citizen", "")).strip_edges()
+			return authored if not authored.is_empty() else normalized
+	return normalized
+
+## Список накопленных искр с именами персонажей (для UI/тестов).
+func get_character_sparks_view() -> Dictionary:
+	var names := {}
+	for hero in heroes + reserve:
+		var hero_id := String(hero.get("id", "")).strip_edges()
+		names[hero_id] = String(hero.get("name", ""))
+		var hero_authored := String(hero.get("authored_citizen", "")).strip_edges()
+		if not hero_authored.is_empty():
+			names[hero_authored] = String(hero.get("name", ""))
+	for resident in residents:
+		var authored := String(resident.get("authored_citizen", "")).strip_edges()
+		if not authored.is_empty():
+			names[authored] = String(resident.get("name", ""))
+	var items: Array = []
+	for raw_key in character_sparks.keys():
+		var character_id := String(raw_key)
+		items.append({
+			"character_id": character_id,
+			"name": String(names.get(character_id, character_id)),
+			"sparks": int(character_sparks[raw_key])
+		})
+	items.sort_custom(func(a, b): return String(a["character_id"]) < String(b["character_id"]))
+	return {"sparks": character_sparks.duplicate(true), "items": items, "total": _sparks_total()}
+
+## Вложение искр бойца: списывает `sparks.invest_cost` искр персонажа и даёт
+## `sparks.invest_xp` опыта через RpgProgressionService (hero в отряде/резерве).
+## При отказе (`economy_unavailable`, `hero_not_found`, `not_enough_sparks`,
+## `catalogs_unavailable`, `progression_failed`) состояние не меняется.
+## Для не-бойцов искры только копятся/отображаются (трата — этап N5).
+func invest_character_sparks(hero_id: String) -> Dictionary:
+	var normalized_id := hero_id.strip_edges()
+	var result := {
+		"ok": false,
+		"reason": "",
+		"hero_id": normalized_id,
+		"hero_name": "",
+		"sparks_before": 0,
+		"sparks_after": 0,
+		"sparks_cost": 0,
+		"xp_gained": 0,
+		"xp_before": 0,
+		"xp_after": 0,
+		"level_before": 0,
+		"level_after": 0,
+		"levels_gained": 0
+	}
+	var sparks_config := _zov_sparks_config()
+	if sparks_config.is_empty():
+		result["reason"] = "economy_unavailable"
+		return result
+	var cost := maxi(1, int(sparks_config.get("invest_cost", 5)))
+	var xp_gain := maxi(1, int(sparks_config.get("invest_xp", 60)))
+	result["sparks_cost"] = cost
+	result["xp_gained"] = xp_gain
+	var hero_index := -1
+	var in_party := true
+	for index in range(heroes.size()):
+		if String(heroes[index].get("id", "")).strip_edges() == normalized_id:
+			hero_index = index
+			in_party = true
+			break
+	if hero_index < 0:
+		for index in range(reserve.size()):
+			if String(reserve[index].get("id", "")).strip_edges() == normalized_id:
+				hero_index = index
+				in_party = false
+				break
+	if hero_index < 0:
+		result["reason"] = "hero_not_found"
+		return result
+	var hero: Dictionary = heroes[hero_index] if in_party else reserve[hero_index]
+	result["hero_name"] = String(hero.get("name", normalized_id))
+	# Ключ искр: у обученного авторского не-бойца — id шаблона `cit_*`.
+	var spark_key := String(hero.get("authored_citizen", "")).strip_edges()
+	if spark_key.is_empty():
+		spark_key = normalized_id
+	result["spark_key"] = spark_key
+	var current_sparks := spark_service.get_count(character_sparks, spark_key)
+	result["sparks_before"] = current_sparks
+	result["sparks_after"] = current_sparks
+	if current_sparks < cost:
+		result["reason"] = "not_enough_sparks"
+		return result
+	var catalogs := _get_rpg_catalogs()
+	if catalogs.is_empty():
+		result["reason"] = "catalogs_unavailable"
+		return result
+	var hero_copy: Dictionary = hero.duplicate(true)
+	var xp_event: Dictionary = rpg_progression_service.apply_xp(hero_copy, xp_gain, catalogs)
+	if not bool(xp_event.get("ok", false)):
+		result["reason"] = "progression_failed"
+		return result
+	var spent: Dictionary = spark_service.spend(character_sparks, spark_key, cost)
+	if not bool(spent.get("ok", false)):
+		result["reason"] = "not_enough_sparks"
+		return result
+	character_sparks = spent["sparks"]
+	if in_party:
+		heroes[hero_index] = hero_copy
+	else:
+		reserve[hero_index] = hero_copy
+	result["ok"] = true
+	result["sparks_after"] = int(character_sparks.get(spark_key, 0))
+	result["xp_before"] = int(xp_event.get("xp_before", 0))
+	result["xp_after"] = int(xp_event.get("xp_after", 0))
+	result["level_before"] = int(xp_event.get("level_before", 0))
+	result["level_after"] = int(xp_event.get("level_after", 0))
+	result["levels_gained"] = int(xp_event.get("levels_gained", 0))
+	return result
+
+# --- Обучение авторских не-бойцов профессии ----------------------------------------
+
+## Обучает персонажа «без профессии» (authored_citizen) выбранной профессии из
+## доступных его редкости: становится рабочим (житель с профессией и ремесленным
+## талантом). Личность/имя/портрет сохраняются. При отказе (`guild_locked`,
+## `resident_not_found`, `already_has_profession`, `profession_not_found`,
+## `rarity_mismatch`, `invalid_resident`) состояние не меняется.
+func train_resident_profession(citizen_id: String, profession_id: String) -> Dictionary:
+	var normalized_id := citizen_id.strip_edges()
+	var normalized_profession := profession_id.strip_edges()
+	var result := {
+		"ok": false,
+		"reason": "",
+		"citizen_id": normalized_id,
+		"citizen_name": "",
+		"profession_id": normalized_profession,
+		"profession_name": "",
+		"resident": {},
+		"missions": {}
+	}
+	if is_guild_locked():
+		result["reason"] = "guild_locked"
+		return result
+	var index := _resident_index_of(normalized_id)
+	if index < 0:
+		result["reason"] = "resident_not_found"
+		return result
+	var resident: Dictionary = residents[index]
+	result["citizen_name"] = String(resident.get("name", ""))
+	if not String(resident.get("profession_id", "")).strip_edges().is_empty():
+		result["reason"] = "already_has_profession"
+		return result
+	var professions_index := _professions_index()
+	if professions_index.is_empty():
+		result["reason"] = "professions_unavailable"
+		return result
+	if normalized_profession.is_empty() or not professions_index.has(normalized_profession):
+		result["reason"] = "profession_not_found"
+		return result
+	var profession: Dictionary = professions_index[normalized_profession]
+	if String(profession.get("rarity", "")).strip_edges() != String(resident.get("rarity", "")).strip_edges():
+		result["reason"] = "rarity_mismatch"
+		return result
+	var profession_name := String(profession.get("name", normalized_profession)).strip_edges()
+	var updated: Dictionary = resident.duplicate(true)
+	updated["profession_id"] = normalized_profession
+	updated["talent"] = {"type": "craft", "craft_id": normalized_profession, "label": "Ремесло: %s" % profession_name}
+	updated["mastery"] = 0
+	updated["mastery_level"] = "apprentice"
+	var validated: Dictionary = civilian_service.validate_resident_record(updated)
+	if not bool(validated.get("ok", false)):
+		result["reason"] = "invalid_resident"
+		return result
+	residents[index] = validated["resident"]
+	result["ok"] = true
+	result["profession_name"] = profession_name
+	result["resident"] = _enrich_resident(residents[index], professions_index, false)
+	result["missions"] = _mission_noop_result("resident_trained")
+	return result

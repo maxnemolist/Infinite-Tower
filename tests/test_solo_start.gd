@@ -1,8 +1,10 @@
 extends SceneTree
 
-## Одиночный старт новой игры INFINITE TOWER: один случайно сгенерированный
-## герой, сольные этажи 1..5, гейтинг гильдии (призыв/состав/доска/хаб),
-## разблокировка после рубежа, совместимость старых сейвов и UI-подсказки.
+## Одиночный старт новой игры INFINITE TOWER: один авторский герой из
+## настраиваемого стартового пула (этап H1 — Магнус; HeroGenerator остаётся
+## dev/legacy-инструментом), сольные этажи 1..5, гейтинг гильдии
+## (призыв/состав/доска/хаб), разблокировка после рубежа, совместимость
+## старых сейвов и UI-подсказки.
 
 const BattleManager = preload("res://scripts/combat/battle_manager.gd")
 const BattleRulesLoader = preload("res://scripts/infrastructure/battle_rules_loader.gd")
@@ -102,10 +104,11 @@ func _run() -> void:
 		quit(1)
 		return
 	await process_frame
-	_test_new_game_single_generated_hero()
+	_test_new_game_authored_starter()
 	_test_solo_gating_and_unlock_flow()
 	_test_solo_floors_single_hero_battle()
 	_test_solo_campaign_growth_per_class()
+	_test_authored_magnus_solo_campaign()
 	_test_legacy_saves_still_work()
 	_test_fallback_start_and_tampered_state()
 	await _test_ui_gating_and_hints()
@@ -142,9 +145,9 @@ func _all_heroes_full(heroes: Array) -> bool:
 			return false
 	return true
 
-# --- 1. Новая игра: ровно один сгенерированный герой -----------------------
+# --- 1. Новая игра: ровно один авторский герой из стартового пула ---------
 
-func _test_new_game_single_generated_hero() -> void:
+func _test_new_game_authored_starter() -> void:
 	var session = _new_solo_session(START_NEW_GAME_SEED)
 	_check(session.heroes.size() == 1, "new game: exactly one starter hero (got %d)" % session.heroes.size())
 	_check(session.reserve.is_empty(), "new game: reserve is empty")
@@ -155,36 +158,41 @@ func _test_new_game_single_generated_hero() -> void:
 		return
 	var hero: Dictionary = session.heroes[0]
 	var hero_id := String(hero.get("id", ""))
-	_check(hero_id.begins_with("hero_") and hero_id.length() == 13, "new game: generated hero id format (%s)" % hero_id)
-	_check(not FIXED_IDS.has(hero_id), "new game: starter id is not from fixed roster")
-	_check(not FIXED_NAMES.has(String(hero.get("name", ""))), "new game: starter name is not from fixed roster (%s)" % String(hero.get("name", "")))
-	_check(CLASS_NAMES.has(String(hero.get("class", ""))), "new game: starter has one of twenty playable classes")
+	# Этап H1: новый старт — авторский герой из content/heroes/starter_pool.json
+	# (пул из одного героя — Магнус); процедурной генерации в новой игре нет.
+	_check(hero_id == "magnus", "new game: starter is authored Magnus (%s)" % hero_id)
+	_check(not hero.has("generation_seed"), "new game: authored starter has no generation_seed")
+	_check(not FIXED_IDS.has(hero_id), "new game: starter id is not from fixed legacy roster")
+	_check(String(hero.get("name", "")) == "Магнус", "new game: starter name is Magnus (%s)" % String(hero.get("name", "")))
+	_check(String(hero.get("class", "")) == "Паладин", "new game: starter class is Paladin (%s)" % String(hero.get("class", "")))
+	_check(String((hero.get("rpg", {}) as Dictionary).get("race_id", "")) == "race_giff", "new game: starter race is giff")
 	_check(int(hero.get("level", 0)) == 1 and int(hero.get("xp", -1)) == 0, "new game: level 1 and zero xp")
 	_check(int(hero.get("hp", 0)) == int(hero.get("max_hp", -1)) and int(hero.get("max_hp", 0)) >= 1, "new game: full hp")
-	_check(String(hero.get("rarity", "")) == "N" or String(hero.get("rarity", "")) == "R", "new game: rarity N or R")
-	_check(int(hero.get("generation_seed", 0)) == START_NEW_GAME_SEED, "new game: generation seed stored in hero")
+	_check(String(hero.get("rarity", "")) == "SSR", "new game: authored rarity SSR (%s)" % String(hero.get("rarity", "")))
+	_check(int(hero.get("stars", 0)) == 5 and String(hero.get("element", "")) == "light" and (hero.get("roles", []) as Array).has("tank") and (hero.get("roles", []) as Array).has("support"), "new game: 5-star light tank/support metadata")
 	_check(hero.has("rpg") and hero.has("life") and hero.has("appearance"), "new game: hero has rpg, life and appearance")
-	_check(String((hero.get("life", {}) as Dictionary).get("personality", {}).get("bio", "")).length() > 10, "new game: hero has generated bio")
+	_check(String((hero.get("life", {}) as Dictionary).get("personality", {}).get("bio", "")).contains("гифф"), "new game: hero has authored biography")
 	_check((hero.get("rpg", {}) as Dictionary).has("class_id") and (hero.get("rpg", {}) as Dictionary).has("race_id"), "new game: hero has rpg profile")
+	_check(String((hero.get("rpg", {}) as Dictionary).get("class_id", "")) == "class_paladin", "new game: rpg class matches authored hero")
 	var view: Dictionary = session.get_solo_start_view()
 	_check(bool(view.get("solo_phase", false)) and bool(view.get("guild_locked", false)) and not bool(view.get("guild_unlocked", true)), "new game: solo phase active, guild locked")
 	_check(int(view.get("solo_floor_limit", 0)) == 5, "new game: solo floor limit is 5")
 	_check(int(view.get("floors_remaining", 0)) == 5, "new game: 5 solo floors remaining")
 	_check(String(view.get("lock_hint", "")) == "Откроется после этажа 5", "new game: lock hint text")
-	# Детерминизм: тот же seed — тот же герой; другой seed — другой герой.
+	# Детерминизм: тот же seed — тот же герой; при пуле из одного героя другой
+	# seed даёт того же Магнуса, но другой world_seed (выбор разных героев из
+	# пула 2+ проверяется в test_authored_heroes.gd).
 	var again = _new_solo_session(START_NEW_GAME_SEED)
-	_check(again.heroes.size() == 1 and JSON.stringify(again.heroes[0]) == JSON.stringify(hero), "new game: same seed yields identical generated hero")
+	_check(again.heroes.size() == 1 and JSON.stringify(again.heroes[0]) == JSON.stringify(hero), "new game: same seed yields identical authored hero")
 	var other = _new_solo_session(START_NEW_GAME_SEED + 1)
-	_check(other.heroes.size() == 1, "new game: another seed creates hero")
-	if other.heroes.size() == 1:
-		_check(String(other.heroes[0].get("id", "")) != hero_id or JSON.stringify(other.heroes[0]) != JSON.stringify(hero), "new game: different seed yields different hero")
-		_check(not FIXED_IDS.has(String(other.heroes[0].get("id", ""))), "new game: second seed hero not from fixed roster")
+	_check(other.heroes.size() == 1 and String(other.heroes[0].get("id", "")) == "magnus", "new game: another seed with single-hero pool yields Magnus")
+	_check(other.world_seed != session.world_seed, "new game: another seed yields another world_seed")
 	# Случайный seed (0 по умолчанию) не равен нулю и сохраняется.
 	var random_session = GameSession.new("", MemorySaveRepository.new())
 	random_session.load_or_create()
 	_check(random_session.heroes.size() == 1 and random_session.starter_seed > 0 and random_session.solo_start, "new game: random seed picked and stored")
-	_check(not FIXED_IDS.has(String(random_session.heroes[0].get("id", ""))), "new game: random starter not from fixed roster")
-	# Сохранение/загрузка сгенерированного героя и seed.
+	_check(String(random_session.heroes[0].get("id", "")) == "magnus" and not (random_session.heroes[0] as Dictionary).has("generation_seed"), "new game: random seed still picks authored hero")
+	# Сохранение/загрузка авторского героя и seed.
 	_cleanup()
 	var file_session = GameSession.new(TEST_PATH)
 	file_session.new_game_seed = START_NEW_GAME_SEED
@@ -194,7 +202,7 @@ func _test_new_game_single_generated_hero() -> void:
 	_check(file_session.save_progress(), "persist: new solo game saves")
 	var reloaded = GameSession.new(TEST_PATH)
 	reloaded.load_or_create()
-	_check(reloaded.heroes.size() == 1 and String(reloaded.heroes[0].get("id", "")) == saved_hero_id, "persist: generated hero restored")
+	_check(reloaded.heroes.size() == 1 and String(reloaded.heroes[0].get("id", "")) == saved_hero_id, "persist: authored hero restored")
 	_check(reloaded.solo_start and reloaded.starter_seed == START_NEW_GAME_SEED, "persist: solo flag and starter seed restored")
 	_check(reloaded.floor_number == 2 and int(reloaded.heroes[0].get("xp", 0)) > 0, "persist: progress and xp restored")
 	_check(reloaded.is_guild_locked(), "persist: still solo phase after floor 1")
@@ -258,7 +266,7 @@ func _test_solo_gating_and_unlock_flow() -> void:
 	_check(by_id.has("hub_tavern") and (by_id["hub_tavern"].get("residents", []) as Array).size() == 1, "hub: starter lives in available tavern")
 	_check(by_id.has("hub_barracks") and (by_id["hub_barracks"].get("residents", []) as Array).is_empty(), "hub: locked barracks has no residents")
 	var named_resident: Dictionary = ((by_id["hub_tavern"].get("residents", []) as Array)[0] as Dictionary)
-	_check(String(named_resident.get("name", "")) == String(hero.get("name", "")), "hub: resident is the generated starter")
+	_check(String(named_resident.get("name", "")) == String(hero.get("name", "")), "hub: resident is the authored starter")
 	var hub_formatter = HubFormatter.new()
 	_check(hub_formatter.locked_hint(5) == "Откроется после этажа 5", "hub formatter: lock hint text")
 	var locked_actions: Array[Dictionary] = hub_formatter.locked_actions(5)
@@ -329,21 +337,21 @@ func _test_solo_gating_and_unlock_flow() -> void:
 			party_progress = int(mission.get("progress", 0))
 	_check(summon_progress == 1, "missions: first summon mission progressed (got %d)" % summon_progress)
 	_check(party_progress == session.heroes.size(), "missions: party size mission reflects party size (got %d)" % party_progress)
-	# Добираем отряд до 5 призывами (детерминированные seed).
+	# Этап N2: добираем отряд до 4 призывами (детерминированные seed).
 	var summon_attempt := 0
-	while session.heroes.size() < 5 and summon_attempt < 12:
+	while session.heroes.size() < 4 and summon_attempt < 12:
 		summon_attempt += 1
 		var extra: Dictionary = session.summon_heroes("", false, 3000000 + summon_attempt)
 		if not bool(extra.get("ok", false)):
 			break
-	_check(session.heroes.size() == 5, "unlock: party can be filled up to 5 by summons (got %d)" % session.heroes.size())
+	_check(session.heroes.size() == 4, "unlock: party can be filled up to 4 by summons (got %d)" % session.heroes.size())
 	_check(session.get_claimable_mission_count() >= 2, "missions: summon and party missions become claimable")
 	# Состав отряда: demote/promote работают после разблокировки.
-	var last_id := String(session.heroes[4].get("id", ""))
+	var last_id := String(session.heroes[3].get("id", ""))
 	var demote: Dictionary = session.demote_party_hero(last_id)
-	_check(bool(demote.get("ok", false)) and session.reserve.size() == 1 and session.heroes.size() == 4, "unlock: demote works after floor 5")
+	_check(bool(demote.get("ok", false)) and session.reserve.size() == 1 and session.heroes.size() == 3, "unlock: demote works after floor 5")
 	var promote: Dictionary = session.promote_reserve_hero(last_id)
-	_check(bool(promote.get("ok", false)) and session.heroes.size() == 5 and session.reserve.is_empty(), "unlock: promote works after floor 5")
+	_check(bool(promote.get("ok", false)) and session.heroes.size() == 4 and session.reserve.is_empty(), "unlock: promote works after floor 5")
 	var final_missions: Array[Dictionary] = session.get_missions_view()
 	var final_party_progress := 0
 	for mission in final_missions:
@@ -383,12 +391,20 @@ func _test_solo_floors_single_hero_battle() -> void:
 	if group_floor_6.enemies.size() == 5:
 		_check(int(group_floor_6.enemies[0].get("max_hp", 0)) == group_hp_base + group_hp_per_floor * 6, "party of 5 floor 6: group enemy hp formula (%d)" % int(group_floor_6.enemies[0].get("max_hp", 0)))
 		_check(int(group_floor_6.enemies[0].get("attack", 0)) == 8 + 6, "party of 5 floor 6: group enemy attack formula")
+	# Этап N2: полный отряд — 4 героя (лимит 5→4); неполный отряд из 3 получает
+	# пропорционально меньше врагов: 5 - (4 - 3) = 4.
 	var party4: Array[Dictionary] = []
 	for index in range(4):
 		party4.append(party5[index])
+	var full_party := BattleManager.new(3)
+	full_party.setup(party4, 6, _rules, _catalogs)
+	_check(full_party.party.size() == 4 and full_party.enemies.size() == 5, "party of 4 floor 6: full N2 party keeps group enemy count 5 (got %d)" % full_party.enemies.size())
+	var party3: Array[Dictionary] = []
+	for index in range(3):
+		party3.append(party5[index])
 	var small_party := BattleManager.new(3)
-	small_party.setup(party4, 6, _rules, _catalogs)
-	_check(small_party.enemies.size() == 4, "party of 4 floor 6: scaled enemy count 4 (got %d)" % small_party.enemies.size())
+	small_party.setup(party3, 6, _rules, _catalogs)
+	_check(small_party.enemies.size() == 4, "party of 3 floor 6: scaled enemy count 4 (got %d)" % small_party.enemies.size())
 
 # --- 4. Прохождение сольных этажей 1..5 и рост героя для всех 20 классов ---
 
@@ -412,6 +428,15 @@ func _test_solo_campaign_growth_per_class() -> void:
 			continue
 		var session = _new_solo_session(starter_seed)
 		_check(session.heroes.size() == 1, "class %s: new game has one hero" % class_id)
+		# Этап H1: новая игра стартует авторским героем, поэтому сольный баланс
+		# для всех 20 классов проверяется инъекцией сгенерированного героя
+		# (HeroGenerator остаётся инструментом разработчика/тестов/legacy).
+		var injected_result: Dictionary = _generator.generate(starter_seed, _catalogs, _config)
+		_check(bool(injected_result.get("ok", false)), "class %s: dev generator produced test hero" % class_id)
+		var injected_hero: Variant = injected_result.get("hero", {})
+		if typeof(injected_hero) == TYPE_DICTIONARY:
+			session.heroes.clear()
+			session.heroes.append((injected_hero as Dictionary).duplicate(true))
 		var starter: Dictionary = session.heroes[0]
 		_check(String(starter.get("class", "")) == String(CLASS_NAMES[class_index]), "class %s: starter class matches (%s)" % [class_id, String(starter.get("class", ""))])
 		var start_xp := int(starter.get("xp", 0))
@@ -457,6 +482,48 @@ func _test_solo_campaign_growth_per_class() -> void:
 		var summon: Dictionary = session.summon_heroes("", false, 500000 + class_index)
 		_check(bool(summon.get("ok", false)) and session.heroes.size() == 2, "class %s: post-unlock summon works" % class_id)
 
+# --- 4b. Реальный старт H1: Магнус проходит сольные этажи 1..5 --------------
+
+func _test_authored_magnus_solo_campaign() -> void:
+	# Этап H1: новая игра начинается авторским Магнусом; проверяем, что он
+	# реально проходит сольные этажи 1..5 детерминированными боями, растёт и
+	# открывает гильдию (дыма без инъекции генератора).
+	var session = _new_solo_session(START_NEW_GAME_SEED)
+	_check(session.heroes.size() == 1 and String(session.heroes[0].get("id", "")) == "magnus", "authored solo: new game starts with Magnus")
+	if session.heroes.size() != 1:
+		return
+	var turn_interval := float(_rules.get("turn_interval", 0.85))
+	var cleared := 0
+	for floor_number in range(1, 6):
+		var won := false
+		for seed_offset in range(40):
+			var trial = BattleManager.new(910000 + floor_number * 1000 + seed_offset)
+			var outcome := {"victory": false}
+			trial.battle_finished.connect(func(victory: bool) -> void:
+				outcome["victory"] = victory
+			)
+			trial.setup(session.heroes, floor_number, _rules, session.get_rpg_catalogs())
+			trial.start()
+			var rounds := 0
+			while not bool(trial.finished) and rounds < MAX_ROUNDS:
+				trial.advance(turn_interval)
+				rounds += 1
+			if bool(trial.finished) and bool(outcome["victory"]):
+				won = true
+				var usage: Dictionary = trial.get_rpg_consumable_usage()
+				var result: Dictionary = session.apply_battle_result(true, _rules, usage)
+				_check(int(result.get("xp_applied", 0)) == 1, "authored solo floor %d: xp applied to Magnus" % floor_number)
+				break
+		_check(won, "authored solo floor %d: Magnus is winnable" % floor_number)
+		if not won:
+			break
+		cleared += 1
+	_check(cleared == 5, "authored solo: all five solo floors cleared by Magnus (got %d)" % cleared)
+	_check(session.floor_number == 6 and not session.is_guild_locked(), "authored solo: guild unlocked after floor 5")
+	var hero: Dictionary = session.heroes[0]
+	_check(int(hero.get("xp", 0)) > 0 and int(hero.get("level", 0)) >= 2, "authored solo: Magnus gained xp and leveled up")
+	_check(_all_heroes_full(session.heroes), "authored solo: Magnus restored after victories")
+
 # --- 5. Старые сейвы (5/9 героев) загружаются и работают как раньше --------
 
 func _legacy_party() -> Array[Dictionary]:
@@ -480,7 +547,8 @@ func _test_legacy_saves_still_work() -> void:
 	_check(saved, "legacy save: written")
 	var session = GameSession.new(LEGACY_PATH)
 	session.load_or_create()
-	_check(session.heroes.size() == 5 and String(session.heroes[0].get("id", "")) == "h001", "legacy save: five fixed heroes restored")
+	# Этап N2: лимит отряда 4 — старый 5-геройный сейв сохраняет всех (4 + 1 резерв).
+	_check(session.heroes.size() == 4 and session.reserve.size() == 1 and String(session.heroes[0].get("id", "")) == "h001", "legacy save: five fixed heroes restored as 4 party + 1 reserve")
 	_check(not session.solo_start and session.starter_seed == 0, "legacy save: not a solo-start save")
 	var view: Dictionary = session.get_solo_start_view()
 	_check(not bool(view.get("solo_phase", true)) and not bool(view.get("guild_locked", true)) and bool(view.get("guild_unlocked", false)), "legacy save: guild never locked")
@@ -488,7 +556,7 @@ func _test_legacy_saves_still_work() -> void:
 	# Старый сейв не получает сольное масштабирование и гейтинг.
 	var battle = BattleManager.new(11)
 	battle.setup(session.heroes, session.floor_number, _rules, session.get_rpg_catalogs())
-	_check(battle.party.size() == 5 and battle.enemies.size() == 4, "legacy save: floor 3 battle keeps 5 heroes and group enemies")
+	_check(battle.party.size() == 4 and battle.enemies.size() == 4, "legacy save: floor 3 battle keeps 4 heroes (N2) and group enemies")
 	if battle.enemies.size() == 4:
 		_check(int(battle.enemies[0].get("max_hp", 0)) == int(_rules.get("enemy_hp_base", 55)) + int(_rules.get("enemy_hp_per_floor", 11)) * 3, "legacy save: group enemy hp formula")
 	var hub_view: Dictionary = session.get_hub_view()
@@ -497,13 +565,13 @@ func _test_legacy_saves_still_work() -> void:
 			_check(not bool((raw_location as Dictionary).get("locked", true)), "legacy save: hub location available (%s)" % String((raw_location as Dictionary).get("id", "")))
 	var summon: Dictionary = session.summon_heroes("", false, 987654)
 	_check(bool(summon.get("ok", false)), "legacy save: summon works as before (%s)" % String(summon.get("reason", "")))
-	_check(session.heroes.size() == 5 and session.reserve.size() == 1, "legacy save: party of five filled, new hero goes to reserve")
+	_check(session.heroes.size() == 4 and session.reserve.size() == 2, "legacy save: party of 4 filled, new hero goes to reserve")
 	var claim: Dictionary = session.apply_battle_result(true, _rules)
 	_check(session.floor_number == 4 and not bool(claim.get("guild_unlocked_now", false)), "legacy save: battle result advances floor as before")
 	_check(session.save_progress(), "legacy save: saves again after migration")
 	var reloaded = GameSession.new(LEGACY_PATH)
 	reloaded.load_or_create()
-	_check(reloaded.heroes.size() == 5 and reloaded.reserve.size() == 1 and not reloaded.solo_start, "legacy save: reload keeps legacy party and flag")
+	_check(reloaded.heroes.size() == 4 and reloaded.reserve.size() == 2 and not reloaded.solo_start, "legacy save: reload keeps legacy party (4+2) and flag")
 	# Старый сейв с одиноким героем (без solo_start) тоже не блокируется.
 	var lone := [party[0].duplicate(true)]
 	var manager_b = SaveManagerScript.new(TEST_PATH_B)
@@ -525,11 +593,11 @@ func _test_legacy_saves_still_work() -> void:
 	_check(manager_c.save_game({"heroes": party, "reserve": reserve_heroes, "floor": 4, "gold": 200}), "legacy nine-hero save: written")
 	var nine_session = GameSession.new(TEST_PATH_B)
 	nine_session.load_or_create()
-	_check(nine_session.heroes.size() == 5 and nine_session.reserve.size() == 4, "legacy nine-hero save: loaded")
+	_check(nine_session.heroes.size() == 4 and nine_session.reserve.size() == 5, "legacy nine-hero save: loaded (4 party + 5 reserve with moved h005)")
 	_check(not nine_session.is_guild_locked(), "legacy nine-hero save: unlocked")
 	_check(bool(nine_session.promote_reserve_hero("h002").get("ok", false)) == false, "legacy nine-hero save: full party promote rejected as before")
-	var demote: Dictionary = nine_session.demote_party_hero("h005")
-	_check(bool(demote.get("ok", false)) and nine_session.reserve.size() == 5, "legacy nine-hero save: roster operations work")
+	var demote: Dictionary = nine_session.demote_party_hero("h004")
+	_check(bool(demote.get("ok", false)) and nine_session.reserve.size() == 6, "legacy nine-hero save: roster operations work")
 
 # --- 5b. Резервный старт без каталогов/конфига и защита от рассинхрона ----
 
@@ -544,7 +612,8 @@ func _test_fallback_start_and_tampered_state() -> void:
 	_check(fallback_session.heroes.size() == 1, "fallback start: one hero created without catalogs")
 	if fallback_session.heroes.size() == 1:
 		var fallback_hero: Dictionary = fallback_session.heroes[0]
-		_check(String(fallback_hero.get("id", "")).begins_with("hero_") and not FIXED_IDS.has(String(fallback_hero.get("id", ""))), "fallback start: generated id not from fixed roster")
+		_check(String(fallback_hero.get("id", "")) == "hero_00000001" and not FIXED_IDS.has(String(fallback_hero.get("id", ""))), "fallback start: minimal stub id not from fixed roster")
+		_check(not fallback_hero.has("generation_seed"), "fallback start: minimal stub is not procedurally generated hero")
 		_check(not fallback_hero.has("rpg"), "fallback start: hero has no rpg block without catalogs")
 		_check(bool(CharacterLifeModel.new().validate(fallback_hero.get("life", null), String(fallback_hero.get("id", ""))).get("ok", false)), "fallback start: life is valid")
 		_check(int(fallback_hero.get("level", 0)) == 1 and int(fallback_hero.get("hp", 0)) == int(fallback_hero.get("max_hp", -1)), "fallback start: level 1 full hp")
@@ -556,14 +625,17 @@ func _test_fallback_start_and_tampered_state() -> void:
 	_check(fallback_reloaded.heroes.size() == 1 and not (fallback_reloaded.heroes[0] as Dictionary).has("rpg"), "fallback start: reload keeps hero without rpg")
 	_check(fallback_reloaded.solo_start and fallback_reloaded.starter_seed == 555 and fallback_reloaded.is_guild_locked(), "fallback start: reload keeps solo state")
 	_check(fallback_reloaded.summon_heroes("", false, 1).get("reason", "") == "guild_locked", "fallback start: gating still works")
-	# Конфигурация генератора недоступна (каталоги есть): fallback-герой без rpg.
+	# Конфигурация HeroGenerator недоступна: новая игра этапа H1 от неё не
+	# зависит (авторский герой из стартового пула), поэтому создаётся Магнус
+	# с полным rpg-профилем; генератор остаётся для инструментов/legacy.
 	_cleanup()
 	var config_fail = GameSession.new(TEST_PATH_B)
 	config_fail.new_game_seed = 556
 	config_fail.hero_generator_config_loader = FailingConfigLoader.new()
 	config_fail.load_or_create()
-	_check(config_fail.heroes.size() == 1 and not (config_fail.heroes[0] as Dictionary).has("rpg"), "fallback start: config failure yields one hero without rpg")
-	_check(config_fail.solo_start and config_fail.starter_seed == 556, "fallback start: config failure keeps solo start")
+	_check(config_fail.heroes.size() == 1 and String(config_fail.heroes[0].get("id", "")) == "magnus", "new game: generator config failure does not affect authored starter")
+	_check((config_fail.heroes[0] as Dictionary).has("rpg") and not (config_fail.heroes[0] as Dictionary).has("generation_seed"), "new game: authored starter has rpg and no generation_seed")
+	_check(config_fail.solo_start and config_fail.starter_seed == 556, "new game: generator config failure keeps solo start")
 	# Fallback правил боя согласован с данными (сольный режим этапов 1..5).
 	var fallback_rules: Dictionary = BattleRulesLoader.fallback_rules()
 	_check(int(fallback_rules.get("solo_floor_limit", 0)) == 5 and int(fallback_rules.get("enemy_count_max", 0)) == 5, "fallback rules: solo limit and enemy cap")
@@ -623,6 +695,10 @@ func _new_game_scene(save_path: String, seed_value: int, viewport: SubViewport =
 	var scene: PackedScene = load("res://scenes/main.tscn")
 	var game = scene.instantiate()
 	game.save_manager.save_path = save_path
+	game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game.start_tutorial_on_new_game = false
+	game.upgrade_legacy_save_on_start = false
 	game.session.new_game_seed = seed_value
 	if viewport != null:
 		viewport.add_child(game)
@@ -649,7 +725,7 @@ func _test_ui_gating_and_hints() -> void:
 	_check(game.hero_detail_label.text.contains(hero_name), "ui: hero panel shows generated hero name")
 	_check(game.hero_detail_label.text.contains(String(hero.get("class", ""))), "ui: hero panel shows generated hero class")
 	_check(game.collection_container.get_child_count() == 1, "ui: collection shows single hero")
-	_check(game.collection_summary_label.text.contains("В отряде: 1 / 5"), "ui: collection summary shows 1 of 5")
+	_check(game.collection_summary_label.text.contains("В отряде: 1 / 4"), "ui: collection summary shows 1 of 4 (party limit 4)")
 	_check(game.summon_button.disabled, "ui: summon button disabled during solo floors")
 	_check(game.summon_button.text.contains("после этажа 5"), "ui: summon caption explains lock (%s)" % game.summon_button.text)
 	_check(game.summon_button.tooltip_text == "Откроется после этажа 5", "ui: summon tooltip lock hint")

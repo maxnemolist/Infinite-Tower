@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "id": "object_gate",
+  "type": "gate",
+  "name": "Врата Башни Завоевателей",
+  "description": "Древние каменные Врата с тусклыми рунами. За ними ждут этажи Башни.",
+  "sprite_key": "gate",
+  "persistence_id": "floors/camp_foothold/objects/object_gate",
+  "hub_location_id": "hub_tower_gate",
+  "interaction": {
+    "prompt": "Войти в Башню",
+    "action": "enter",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["examined_gate"] },
+    "lines": [
+      "Руны на Вратах вспыхивают: за ними — Забытые руины первого этажа.",
+      "Вы делаете шаг вперёд — Врата переносят вас во Входной зал."
+    ],
+    "repeat_lines": [
+      "Врата открыты: путь на первый этаж «Забытые руины» ждёт."
+    ],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null,
+    "travel_to": "floors/floor_001"
+  },
+  "state": { "initial": "open" }
+}

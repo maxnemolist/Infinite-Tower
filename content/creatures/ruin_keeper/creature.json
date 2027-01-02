@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "id": "ruin_keeper",
+  "name": "Хранитель руин",
+  "description": "Элитный страж Зала Хранителя: высокий каменный силуэт в короне и синей мантии, с золотым мечом и печатью на груди. Последний защитник первого этажа Башни.",
+  "type": "boss",
+  "origin": "Зал Хранителя, этаж 1 Башни Завоевателей",
+  "level": 5,
+  "stats": { "hp": 96, "attack": 14, "defense": 5, "speed": 2 },
+  "traits": ["construct", "keeper", "boss"],
+  "abilities": [
+    { "id": "golden_edge", "name": "Золотой клинок", "description": "Точный удар мечом, освещённый печатью Хранителя.", "type": "attack" },
+    { "id": "seal_flare", "name": "Вспышка печати", "description": "Печать на груди вспыхивает, обжигая неосторожных.", "type": "special" },
+    { "id": "keeper_vow", "name": "Клятва Хранителя", "description": "Хранитель черпает силы в древней клятве, пока печать цела.", "type": "defend" }
+  ],
+  "tactical_preferences": { "targeting": "weakest", "engagement": "melee", "aggression": "aggressive" },
+  "behavior": { "patrol": false, "aggro_radius_px": 160, "idle_behavior": "Недвижно стоит в центре арены, положив руку на меч." },
+  "variants": [
+    { "id": "keeper", "name": "Хранитель руин", "level": 5, "stat_multiplier": 1.0, "is_elite": true, "is_boss": true, "flags": ["elite", "keeper"] },
+    { "id": "true_keeper", "name": "Истинный Хранитель", "level": 6, "stat_multiplier": 1.25, "is_elite": true, "is_boss": true, "flags": ["elite", "boss", "awakened"] }
+  ],
+  "visuals": {
+    "sprite": "sprites/idle.png",
+    "frame_size": { "width": 48, "height": 48 },
+    "anchor": { "x": 24, "y": 46 }
+  },
+  "sounds": { "attack_ref": null, "hurt_ref": null },
+  "rpg_ref": null
+}

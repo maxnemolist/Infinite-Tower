@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "object_workshop",
+  "type": "building",
+  "name": "Мастерская",
+  "description": "Столярный навес с верстаком, пилой, стопкой досок и чертежами на щите.",
+  "sprite_key": "workshop",
+  "persistence_id": "floors/camp_foothold/objects/object_workshop",
+  "hub_location_id": "hub_workshop",
+  "interaction": {
+    "prompt": "Подойти к мастерской",
+    "action": "inspect",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["visited_workshop"] },
+    "lines": [
+      "Пахнет свежей стружкой: на верстаке сохнет новая заготовка щита.",
+      "Плотник мастерит поделки на продажу и учебные пособия для тренировок."
+    ],
+    "repeat_lines": [
+      "В мастерской тихо поскрипывает пила."
+    ],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "ready" }
+}

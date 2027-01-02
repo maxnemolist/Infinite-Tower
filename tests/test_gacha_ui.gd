@@ -121,10 +121,15 @@ func _test_ui() -> void:
 	_check(_write_legacy_save(), "ui: legacy save pre-written")
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
+	game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game.start_tutorial_on_new_game = false
+	game.upgrade_legacy_save_on_start = false
 	root.add_child(game)
 	await process_frame
 	_check(not game.session.solo_start and not game.session.is_guild_locked(), "ui: legacy save loads unlocked")
-	_check(game.hero_container.get_child_count() == 5, "ui: five hero cards")
+	# Этап N2: лимит отряда 4 — старый 5-геройный сейв даёт 4 карточки (h005 в резерве).
+	_check(game.hero_container.get_child_count() == 4, "ui: four hero cards (5th legacy hero in reserve)")
 	_check(game.summon_button != null and game.summon_button.text.contains("100"), "ui: summon button shows single cost")
 	_check(game.summon_multi_button != null and game.summon_multi_button.text.contains("900"), "ui: multi summon button shows cost")
 	_check(not game.summon_button.disabled and not game.summon_multi_button.disabled, "ui: summon buttons enabled outside battle")
@@ -143,8 +148,14 @@ func _test_ui() -> void:
 	_check(int(saved.get("gold", -1)) == int(game.gold), "ui: gold autosaved")
 	var saved_reserve: Array = saved.get("reserve", [])
 	_check(saved_reserve.size() == game.session.reserve.size(), "ui: reserve autosaved")
-	_check(saved_reserve.size() <= 1, "ui: reserve holds only new gacha heroes")
-	if saved_reserve.size() == 1:
+	# В резерве уже есть перенесённый h005 из старого 5-геройного сейва.
+	_check(saved_reserve.size() <= 2, "ui: reserve holds migrated h005 + at most one new gacha hero")
+	var has_h005 := false
+	for reserve_entry in saved_reserve:
+		if typeof(reserve_entry) == TYPE_DICTIONARY and String((reserve_entry as Dictionary).get("id", "")) == "h005":
+			has_h005 = true
+	_check(has_h005, "ui: migrated legacy hero h005 preserved in saved reserve")
+	if saved_reserve.size() > 1:
 		_check(log_text.contains("новый герой"), "ui: new hero logged when reserve grew")
 	if not (saved_gacha.get("duplicates", {}) as Dictionary).is_empty():
 		_check(log_text.contains("дубликат"), "ui: duplicate logged when duplicates recorded")
@@ -177,7 +188,7 @@ func _test_ui() -> void:
 	_check(multi_log.contains("новый герой") or multi_log.contains("дубликат"), "ui: multi result lines logged")
 	_check(multi_log.contains("Прогресс сохранён."), "ui: multi summon autosaved")
 	_check(int(game.session.gacha_state.get("total_pulls", 0)) == 11, "ui: total pulls 11 after multi")
-	_check(game.heroes.size() == 5, "ui: party still five heroes")
+	_check(game.heroes.size() == 4, "ui: party still 4 heroes (limit 4, new pulls go to reserve)")
 	# Пул «Зов Башни» — 24 героя: после одиночного и пакетного призыва в резерве
 	# может оказаться до 11 новых уникальных героев (не из отряда).
 	var reserve_ids := {}
@@ -190,7 +201,7 @@ func _test_ui() -> void:
 		for party_hero in game.session.heroes:
 			if String(party_hero.get("id", "")) == reserve_id:
 				reserve_unique = false
-	_check(game.session.reserve.size() <= 11 and reserve_unique, "ui: reserve only new heroes from pool")
+	_check(game.session.reserve.size() <= 12 and reserve_unique, "ui: reserve holds migrated hero + new heroes from pool, unique")
 	var saved_multi: Dictionary = _load_saved()
 	_check(int((saved_multi.get("gacha", {}) as Dictionary).get("total_pulls", 0)) == 11, "ui: multi pulls persisted")
 	_check((saved_multi.get("reserve", []) as Array).size() == game.session.reserve.size(), "ui: reserve persisted after multi")
@@ -214,6 +225,10 @@ func _test_solo_ui() -> void:
 		return
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
+	game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game.start_tutorial_on_new_game = false
+	game.upgrade_legacy_save_on_start = false
 	game.session.new_game_seed = 424242
 	root.add_child(game)
 	await process_frame

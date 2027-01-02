@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 
 const GameSession = preload("res://scripts/application/game_session.gd")
 const HeroContentLoader = preload("res://scripts/infrastructure/hero_content_loader.gd")
@@ -103,8 +103,9 @@ func _save_direct(payload: Dictionary) -> Dictionary:
 func _apply_legacy_party(session: GameSession) -> void:
 	var party: Array[Dictionary] = HeroContentLoader.new().load_starting_party()
 	session.heroes.clear()
-	for hero in party:
-		session.heroes.append(hero.duplicate(true))
+	# Этап N2: активный отряд — 4 героя (лимит 5→4).
+	for index in range(mini(party.size(), 4)):
+		session.heroes.append(party[index].duplicate(true))
 	session.reserve.clear()
 	session.solo_start = false
 	session.starter_seed = 0
@@ -297,6 +298,8 @@ func _test_legacy_saves() -> void:
 	var manager = SaveManagerScript.new(TEST_PATH)
 	var saved: Dictionary = manager.load_game()
 	_check(manager.last_load_status == SaveManagerScript.LOAD_OK, "legacy: re-saved file is valid")
+	_check(int(saved.get("schema_version", 0)) == 3, "legacy: re-saved file schema 3")
+	_check(saved.has("exploration") and saved.has("narrative") and saved.has("presentation"), "legacy: re-saved file has v3 sections")
 	_check(saved.has("missions") and ((saved["missions"] as Dictionary).get("progress", {}) as Dictionary).is_empty(), "legacy: re-saved file stores default missions")
 
 func _test_battle_progress() -> void:
@@ -561,8 +564,10 @@ func _test_solo_start_gating_and_new_missions() -> void:
 	var hero_id := ""
 	if not session.heroes.is_empty():
 		hero_id = String(session.heroes[0].get("id", ""))
-		_check(hero_id.begins_with("hero_") and hero_id.length() == 13, "solo: generated starter id format (%s)" % hero_id)
-		_check(not ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"].has(hero_id), "solo: starter not from fixed roster")
+		# Этап H1: новая игра стартует авторским героем из стартового пула (Магнус).
+		_check(hero_id == "magnus", "solo: authored starter id magnus (%s)" % hero_id)
+		_check(not (session.heroes[0] as Dictionary).has("generation_seed"), "solo: starter is not procedurally generated")
+		_check(not ["h001", "h002", "h003", "h004", "h005", "g101", "g102", "g103", "g104"].has(hero_id), "solo: starter not from fixed legacy roster")
 	_check(session.is_guild_locked(), "solo: guild locked at start")
 	# Гильдейские операции отклоняются без изменений состояния.
 	var before_state := JSON.stringify({

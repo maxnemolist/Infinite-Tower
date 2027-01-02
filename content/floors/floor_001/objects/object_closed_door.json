@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "object_closed_door",
+  "type": "door",
+  "name": "Закрытая дверь Архива",
+  "description": "Тяжёлая дверь, запертая механизмом моста.",
+  "sprite_key": "closed_door",
+  "persistence_id": "floors/floor_001/objects/object_closed_door",
+  "interaction": {
+    "prompt": "Осмотреть дверь Архива",
+    "action": "inspect",
+    "requires": { "flags": ["bridge_extended"] },
+    "consumes": false,
+    "grants": { "flags": ["examined_archive_door"] },
+    "lines": ["Древняя дверь Архива открыта: мост выдвинут, путь свободен."],
+    "repeat_lines": ["Дверь Архива открыта."],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "locked" }
+}

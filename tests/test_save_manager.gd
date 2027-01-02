@@ -1,4 +1,4 @@
-extends SceneTree
+﻿extends SceneTree
 
 const SaveManagerScript = preload("res://scripts/core/save_manager.gd")
 const FailingSaveManagerScript = preload("res://tests/faulty_save_manager.gd")
@@ -41,6 +41,7 @@ func _run_tests() -> void:
 	_test_guild_time_roundtrip_and_defaults()
 	_test_starter_seed_and_solo_start()
 	_test_generated_hero_optional_fields()
+	_test_v3_sections_roundtrip_and_defaults()
 
 func _new_manager() -> SaveManagerScript:
 	return SaveManagerScript.new(_base_path)
@@ -127,8 +128,10 @@ func _test_save_and_load_roundtrip() -> void:
 	_check(typeof(loaded_heroes) == TYPE_ARRAY, "roundtrip: heroes is Array")
 	if typeof(loaded_heroes) == TYPE_ARRAY:
 		var heroes_array: Array = loaded_heroes
-		_check(heroes_array.size() == 5, "roundtrip: five heroes restored")
-		if heroes_array.size() == 5:
+		# Этап N2: лимит отряда 4 — 5-й герой старого набора переносится в резерв.
+		_check(heroes_array.size() == 4 and (loaded.get("reserve", []) as Array).size() == 1, "roundtrip: 4 heroes restored + 1 in reserve")
+		if heroes_array.size() == 4:
+			_check(String(((loaded.get("reserve", []) as Array)[0] as Dictionary).get("id", "")) == "h005", "roundtrip: 5th hero h005 moved to reserve")
 			_check(typeof(heroes_array[0]) == TYPE_DICTIONARY, "roundtrip: hero is Dictionary")
 			var first_hero: Dictionary = heroes_array[0]
 			_check(String(first_hero.get("name", "")) == "Рейн", "roundtrip: hero name restored")
@@ -182,6 +185,105 @@ func _test_starter_seed_and_solo_start() -> void:
 	var invalid_seed_state := _make_state(1, 100)
 	invalid_seed_state["starter_seed"] = -1
 	_check(not invalid_state_manager.save_game(invalid_seed_state), "solo start invalid: negative starter_seed rejected on save")
+
+func _test_v3_sections_roundtrip_and_defaults() -> void:
+	_cleanup()
+	# Минимальное состояние (как у старых вызовов save_game) получает дефолты v3.
+	var manager = _new_manager()
+	_check(manager.save_game(_make_state(2, 150)), "v3: minimal state save succeeds (%s)" % manager.last_save_error)
+	var raw_file: Variant = JSON.parse_string(FileAccess.get_file_as_string(_base_path))
+	_check(typeof(raw_file) == TYPE_DICTIONARY and int((raw_file as Dictionary).get("schema_version", 0)) == 3, "v3: file schema_version 3")
+	var loaded: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManagerScript.LOAD_OK and int(loaded.get("schema_version", 0)) == 3, "v3: load OK schema 3")
+	_check(String(loaded.get("content_version", "")) == "0.0.0", "v3: content_version default")
+	_check(int(loaded.get("world_seed", 0)) == 20260101, "v3: world_seed default for starter_seed 0")
+	var exploration: Dictionary = loaded.get("exploration", {})
+	_check(String(exploration.get("location_ref", "")) == "floors/camp_foothold" and String(exploration.get("facing", "")) == "down", "v3: exploration defaults")
+	_check((exploration.get("rooms", {"x": 1}) as Dictionary).is_empty() and (exploration.get("objects", {"x": 1}) as Dictionary).is_empty(), "v3: exploration maps default empty")
+	var narrative: Dictionary = loaded.get("narrative", {})
+	_check((narrative.get("flags", {"x": 1}) as Dictionary).is_empty() and (narrative.get("seen", [1]) as Array).is_empty() and String(narrative.get("arc", "x")) == "", "v3: narrative defaults")
+	_check((loaded.get("npcs", {"x": 1}) as Dictionary).is_empty(), "v3: npcs default empty")
+	var presentation: Dictionary = loaded.get("presentation", {})
+	_check(String(presentation.get("locale", "")) == "ru" and (presentation.get("visual_costumes", {"x": 1}) as Dictionary).is_empty(), "v3: presentation defaults")
+	# Полные секции v3 сохраняются и нормализуются.
+	var rich_state := _make_state(1, 100)
+	rich_state["content_version"] = "0.5.0"
+	rich_state["world_seed"] = 987654321
+	rich_state["exploration"] = {
+		"location_ref": "floors/floor_001",
+		"room_ref": "floors/floor_001/rooms/room_ruined_corridors",
+		"position": {"x": 272, "y": 150.0},
+		"facing": "up",
+		"leader_hero_id": "h001",
+		"visited_locations": ["floors/camp_foothold", "floors/floor_001"],
+		"rooms": {"floors/floor_001/rooms/room_ruined_corridors": {"visited": true, "cleared": false}},
+		"objects": {"floors/floor_001/objects/object_chest_corridors": {"state": "used", "interactions": 1, "consumed": true}},
+		"encounters_done": ["floors/floor_001/encounters/encounter_patrol_corridors"],
+		"flags": {"gear_alpha_on": true, "met_gatekeeper": true},
+		"discovered": {"floors/floor_001/rooms/room_ruined_corridors": true},
+		"triggers": {"floors/floor_001/triggers/trigger_trap_training": true},
+		"encounters": {"floors/floor_001/encounters/encounter_training_hall": {"triggered": true, "cleared": false, "trigger_ref": "trigger_training_encounter"}},
+		"reward_claims": {"floors/floor_001/rewards/reward_corridors_chest": true},
+		"world_items": {"blue_crystal": {"id": "blue_crystal", "name": "Синий кристалл", "category": "crystal", "quantity": 1}}
+	}
+	rich_state["narrative"] = {"flags": {"prologue_done": true}, "seen": ["scene_intro"], "codex": ["codex_tower"], "arc": "prologue", "hero_beats": {"magnus": ["intro_done"]}}
+	rich_state["npcs"] = {"floors/camp_foothold/npcs/npc_gatekeeper": {"met": true, "talk_count": 2}}
+	rich_state["presentation"] = {"visual_costumes": {"magnus": "default"}, "locale": "ru", "settings": {"audio_master": 0.75, "fullscreen": false}}
+	_check(manager.save_game(rich_state), "v3 rich: save succeeds (%s)" % manager.last_save_error)
+	var rich_loaded: Dictionary = manager.load_game()
+	_check(manager.last_load_status == SaveManagerScript.LOAD_OK, "v3 rich: load OK")
+	_check(String(rich_loaded.get("content_version", "")) == "0.5.0" and int(rich_loaded.get("world_seed", 0)) == 987654321, "v3 rich: content_version/world_seed restored")
+	var rich_exploration: Dictionary = rich_loaded.get("exploration", {})
+	_check(String(rich_exploration.get("location_ref", "")) == "floors/floor_001" and String(rich_exploration.get("room_ref", "")) == "floors/floor_001/rooms/room_ruined_corridors", "v3 rich: exploration location/room restored")
+	var rich_position: Dictionary = rich_exploration.get("position", {})
+	_check(is_equal_approx(float(rich_position.get("x", 0.0)), 272.0) and is_equal_approx(float(rich_position.get("y", 0.0)), 150.0), "v3 rich: position normalized to floats")
+	_check(int((rich_exploration.get("objects", {}) as Dictionary).get("floors/floor_001/objects/object_chest_corridors", {}).get("interactions", 0)) == 1, "v3 rich: objects restored")
+	_check((rich_exploration.get("flags", {}) as Dictionary).has("gear_alpha_on") and (rich_exploration.get("flags", {}) as Dictionary).has("met_gatekeeper"), "v3 rich: flags restored")
+	_check((rich_exploration.get("reward_claims", {}) as Dictionary).has("floors/floor_001/rewards/reward_corridors_chest"), "v3 rich: reward_claims restored")
+	_check(int((rich_exploration.get("world_items", {}) as Dictionary).get("blue_crystal", {}).get("quantity", 0)) == 1, "v3 rich: world_items restored")
+	_check(int((rich_loaded.get("npcs", {}) as Dictionary).get("floors/camp_foothold/npcs/npc_gatekeeper", {}).get("talk_count", 0)) == 2, "v3 rich: npcs restored")
+	_check(String((rich_loaded.get("narrative", {}) as Dictionary).get("arc", "")) == "prologue" and ((rich_loaded.get("narrative", {}) as Dictionary).get("hero_beats", {}) as Dictionary).has("magnus"), "v3 rich: narrative restored")
+	_check(String(((rich_loaded.get("presentation", {}) as Dictionary).get("visual_costumes", {}) as Dictionary).get("magnus", "")) == "default", "v3 rich: presentation restored")
+	# Неизвестное корневое поле в файле отклоняется (строгий whitelist v3).
+	_cleanup()
+	var whitelist_manager = _new_manager()
+	_check(whitelist_manager.save_game(_make_state(1, 100)), "v3 whitelist: base save written")
+	var raw_whitelist: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(_base_path))
+	raw_whitelist["unknown_section"] = {"x": 1}
+	_write_raw(JSON.stringify(raw_whitelist))
+	var raw_whitelist_manager = _new_manager()
+	var raw_whitelist_loaded: Dictionary = raw_whitelist_manager.load_game()
+	_check(raw_whitelist_loaded.is_empty() and raw_whitelist_manager.last_load_status == SaveManagerScript.LOAD_INVALID_STRUCTURE, "v3 whitelist: unknown root field in file rejected")
+	# Неизвестные id контента в exploration сохраняются (структурная валидация).
+	_cleanup()
+	var unknown_ids_state := _make_state(1, 100)
+	unknown_ids_state["exploration"] = {
+		"location_ref": "floors/unknown_floor",
+		"room_ref": "floors/unknown_floor/rooms/room_x",
+		"position": {"x": 1.0, "y": 2.0},
+		"facing": "down",
+		"leader_hero_id": "hero_unknown",
+		"visited_locations": ["floors/unknown_floor"],
+		"rooms": {"floors/unknown_floor/rooms/room_x": {"visited": true, "cleared": false}},
+		"objects": {"floors/unknown_floor/objects/object_x": {"state": "used", "interactions": 1, "consumed": false}},
+		"encounters_done": ["floors/unknown_floor/encounters/encounter_x"],
+		"flags": {"unknown_flag": true},
+		"discovered": {"floors/unknown_floor/rooms/room_x": true},
+		"triggers": {"floors/unknown_floor/triggers/trigger_x": true},
+		"encounters": {"floors/unknown_floor/encounters/encounter_x": {"triggered": true, "cleared": true, "trigger_ref": "trigger_x"}},
+		"reward_claims": {"floors/unknown_floor/rewards/reward_x": true},
+		"world_items": {"unknown_item": {"id": "unknown_item", "name": "Неизвестный предмет", "category": "loot", "quantity": 3}}
+	}
+	unknown_ids_state["npcs"] = {"floors/unknown_floor/npcs/npc_x": {"met": true, "talk_count": 1}}
+	var unknown_ids_manager = _new_manager()
+	_check(unknown_ids_manager.save_game(unknown_ids_state), "v3 unknown ids: save accepted (%s)" % unknown_ids_manager.last_save_error)
+	var unknown_loaded: Dictionary = unknown_ids_manager.load_game()
+	_check(unknown_ids_manager.last_load_status == SaveManagerScript.LOAD_OK, "v3 unknown ids: load OK")
+	var unknown_exploration: Dictionary = unknown_loaded.get("exploration", {})
+	_check(String(unknown_exploration.get("location_ref", "")) == "floors/unknown_floor" and (unknown_exploration.get("objects", {}) as Dictionary).has("floors/unknown_floor/objects/object_x"), "v3 unknown ids: exploration entries preserved")
+	_check((unknown_exploration.get("reward_claims", {}) as Dictionary).has("floors/unknown_floor/rewards/reward_x") and (unknown_exploration.get("world_items", {}) as Dictionary).has("unknown_item"), "v3 unknown ids: rewards/items preserved")
+	_check((unknown_loaded.get("npcs", {}) as Dictionary).has("floors/unknown_floor/npcs/npc_x"), "v3 unknown ids: npc entries preserved")
+	_cleanup()
 
 func _test_generated_hero_optional_fields() -> void:
 	_cleanup()

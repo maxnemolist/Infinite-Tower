@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "reward_bridge_puzzle",
+  "title": "Награда за механизм моста",
+  "kind": "puzzle",
+  "entries": [
+    { "gold": 20 },
+    { "flag": "bridge_mechanism_reward" }
+  ],
+  "once": true,
+  "conditions": [],
+  "on_grant": { "flags": [] }
+}

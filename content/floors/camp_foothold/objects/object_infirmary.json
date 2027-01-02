@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "id": "object_infirmary",
+  "type": "building",
+  "name": "Лазарет",
+  "description": "Полотняный навес с зелёной полосой, койкой, пучками трав и котёлком настоя.",
+  "sprite_key": "infirmary",
+  "persistence_id": "floors/camp_foothold/objects/object_infirmary",
+  "hub_location_id": "hub_infirmary",
+  "interaction": {
+    "prompt": "Заглянуть в лазарет",
+    "action": "rest",
+    "requires": {},
+    "consumes": false,
+    "grants": { "flags": ["visited_infirmary"] },
+    "lines": [
+      "Под навесом пахнет травами и мятой, на столике остывает настой.",
+      "Травник ставит на ноги раненых героев."
+    ],
+    "repeat_lines": [
+      "В лазарете чисто и пахнет целебными травами."
+    ],
+    "starts_dialogue_ref": null,
+    "opens_room_ref": null,
+    "starts_encounter_ref": null
+  },
+  "state": { "initial": "ready" }
+}

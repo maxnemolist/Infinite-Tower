@@ -520,6 +520,22 @@ func _test_arena_events() -> void:
 	_check(not _find_effect(effects, "banner").is_empty(), "arena: focus banner created")
 	arena.advance(3.0)
 
+	# Этап N4a: события боевых приказов — баннер приказа и баннер отказа.
+	summary = arena.play_event({"type": "order_issued", "order_id": "focus_target", "order_name": "Атаковать приоритетную цель"})
+	_check(String(summary.get("effect", "")) == "order" and String(summary.get("order", "")) == "focus_target", "arena: order_issued summary")
+	effects = arena.get_effects()
+	_check(not _find_effect(effects, "focus").is_empty(), "arena: focus_target order shows focus ring")
+	_check(not _find_effect(effects, "banner").is_empty(), "arena: order_issued banner created")
+	arena.advance(3.0)
+	summary = arena.play_event({"type": "order_issued", "order_id": "hold_position", "order_name": "Удерживать позицию"})
+	_check(String(summary.get("effect", "")) == "order" and _find_effect(arena.get_effects(), "focus").is_empty(), "arena: hold order banner without focus ring")
+	arena.advance(3.0)
+	summary = arena.play_event({"type": "order_refused", "hero_id": "h004", "hero_name": "Марк", "reason": "no_abandon_allies", "explanation": "Не бросает союзника в опасности."})
+	_check(String(summary.get("effect", "")) == "refusal" and String(summary.get("hero_id", "")) == "h004" and String(summary.get("reason", "")) == "no_abandon_allies", "arena: order_refused summary")
+	_check(not _find_effect(arena.get_effects(), "banner").is_empty(), "arena: order_refused banner created")
+	arena.advance(3.0)
+	_check(arena.play_event({"type": "intent_decided", "hero_id": "h001", "order_id": "hold_position"}).is_empty(), "arena: intent_decided is visually ignored")
+
 	# Неизвестные/пустые события игнорируются.
 	var before_events := arena.event_count()
 	_check(arena.play_event({}).is_empty(), "arena: empty event ignored")
@@ -794,6 +810,10 @@ func _spawn_game(viewport_size: Vector2i) -> Dictionary:
 	var scene: PackedScene = load("res://scenes/main.tscn")
 	var game = scene.instantiate()
 	game.save_manager.save_path = SAVE_PATH
+	game.start_in_lobby = false
+	# Этап N3a: сценарий без стартового обучения (см. test_tutorial_floor.gd).
+	game.start_tutorial_on_new_game = false
+	game.upgrade_legacy_save_on_start = false
 	viewport.add_child(game)
 	return {"viewport": viewport, "game": game}
 
@@ -818,7 +838,7 @@ func _test_ui_integration_wide() -> void:
 	_check(is_same(arena.assets, view.assets), "%s: arena shares AssetLibrary with view" % label)
 	var bg_tex: Texture2D = arena.assets.arena_background()
 	_check(bg_tex != null and bg_tex.get_size() == Vector2(720, 240), "%s: arena background texture available" % label)
-	_check((arena.get_units()["heroes"] as Array).size() == 5 and (arena.get_units()["enemies"] as Array).size() == 0, "%s: idle arena previews the party" % label)
+	_check((arena.get_units()["heroes"] as Array).size() == 4 and (arena.get_units()["enemies"] as Array).size() == 0, "%s: idle arena previews the party (4 heroes, limit 4)" % label)
 	_check(str(arena.get_units()["status"]) == "idle", "%s: idle status" % label)
 	var preview_ok := true
 	for unit in (arena.get_units()["heroes"] as Array):
@@ -908,7 +928,7 @@ func _test_ui_integration_wide() -> void:
 	game.save_button.pressed.emit()
 	await process_frame
 	units = arena.get_units()
-	_check((units["enemies"] as Array).is_empty() and (units["heroes"] as Array).size() == 5, "%s: idle preview restored on next action" % label)
+	_check((units["enemies"] as Array).is_empty() and (units["heroes"] as Array).size() == 4, "%s: idle preview restored on next action" % label)
 	_check(arena.effect_count() == 0, "%s: result banner cleared on next action" % label)
 	viewport.queue_free()
 	await process_frame
@@ -975,7 +995,7 @@ func _test_ui_integration_compact() -> void:
 	_check(arena.size.x > 500.0 and arena.size.y >= 131.0, "%s: compact arena laid out (%.1f x %.1f)" % [label, arena.size.x, arena.size.y])
 	_check(view.center_panel.visible and view.center_panel.global_position.y + view.center_panel.size.y <= 450 - 10 + 1, "%s: battle panel inside bottom margin" % label)
 	_check(view.log_box.size.y >= 60.0, "%s: battle log usable height" % label)
-	_check((arena.get_units()["heroes"] as Array).size() == 5, "%s: compact arena shows party preview" % label)
+	_check((arena.get_units()["heroes"] as Array).size() == 4, "%s: compact arena shows party preview" % label)
 	var slot: Dictionary = arena.unit_slot("heroes", 0)
 	_check(not slot.is_empty() and (slot["position"] as Vector2).x > 0.0 and (slot["position"] as Vector2).x < arena.size.x, "%s: compact hero slot inside arena" % label)
 	_check(arena.sprite_height() >= 54.0 and arena.sprite_height() <= 98.0, "%s: compact sprite height in range (%.1f)" % [label, arena.sprite_height()])
