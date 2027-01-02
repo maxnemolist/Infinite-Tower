@@ -37,6 +37,8 @@ func _run() -> void:
 	_cleanup()
 	await _test_compact_layout()
 	_cleanup()
+	await _test_touch_scroll_screens()
+	_cleanup()
 	await _test_force_manual_legacy()
 	_cleanup()
 	print("\nHub UI shell tests: %d passed, %d failed" % [_passed, _failed])
@@ -396,6 +398,29 @@ func _test_compact_layout() -> void:
 	await _free_game(spawned)
 
 # --- 7) Debug-флаг force_manual_world сохраняет старый ручной хаб --------------------
+
+func _test_touch_scroll_screens() -> void:
+	var spawned: Dictionary = await _spawn_game(Vector2i(800, 450))
+	var shell = spawned["game"].view.hub_shell
+	shell.nav_buttons["adventure"].pressed.emit()
+	await process_frame
+	await process_frame
+	var bar: VScrollBar = shell._screen_scroll.get_v_scroll_bar()
+	_check(bar.max_value > bar.page, "scroll: adventure overflows compact viewport (max=%.1f page=%.1f)" % [bar.max_value, bar.page])
+	shell._screen_scroll.scroll_vertical = 0
+	shell._touch_scroll_pointer = 0
+	shell._touch_scroll_start_y = 240.0
+	shell._touch_scroll_dragged = true
+	shell._apply_scroll_delta(-90.0, 150.0, true)
+	await process_frame
+	var after_up: int = shell._screen_scroll.scroll_vertical
+	_check(after_up > 0, "scroll: touch drag up scrolls screen content (sv=%d)" % after_up)
+	shell._apply_scroll_delta(70.0, 220.0, true)
+	await process_frame
+	_check(shell._screen_scroll.scroll_vertical < after_up, "scroll: drag down scrolls back (%d < %d)" % [shell._screen_scroll.scroll_vertical, after_up])
+	shell._cancel_scroll_drag()
+	_check(shell._touch_scroll_pointer == -1 and not shell._touch_scroll_dragged, "scroll: drag state resets after cancel")
+	await _free_game(spawned)
 
 func _test_force_manual_legacy() -> void:
 	var spawned: Dictionary = await _spawn_game(Vector2i(1280, 720), true)

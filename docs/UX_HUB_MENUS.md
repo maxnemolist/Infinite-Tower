@@ -212,3 +212,9 @@
 - **Оверлей отчёта (`hub_shell.gd`, `HubShellReportOverlay`):** для «Быстрого отчёта» — заголовок «Быстрый отчёт: <этаж>», прокручиваемая сводка (`RichTextLabel` с внутренней прокруткой; ширина текста пересчитывается при изменении размера каркаса), кнопка «В хаб» (`run_report_closed`); wide 1280×720 и compact 800×450; блокирует клики под собой (`MOUSE_FILTER_STOP`); скрывается при смене экрана/закрытии каркаса (`open_screen`/`close_screen`).
 - **Сигналы:** `HubShell.adventure_auto_report_requested(floor_id)`, `HubShell.run_report_closed()`, `WorldScreen.run_report_closed`; проброшены через `GameView` (`hub_shell_adventure_auto_report_requested`, `hub_shell_run_report_closed`, `world_run_report_closed`).
 - **Тесты/скриншоты:** `tests/test_adventure_map.gd` (обновлён: реальные звёзды/бейджи/кнопки/оверлей/floor_002/скрытие оверлея при смене экрана; 59), `tests/test_auto_report.gd` (80), `tests/test_floor_runs.gd` (219); `tests/test_floor_001_flow.gd` (278: панель итога, звёзды, повторный забег после печати, непересечение панели с «Назад»/HUD на wide и compact); полный прогон — 93 набора / 26 892 passed / 0 failed; GUI: `preview_screenshots/n3b_map_before.png`, `n3b_run_complete.png`, `n3b_map_stars.png`, `n3b_repeat_run.png`, `n3b_auto_report.png`, `n3b_compact.png` (скрипт `preview_screenshots/capture_n3b.gd`, папка в `.gitignore`). Полная спецификация — `docs/FLOOR_RUNS.md`.
+
+## 12. Touch-прокрутка экранов (follow-up N4a, Android)
+
+- HubShell._input перехватывает touch-drag (ScreenTouch/ScreenDrag) и мышиный drag до GUI и прокручивает _screen_scroll, даже если жест начался на карточке/кнопке (раньше дочерние Control не давали ScrollContainer получить drag, и на 20:9 кнопки ниже сгиба были недоступны).
+- Порог 8 px; после drag отпускание поглощается (клик по кнопке не срабатывает); состояние сбрасывается при пересборке экрана.
+- 	ests/test_hub_ui_shell.gd 125→129 (overflow compact, drag вверх/вниз, сброс).

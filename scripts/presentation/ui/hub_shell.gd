@@ -100,6 +100,19 @@ var _screen_back_button: Button
 var _screen_scroll: ScrollContainer
 var _screen_content: VBoxContainer
 
+# Touch/мышиная прокрутка экранов хаба: ScrollContainer не получает drag,
+# если жест начался на карточке/кнопке (дочерние Control перехватывают
+# событие), поэтому обрабатываем жест на уровне HubShell до GUI.
+const SCROLL_DRAG_THRESHOLD := 8.0
+var _touch_scroll_pointer := -1
+var _touch_scroll_dragged := false
+var _touch_scroll_start_y := 0.0
+var _touch_scroll_last_y := 0.0
+var _mouse_scroll_active := false
+var _mouse_scroll_dragged := false
+var _mouse_scroll_start_y := 0.0
+var _mouse_scroll_last_y := 0.0
+
 var _hero_showcase: HeroShowcase
 var _hero_collection_row: HFlowContainer
 var _hero_selected_box: VBoxContainer
@@ -152,6 +165,91 @@ func _init() -> void:
 
 func set_assets(library) -> void:
 	assets = library
+
+## Touch/мышиный drag-scroll экранов хаба (карта, отряд, гильдия, призыв):
+## перехватываем жест до GUI, чтобы прокрутка работала и с карточек/кнопок.
+func _input(event: InputEvent) -> void:
+	if not visible or _screen_root == null or not _screen_root.visible or _screen_scroll == null:
+		return
+	if _report_visible:
+		return
+	var viewport := get_viewport()
+	if viewport == null:
+		return
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		if touch.pressed:
+			if _touch_scroll_pointer < 0 and _screen_scroll.get_global_rect().has_point(touch.position):
+				_touch_scroll_pointer = touch.index
+				_touch_scroll_dragged = false
+				_touch_scroll_start_y = touch.position.y
+				_touch_scroll_last_y = touch.position.y
+		elif touch.index == _touch_scroll_pointer:
+			var touch_was_dragged := _touch_scroll_dragged
+			_touch_scroll_pointer = -1
+			_touch_scroll_dragged = false
+			if touch_was_dragged:
+				viewport.set_input_as_handled()
+		return
+	if event is InputEventScreenDrag:
+		var drag := event as InputEventScreenDrag
+		if _touch_scroll_pointer >= 0 and drag.index == _touch_scroll_pointer:
+			var touch_dy := drag.relative.y
+			if not _touch_scroll_dragged and absf(drag.position.y - _touch_scroll_start_y) >= SCROLL_DRAG_THRESHOLD:
+				_touch_scroll_dragged = true
+			if _touch_scroll_dragged:
+				_apply_scroll_delta(touch_dy, drag.position.y, true)
+				viewport.set_input_as_handled()
+			_touch_scroll_last_y = drag.position.y
+		return
+	if event is InputEventMouseButton:
+		var button := event as InputEventMouseButton
+		if button.button_index != MOUSE_BUTTON_LEFT or _touch_scroll_pointer >= 0:
+			return
+		if button.pressed:
+			if _screen_scroll.get_global_rect().has_point(button.position):
+				_mouse_scroll_active = true
+				_mouse_scroll_dragged = false
+				_mouse_scroll_start_y = button.position.y
+				_mouse_scroll_last_y = button.position.y
+		elif _mouse_scroll_active:
+			var mouse_was_dragged := _mouse_scroll_dragged
+			_mouse_scroll_active = false
+			_mouse_scroll_dragged = false
+			if mouse_was_dragged:
+				viewport.set_input_as_handled()
+		return
+	if event is InputEventMouseMotion:
+		var motion := event as InputEventMouseMotion
+		if _mouse_scroll_active and _touch_scroll_pointer < 0 and (motion.button_mask & MOUSE_BUTTON_MASK_LEFT) != 0:
+			if not _mouse_scroll_dragged and absf(motion.position.y - _mouse_scroll_start_y) >= SCROLL_DRAG_THRESHOLD:
+				_mouse_scroll_dragged = true
+			if _mouse_scroll_dragged:
+				_apply_scroll_delta(motion.relative.y, motion.position.y, false)
+				viewport.set_input_as_handled()
+			_mouse_scroll_last_y = motion.position.y
+		elif _mouse_scroll_active and (motion.button_mask & MOUSE_BUTTON_MASK_LEFT) == 0:
+			_mouse_scroll_active = false
+			_mouse_scroll_dragged = false
+
+func _apply_scroll_delta(delta_y: float, current_y: float, touch_drag: bool) -> void:
+	if _screen_scroll == null:
+		return
+	var bar := _screen_scroll.get_v_scroll_bar()
+	if bar == null or bar.max_value <= bar.page:
+		return
+	var dy := delta_y
+	if absf(dy) < 0.001:
+		dy = current_y - (_touch_scroll_last_y if touch_drag else _mouse_scroll_last_y)
+	if absf(dy) < 0.001:
+		return
+	_screen_scroll.scroll_vertical = int(round(float(_screen_scroll.scroll_vertical) - dy))
+
+func _cancel_scroll_drag() -> void:
+	_touch_scroll_pointer = -1
+	_touch_scroll_dragged = false
+	_mouse_scroll_active = false
+	_mouse_scroll_dragged = false
 
 func _build_top_bar() -> void:
 	_top_bar = PanelContainer.new()
@@ -568,6 +666,7 @@ func _reset_dynamic_refs() -> void:
 	hero_sparks_label = null
 
 func _clear_content() -> void:
+	_cancel_scroll_drag()
 	for child in _screen_content.get_children():
 		if child == _hero_showcase:
 			_screen_content.remove_child(child)
