@@ -20,6 +20,8 @@ signal encounter_requested(payload: Dictionary)
 signal reward_requested(reward_ref: String, context: Dictionary)
 # Этап 7a: взаимодействие с точкой пространственного хаба (объект с hub_location_id).
 signal hub_location_requested(location_id: String, context: Dictionary)
+# Этап N1: панель исхода боя на карте мира закрыта (кнопка «Продолжить»).
+signal battle_result_closed
 # Этап N3b: кнопка «В хаб» в панели итогов забега (после завершения этажа).
 signal run_report_closed
 # Этап N1: отзыв отряда из экспедиции (кнопка наблюдателя/клавиша R).
@@ -108,6 +110,16 @@ var run_report_title: Label
 # поэтому панель не раздувается и не перекрывает HUD/кнопки на compact-экранах.
 var run_report_label: RichTextLabel
 var run_report_button: Button
+
+# Этап N1: панель исхода боя поверх карты мира (вместо боковой арены BattleArena).
+var battle_result_panel: PanelContainer
+var battle_result_title: Label
+var battle_result_subtitle: Label
+var battle_result_message: RichTextLabel
+var battle_result_party_label: Label
+var battle_result_enemies_label: Label
+var battle_result_rewards_label: Label
+var battle_result_button: Button
 
 const ACTOR_TALK_RANGE := 36.0
 const ACTOR_TALK_PRIORITY_MARGIN := 8.0
@@ -231,6 +243,7 @@ func _build_ui() -> void:
 	observer_hud.priority_pressed.connect(func() -> void: cycle_priority())
 	observer_hud.withdraw_pressed.connect(func() -> void: withdraw_expedition())
 	_build_run_report_panel()
+	_build_battle_result_panel()
 
 ## Этап N3b: панель «Итог забега» — заголовок, прокручиваемая сводка (звёзды,
 ## награды, последствия), кнопка «В хаб» (touch-friendly). Не блокирует
@@ -297,6 +310,150 @@ func hide_run_report() -> void:
 
 func is_run_report_visible() -> bool:
 	return run_report_panel != null and run_report_panel.visible
+
+# --- Этап N1: панель исхода боя поверх карты мира ------------------------------
+
+func _build_battle_result_panel() -> void:
+	battle_result_panel = PanelContainer.new()
+	battle_result_panel.name = "BattleResultPanel"
+	battle_result_panel.visible = false
+	battle_result_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(battle_result_panel)
+	var box := VBoxContainer.new()
+	box.name = "BattleResultBox"
+	box.add_theme_constant_override("separation", 10)
+	battle_result_panel.add_child(box)
+	battle_result_title = Label.new()
+	battle_result_title.name = "BattleResultTitle"
+	battle_result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	battle_result_title.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_HEADING)
+	battle_result_title.add_theme_color_override("font_color", UiTheme.COLOR_GOLD)
+	battle_result_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(battle_result_title)
+	battle_result_subtitle = Label.new()
+	battle_result_subtitle.name = "BattleResultSubtitle"
+	battle_result_subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	battle_result_subtitle.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_BODY)
+	battle_result_subtitle.add_theme_color_override("font_color", UiTheme.COLOR_TEXT)
+	battle_result_subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(battle_result_subtitle)
+	battle_result_message = RichTextLabel.new()
+	battle_result_message.name = "BattleResultMessage"
+	battle_result_message.bbcode_enabled = true
+	battle_result_message.fit_content = false
+	battle_result_message.scroll_active = true
+	battle_result_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	battle_result_message.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	battle_result_message.add_theme_font_size_override("normal_font_size", UiTheme.FONT_SIZE_BODY)
+	battle_result_message.add_theme_color_override("default_color", UiTheme.COLOR_TEXT)
+	box.add_child(battle_result_message)
+	battle_result_party_label = Label.new()
+	battle_result_party_label.name = "BattleResultPartyLabel"
+	battle_result_party_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	battle_result_party_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
+	battle_result_party_label.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
+	battle_result_party_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(battle_result_party_label)
+	battle_result_enemies_label = Label.new()
+	battle_result_enemies_label.name = "BattleResultEnemiesLabel"
+	battle_result_enemies_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	battle_result_enemies_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
+	battle_result_enemies_label.add_theme_color_override("font_color", UiTheme.COLOR_MUTED)
+	battle_result_enemies_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(battle_result_enemies_label)
+	battle_result_rewards_label = Label.new()
+	battle_result_rewards_label.name = "BattleResultRewardsLabel"
+	battle_result_rewards_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	battle_result_rewards_label.add_theme_font_size_override("font_size", UiTheme.FONT_SIZE_SMALL)
+	battle_result_rewards_label.add_theme_color_override("font_color", UiTheme.COLOR_TEXT)
+	battle_result_rewards_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(battle_result_rewards_label)
+	battle_result_button = Button.new()
+	battle_result_button.name = "BattleResultContinueButton"
+	battle_result_button.text = "Продолжить"
+	battle_result_button.focus_mode = Control.FOCUS_NONE
+	battle_result_button.custom_minimum_size = Vector2(160.0, UiTheme.MIN_TOUCH_TARGET)
+	battle_result_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	battle_result_button.pressed.connect(_on_battle_result_button_pressed)
+	box.add_child(battle_result_button)
+
+func _on_battle_result_button_pressed() -> void:
+	hide_battle_result()
+	battle_result_closed.emit()
+
+## Показать панель исхода боя поверх карты мира (вместо боковой арены BattleArena).
+func show_battle_result(data: Dictionary) -> void:
+	if battle_result_panel == null:
+		return
+	var victory := bool(data.get("victory", false))
+	battle_result_title.text = "Победа" if victory else "Поражение"
+	battle_result_title.add_theme_color_override("font_color", UiTheme.COLOR_GOLD if victory else Color(0.9, 0.4, 0.4, 1.0))
+	var subtitle := String(data.get("subtitle", "")).strip_edges()
+	battle_result_subtitle.text = subtitle
+	battle_result_subtitle.visible = not subtitle.is_empty()
+	var message := String(data.get("message", "Бой завершён.")).strip_edges()
+	battle_result_message.text = message
+	# Состав сторон.
+	var party: Array = data.get("party", []) if typeof(data.get("party", [])) == TYPE_ARRAY else []
+	var enemies: Array = data.get("enemies", []) if typeof(data.get("enemies", [])) == TYPE_ARRAY else []
+	var party_lines: Array[String] = []
+	for p in party:
+		if typeof(p) != TYPE_DICTIONARY:
+			continue
+		var alive := bool(p.get("alive", false))
+		var hp_after := int(p.get("hp_after", 0))
+		var max_hp := maxi(1, int(p.get("max_hp", 1)))
+		var name := String(p.get("name", "Герой"))
+		party_lines.append("%s — %s %d/%d" % [name, alive if alive else "погиб", hp_after, max_hp])
+	var enemy_lines: Array[String] = []
+	for e in enemies:
+		if typeof(e) != TYPE_DICTIONARY:
+			continue
+		var defeated := bool(e.get("defeated", false))
+		var hp_after := maxi(0, int(e.get("hp_after", 0)))
+		var max_hp := maxi(1, int(e.get("max_hp", maxi(1, hp_after))))
+		var name := String(e.get("name", "Противник"))
+		enemy_lines.append("%s — %s %d/%d" % [name, defeated if defeated else "жив", hp_after, max_hp])
+	battle_result_party_label.text = ("Ваши герои:\n" + "\n".join(party_lines)) if not party_lines.is_empty() else "Ваши герои: —"
+	battle_result_enemies_label.text = ("Противники:\n" + "\n".join(enemy_lines)) if not enemy_lines.is_empty() else "Противники: —"
+	# Награды.
+	var reward_lines: Array[String] = []
+	var xp_reward := int(data.get("xp_reward", 0))
+	var xp_applied := int(data.get("xp_applied", 0))
+	var gold_reward := int(data.get("gold_reward", 0))
+	var rounds := int(data.get("rounds", 0))
+	if xp_applied > 0:
+		reward_lines.append("Опыт отряда: +%d" % xp_applied)
+	if gold_reward > 0:
+		reward_lines.append("Золото: +%d" % gold_reward)
+	if rounds > 0:
+		reward_lines.append("Раундов: %d" % rounds)
+	battle_result_rewards_label.text = ("Награды:\n" + "\n".join(reward_lines)) if not reward_lines.is_empty() else "Награды: —"
+	battle_result_panel.visible = true
+	_layout_battle_result()
+
+func hide_battle_result() -> void:
+	if battle_result_panel != null:
+		battle_result_panel.visible = false
+
+func is_battle_result_visible() -> bool:
+	return battle_result_panel != null and battle_result_panel.visible
+
+func _layout_battle_result() -> void:
+	if battle_result_panel == null:
+		return
+	var screen_size := size
+	if screen_size.x <= 1.0 or screen_size.y <= 1.0:
+		screen_size = Vector2(float(PixelScale.WORLD_WIDTH), float(PixelScale.WORLD_HEIGHT))
+	var top_reserve := 60.0
+	var bottom_reserve := 104.0
+	var avail_top := top_reserve
+	var avail_height := maxf(140.0, screen_size.y - top_reserve - bottom_reserve - 8.0)
+	var panel_width := clampf(screen_size.x - 32.0, 260.0, 640.0)
+	var panel_height := minf(420.0, avail_height)
+	battle_result_message.custom_minimum_size = Vector2(maxf(120.0, panel_width - 28.0), maxf(60.0, panel_height - 180.0))
+	battle_result_panel.position = Vector2((screen_size.x - panel_width) * 0.5, avail_top + maxf(0.0, (avail_height - panel_height) * 0.5))
+	battle_result_panel.size = Vector2(panel_width, panel_height)
 
 func _layout_run_report() -> void:
 	if run_report_panel == null:
@@ -1327,6 +1484,7 @@ func _layout() -> void:
 	_layout_hub_markers()
 	_layout_dialogue()
 	_layout_run_report()
+	_layout_battle_result()
 
 # --- Этап N2: кликабельные маркеры точек хаба -----------------------------------
 

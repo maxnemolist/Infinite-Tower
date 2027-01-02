@@ -76,11 +76,12 @@ var hub_selected_location := ""
 var gacha_category := "hero"
 # Арена удерживает финальный кадр боя (поверженные враги, последний удар,
 # баннер результата), пока игрок не начнёт следующее действие/бой.
+# (только legacy-бой из главного меню; мировые встречи борются на карте мира без арены).
 var _arena_hold_result := false
-# Этап 4: бой из мира. `_world_battle` хранит активный запрос/контекст (request,
-# комната/позиция до боя, источник триггера, finished) пока бой идёт или ждёт
-# подтверждения возврата; `_world_battle_pending_return` — на арене показан
-# результат, следующий Enter/кнопка «Вернуться в мир» возвращает в мир.
+# Этап 4: бой из мира. `_world_battle` хранит активный запрос/контекст
+# (request, комната/позиция до боя, источник триггера, finished) пока бой идёт.
+# Бой из мира считается синхронно через BattleManager на карте мира (без
+# боковой арены BattleArena), результат показывается панелью поверх WorldScreen.
 var _world_battle: Dictionary = {}
 var _world_battle_pending_return := false
 var _world_battle_events: Array = []
@@ -342,6 +343,7 @@ func _build_ui() -> void:
 		view.world_screen.hub_location_requested.connect(_on_world_hub_location_requested)
 		view.world_screen.withdraw_requested.connect(_on_world_withdraw_requested)
 		view.world_run_report_closed.connect(_on_world_run_report_closed)
+		view.world_battle_result_closed.connect(_on_world_battle_result_closed)
 	# Этап N2: сигналы UX-каркаса хаба (навигация/экраны/Party Settings/карта).
 	# Сигналы объявлены в GameView; у HubShell они форвардятся через view.
 	view.hub_shell_nav_requested.connect(_on_hub_shell_nav)
@@ -2153,7 +2155,8 @@ func _on_world_encounter_requested(payload: Dictionary) -> void:
 
 ## Публичная точка запуска встречи из мира (используется обработчиком сигнала
 ## WorldScreen и headless-тестами). payload: encounter_ref, trigger_id, source,
-## title. Возвращает {ok, request, message}.
+## title. Бой считается синхронно через BattleManager на карте мира (без боковой
+## арены BattleArena). Возвращает {ok, request, result, message}.
 func start_world_encounter(payload: Dictionary) -> Dictionary:
 	if view == null or view.world_screen == null or not view.world_screen.is_open():
 		return {"ok": false, "request": {}, "message": "Мир не открыт."}
@@ -2225,7 +2228,9 @@ func start_world_encounter(payload: Dictionary) -> Dictionary:
 	}
 	_world_battle_events.clear()
 	_arena_hold_result = false
-	view.world_screen.set_world_paused(true)
+	# Бой из мира считается асинхронно на карте мира (без переключения на
+	# BattleArena). Мир ставится на паузу, бой начинается, _process продвигает
+	# его каждый кадр до `_on_battle_finished` → `_finish_world_battle`.
 	battle = Battle.new(int(request.get("seed", 0)))
 	battle.setup(heroes, _floor_number_for_id(floor_id), battle_rules, session.get_rpg_catalogs(), request_enemies)
 	battle.battle_event.connect(_on_battle_event)
@@ -2236,14 +2241,13 @@ func start_world_encounter(payload: Dictionary) -> Dictionary:
 	focus_button.text = "Тактический приказ"
 	pause_button.text = "Пауза"
 	view.clear_log()
-	view.set_arena_paused(false)
-	view.set_arena_time_scale(battle_speed)
 	_append_log("[color=#ffd37a]Встреча: %s.[/color]" % title)
-	_refresh_arena_roster(battle.party, battle.enemies)
-	# Боевой экран: основная сцена (арена/журнал/управление) поверх мира; мир
-	# скрыт стеком, но не закрыт — его сцена/сервис/позиция сохраняются.
-	screen_stack.push("battle", {"encounter_ref": encounter_ref, "request_id": String(request.get("request_id", ""))}, view.main_screen_node())
 	session.event_bus.publish("encounter_started", {"request": request.duplicate(true)})
+	# Боевой экран поверх мира (без боковой арены BattleArena): стек показывает
+	# основной экран меню поверх приостановленного мира; мир не закрыт, его
+	# сцена/сервис/позиция сохраняются.
+	screen_stack.push("battle", {"encounter_ref": encounter_ref, "request_id": String(request.get("request_id", ""))}, view.main_screen_node())
+	view.world_screen.set_world_paused(true)
 	battle.start()
 	_refresh_ui()
 	return {"ok": true, "request": request, "message": ""}
@@ -2274,7 +2278,6 @@ func _floor_number_for_id(floor_id: String) -> int:
 ## выжившие, расходники) → BattleOutcomeApplier → синхронизация домена мира,
 ## автосохранение, баннер результата на арене и ожидание возврата в мир.
 func _finish_world_battle(victory: bool) -> void:
-	battle_running = false
 	if not _world_battle.is_empty():
 		_world_battle["finished"] = true
 	_arena_hold_result = true
@@ -2373,7 +2376,21 @@ func _finish_world_battle(victory: bool) -> void:
 			subtitle = "Встреча не завершена — можно повторить"
 		else:
 			subtitle = "Отряд отступает — можно повторить"
-		view.show_arena_result(display_victory, _floor_number_for_id(String(_world_battle.get("floor_id", ""))), subtitle)
+		# Показать панель исхода боя поверх карты мира (вместо боковой арены BattleArena).
+		if view.world_screen != null:
+			view.world_screen.show_battle_result({
+				"victory": display_victory,
+				"floor": _floor_number_for_id(String(_world_battle.get("floor_id", ""))),
+				"subtitle": subtitle,
+				"title": String(_world_battle.get("title", "")),
+				"message": String(outcome.get("message", "Бой завершён.")),
+				"party": party_result,
+				"enemies": enemies_result,
+				"xp_reward": int(outcome.get("xp_reward", 0)),
+				"xp_applied": int(outcome.get("xp_applied", 0)),
+				"gold_reward": int(outcome.get("gold_reward", 0)),
+				"rounds": rounds,
+			})
 	var summary_message := String(outcome.get("message", "Бой завершён."))
 	if not summary_message.is_empty():
 		_append_log("[color=#ffe27a]%s[/color]" % summary_message if victory else "[color=#ff9d9d]%s[/color]" % summary_message)
@@ -2392,6 +2409,7 @@ func _return_from_world_battle() -> Dictionary:
 		return {}
 	_world_battle_pending_return = false
 	_arena_hold_result = false
+	battle_running = false
 	var outcome: Dictionary = _last_world_encounter_outcome
 	var ws = view.world_screen if view != null else null
 	if screen_stack.current_id() == "battle":
@@ -3050,6 +3068,15 @@ func _on_world_run_report_closed() -> void:
 		return
 	_open_adventure_after_travel = true
 	_on_world_travel_requested("floors/camp_foothold", "spawn_from_gate")
+
+## Этап N1: панель исхода боя на карте мира закрыта (кнопка «Продолжить»).
+## Возобновляет мир на том же месте (то же, что continue_world_after_battle).
+func _on_world_battle_result_closed() -> void:
+	var outcome: Dictionary = continue_world_after_battle()
+	if not outcome.is_empty():
+		var message := String(outcome.get("message", "Бой завершён."))
+		if not message.is_empty():
+			_append_log("[color=#ffe27a]%s[/color]" % message)
 
 ## Этап N3b: «Быстрый отчёт» для пройденного этажа (кнопка на карте Приключения).
 ## Полноценный headless-повторный забег (FloorRunAutoReport): сброс → симуляция →

@@ -66,6 +66,7 @@ signal hub_shell_adventure_launch_requested(floor_id: String)
 signal hub_shell_adventure_auto_report_requested(floor_id: String)
 signal hub_shell_run_report_closed()
 signal world_run_report_closed()
+signal world_battle_result_closed()
 signal hub_shell_guild_action_requested(action: String)
 signal hub_shell_summons_legacy_requested()
 signal hub_shell_summons_action_requested(action: String)
@@ -846,6 +847,7 @@ func _build_world_screen() -> void:
 	world_screen.visible = false
 	world_screen.close_requested.connect(func() -> void: world_close_requested.emit())
 	world_screen.run_report_closed.connect(func() -> void: world_run_report_closed.emit())
+	world_screen.battle_result_closed.connect(func() -> void: world_battle_result_closed.emit())
 	if world_toggle_button != null:
 		world_toggle_button.disabled = false
 
